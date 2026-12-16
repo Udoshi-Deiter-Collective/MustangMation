@@ -18,6 +18,7 @@ import type {
   TopicItem,
 } from '../types/pipeline';
 import { renderVideoFrame } from '../utils/canvasRenderer';
+import { SceneLabelFields } from './SceneLabelFields';
 
 interface Stage3AnimatorProps {
   sceneClipProvider?: ProductionRouting['sceneClips'];
@@ -462,6 +463,16 @@ export function Stage3Animator({
                         />
                       </div>
                     </div>
+                    <SceneLabelFields
+                      scene={scene}
+                      onChange={(graphicLabels) => {
+                        if (!storyboard) return;
+                        onUpdateStoryboard({
+                          ...storyboard,
+                          scenes: storyboard.scenes.map((s) => (s.sceneNumber === scene.sceneNumber ? { ...s, graphicLabels } : s)),
+                        });
+                      }}
+                    />
                     {sceneClipProvider && sceneClipProvider !== 'studio' && (
                       <SceneClipControls key={`${topic.topicCode}-${scene.sceneNumber}`} topicCode={topic.topicCode} scene={scene} provider={sceneClipProvider} />
                     )}

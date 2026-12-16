@@ -144,10 +144,36 @@ export function loadWorkspaceFromDisk(dataDir?: string): PipelineWorkspaceState 
   }
   const parsed = readWorkspaceFile(filePath);
   if (!parsed) throw workspaceUnreadableError();
-  return {
-    ...createSeedWorkspace(),
-    ...parsed,
-  };
+  const workspace = { ...createSeedWorkspace(), ...parsed };
+  return { ...workspace, runs: backfillSampleGraphicLabels(workspace.runs ?? {}) };
+}
+
+/**
+ * Templates now draw topic figures from scene.graphicLabels instead of fixed Topic 013 text. Workspaces saved
+ * earlier hold the Topic 013 storyboard without labels; restore them only for scenes that exactly match a
+ * sample scene, so no other topic picks up the sample's figures.
+ */
+function backfillSampleGraphicLabels(runs: Record<number, ProductionRun>): Record<number, ProductionRun> {
+  const sampleScenes = SAMPLE_RUN_TOPIC_13.stage3?.scenes ?? [];
+  const result: Record<number, ProductionRun> = {};
+  for (const [key, run] of Object.entries(runs)) {
+    const scenes = run.stage3?.scenes;
+    const needsLabels = scenes?.some((scene) => !scene.graphicLabels && sampleScenes.some((sample) =>
+      sample.graphicLabels && sample.visualTemplate === scene.visualTemplate && sample.kineticText === scene.kineticText));
+    result[Number(key)] = !needsLabels || !run.stage3 ? run : {
+      ...run,
+      stage3: {
+        ...run.stage3,
+        scenes: scenes!.map((scene) => {
+          if (scene.graphicLabels) return scene;
+          const sample = sampleScenes.find((candidate) =>
+            candidate.visualTemplate === scene.visualTemplate && candidate.kineticText === scene.kineticText);
+          return sample?.graphicLabels ? { ...scene, graphicLabels: sample.graphicLabels } : scene;
+        }),
+      },
+    };
+  }
+  return result;
 }
 
 function nonNegativeIntegerEnv(name: string, fallback: number): number {

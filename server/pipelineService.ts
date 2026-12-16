@@ -1,6 +1,7 @@
 import { getCredential, getProductionSettings, resolveGeminiModel } from './adminSettings';
 import { synthesizeLocalSpeech } from './headlessAudio';
 import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, providerError } from './providerClient';
+import { cleanGraphicLabels, describeVisualTemplatesForPrompt, GRAPHIC_LABEL_MAX_LENGTH, GRAPHIC_LABEL_SLOTS } from '../src/data/visualTemplates';
 import type {
   CriticFlag,
   FeedbackLoopAction,
@@ -204,6 +205,24 @@ Produce the complete Stage 2 JSON output with 4 fact-checked research stats, 4 r
   };
 }
 
+const GRAPHIC_LABELS_SCHEMA = {
+  type: 'object',
+  properties: Object.fromEntries(GRAPHIC_LABEL_SLOTS.map((slot) => [slot, { type: 'string' }])),
+};
+
+/**
+ * Keeps the valid graphic labels from model output, dropping only invalid slots. When the critic returns a scene
+ * without labels, the scene keeps the labels it was audited with rather than losing its template.
+ */
+export function sanitizeScenes(scenes: StoryboardScene[], previous: StoryboardScene[] = []): StoryboardScene[] {
+  return scenes.map((scene) => {
+    const source = scene.graphicLabels ?? previous.find((p) => p.sceneNumber === scene.sceneNumber)?.graphicLabels;
+    const labels = cleanGraphicLabels(source);
+    const { graphicLabels: _discarded, ...rest } = scene;
+    return Object.keys(labels).length ? { ...rest, graphicLabels: labels } : rest;
+  });
+}
+
 export async function runStage3StoryboardGeneration(params: {
   topic: Pick<TopicItem, 'topicCode' | 'title'>;
   script: Stage2ScriptOutput;
@@ -222,8 +241,9 @@ Brand Visual Bible:
 - Style: Crisp flat 2.5D motion graphics (Kurzgesagt meets modern fintech UI).
 - Palette: Deep Charcoal #0E1117 background, Mint Green #00F5A0 for money/growth, Electric Coral #FF4D6D for traps/fees, Pure White #FFFFFF for kinetic typography.
 - Safe Zone: All key text & icons locked strictly inside x 90–990 px, y 270–1250 px (captions at y 950–1250 px, <= 2 lines, <= 6 words per line).
-- Visual Template options (pick the best semantic fit for each scene from this exact enum):
-  "checkout-vault" | "stacked-fee-comparison" | "price-tag-slice" | "calendar-late-fee" | "checkout-loop" | "compound-curve" | "split-comparison" | "metric-callout"
+- Visual Template options (pick the best semantic fit for each scene; use exactly one of these IDs):
+${describeVisualTemplatesForPrompt()}
+- graphicLabels: fill every required slot of the chosen template with this topic's own figures and terms (each <= ${GRAPHIC_LABEL_MAX_LENGTH} characters, uppercase preferred). Never reuse figures from other topics. If no template's slots fit the scene, use "metric-callout".
 - Ensure at least one non-face diagram/demo shot before 30s (prefer flat 2.5D vector graphics with hasFace: false).
 - Never use real trademarked brand logos (use generic UI like "4x PAY" or "CARD NETWORK").
 ${learnedTemplates.length ? `High-performing visual templates from prior telemetry: ${learnedTemplates.map((t) => `${t.name}: ${t.description}`).join(' | ')}` : ''}`,
@@ -256,6 +276,7 @@ Return a JSON object with "scenes" array. Keep kineticText ultra-concise (<= 8 w
                 visualTemplate: { type: 'string' },
                 hasFace: { type: 'boolean' },
                 highlightWords: { type: 'array', items: { type: 'string' } },
+                graphicLabels: GRAPHIC_LABELS_SCHEMA,
                 assetPrompt: { type: 'string' },
               },
               required: [
@@ -286,7 +307,7 @@ Return a JSON object with "scenes" array. Keep kineticText ultra-concise (<= 8 w
   return {
     generatedAt: new Date().toISOString(),
     verificationStatus: 'draft',
-    scenes: parsed.scenes,
+    scenes: sanitizeScenes(parsed.scenes),
     criticFlags: [],
   };
 }
@@ -308,6 +329,8 @@ Audit a 9:16 vertical storyboard for:
 3. Safe Zone: ensure captions and icons stay within x90–990, y270–1250.
 4. Negative Prompt compliance: zero banned intros/outros/trademarks (${banList.join(', ')}).
 5. Retention Rules: proof before 5s, seamless loop ending, ${params.format === 'crosspost-65s' ? '62–68s total duration and 13–16 shots' : '29–30s total duration'}.
+6. On-screen figures: each scene's graphicLabels must state this topic's own figures, agree with its voiceover, and fill the chosen template's required slots. Keep correct labels unchanged in refinedScenes; fix wrong ones. Templates:
+${describeVisualTemplatesForPrompt()}
 
 Return 1–3 crisp, actionable critic flags (even minor polish refinements if already clean) AND return the refined "scenes" array with those fixes applied cleanly.`,
     input: `Audit Topic #${params.topic.topicCode ?? '000'}: "${params.topic.title ?? ''}" (${params.format}).
@@ -351,6 +374,7 @@ ${JSON.stringify(params.scenes, null, 2)}`,
                 visualTemplate: { type: 'string' },
                 hasFace: { type: 'boolean' },
                 highlightWords: { type: 'array', items: { type: 'string' } },
+                graphicLabels: GRAPHIC_LABELS_SCHEMA,
                 assetPrompt: { type: 'string' },
                 revisionNote: { type: 'string' },
               },
@@ -375,10 +399,11 @@ ${JSON.stringify(params.scenes, null, 2)}`,
     },
   });
 
-  return parseJsonSafe<{ criticFlags: CriticFlag[]; refinedScenes: StoryboardScene[] }>(
+  const audit = parseJsonSafe<{ criticFlags: CriticFlag[]; refinedScenes: StoryboardScene[] }>(
     interaction.output_text,
     'Stage 3 Critic Gate',
   );
+  return { ...audit, refinedScenes: sanitizeScenes(audit.refinedScenes, params.scenes) };
 }
 
 export async function runStage4TtsSynthesis(params: {

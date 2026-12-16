@@ -79,6 +79,10 @@ export interface Stage2ScriptOutput {
   targetWpm: number;
 }
 
+/** Text slots a visual template can draw. Slot meaning is defined per template in src/data/visualTemplates.ts. */
+export type GraphicLabelSlot = 'label' | 'value' | 'note' | 'compareLabel' | 'compareValue' | 'compareNote' | 'unit' | 'footer';
+export type SceneGraphicLabels = Partial<Record<GraphicLabelSlot, string>>;
+
 export interface StoryboardScene {
   sceneNumber: number;
   startSec: number;
@@ -91,6 +95,8 @@ export interface StoryboardScene {
   hasFace: boolean;
   highlightWords: string[];
   assetPrompt: string;
+  /** Topic-specific on-screen text for the chosen template. Scenes without required slots render as metric-callout. */
+  graphicLabels?: SceneGraphicLabels;
   revisionNote?: string;
 }
 

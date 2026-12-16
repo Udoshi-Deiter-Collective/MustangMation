@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { parseGraphicLabels } from '../src/data/visualTemplates';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { MasterRenderResult } from '../src/types/media';
 import { buildStage4FromStoryboard, recordMasterRender } from '../src/utils/productionRun';
@@ -53,6 +54,9 @@ function validateStoryboard(storyboard: Stage3StoryboardOutput | undefined, form
     !Array.isArray(scene.highlightWords) || scene.highlightWords.some((word) => typeof word !== 'string')
   )) {
     throw renderError(400, 'Storyboard contains invalid scene timing or caption fields.');
+  }
+  if (scenes.some((scene) => parseGraphicLabels(scene.graphicLabels) === null)) {
+    throw renderError(400, 'Storyboard contains invalid on-screen labels. Use short text in the template label fields.');
   }
   if (!scenes.some((scene) => scene.voiceover.trim())) {
     throw renderError(400, 'Add narration to the storyboard before rendering.');
@@ -128,7 +132,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       await writeFile(narration, Buffer.from(generated.audioBase64, 'base64'));
       voiceoverProvider = generated.provider;
     }
-    const { audioPath, dryNarration } = await renderMasterAudio({
+    const { audioPath, dryNarration, narrationTiming } = await renderMasterAudio({
       scenes,
       durationSec: frameCount / FPS,
       workDir,
@@ -163,6 +167,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       narration: savedVoiceover ? 'saved-voiceover' : narration ? 'generated-voiceover' : 'local-synthesis',
       voiceoverProvider,
       captionProvider: routing.captions,
+      ...(narrationTiming ? { narrationTiming } : {}),
     };
   } finally {
     try {
