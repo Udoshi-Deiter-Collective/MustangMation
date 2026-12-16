@@ -1,4 +1,4 @@
-import { GRAPHIC_LABEL_MAX_LENGTH, resolveSceneTemplate, VISUAL_TEMPLATES } from '../data/visualTemplates';
+import { GRAPHIC_LABEL_MAX_LENGTH, resolveSceneTemplate, templateSpec } from '../data/visualTemplates';
 import type { GraphicLabelSlot, SceneGraphicLabels, StoryboardScene } from '../types/pipeline';
 
 const SLOT_NAMES: Record<GraphicLabelSlot, string> = {
@@ -11,9 +11,9 @@ export function SceneLabelFields({ scene, onChange }: {
   scene: Pick<StoryboardScene, 'sceneNumber' | 'visualTemplate' | 'graphicLabels'>;
   onChange: (labels: SceneGraphicLabels) => void;
 }) {
-  const spec = VISUAL_TEMPLATES[scene.visualTemplate];
+  const spec = templateSpec(scene.visualTemplate);
   const slots = Object.entries(spec?.slots ?? {}) as [GraphicLabelSlot, string][];
-  if (!slots.length) return null;
+  if (!spec || !slots.length) return null;
   const labels = scene.graphicLabels ?? {};
   const fallsBack = resolveSceneTemplate(scene) !== scene.visualTemplate;
   const idPrefix = `scene-${scene.sceneNumber}-label`;

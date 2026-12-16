@@ -1,7 +1,7 @@
 import { getCredential, getProductionSettings, resolveGeminiModel } from './adminSettings';
 import { synthesizeLocalSpeech } from './headlessAudio';
 import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, providerError } from './providerClient';
-import { describeVisualTemplatesForPrompt, GRAPHIC_LABEL_MAX_LENGTH, GRAPHIC_LABEL_SLOTS, parseGraphicLabels } from '../src/data/visualTemplates';
+import { cleanGraphicLabels, describeVisualTemplatesForPrompt, GRAPHIC_LABEL_MAX_LENGTH, GRAPHIC_LABEL_SLOTS } from '../src/data/visualTemplates';
 import type {
   CriticFlag,
   FeedbackLoopAction,
@@ -210,12 +210,16 @@ const GRAPHIC_LABELS_SCHEMA = {
   properties: Object.fromEntries(GRAPHIC_LABEL_SLOTS.map((slot) => [slot, { type: 'string' }])),
 };
 
-/** Keeps only valid graphic labels; a malformed set is dropped so the scene renders as a callout of its own text. */
-function sanitizeScenes(scenes: StoryboardScene[]): StoryboardScene[] {
+/**
+ * Keeps the valid graphic labels from model output, dropping only invalid slots. When the critic returns a scene
+ * without labels, the scene keeps the labels it was audited with rather than losing its template.
+ */
+export function sanitizeScenes(scenes: StoryboardScene[], previous: StoryboardScene[] = []): StoryboardScene[] {
   return scenes.map((scene) => {
-    const labels = parseGraphicLabels(scene.graphicLabels);
+    const source = scene.graphicLabels ?? previous.find((p) => p.sceneNumber === scene.sceneNumber)?.graphicLabels;
+    const labels = cleanGraphicLabels(source);
     const { graphicLabels: _discarded, ...rest } = scene;
-    return labels && Object.keys(labels).length ? { ...rest, graphicLabels: labels } : rest;
+    return Object.keys(labels).length ? { ...rest, graphicLabels: labels } : rest;
   });
 }
 
@@ -399,7 +403,7 @@ ${JSON.stringify(params.scenes, null, 2)}`,
     interaction.output_text,
     'Stage 3 Critic Gate',
   );
-  return { ...audit, refinedScenes: sanitizeScenes(audit.refinedScenes) };
+  return { ...audit, refinedScenes: sanitizeScenes(audit.refinedScenes, params.scenes) };
 }
 
 export async function runStage4TtsSynthesis(params: {

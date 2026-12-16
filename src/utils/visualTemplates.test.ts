@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SAMPLE_RUN_TOPIC_13 } from '../data/sampleRun';
-import { parseGraphicLabels, resolveSceneTemplate } from '../data/visualTemplates';
+import { cleanGraphicLabels, parseGraphicLabels, resolveSceneTemplate } from '../data/visualTemplates';
 import type { StoryboardScene } from '../types/pipeline';
 import { renderVideoFrame } from './canvasRenderer';
 
@@ -70,4 +70,17 @@ test('graphic labels accept short strings in known slots only', () => {
   assert.equal(parseGraphicLabels({ value: 42 }), null);
   assert.equal(parseGraphicLabels({ value: 'x'.repeat(33) }), null);
   assert.equal(parseGraphicLabels(['value']), null);
+});
+
+test('model output keeps valid label slots when one slot is invalid', () => {
+  assert.deepEqual(cleanGraphicLabels({ value: '$1K', note: 'x'.repeat(40), bogus: 'y', unit: 7 }), { value: '$1K' });
+  assert.deepEqual(cleanGraphicLabels('labels'), {});
+});
+
+test('template IDs that name Object prototype members fall back instead of throwing', () => {
+  for (const id of ['constructor', 'toString', '__proto__']) {
+    const scene = { ...SAMPLE_RUN_TOPIC_13.stage3!.scenes[0], visualTemplate: id as StoryboardScene['visualTemplate'] };
+    assert.equal(resolveSceneTemplate(scene), 'metric-callout');
+    assert.doesNotThrow(() => drawnText(scene));
+  }
 });

@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getAdminSettings, getProductionSettings, updateProductionSettings } from './adminSettings';
-import { geminiTextModel, geminiTtsModel } from './pipelineService';
+import { geminiTextModel, geminiTtsModel, sanitizeScenes } from './pipelineService';
+import { SAMPLE_RUN_TOPIC_13 } from '../src/data/sampleRun';
 
 const ENV_NAMES = ['DATA_DIR', 'GEMINI_TEXT_MODEL', 'GEMINI_TTS_MODEL'] as const;
 
@@ -71,4 +72,14 @@ test('Admin rejects malformed Gemini model IDs and leaves saved models unchanged
     assert.equal(updateProductionSettings(routing, elevenLabsVoiceId), true, 'omitting geminiModels keeps older clients working');
     assert.equal(geminiTextModel(), 'gemini-4-neon');
   });
+});
+
+test('critic scenes keep audited labels when the critic omits them, and drop only invalid slots', () => {
+  const audited = SAMPLE_RUN_TOPIC_13.stage3!.scenes;
+  const refined = audited.map(({ graphicLabels: _omitted, ...scene }, index) =>
+    index === 1 ? { ...scene, graphicLabels: { ...audited[1].graphicLabels, compareNote: 'X'.repeat(35) } } : scene);
+  const result = sanitizeScenes(refined, audited);
+  assert.deepEqual(result[0].graphicLabels, audited[0].graphicLabels);
+  const { compareNote: _dropped, ...rest } = audited[1].graphicLabels!;
+  assert.deepEqual(result[1].graphicLabels, rest);
 });

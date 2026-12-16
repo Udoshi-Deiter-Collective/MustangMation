@@ -59,6 +59,11 @@ export const VISUAL_TEMPLATES: Record<SceneVisualTemplate, VisualTemplateSpec> =
   },
 };
 
+/** Own-property lookup: visualTemplate comes from model output, so "constructor" must not resolve. */
+export function templateSpec(id: string): VisualTemplateSpec | undefined {
+  return Object.hasOwn(VISUAL_TEMPLATES, id) ? VISUAL_TEMPLATES[id as SceneVisualTemplate] : undefined;
+}
+
 function hasSlot(labels: SceneGraphicLabels | undefined, slot: GraphicLabelSlot) {
   return Boolean(labels?.[slot]?.trim());
 }
@@ -68,7 +73,7 @@ function hasSlot(labels: SceneGraphicLabels | undefined, slot: GraphicLabelSlot)
  * without them the scene falls back to a callout of its own text rather than showing another topic's numbers.
  */
 export function resolveSceneTemplate(scene: Pick<StoryboardScene, 'visualTemplate' | 'graphicLabels'>): SceneVisualTemplate {
-  const spec = VISUAL_TEMPLATES[scene.visualTemplate];
+  const spec = templateSpec(scene.visualTemplate);
   if (!spec) return 'metric-callout';
   return spec.required.every((slot) => hasSlot(scene.graphicLabels, slot)) ? scene.visualTemplate : 'metric-callout';
 }
@@ -94,6 +99,18 @@ export function parseGraphicLabels(input: unknown): SceneGraphicLabels | null {
     if (value === undefined || value === null || value === '') continue;
     if (typeof value !== 'string' || value.trim().length > GRAPHIC_LABEL_MAX_LENGTH) return null;
     result[slot as GraphicLabelSlot] = value.trim();
+  }
+  return result;
+}
+
+/** Lenient form for model output: keeps every valid slot and drops only invalid ones, so one long value doesn't discard the set. */
+export function cleanGraphicLabels(input: unknown): SceneGraphicLabels {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const result: SceneGraphicLabels = {};
+  for (const [slot, value] of Object.entries(input as Record<string, unknown>)) {
+    if (!(GRAPHIC_LABEL_SLOTS as readonly string[]).includes(slot) || typeof value !== 'string') continue;
+    const text = value.trim();
+    if (text && text.length <= GRAPHIC_LABEL_MAX_LENGTH) result[slot as GraphicLabelSlot] = text;
   }
   return result;
 }
