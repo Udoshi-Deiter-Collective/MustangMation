@@ -137,14 +137,15 @@ A first live run used a **free-tier** Gemini key, driven over stdio MCP on a new
 
 | Model | Result |
 | --- | --- |
-| `gemini-4-hydrogen` (text default) | HTTP 503 "high demand" on every attempt; the pipeline waited 116–260 s before failing |
+| `gemini-4-hydrogen` (text default at the time) | HTTP 503 "high demand" on every attempt; the pipeline waited 116–260 s before failing |
 | `gemini-3.8-flash` (via `GEMINI_TEXT_MODEL`) | Answered a one-word probe in 73–118 s, then returned 503 inside the pipeline |
-| `gemini-4-carbon`, `gemini-4-neon` | HTTP 429: the free-tier quota is 0 tokens per minute |
+| `gemini-4-carbon`, `gemini-4-neon` | HTTP 429: the free-tier quota is 0 (carbon: 0 requests per day) |
 | `gemini-4-argon` | HTTP 404: no longer available to new users |
 | `gemini-3.8-flash-lite-tts` (TTS default) | Works, 1.9 s |
 
 Follow-ups:
 
+- [x] Text default changed to `gemini-4-carbon` ([SU] decision, 2026-12-15). Carbon has no free-tier quota, so the default requires a paid-tier key; free-tier operators must pick another model in Admin.
 - [ ] Re-run Milestone A's live-generation items with a billing-enabled (paid-tier) Gemini key.
 - [ ] Add retry with backoff and a clear operator message for provider 503/429 responses. The SDK's own retries plus a 90 s client timeout currently hold a request for up to about 4 minutes before it surfaces the raw provider message.
 - [ ] Show the provider error category (overloaded, quota, unavailable model) in Stage 2 and in MCP results, not the raw text. Admin's model test already classifies these; reuse that mapping.

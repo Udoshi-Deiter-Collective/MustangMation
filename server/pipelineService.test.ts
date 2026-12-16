@@ -32,9 +32,9 @@ function saveModels(geminiModels: unknown) {
 
 test('Gemini models resolve as Admin value, then environment, then built-in default', () => {
   withIsolatedSettings(() => {
-    assert.equal(geminiTextModel(), 'gemini-4-hydrogen');
+    assert.equal(geminiTextModel(), 'gemini-4-carbon');
     assert.equal(geminiTtsModel(), 'gemini-3.8-flash-lite-tts');
-    assert.deepEqual(getAdminSettings().geminiModels.text, { saved: '', effective: 'gemini-4-hydrogen', source: 'default' });
+    assert.deepEqual(getAdminSettings().geminiModels.text, { saved: '', effective: 'gemini-4-carbon', source: 'default' });
 
     process.env.GEMINI_TEXT_MODEL = ' gemini-3.8-flash ';
     process.env.GEMINI_TTS_MODEL = '   ';
@@ -42,10 +42,10 @@ test('Gemini models resolve as Admin value, then environment, then built-in defa
     assert.equal(geminiTtsModel(), 'gemini-3.8-flash-lite-tts');
     assert.equal(getAdminSettings().geminiModels.text.source, 'environment');
 
-    assert.equal(saveModels({ text: ' gemini-4-carbon ', tts: 'gemini-3.8-flash-tts' }), true);
-    assert.equal(geminiTextModel(), 'gemini-4-carbon');
+    assert.equal(saveModels({ text: ' gemini-4-hydrogen ', tts: 'gemini-3.8-flash-tts' }), true);
+    assert.equal(geminiTextModel(), 'gemini-4-hydrogen');
     assert.equal(geminiTtsModel(), 'gemini-3.8-flash-tts');
-    assert.deepEqual(getAdminSettings().geminiModels.text, { saved: 'gemini-4-carbon', effective: 'gemini-4-carbon', source: 'saved' });
+    assert.deepEqual(getAdminSettings().geminiModels.text, { saved: 'gemini-4-hydrogen', effective: 'gemini-4-hydrogen', source: 'saved' });
 
     assert.equal(saveModels({ text: '', tts: '' }), true);
     assert.equal(geminiTextModel(), 'gemini-3.8-flash');
@@ -55,7 +55,7 @@ test('Gemini models resolve as Admin value, then environment, then built-in defa
 
 test('Admin rejects malformed Gemini model IDs and leaves saved models unchanged', () => {
   withIsolatedSettings(() => {
-    assert.equal(saveModels({ text: 'gemini-4-carbon', tts: '' }), true);
+    assert.equal(saveModels({ text: 'gemini-4-neon', tts: '' }), true);
     for (const invalid of [
       { text: '../models/secret', tts: '' },
       { text: 'Gemini 4', tts: '' },
@@ -65,10 +65,10 @@ test('Admin rejects malformed Gemini model IDs and leaves saved models unchanged
     ]) {
       assert.equal(saveModels(invalid), false, JSON.stringify(invalid));
     }
-    assert.equal(geminiTextModel(), 'gemini-4-carbon');
+    assert.equal(geminiTextModel(), 'gemini-4-neon');
 
     const { routing, elevenLabsVoiceId } = getProductionSettings();
     assert.equal(updateProductionSettings(routing, elevenLabsVoiceId), true, 'omitting geminiModels keeps older clients working');
-    assert.equal(geminiTextModel(), 'gemini-4-carbon');
+    assert.equal(geminiTextModel(), 'gemini-4-neon');
   });
 });

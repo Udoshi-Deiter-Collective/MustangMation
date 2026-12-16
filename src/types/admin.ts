@@ -32,7 +32,7 @@ export type ProductionRoute = keyof typeof ROUTES;
 export type ProductionRouting = { [R in ProductionRoute]: (typeof ROUTES)[R]['choices'][number] };
 
 export const GEMINI_MODELS = {
-  text: { label: 'Text model', detail: 'Script, storyboard, critic, metadata and feedback', env: 'GEMINI_TEXT_MODEL', fallback: 'gemini-4-hydrogen' },
+  text: { label: 'Text model', detail: 'Script, storyboard, critic, metadata and feedback', env: 'GEMINI_TEXT_MODEL', fallback: 'gemini-4-carbon' },
   tts: { label: 'Voice model', detail: 'Gemini voiceover narration', env: 'GEMINI_TTS_MODEL', fallback: 'gemini-3.8-flash-lite-tts' },
 } as const;
 
