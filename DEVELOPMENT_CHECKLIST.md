@@ -200,7 +200,7 @@ Items marked ↑ are already tracked in sections 1–5 above. They are repeated 
 **Milestone B — Shared beta exit (all P0 gates in BETA_READINESS.md plus the following)**
 
 - [x] R2: Require `If-Match` and schema-validate workspace writes.
-  - A missing `If-Match` returns 428. Bodies are checked against a Zod schema ([server/workspaceSchema.ts](server/workspaceSchema.ts)); invalid ones return 400 naming up to five fields, and the file is left untouched.
+  - A missing `If-Match` returns 428. Bodies are checked against a Zod schema ([src/utils/workspaceSchema.ts](src/utils/workspaceSchema.ts)); invalid ones return 400 naming up to five fields, and the file is left untouched.
   - Fields filled from model output stay bounded strings, not enums. For example, the live critic returned "Retention Rules", which is outside the TypeScript union.
   - Unknown top-level keys are dropped rather than rejected, so an older browser copy can still save.
   - Validated against the seed, the live-pilot workspace and its backups, and real browser saves including an on-screen figure edit. The studio now shows the server's reason when a save is rejected.
@@ -209,7 +209,13 @@ Items marked ↑ are already tracked in sections 1–5 above. They are repeated 
   - `true`, `*` and zero-length prefixes are refused at startup.
   - A non-local origin refuses to start without the setting, because the server speaks plain HTTP, so an HTTPS origin implies a proxy.
   - Limits: 8 failures per client address and 20 per account in 15 minutes. Only attempts on the real account name count toward the account limit, so made-up usernames cannot fill memory or lock the account.
-  - Trade-off: a distributed guess can lock the real admin out for up to 15 minutes. That is accepted over unlimited guessing.
+  - Trade-off: a distributed guess can lock the real admin out for up to 15 minutes. That is accepted over unlimited guessing, because a correct password that bypassed the account limit would make it useless. Recovery: wait out the window, or restart the server (limits are in memory).
+  - IPv6 clients count per /64, so rotating addresses inside one network doesn't reset the limit. The limiter keeps at most 10,000 entries and never evicts the account counter.
+  - The hop count must equal the real number of proxies. A higher value lets a client pick its own address through `X-Forwarded-For`, and the code cannot detect that.
+- [x] Security review follow-ups (PR #3):
+  - Unclassified errors (fs, network, parser, FFmpeg stderr with temp paths) now return a fixed 500 message, with the detail in the server log. Model-parse failures are categorized `failed` with a retry hint.
+  - Imported bundles are checked against the same schema at import time, and the reason is shown in a notice on every stage. Previously a bad bundle failed every autosave afterwards, and import errors on Stage 1 were never shown.
+  - The schema chunk loads only on import, so the main bundle size is unchanged.
   - Covered by HTTP tests through a real Express listener: per-client isolation behind a proxy, spoofed `X-Forwarded-For` without one, and the account limit.
 - [ ] R4: Return generic 500 messages with correlation IDs and add structured server logs.
 - [ ] R7: Automate the acceptance run with Playwright in CI.

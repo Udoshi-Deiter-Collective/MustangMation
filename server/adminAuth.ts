@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { CREDENTIALS, GEMINI_MODELS, type CredentialId, type GeminiModelKind } from '../src/types/admin';
 import { getAdminSettings, getCredential, updateCredential, updateProductionSettings } from './adminSettings';
@@ -12,6 +13,25 @@ const WINDOW = 15 * 60 * 1000;
 /** Failed attempts allowed per client address, and per account across all addresses, in each window. */
 const PER_CLIENT_LIMIT = 8;
 const PER_ACCOUNT_LIMIT = 20;
+
+/** Bounds the limiter's memory; the oldest entries go first once it is full. */
+const MAX_TRACKED = 10_000;
+
+/**
+ * The address the per-client limit counts. IPv6 clients are grouped by /64, the usual allocation for one
+ * site, so rotating addresses inside it does not reset the limit; IPv4-mapped IPv6 counts as IPv4.
+ */
+export function limiterClientKey(ip: string | undefined): string {
+  if (!ip) return 'unknown';
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
+  if (mapped) return mapped[1];
+  if (isIP(ip) !== 6) return ip;
+  const [head, tail = ''] = ip.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = ip.includes('::') ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right] : left;
+  return `${groups.slice(0, 4).map((group) => Number.parseInt(group || '0', 16).toString(16)).join(':')}::/64`;
+}
 
 /** Clears login limits. For tests, which share this module's state. */
 export function resetLoginLimits() {
@@ -60,7 +80,7 @@ function attempt(req: Request, res: Response, username: unknown, password: unkno
   const configuredPassword = process.env.STUDIO_ADMIN_PASSWORD || 'admin';
   const validUser = typeof username === 'string' && timingSafeEqual(digest(username), digest(configuredUser));
   // req.ip is the client only when 'trust proxy' matches the deployment (STUDIO_TRUST_PROXY).
-  const limits = [{ key: `${scope}:ip:${req.ip}`, limit: PER_CLIENT_LIMIT }];
+  const limits = [{ key: `${scope}:ip:${limiterClientKey(req.ip)}`, limit: PER_CLIENT_LIMIT }];
   // Only attempts on the real account count against it, so made-up usernames cannot fill this map or lock it.
   if (validUser) limits.push({ key: `${scope}:account`, limit: PER_ACCOUNT_LIMIT });
   const blocked = limits
@@ -74,8 +94,17 @@ function attempt(req: Request, res: Response, username: unknown, password: unkno
   const validPassword = typeof password === 'string' && timingSafeEqual(digest(password), digest(configuredPassword));
   if (!validUser || !validPassword) {
     for (const { key } of limits) {
-      const current = failures.get(key) ?? { count: 0, expires: now + WINDOW };
-      failures.set(key, { ...current, count: current.count + 1 });
+      const current = failures.get(key);
+      if (!current && failures.size >= MAX_TRACKED) {
+        // Evict the oldest client entry, never an account counter, so a flood of addresses cannot reset it.
+        for (const candidate of failures.keys()) {
+          if (!candidate.endsWith(':account')) {
+            failures.delete(candidate);
+            break;
+          }
+        }
+      }
+      failures.set(key, { count: (current?.count ?? 0) + 1, expires: current?.expires ?? now + WINDOW });
     }
     res.status(401).json({ error: 'Check your username and password.' });
     return false;

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getAdminSettings, getProductionSettings, updateProductionSettings } from './adminSettings';
-import { geminiTextModel, geminiTtsModel, sanitizeScenes } from './pipelineService';
+import { formatApiError, geminiTextModel, geminiTtsModel, sanitizeScenes } from './pipelineService';
 import { SAMPLE_RUN_TOPIC_13 } from '../src/data/sampleRun';
 
 const ENV_NAMES = ['DATA_DIR', 'GEMINI_TEXT_MODEL', 'GEMINI_TTS_MODEL'] as const;
@@ -82,4 +82,16 @@ test('critic scenes keep audited labels when the critic omits them, and drop onl
   assert.deepEqual(result[0].graphicLabels, audited[0].graphicLabels);
   const { compareNote: _dropped, ...rest } = audited[1].graphicLabels!;
   assert.deepEqual(result[1].graphicLabels, rest);
+});
+
+test('unclassified errors return a fixed message and keep paths and model text in the server log', (context) => {
+  const logged = context.mock.method(console, 'error', () => undefined);
+  const leaky = new Error("ENOENT: no such file or directory, open '/srv/studio/data/renders/topic_001/tmp-91/frame.raw'");
+  const body = formatApiError(leaky);
+  assert.equal(body.status, 500);
+  assert.ok(!body.error.includes('/srv/studio'), body.error);
+  assert.equal(logged.mock.callCount(), 1);
+
+  const editorSafe = Object.assign(new Error('Approve a storyboard before rendering a master.'), { statusCode: 400 });
+  assert.deepEqual(formatApiError(editorSafe), { status: 400, error: 'Approve a storyboard before rendering a master.' });
 });

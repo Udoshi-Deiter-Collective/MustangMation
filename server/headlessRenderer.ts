@@ -89,7 +89,11 @@ async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputP
     ffmpeg.once('error', reject);
     ffmpeg.once('close', (code) => {
       if (code === 0) resolve();
-      else reject(new Error(`FFmpeg render failed (${code ?? 'terminated'}). ${errors.trim()}`));
+      else {
+        // stderr names temp paths and codec internals: keep it in the server log, not the response.
+        console.error(`FFmpeg render failed (${code ?? 'terminated'}):`, errors.trim());
+        reject(renderError(500, 'The render failed in FFmpeg. Details are in the server log.'));
+      }
     });
   });
   const timeout = setTimeout(() => ffmpeg.kill('SIGKILL'), 180000);

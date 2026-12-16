@@ -30,10 +30,16 @@ export function hasConfiguredGeminiKey(): boolean {
 
 function parseJsonSafe<T>(raw: string | undefined, fallbackLabel: string): T {
   const cleaned = (raw ?? '').trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-  if (!cleaned) {
-    throw new Error(`Model returned an empty response for ${fallbackLabel}.`);
+  try {
+    if (!cleaned) throw new Error('empty response');
+    return JSON.parse(cleaned) as T;
+  } catch {
+    // The parser message can quote model output, so the caller gets a fixed, categorized message.
+    throw providerError(502, `The model returned an incomplete response for ${fallbackLabel}. Try again.`, {
+      category: 'failed',
+      retryable: true,
+    });
   }
-  return JSON.parse(cleaned) as T;
 }
 
 export interface ApiErrorBody {
@@ -60,10 +66,11 @@ export function formatApiError(err: unknown): { status: number } & ApiErrorBody 
     };
   }
   const customStatus = (err as { statusCode?: number })?.statusCode;
-  const msg = err instanceof Error ? err.message : String(err);
   // Storage and render errors set statusCode with messages written for the editor.
-  if (customStatus) return { status: customStatus, error: msg };
-  return { status: 500, error: msg };
+  if (customStatus && err instanceof Error) return { status: customStatus, error: err.message };
+  // Anything else (fs, network, FFmpeg, parser errors) can carry paths or model text: log it here, return a fixed message.
+  console.error('Unhandled studio error:', err);
+  return { status: 500, error: 'The server could not complete this request. Details are in the server log.' };
 }
 
 export async function runStage2ScriptGeneration(params: {

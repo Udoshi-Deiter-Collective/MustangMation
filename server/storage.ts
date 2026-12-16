@@ -11,7 +11,7 @@ import {
   INITIAL_MONETIZATION_PROFILE,
   SAMPLE_RUN_TOPIC_13,
 } from '../src/data/sampleRun';
-import { parseWorkspacePayload } from './workspaceSchema';
+import { parseWorkspacePayload } from '../src/utils/workspaceSchema';
 
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9_-]{1,48}$/;
 const SAFE_FILENAME_RE = /^[A-Za-z0-9._-]{1,140}$/;

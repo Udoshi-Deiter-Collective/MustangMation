@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import express from 'express';
-import { registerAdminRoutes, resetLoginLimits } from './adminAuth';
+import { limiterClientKey, registerAdminRoutes, resetLoginLimits } from './adminAuth';
 import { resolveTrustProxy } from './trustProxy';
 
 async function withStudio(trustProxy: string | undefined, run: (login: (body: object, forwardedFor?: string) => Promise<number>) => Promise<void>) {
@@ -73,4 +73,21 @@ test('made-up usernames are limited per address but do not consume the account l
     for (let i = 0; i < 40; i += 1) assert.equal(await login({ username: `guess-${i}`, password: 'x' }, `203.0.113.${i}`), 401);
     assert.equal(await login(right, '198.51.100.1'), 200);
   });
+});
+
+test('IPv6 clients are limited per /64, so rotating addresses in one network does not reset the limit', async () => {
+  await withStudio('1', async (login) => {
+    for (let i = 0; i < 8; i += 1) assert.equal(await login({ username: 'guess', password: 'x' }, `2001:db8:1:2::${(i + 1).toString(16)}`), 401);
+    assert.equal(await login(right, '2001:db8:1:2:ffff::9'), 429, 'same /64');
+    assert.equal(await login(right, '2001:db8:1:3::1'), 200, 'different /64');
+  });
+});
+
+test('client keys normalize IPv4, IPv4-mapped IPv6 and IPv6 networks', () => {
+  assert.equal(limiterClientKey('203.0.113.9'), '203.0.113.9');
+  assert.equal(limiterClientKey('::ffff:203.0.113.9'), '203.0.113.9');
+  assert.equal(limiterClientKey('2001:db8:1:2:aaaa::1'), '2001:db8:1:2::/64');
+  assert.equal(limiterClientKey('2001:0db8:0001:0002::1'), '2001:db8:1:2::/64');
+  assert.equal(limiterClientKey('::1'), '0:0:0:0::/64');
+  assert.equal(limiterClientKey(undefined), 'unknown');
 });

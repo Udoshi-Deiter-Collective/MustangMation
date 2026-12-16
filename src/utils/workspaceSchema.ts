@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { PipelineWorkspaceState } from '../src/types/pipeline';
+import type { PipelineWorkspaceState } from '../types/pipeline';
 
 /*
  * Shape check for workspace writes from the studio. Fields the server, renderer and MCP tools read are typed and

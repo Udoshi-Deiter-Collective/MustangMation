@@ -112,6 +112,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
 
   const [serverHydrated, setServerHydrated] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  // Import results show on every stage; stage errors only render inside stages 2–5.
+  const [importNotice, setImportNotice] = useState<string | null>(null);
   const workspaceRevision = useRef<string | null>(null);
   const lastServerSnapshot = useRef('');
   const saveQueue = useRef(Promise.resolve());
@@ -644,20 +646,26 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
 
   const handleImportWorkspace = (file: File) => {
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<PipelineWorkspaceState>;
         if (!Array.isArray(parsed.topics) || !parsed.topics.length) {
-          setStageError('Imported file is not a valid Mustangmation Studio project bundle.');
+          setImportNotice('Imported file is not a valid Mustangmation Studio project bundle.');
           return;
         }
-        setWorkspace({
-          ...createDefaultWorkspace(),
-          ...parsed,
-        });
-        setStageError(null);
+        // Check now with the server's rules, so a bundle the server would refuse is reported here instead of
+        // failing every autosave afterwards.
+        // Loaded on demand: the schema library is only needed for imports, not on every page load.
+        const { parseWorkspacePayload } = await import('./utils/workspaceSchema');
+        const checked = parseWorkspacePayload({ ...createDefaultWorkspace(), ...parsed });
+        if (!checked.ok) {
+          setImportNotice(`This bundle was not imported because it does not match the studio format. ${checked.problems.join('; ')}`);
+          return;
+        }
+        setWorkspace(checked.workspace);
+        setImportNotice(null);
       } catch {
-        setStageError('Could not parse imported JSON file.');
+        setImportNotice('Could not import this file. Check that it is a JSON bundle exported from the studio.');
       }
     };
     reader.readAsText(file);
@@ -700,6 +708,18 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             <p role="status" className="mb-4 rounded-lg border border-amber-400/30 p-3 text-sm text-amber-200">
               {syncNotice}
             </p>
+          )}
+          {importNotice && (
+            <div role="alert" className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-[#FF4D6D]/40 p-3 text-sm text-[#FF9CAF]">
+              <p className="min-w-0 break-words">{importNotice}</p>
+              <button
+                type="button"
+                onClick={() => setImportNotice(null)}
+                className="shrink-0 min-h-9 rounded-md border border-white/15 px-3 text-xs text-slate-100"
+              >
+                Dismiss
+              </button>
+            </div>
           )}
           {workspace.activeStage === 1 && (
             <Stage1TopicList
