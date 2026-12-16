@@ -1,0 +1,44 @@
+# Mustangmation Studio
+
+A local studio for producing short educational videos for TikTok, YouTube Shorts, Instagram Reels and Facebook Reels. It takes a topic through five stages: topic queue, researched script, storyboard with a critic review, rendered 1080×1920 MP4 with measured file QA, and a publishing package with a telemetry feedback loop.
+
+The current build is a prototype for a supervised local pilot. The seeded Topic 013 episode renders end to end without any API keys.
+
+## Quick start
+
+Requires Node 22.12+ and FFmpeg/FFprobe built with libx264, AAC and flite.
+
+```bash
+npm ci
+npm run dev
+```
+
+Open `http://localhost:3000` and sign in with `admin` / `admin`. This default is for local use only; set `STUDIO_ADMIN_USERNAME` and `STUDIO_ADMIN_PASSWORD` before anyone else can reach the studio. Open Topic 013, then select **Video Producer → Master MP4 (FFmpeg)**.
+
+To run in Docker instead, use `docker compose up --build -d`. Copy `.env.example` to `.env` to configure keys, login and storage.
+
+## Checks
+
+```bash
+npm run lint         # TypeScript, strict mode
+npm test             # unit tests
+npm run build        # production bundle
+npm run test:render  # renders 30 s and 65 s masters and verifies the file QA checks (needs FFmpeg)
+```
+
+CI runs all four, plus a Docker image build, on every pull request.
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [DEVELOPMENT_CHECKLIST.md](DEVELOPMENT_CHECKLIST.md) | Runbook, verification status, readiness review and the milestone checklist to completion |
+| [BETA_READINESS.md](BETA_READINESS.md) | Usability findings, provider coverage and shared-beta gates |
+| [APPLICATION_ARCHITECTURE.md](APPLICATION_ARCHITECTURE.md) | Data model, storage layout and backend request flow |
+| [HANDOFF.md](HANDOFF.md) | Original engineering handoff, domain rules, security invariants and Phase 2 designs |
+
+Editorial source material (topic list, retention playbook, prompt checklist, reference stills) is in [`background/`](background/).
+
+## License
+
+No license has been chosen yet. Until one is added, all rights are reserved by the Udoshi-Deiter Collective.

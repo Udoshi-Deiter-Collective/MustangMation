@@ -124,8 +124,9 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       workspaceRevision.current = revision;
       lastServerSnapshot.current = JSON.stringify(initialWorkspace);
       setWorkspace(initialWorkspace);
-    }).catch(() => {
-      if (active) setSyncNotice('The server workspace is unavailable. Changes are saved in this browser.');
+    }).catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : 'The server workspace is unavailable.';
+      if (active) setSyncNotice(`${reason} Changes are saved in this browser.`);
     }).finally(() => {
       if (active) setServerHydrated(true);
     });

@@ -103,6 +103,38 @@ export function resolveArtifactFilePath(
   return resolveConfinedPath(topicDir, safeName);
 }
 
+const WORKSPACE_BACKUP_RE = /^workspace-(\d{4}-\d{2}-\d{2}T[0-9-]+Z)-(\d{4})\.json$/;
+
+function workspaceUnreadableError(): Error {
+  return Object.assign(
+    new Error(
+      'The workspace file could not be read and has not been modified. Restore a copy from the backups folder ' +
+        'in the data directory, or move workspace.json aside to start again from the sample workspace.',
+    ),
+    { statusCode: 503 },
+  );
+}
+
+/**
+ * Returns the parsed workspace, or null when the file exists but is damaged. Never reseeds: replacing an
+ * unreadable workspace with the sample would let the next autosave overwrite the operator's data.
+ */
+function readWorkspaceFile(filePath: string): Partial<PipelineWorkspaceState> | null {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Partial<PipelineWorkspaceState> | null;
+    return parsed && Array.isArray(parsed.topics) && parsed.topics.length > 0 ? parsed : null;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code && code !== 'ENOENT') {
+      // Raw fs errors include the absolute data path; report the condition without it.
+      throw Object.assign(new Error(`The workspace file could not be opened (${code}). Check data directory permissions.`), {
+        statusCode: 503,
+      });
+    }
+    return null;
+  }
+}
+
 export function loadWorkspaceFromDisk(dataDir?: string): PipelineWorkspaceState {
   const filePath = getWorkspaceFilePath(dataDir);
   if (!fs.existsSync(filePath)) {
@@ -110,18 +142,56 @@ export function loadWorkspaceFromDisk(dataDir?: string): PipelineWorkspaceState 
     saveWorkspaceToDisk(seed, dataDir);
     return seed;
   }
-  try {
-    const raw = fs.readFileSync(filePath, 'utf-8');
-    const parsed = JSON.parse(raw) as Partial<PipelineWorkspaceState>;
-    if (!Array.isArray(parsed.topics) || parsed.topics.length === 0) {
-      return createSeedWorkspace();
+  const parsed = readWorkspaceFile(filePath);
+  if (!parsed) throw workspaceUnreadableError();
+  return {
+    ...createSeedWorkspace(),
+    ...parsed,
+  };
+}
+
+function nonNegativeIntegerEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return process.env[name]?.trim() && Number.isInteger(value) && value >= 0 ? value : fallback;
+}
+
+/**
+ * Copies the current workspace file into DATA_DIR/backups before it is replaced. Autosave can write every
+ * few hundred milliseconds, so routine copies are throttled to keep the retained history meaningful; a
+ * damaged file is always copied because it may hold the only record of the operator's work.
+ */
+function backupWorkspaceFile(filePath: string, dataDir?: string): void {
+  if (!fs.existsSync(filePath)) return;
+  const limit = nonNegativeIntegerEnv('WORKSPACE_BACKUP_LIMIT', 48);
+  if (limit === 0) return;
+  const intervalMs = nonNegativeIntegerEnv('WORKSPACE_BACKUP_INTERVAL_SECONDS', 300) * 1000;
+  const backupDir = resolveConfinedPath(getDataDir(dataDir), 'backups');
+  ensureDirSync(backupDir);
+  const existing = fs.readdirSync(backupDir).filter((name) => WORKSPACE_BACKUP_RE.test(name)).sort();
+  const newest = existing.at(-1);
+  // mtimeMs carries sub-millisecond precision that Date.now() truncates, so a zero interval is checked explicitly.
+  const recent = intervalMs > 0 && newest && Date.now() - fs.statSync(path.join(backupDir, newest)).mtimeMs < intervalMs;
+  if (recent && readWorkspaceFile(filePath)) return;
+
+  // Names must sort chronologically for pruning. Saves in the same millisecond (or after the clock steps
+  // backwards) reuse the newest stamp with the next sequence number.
+  const now = new Date().toISOString().replace(/[:.]/g, '-');
+  const newestMatch = newest?.match(WORKSPACE_BACKUP_RE);
+  const stamp = newestMatch && newestMatch[1] >= now ? newestMatch[1] : now;
+  let sequence = newestMatch && newestMatch[1] === stamp ? Number(newestMatch[2]) + 1 : 0;
+  let name = '';
+  for (;; sequence++) {
+    name = `workspace-${stamp}-${String(sequence).padStart(4, '0')}.json`;
+    try {
+      fs.copyFileSync(filePath, resolveConfinedPath(backupDir, name), fs.constants.COPYFILE_EXCL);
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || sequence >= 9999) throw error;
     }
-    return {
-      ...createSeedWorkspace(),
-      ...parsed,
-    };
-  } catch {
-    return createSeedWorkspace();
+  }
+  const retained = [...existing, name];
+  for (const old of retained.slice(0, Math.max(0, retained.length - limit))) {
+    fs.rmSync(resolveConfinedPath(backupDir, old), { force: true });
   }
 }
 
@@ -160,6 +230,7 @@ export function saveWorkspaceToDisk(
     runs: sanitizedRuns,
   };
 
+  backupWorkspaceFile(filePath, dataDir);
   const tempPath = `${filePath}.${randomUUID()}.tmp`;
   try {
     fs.writeFileSync(tempPath, JSON.stringify(normalized, null, 2), 'utf-8');

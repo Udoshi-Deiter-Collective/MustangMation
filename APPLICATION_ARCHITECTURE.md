@@ -17,13 +17,14 @@ Mustangmation is a React/Vite studio with a TypeScript Express server and a shar
 | Publishing output | Platform-specific metadata, manual publication timestamp, telemetry rows and proposed feedback actions. Feedback can reorder topics or add a learned hook or visual template. |
 | Shared editorial state | Active stage/topic, learned hooks and templates, ban list, A/B hypotheses and monetization profile. |
 
-The browser uses a working copy, stores a local workspace snapshot and uses the server’s ETag for autosave. The server writes `workspace.json` via a temporary file and rename. A stale revision returns HTTP 412. The local snapshot is available to the same browser profile and can be exported as a JSON bundle. Inline voiceover base64 is removed from workspace persistence. The revision check is useful for a single studio instance and has no cross-process transaction or merge history.
+The browser uses a working copy, stores a local workspace snapshot and uses the server’s ETag for autosave. The server writes `workspace.json` via a temporary file and rename. A stale revision returns HTTP 412. The local snapshot is available to the same browser profile and can be exported as a JSON bundle. Inline voiceover base64 is removed from workspace persistence. The revision check is useful for a single studio instance and has no cross-process transaction or merge history. If `workspace.json` cannot be parsed or has no topics, reads and writes fail with HTTP 503 and the file is left untouched; the server never replaces it with the sample workspace.
 
 ## Media and preferences
 
 | Location | Contents |
 | --- | --- |
 | `DATA_DIR/workspace.json` | Editorial workspace and latest run state. |
+| `DATA_DIR/backups/` | Copies of the previous `workspace.json`, taken before a save replaces it. Copies are made at most once per `WORKSPACE_BACKUP_INTERVAL_SECONDS` (default 300) and the newest `WORKSPACE_BACKUP_LIMIT` (default 48) are kept. A damaged workspace is always copied. |
 | `DATA_DIR/renders/topic_<code>/` | Voiceover WAVs, final and failed master MP4s, and downloaded cloud scene clips. The renderer produces the file in temporary storage, runs FFprobe, then commits it. |
 | `DATA_DIR/renders/topic_<code>/.clips/` | Per-scene Runway task receipt with task ID, provider, status and expected artifact filename. The client can refresh the provider’s task status after reload. |
 | `DATA_DIR/admin-settings.json` | Provider choice by production task, ElevenLabs voice ID, and AES-256-GCM-encrypted credential entries. This file is separate from workspace export and import. |
