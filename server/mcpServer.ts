@@ -17,6 +17,7 @@ import {
 import { renderWorkspaceMaster } from './headlessRenderer';
 import { probeMediaFile } from './mediaEngine';
 import {
+  formatApiError,
   runStage2ScriptGeneration,
   runStage3CriticAudit,
   runStage3StoryboardGeneration,
@@ -327,8 +328,14 @@ export async function handleMcpJsonRpc(
       case 'tools/call': {
         const toolName = String(req.params?.name ?? '');
         const args = (req.params?.arguments ?? {}) as Record<string, unknown>;
-        const result = await executeMcpTool(toolName, args, options?.dataDir);
-        return { jsonrpc: '2.0', id, result };
+        try {
+          const result = await executeMcpTool(toolName, args, options?.dataDir);
+          return { jsonrpc: '2.0', id, result };
+        } catch (toolError) {
+          // MCP reports tool failures as results so the agent can read them; the category says whether to retry.
+          const { status: _status, ...body } = formatApiError(toolError);
+          return { jsonrpc: '2.0', id, result: textResult(body, true) };
+        }
       }
 
       default:

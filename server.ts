@@ -5,8 +5,9 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import type { PipelineWorkspaceState, VideoFormat } from './src/types/pipeline';
+import type { VideoFormat } from './src/types/pipeline';
 import { registerAdminRoutes, requireSession, sameOriginMutation } from './server/adminAuth';
+import { resolveTrustProxy } from './server/trustProxy';
 import { getCredential } from './server/adminSettings';
 import {
   assertSafeFilename,
@@ -15,7 +16,7 @@ import {
   listTopicArtifacts,
   loadWorkspaceFromDisk,
   resolveArtifactFilePath,
-  saveWorkspaceToDisk,
+  saveWorkspaceFromClient,
 } from './server/storage';
 import {
   detectMediaBinaries,
@@ -63,6 +64,12 @@ async function createApp() {
       !process.env.STUDIO_ADMIN_PASSWORD || process.env.STUDIO_ADMIN_PASSWORD === 'admin')) {
     throw new Error('A non-local studio origin requires the production build, HTTPS, secure cookies, and a custom admin password.');
   }
+  // The studio serves plain HTTP, so an HTTPS origin always sits behind a reverse proxy. Without trust proxy every
+  // client would share the proxy's address, and 8 bad sign-ins from anyone would lock everyone out.
+  if (remoteOrigin && !process.env.STUDIO_TRUST_PROXY?.trim()) {
+    throw new Error('A non-local studio origin requires STUDIO_TRUST_PROXY (usually 1) so sign-in limits apply per client.');
+  }
+  app.set('trust proxy', resolveTrustProxy(process.env.STUDIO_TRUST_PROXY));
   app.use((req, res, next) => {
     const host = req.get('host');
     if (host !== configuredHost && (!host || !/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host))) {
@@ -118,24 +125,19 @@ async function createApp() {
       res.setHeader('ETag', getWorkspaceRevision(workspace));
       res.json(workspace);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
   app.put('/api/workspace', (req, res) => {
     try {
-      const payload = req.body as Partial<PipelineWorkspaceState>;
-      if (!payload || !Array.isArray(payload.topics) || payload.topics.length === 0) {
-        res.status(400).json({ error: 'Invalid workspace payload: topics array is required.' });
-        return;
-      }
-      const saved = saveWorkspaceToDisk(payload as PipelineWorkspaceState, undefined, req.get('If-Match'));
+      const saved = saveWorkspaceFromClient(req.body, req.get('If-Match'));
       res.setHeader('ETag', getWorkspaceRevision(loadWorkspaceFromDisk()));
       res.json({ ok: true, topicCount: saved.topics.length });
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -157,8 +159,8 @@ async function createApp() {
       });
       res.json(result);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -177,8 +179,8 @@ async function createApp() {
       });
       res.json(result);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -198,8 +200,8 @@ async function createApp() {
       });
       res.json(result);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -226,8 +228,8 @@ async function createApp() {
         savedFilename,
       });
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -248,8 +250,8 @@ async function createApp() {
       });
       res.json(result);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -279,8 +281,8 @@ async function createApp() {
         voiceoverProvider: ['studio', 'gemini', 'elevenlabs'].includes(voiceoverProvider) ? voiceoverProvider : undefined,
       }));
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -288,8 +290,8 @@ async function createApp() {
     try {
       res.json(await getSceneClip(req.params.topicCode, Number(req.params.sceneNumber)));
     } catch (error) {
-      const { status, message } = formatApiError(error);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(error);
+      res.status(status).json(body);
     }
   });
 
@@ -301,8 +303,8 @@ async function createApp() {
         : await startSceneClip(topicCode, Number(sceneNumber), req.body?.prompt);
       res.json(clip);
     } catch (error) {
-      const { status, message } = formatApiError(error);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(error);
+      res.status(status).json(body);
     }
   });
 
@@ -326,8 +328,8 @@ async function createApp() {
       });
       res.json(report);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -337,8 +339,8 @@ async function createApp() {
       const artifacts = listTopicArtifacts(safeCode);
       res.json({ topicCode: safeCode, artifacts });
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -354,8 +356,8 @@ async function createApp() {
       res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
       res.sendFile(filePath);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -374,8 +376,8 @@ async function createApp() {
       });
       res.json(result);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -394,8 +396,8 @@ async function createApp() {
       });
       res.json(result);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 

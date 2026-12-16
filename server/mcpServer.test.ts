@@ -94,3 +94,41 @@ test('MCP tools/call pull_next_topic, run_qa_gate, and apply_telemetry_feedback 
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('provider failures come back as tool errors with a category the agent can act on', async (context) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mustangmation-mcp-provider-'));
+  const saved = { dataDir: process.env.DATA_DIR, key: process.env.GEMINI_API_KEY };
+  process.env.DATA_DIR = tempDir;
+  process.env.GEMINI_API_KEY = 'test-gemini-credential';
+  context.after(() => {
+    for (const [name, value] of [['DATA_DIR', saved.dataDir], ['GEMINI_API_KEY', saved.key]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+  let calls = 0;
+  context.mock.method(globalThis, 'fetch', async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ error: { code: 503, message: 'RAW-PROVIDER-DETAIL high demand', status: 'UNAVAILABLE' } }), {
+      status: 503, headers: { 'content-type': 'application/json', 'retry-after': '120' },
+    });
+  });
+  process.env.GEMINI_RETRY_ATTEMPTS = '2';
+  context.after(() => { delete process.env.GEMINI_RETRY_ATTEMPTS; });
+
+  const started = Date.now();
+  const response = await handleMcpJsonRpc(
+    { jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'generate_script', arguments: { topicId: 1, format: 'rapid-30s' } } },
+    { dataDir: tempDir },
+  );
+  const result = response?.result as { isError?: boolean; content: { text: string }[] };
+  assert.equal(result?.isError, true, JSON.stringify(response));
+  const payload = JSON.parse(result.content[0].text);
+  assert.equal(payload.category, 'overloaded');
+  assert.equal(payload.retryable, true);
+  assert.match(payload.error, /Overloaded/);
+  assert.ok(!payload.error.includes('RAW-PROVIDER-DETAIL'), 'raw provider text must not reach the caller');
+  assert.equal(calls, 2, 'one retry with GEMINI_RETRY_ATTEMPTS=2');
+  assert.ok(Date.now() - started < 12_000, 'Retry-After is capped by the backoff maximum');
+});

@@ -10,6 +10,7 @@ import {
   loadWorkspaceFromDisk,
   resolveArtifactFilePath,
   resolveConfinedPath,
+  saveWorkspaceFromClient,
   saveWorkspaceToDisk,
 } from './storage';
 
@@ -178,5 +179,37 @@ test('workspaces saved before on-screen labels existed get the Topic 013 sample 
     assert.deepEqual(loaded.runs[13].stage3!.scenes.map((scene) => scene.graphicLabels), sampleStoryboard.scenes.map((scene) => scene.graphicLabels));
     assert.ok(loaded.runs[1].stage3!.scenes.every((scene) => scene.graphicLabels === undefined), 'other topics must not inherit sample figures');
     assert.doesNotThrow(() => saveWorkspaceToDisk(loaded, dir, getWorkspaceRevision(loadWorkspaceFromDisk(dir))));
+  });
+});
+
+test('studio workspace writes need the current revision and a valid workspace', () => {
+  withTempDataDir('mustangmation-client-write-', (dir) => {
+    const current = loadWorkspaceFromDisk(dir);
+    const revision = getWorkspaceRevision(current);
+    const before = fs.readFileSync(path.join(dir, 'workspace.json'), 'utf8');
+    const statusOf = (run: () => unknown) => {
+      try { run(); return 200; } catch (error) { return (error as { statusCode?: number }).statusCode; }
+    };
+
+    assert.equal(statusOf(() => saveWorkspaceFromClient(current, undefined, dir)), 428, 'missing If-Match');
+    assert.equal(statusOf(() => saveWorkspaceFromClient(current, '"stale"', dir)), 412, 'stale If-Match');
+    assert.equal(statusOf(() => saveWorkspaceFromClient({ topics: 'everything' }, revision, dir)), 400);
+    assert.equal(statusOf(() => saveWorkspaceFromClient({ ...current, topics: [{ ...current.topics[0], status: 'deleted' }] }, revision, dir)), 400);
+    const runKey = Object.keys(current.runs)[0];
+    assert.equal(statusOf(() => saveWorkspaceFromClient({ ...current, runs: { 999: current.runs[Number(runKey)] } }, revision, dir)), 400, 'run key must match topicId');
+    assert.equal(fs.readFileSync(path.join(dir, 'workspace.json'), 'utf8'), before, 'rejected writes leave the file untouched');
+
+    try {
+      saveWorkspaceFromClient({ ...current, topics: [{ ...current.topics[0], title: '' }] }, revision, dir);
+      assert.fail('expected a validation error');
+    } catch (error) {
+      assert.match((error as Error).message, /topics\.0\.title/);
+    }
+
+    const renamed = { ...current, topics: current.topics.map((t, i) => (i === 0 ? { ...t, title: 'Renamed' } : t)), legacyField: true };
+    saveWorkspaceFromClient(renamed, revision, dir);
+    const saved = loadWorkspaceFromDisk(dir);
+    assert.equal(saved.topics[0].title, 'Renamed');
+    assert.ok(!('legacyField' in saved), 'unknown top-level keys are dropped');
   });
 });
