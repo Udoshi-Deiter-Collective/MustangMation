@@ -46,6 +46,14 @@ const TEMPLATE_OPTIONS: { value: SceneVisualTemplate; label: string }[] = [
   { value: 'metric-callout', label: 'Bold Metric Spotlight' },
 ];
 
+/* Isolated 9:16 Video Output Brand Visual Bible reference swatches (separate from Studio UI tokens) */
+const VIDEO_BIBLE_SWATCHES = [
+  { hex: '#0E1117', label: 'Deep Charcoal', role: 'Video canvas' },
+  { hex: '#00F5A0', label: 'Mint Green', role: 'Money & growth' },
+  { hex: '#FF4D6D', label: 'Electric Coral', role: 'Traps & fees' },
+  { hex: '#FFFFFF', label: 'Pure White', role: 'Kinetic type' },
+];
+
 function SceneThumbnailCanvas({ scene, topicTitle }: { scene: StoryboardScene; topicTitle: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -69,7 +77,7 @@ function SceneThumbnailCanvas({ scene, topicTitle }: { scene: StoryboardScene; t
       ref={canvasRef}
       width={270}
       height={480}
-      className="w-[152px] h-[270px] rounded-xl border border-white/[0.1] bg-[#0E1117] shrink-0"
+      className="w-[152px] h-[270px] rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-2)] shrink-0"
     />
   );
 }
@@ -90,6 +98,7 @@ export function Stage3Animator({
 }: Stage3AnimatorProps) {
   const storyboard = run?.stage3;
   const hasScript = Boolean(run?.stage2?.beats?.length);
+  const isApproved = storyboard?.verificationStatus === 'approved';
 
   const handleSceneChange = (
     sceneNumber: number,
@@ -119,78 +128,80 @@ export function Stage3Animator({
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-white/[0.08]">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
-          <p className="text-xs font-mono text-[#00F5A0]">
+          <p className="ember-overline text-[var(--color-primary-strong)]">
             Stage 3 · AI Animator & Verification Gate
           </p>
-          <h1 className="mt-1 text-2xl lg:text-3xl font-bold tracking-tight text-white">
-            #{topic.topicCode} Storyboard & Critic Gate
+          <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+            <span className="ember-data mr-2">#{topic.topicCode}</span>
+            Storyboard & Critic Gate
           </h1>
-          <p className="mt-1.5 text-sm text-slate-400 max-w-2xl">
+          <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
             Compiles Stage 2 beats into flat 2.5D motion-graphics frames locked inside the central 70% safe zone, then runs an automated Critic Gate before rendering.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={onGenerateStoryboard}
-            disabled={!hasScript || isGeneratingStoryboard}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-200 bg-[#181E2B] hover:bg-[#222B3D] disabled:opacity-50 border border-white/[0.08] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-          >
-            {isGeneratingStoryboard ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="w-3.5 h-3.5" />
-            )}
-            {storyboard ? 'Regenerate Storyboard' : 'Build Storyboard'}
-          </button>
-
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {storyboard && (
-            <button
-              type="button"
-              onClick={onRunCriticGate}
-              disabled={isRunningCritic}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#0E1117] bg-[#00F5A0] hover:bg-[#00DF92] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-            >
-              {isRunningCritic ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <ShieldCheck className="w-3.5 h-3.5" />
-              )}
-              Run AI Critic & Refine
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onGenerateStoryboard}
+                disabled={!hasScript || isGeneratingStoryboard}
+                aria-busy={isGeneratingStoryboard}
+                className="btn btn-outline"
+              >
+                {isGeneratingStoryboard ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="size-4" />
+                )}
+                Regenerate storyboard
+              </button>
+
+              <button
+                type="button"
+                onClick={onRunCriticGate}
+                disabled={isRunningCritic}
+                aria-busy={isRunningCritic}
+                className={isApproved ? 'btn btn-secondary' : 'btn btn-primary'}
+              >
+                {isRunningCritic ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <ShieldCheck className="size-4" />
+                )}
+                Run AI Critic & refine
+              </button>
+            </>
           )}
         </div>
       </div>
 
-      {/* 3A. Brand Visual Bible Strip */}
-      <section className="bg-[#141923] border border-white/[0.08] rounded-xl p-5">
+      {/* 3A. Isolated 9:16 Video Output Brand Visual Bible Strip */}
+      <section className="ember-card p-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h2 className="text-sm font-semibold text-white">3A. Brand Visual Bible</h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Crisp flat 2.5D fintech motion graphics · Safe zone x 90–990 px, y 270–1250 px · Captions y 950–1250 px
+            <h2 className="text-base font-semibold text-[var(--color-on-surface)]">
+              3A. Video Output Brand Visual Bible
+            </h2>
+            <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
+              Isolated 9:16 motion-graphics output palette · Safe zone x 90–990 px, y 270–1250 px · Captions y 950–1250 px
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-5 text-xs">
-            {[
-              { hex: '#0E1117', label: 'Deep Charcoal', role: 'Background', border: true },
-              { hex: '#00F5A0', label: 'Mint Green', role: 'Money & growth' },
-              { hex: '#FF4D6D', label: 'Electric Coral', role: 'Traps & fees' },
-              { hex: '#FFFFFF', label: 'Pure White', role: 'Kinetic type' },
-            ].map((swatch) => (
+          <div className="flex flex-wrap items-center gap-4 text-xs">
+            {VIDEO_BIBLE_SWATCHES.map((swatch) => (
               <div key={swatch.hex} className="flex items-center gap-2">
                 <span
                   style={{ backgroundColor: swatch.hex }}
-                  className={`w-4 h-4 rounded-[4px] shrink-0 ${
-                    swatch.border ? 'border border-white/25' : ''
-                  }`}
+                  className="w-4 h-4 rounded-[var(--radius-sm)] border border-[var(--color-outline)] shrink-0"
                 />
                 <div className="leading-tight">
-                  <span className="text-slate-200 font-medium">{swatch.label}</span>
-                  <span className="font-mono text-[11px] text-slate-500 ml-1.5">{swatch.hex}</span>
+                  <span className="text-[var(--color-on-surface)] font-medium">{swatch.label}</span>
+                  <code className="font-mono text-[11px] text-[var(--color-on-surface-variant)] ml-1.5">
+                    {swatch.hex}
+                  </code>
                 </div>
               </div>
             ))}
@@ -199,50 +210,52 @@ export function Stage3Animator({
       </section>
 
       {error && (
-        <div
-          role="alert"
-          className="p-4 rounded-xl bg-[#FF4D6D]/10 border border-[#FF4D6D]/30 text-sm text-[#FF99AB] flex items-start gap-3"
-        >
-          <AlertTriangle className="w-4 h-4 text-[#FF4D6D] shrink-0 mt-0.5" />
+        <div role="alert" className="ember-alert ember-alert-error">
+          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
           <div>
-            <p className="font-medium text-white">Animator request failed</p>
+            <p className="font-semibold">Animator request failed</p>
             <p className="text-xs mt-0.5">{error}</p>
           </div>
         </div>
       )}
 
       {!hasScript && (
-        <div className="bg-[#141923] border border-white/[0.08] rounded-xl p-10 text-center">
-          <h2 className="text-base font-semibold text-white">Stage 2 script required first</h2>
-          <p className="mt-1.5 text-sm text-slate-400">
-            Generate or edit the voiceover script in Stage 2 before compiling a storyboard for Topic #{topic.topicCode}.
+        <div className="ember-card p-12 text-center">
+          <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+            Stage 2 script required first
+          </h2>
+          <p className="mt-2 text-sm text-[var(--color-on-surface-variant)]">
+            Generate or edit the voiceover script in Stage 2 before compiling a storyboard for Topic{' '}
+            <span className="ember-data">#{topic.topicCode}</span>.
           </p>
         </div>
       )}
 
       {hasScript && !storyboard && !isGeneratingStoryboard && (
-        <div className="bg-[#141923] border border-white/[0.08] rounded-xl p-10 text-center">
-          <h2 className="text-base font-semibold text-white">Ready to compile 2.5D storyboard</h2>
-          <p className="mt-1.5 text-sm text-slate-400 max-w-lg mx-auto">
+        <div className="ember-card p-12 text-center">
+          <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+            Ready to compile 2.5D storyboard
+          </h2>
+          <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[56ch] mx-auto">
             AI Animator will map each script beat to Brand Visual Bible vector templates, kinetic overlays, SFX cues, and asset prompts.
           </p>
           <button
             type="button"
             onClick={onGenerateStoryboard}
-            className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-[#0E1117] bg-[#00F5A0] hover:bg-[#00DF92] rounded-lg cursor-pointer"
+            className="btn btn-primary mt-6"
           >
-            Compile Storyboard from Stage 2 Script
+            Compile storyboard from Stage 2 script
           </button>
         </div>
       )}
 
       {(isGeneratingStoryboard || isRunningCritic) && (
-        <div className="bg-[#141923] border border-white/[0.08] rounded-xl p-10 text-center space-y-2.5">
-          <Loader2 className="w-6 h-6 text-[#00F5A0] animate-spin mx-auto" />
-          <p className="text-sm font-medium text-white">
+        <div className="ember-card p-12 text-center space-y-3" role="status">
+          <Loader2 className="size-6 text-[var(--color-primary-strong)] animate-spin mx-auto" />
+          <p className="text-base font-semibold text-[var(--color-on-surface)]">
             {isRunningCritic
-              ? 'Critic Agent auditing mobile legibility, trademarks, and safe zones...'
-              : 'Compiling flat 2.5D scenes and kinetic overlays...'}
+              ? 'Critic Agent auditing mobile legibility, trademarks, and safe zones…'
+              : 'Compiling flat 2.5D scenes and kinetic overlays…'}
           </p>
         </div>
       )}
@@ -250,82 +263,94 @@ export function Stage3Animator({
       {storyboard && !isGeneratingStoryboard && !isRunningCritic && (
         <>
           {/* 3C. Verification and Refinement Gate */}
-          <section className="bg-[#141923] border border-white/[0.08] rounded-xl p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-semibold text-white">
+          <section className="ember-card p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1.5">
+                <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
                   3C. Verification & Refinement Gate
                 </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Status:{' '}
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-[var(--color-on-surface-variant)]">Status:</span>
                   <span
-                    className={`font-mono font-medium ${
-                      storyboard.verificationStatus === 'approved'
-                        ? 'text-[#00F5A0]'
+                    className={`ember-badge ${
+                      isApproved
+                        ? 'ember-badge-success'
                         : storyboard.verificationStatus === 'revision_requested'
-                          ? 'text-[#FF4D6D]'
-                          : 'text-amber-400'
+                          ? 'ember-badge-error'
+                          : 'ember-badge-warning'
                     }`}
                   >
-                    {storyboard.verificationStatus === 'approved'
-                      ? 'APPROVED FOR STAGE 4 PRODUCTION'
+                    {isApproved
+                      ? 'Approved for Stage 4 production'
                       : storyboard.verificationStatus === 'revision_requested'
-                        ? 'REVISION REQUESTED'
-                        : 'DRAFT — PENDING CRITIC AUDIT'}
+                        ? 'Revision requested'
+                        : 'Draft — pending critic audit'}
                   </span>
-                </p>
+                </div>
               </div>
-              <div className="flex items-center gap-2.5">
-                {storyboard.verificationStatus !== 'approved' && (
+
+              <div className="flex flex-wrap items-center gap-2">
+                {!isApproved && (
                   <button
                     type="button"
                     onClick={onApproveStoryboard}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#00F5A0] bg-[#00F5A0]/10 hover:bg-[#00F5A0]/15 border border-[#00F5A0]/30 rounded-lg transition-colors cursor-pointer"
+                    className="btn btn-outline"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Approve Gate
+                    <CheckCircle2 className="size-4" />
+                    Approve gate
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={onProceedToStage4}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#0E1117] bg-[#00F5A0] hover:bg-[#00DF92] rounded-lg transition-colors cursor-pointer"
+                  className={isApproved ? 'btn btn-primary' : 'btn btn-secondary'}
                 >
                   Open Stage 4 Producer
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="size-4" />
                 </button>
               </div>
             </div>
 
             {storyboard.criticFlags.length > 0 && (
-              <div className="divide-y divide-white/[0.06] border-t border-white/[0.08]">
+              <div className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)]">
                 {storyboard.criticFlags.map((flag) => (
                   <div
                     key={flag.id}
-                    className="py-3.5 flex flex-col md:flex-row md:items-start justify-between gap-4"
+                    className="py-4 first:pt-4 last:pb-0 flex flex-col md:flex-row md:items-start justify-between gap-4"
                   >
-                    <div className="space-y-1">
-                      <p className="text-xs font-mono">
-                        <span className={flag.resolved ? 'text-[#00F5A0]' : 'text-[#FF4D6D]'}>
-                          {flag.resolved ? 'RESOLVED' : 'FLAG'}
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span
+                          className={`ember-badge ${
+                            flag.resolved ? 'ember-badge-success' : 'ember-badge-error'
+                          }`}
+                        >
+                          {flag.resolved ? 'Resolved' : 'Flag'}
                         </span>
-                        <span className="text-slate-500 mx-1.5">·</span>
-                        <span className="text-slate-300">{flag.category}</span>
-                        <span className="text-slate-500 mx-1.5">·</span>
-                        <span className="text-slate-400">Scene {flag.sceneNumber}</span>
-                      </p>
-                      <p className="text-[13px] text-slate-200">{flag.issue}</p>
-                      <p className="text-xs text-slate-400">
-                        <strong className="text-slate-200 font-medium">Refinement:</strong>{' '}
+                        <span className="font-semibold text-[var(--color-on-surface)]">
+                          {flag.category}
+                        </span>
+                        <span className="text-[var(--color-outline)]" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="ember-data text-[var(--color-on-surface-variant)]">
+                          Scene {flag.sceneNumber}
+                        </span>
+                      </div>
+                      <p className="text-sm text-[var(--color-on-surface)]">{flag.issue}</p>
+                      <p className="text-xs text-[var(--color-on-surface-variant)]">
+                        <strong className="text-[var(--color-on-surface)] font-semibold">
+                          Refinement:
+                        </strong>{' '}
                         {flag.refinement}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleToggleFlag(flag.id)}
-                      className="px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#1B2231] hover:bg-[#242D40] rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                      className="btn btn-outline btn-sm shrink-0"
                     >
-                      {flag.resolved ? 'Re-open Flag' : 'Mark Resolved'}
+                      {flag.resolved ? 'Re-open flag' : 'Mark resolved'}
                     </button>
                   </div>
                 ))}
@@ -335,11 +360,11 @@ export function Stage3Animator({
 
           {/* 3B. Scene-by-Scene Storyboard */}
           <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-white">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
                 3B. Scene-by-Scene Storyboard ({storyboard.scenes.length} scenes)
               </h2>
-              <span className="text-xs font-mono tabular-nums text-slate-400">
+              <span className="ember-data text-xs text-[var(--color-on-surface-variant)]">
                 Avg{' '}
                 {(
                   storyboard.scenes.reduce((a, s) => a + (s.endSec - s.startSec), 0) /
@@ -353,11 +378,11 @@ export function Stage3Animator({
               {storyboard.scenes.map((scene) => (
                 <article
                   key={scene.sceneNumber}
-                  className="bg-[#141923] border border-white/[0.08] rounded-xl p-5 flex flex-col md:flex-row gap-6"
+                  className="ember-card p-6 flex flex-col md:flex-row gap-6"
                 >
                   <div className="flex flex-col items-center gap-2 shrink-0">
                     <SceneThumbnailCanvas scene={scene} topicTitle={topic.title} />
-                    <span className="font-mono text-[11px] tabular-nums text-slate-400">
+                    <span className="ember-data text-xs text-[var(--color-on-surface-variant)]">
                       Scene {scene.sceneNumber} · 0:{String(Math.floor(scene.startSec)).padStart(2, '0')}–0:
                       {String(Math.floor(scene.endSec)).padStart(2, '0')}
                     </span>
@@ -365,21 +390,32 @@ export function Stage3Animator({
 
                   <div className="flex-1 min-w-0 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 text-xs font-mono text-slate-400">
-                        <span className="text-white font-semibold">
+                      <div className="flex items-center gap-2 text-sm">
+                        <span className="ember-data font-semibold text-[var(--color-on-surface)]">
                           Scene {String(scene.sceneNumber).padStart(2, '0')}
                         </span>
-                        <span aria-hidden="true">·</span>
-                        <span>{scene.hasFace ? 'Talking head' : 'Non-face 2.5D graphic'}</span>
+                        <span className="text-[var(--color-outline)]" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="text-xs text-[var(--color-on-surface-variant)]">
+                          {scene.hasFace ? 'Talking head' : 'Non-face 2.5D graphic'}
+                        </span>
                       </div>
-                      <label className="flex items-center gap-2 text-xs text-slate-400">
-                        Visual template
+
+                      <div className="flex items-center gap-2">
+                        <label
+                          htmlFor={`scene-tpl-${scene.sceneNumber}`}
+                          className="text-xs font-semibold text-[var(--color-on-surface-variant)]"
+                        >
+                          Visual template
+                        </label>
                         <select
+                          id={`scene-tpl-${scene.sceneNumber}`}
                           value={scene.visualTemplate}
                           onChange={(e) =>
                             handleSceneChange(scene.sceneNumber, 'visualTemplate', e.target.value)
                           }
-                          className="px-2.5 py-1 text-xs bg-[#0E1117] border border-white/[0.1] rounded-md text-slate-200 focus:outline-none focus:border-[#00F5A0]"
+                          className="field-select w-auto min-h-[36px] py-1.5 text-xs"
                         >
                           {TEMPLATE_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
@@ -387,14 +423,14 @@ export function Stage3Animator({
                             </option>
                           ))}
                         </select>
-                      </label>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                       <div>
                         <label
                           htmlFor={`scene-vo-${scene.sceneNumber}`}
-                          className="block text-[11px] font-mono text-slate-400 mb-1"
+                          className="field-label text-xs mb-1"
                         >
                           Voiceover
                         </label>
@@ -405,15 +441,15 @@ export function Stage3Animator({
                           onChange={(e) =>
                             handleSceneChange(scene.sceneNumber, 'voiceover', e.target.value)
                           }
-                          className="w-full px-3 py-2 text-xs bg-[#0E1117] border border-white/[0.08] rounded-lg text-slate-100 focus:outline-none focus:border-[#00F5A0]/60"
+                          className="field-textarea text-sm"
                         />
                       </div>
                       <div>
                         <label
                           htmlFor={`scene-action-${scene.sceneNumber}`}
-                          className="block text-[11px] font-mono text-slate-400 mb-1"
+                          className="field-label text-xs mb-1"
                         >
-                          Visual Action
+                          Visual action
                         </label>
                         <textarea
                           id={`scene-action-${scene.sceneNumber}`}
@@ -422,7 +458,7 @@ export function Stage3Animator({
                           onChange={(e) =>
                             handleSceneChange(scene.sceneNumber, 'visualAction', e.target.value)
                           }
-                          className="w-full px-3 py-2 text-xs bg-[#0E1117] border border-white/[0.08] rounded-lg text-slate-200 focus:outline-none focus:border-[#00F5A0]/60"
+                          className="field-textarea text-sm"
                         />
                       </div>
                     </div>
@@ -431,9 +467,9 @@ export function Stage3Animator({
                       <div>
                         <label
                           htmlFor={`scene-kinetic-${scene.sceneNumber}`}
-                          className="block text-[11px] font-mono text-slate-400 mb-1"
+                          className="field-label text-xs mb-1"
                         >
-                          Kinetic Text Overlay
+                          Kinetic text overlay
                         </label>
                         <input
                           id={`scene-kinetic-${scene.sceneNumber}`}
@@ -442,13 +478,13 @@ export function Stage3Animator({
                           onChange={(e) =>
                             handleSceneChange(scene.sceneNumber, 'kineticText', e.target.value)
                           }
-                          className="w-full px-3 py-1.5 text-xs font-mono bg-[#0E1117] border border-white/[0.08] rounded-lg text-[#00F5A0] focus:outline-none focus:border-[#00F5A0]/60"
+                          className="field-input font-semibold"
                         />
                       </div>
                       <div>
                         <label
                           htmlFor={`scene-sfx-${scene.sceneNumber}`}
-                          className="block text-[11px] font-mono text-slate-400 mb-1"
+                          className="field-label text-xs mb-1"
                         >
                           Audio / SFX
                         </label>
@@ -459,26 +495,37 @@ export function Stage3Animator({
                           onChange={(e) =>
                             handleSceneChange(scene.sceneNumber, 'audioSfx', e.target.value)
                           }
-                          className="w-full px-3 py-1.5 text-xs bg-[#0E1117] border border-white/[0.08] rounded-lg text-slate-200 focus:outline-none focus:border-[#00F5A0]/60"
+                          className="field-input"
                         />
                       </div>
                     </div>
+
                     <SceneLabelFields
                       scene={scene}
                       onChange={(graphicLabels) => {
                         if (!storyboard) return;
                         onUpdateStoryboard({
                           ...storyboard,
-                          scenes: storyboard.scenes.map((s) => (s.sceneNumber === scene.sceneNumber ? { ...s, graphicLabels } : s)),
+                          scenes: storyboard.scenes.map((s) =>
+                            s.sceneNumber === scene.sceneNumber ? { ...s, graphicLabels } : s,
+                          ),
                         });
                       }}
                     />
+
                     {sceneClipProvider && sceneClipProvider !== 'studio' && (
-                      <SceneClipControls key={`${topic.topicCode}-${scene.sceneNumber}`} topicCode={topic.topicCode} scene={scene} provider={sceneClipProvider} />
+                      <SceneClipControls
+                        key={`${topic.topicCode}-${scene.sceneNumber}`}
+                        topicCode={topic.topicCode}
+                        scene={scene}
+                        provider={sceneClipProvider}
+                      />
                     )}
 
                     {scene.revisionNote && (
-                      <p className="text-xs text-[#00F5A0]/90 italic">{scene.revisionNote}</p>
+                      <p className="text-xs text-[var(--color-primary-strong)] font-medium">
+                        {scene.revisionNote}
+                      </p>
                     )}
                   </div>
                 </article>
@@ -488,15 +535,22 @@ export function Stage3Animator({
 
           {/* Learned Visual Templates from Stage 5 */}
           {learnedTemplates.length > 0 && (
-            <section className="bg-[#141923] border border-white/[0.08] rounded-xl p-5">
-              <h2 className="text-sm font-semibold text-white">
+            <section className="ember-card p-6">
+              <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
                 High-Performing Visual Templates (Routed from Stage 5)
               </h2>
-              <div className="mt-3 divide-y divide-white/[0.06]">
+              <div className="mt-4 divide-y divide-[var(--color-outline-variant)]">
                 {learnedTemplates.map((tpl) => (
-                  <div key={tpl.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <span className="font-mono text-[#00F5A0]">{tpl.name}</span>
-                    <span className="text-slate-400">{tpl.description}</span>
+                  <div
+                    key={tpl.id}
+                    className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm"
+                  >
+                    <span className="font-semibold text-[var(--color-primary-strong)]">
+                      {tpl.name}
+                    </span>
+                    <span className="text-[var(--color-on-surface-variant)]">
+                      {tpl.description}
+                    </span>
                   </div>
                 ))}
               </div>

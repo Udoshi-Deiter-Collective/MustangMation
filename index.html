@@ -1,19 +1,20 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Mustangmation Studio — AI Short-Form Video Pipeline</title>
     <meta name="description" content="End-to-end AI short-form video content pipeline desktop studio automating topic queueing, retention-engineered scripting, 2.5D storyboarding, voiceover and canvas video rendering, QA gating, multi-platform publishing, and performance feedback loops." />
     <meta property="og:title" content="Mustangmation Studio — AI Short-Form Video Pipeline" />
-    <meta property="og:description" content="Automate all five stages of short-form educational animation production from 144-topic queue to cross-platform publishing and feedback telemetry." />
+    <meta property="og:description" content="Automate all five stages of short-form educational animation production from topic queue to cross-platform publishing and feedback telemetry." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <!-- Studio UI uses Inter + JetBrains Mono (code/JSON only). Bricolage Grotesque & DM Sans remain loaded solely for the isolated 9:16 video canvas renderer. -->
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   </head>
-  <body class="bg-[#0E1117] text-[#F8FAFC] antialiased selection:bg-[#00F5A0]/25 selection:text-[#00F5A0]">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

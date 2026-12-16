@@ -59,10 +59,13 @@ async function createApp() {
   const studioOrigin = process.env.STUDIO_ORIGIN ? new URL(process.env.STUDIO_ORIGIN) : undefined;
   const configuredHost = studioOrigin?.host;
   const remoteOrigin = studioOrigin && !['localhost', '127.0.0.1', '[::1]'].includes(studioOrigin.hostname);
+  const defaultPassword = !process.env.STUDIO_ADMIN_PASSWORD || process.env.STUDIO_ADMIN_PASSWORD === 'admin';
+  const behindDevelopmentGate = process.env.STUDIO_DEV_PROXY_AUTH === 'true' &&
+    (process.env.STUDIO_BIND_HOST ?? '127.0.0.1') === '127.0.0.1';
   if (remoteOrigin && (process.env.NODE_ENV !== 'production' ||
       studioOrigin.protocol !== 'https:' || process.env.STUDIO_SECURE_COOKIES !== 'true' ||
-      !process.env.STUDIO_ADMIN_PASSWORD || process.env.STUDIO_ADMIN_PASSWORD === 'admin')) {
-    throw new Error('A non-local studio origin requires the production build, HTTPS, secure cookies, and a custom admin password.');
+      (defaultPassword && !behindDevelopmentGate))) {
+    throw new Error('A non-local studio origin requires the production build, HTTPS and secure cookies. A default password also requires the development proxy gate and a loopback backend.');
   }
   // The studio serves plain HTTP, so an HTTPS origin always sits behind a reverse proxy. Without trust proxy every
   // client would share the proxy's address, and 8 bad sign-ins from anyone would lock everyone out.

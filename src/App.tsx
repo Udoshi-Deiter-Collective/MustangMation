@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Info } from 'lucide-react';
 import type {
   AudioDirection,
   PipelineStage,
@@ -672,13 +673,21 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   };
 
   if (!serverHydrated) {
-    return <main className="min-h-screen bg-[#0E1117] p-8 text-white">Loading workspace…</main>;
+    return (
+      <main className="min-h-screen bg-[var(--color-background)] p-8 text-[var(--color-on-surface)]">
+        Loading workspace…
+      </main>
+    );
   }
 
   if (adminOpen) return <AdminPanel onClose={() => setAdminOpen(false)} onSignOut={onSignOut} />;
 
   return (
-    <div className="min-h-screen bg-[#0E1117] text-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[var(--color-background)] text-[var(--color-on-surface)] flex">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
       <Sidebar
         activeStage={workspace.activeStage}
         onSelectStage={handleSelectStage}
@@ -703,19 +712,23 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           onOpenAdmin={() => setAdminOpen(true)}
         />
 
-        <main className="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <main id="main-content" className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
           {syncNotice && (
-            <p role="status" className="mb-4 rounded-lg border border-amber-400/30 p-3 text-sm text-amber-200">
-              {syncNotice}
-            </p>
+            <div role="status" className="ember-alert ember-alert-warning mb-6">
+              <Info className="size-4 shrink-0 mt-0.5" />
+              <p className="min-w-0 break-words">{syncNotice}</p>
+            </div>
           )}
           {importNotice && (
-            <div role="alert" className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-[#FF4D6D]/40 p-3 text-sm text-[#FF9CAF]">
-              <p className="min-w-0 break-words">{importNotice}</p>
+            <div role="alert" className="ember-alert ember-alert-error mb-6 justify-between">
+              <div className="flex items-start gap-3 min-w-0">
+                <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+                <p className="min-w-0 break-words">{importNotice}</p>
+              </div>
               <button
                 type="button"
                 onClick={() => setImportNotice(null)}
-                className="shrink-0 min-h-9 rounded-md border border-white/15 px-3 text-xs text-slate-100"
+                className="btn btn-outline btn-sm shrink-0"
               >
                 Dismiss
               </button>

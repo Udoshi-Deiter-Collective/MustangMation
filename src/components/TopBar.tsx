@@ -1,5 +1,7 @@
-import { Menu, Play, Loader2, Settings2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Menu, Play, Loader2, Moon, Settings2, Sun } from 'lucide-react';
 import type { PipelineStage, TopicItem } from '../types/pipeline';
+import { useTheme } from '../utils/theme';
 
 interface TopBarProps {
   activeStage: PipelineStage;
@@ -29,63 +31,103 @@ export function TopBar({
   onOpenMobileMenu,
   onOpenAdmin,
 }: TopBarProps) {
+  const { theme, toggleTheme } = useTheme();
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 4);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   return (
-    <header className="sticky top-0 z-30 h-16 bg-[#0E1117]/95 backdrop-blur-sm border-b border-white/[0.08] px-4 lg:px-8 flex items-center justify-between gap-2 sm:gap-8">
-      {/* Zone 1: Breadcrumb trail */}
+    <header
+      className={`sticky top-0 z-30 h-16 bg-[var(--color-surface)] border-b border-[var(--color-outline-variant)] px-4 lg:px-8 flex items-center justify-between gap-3 transition-shadow ${
+        scrolled ? 'shadow-[var(--shadow-2)]' : ''
+      }`}
+    >
+      {/* Breadcrumb trail */}
       <div className="flex items-center gap-3 min-w-0">
         <button
           type="button"
           onClick={onOpenMobileMenu}
           aria-label="Open navigation menu"
-          className="lg:hidden p-2 -ml-2 text-slate-300 hover:text-white rounded-md"
+          title="Open navigation menu"
+          className="lg:hidden btn-icon -ml-2"
         >
-          <Menu className="w-5 h-5" />
+          <Menu className="size-5" />
         </button>
-        <div className="flex items-center gap-2 text-sm min-w-0">
-          <span className="text-slate-500 whitespace-nowrap hidden sm:inline">Pipeline</span>
-          <span className="text-slate-600 hidden sm:inline" aria-hidden="true">
+
+        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0">
+          <span className="text-[var(--color-on-surface-variant)] whitespace-nowrap hidden sm:inline">
+            Pipeline
+          </span>
+          <span className="text-[var(--color-outline)] hidden sm:inline" aria-hidden="true">
             /
           </span>
-          <span className="truncate font-medium text-white">
+          <span aria-current="page" className="truncate font-semibold text-[var(--color-on-surface)]">
             {STAGE_TITLES[activeStage]}
           </span>
-          <span className="text-slate-600 hidden md:inline" aria-hidden="true">
+          <span className="text-[var(--color-outline)] hidden md:inline" aria-hidden="true">
             ·
           </span>
-          <span className="text-slate-400 truncate hidden md:inline max-w-[320px]">
-            <span className="font-mono tabular-nums text-slate-300 mr-1.5">
+          <span className="text-[var(--color-on-surface-variant)] truncate hidden md:inline max-w-[320px]">
+            <span className="ember-data font-medium text-[var(--color-on-surface)] mr-1.5">
               #{activeTopic.topicCode}
             </span>
             {activeTopic.title}
           </span>
-        </div>
+        </nav>
       </div>
 
-      {/* Zone 3: Single primary action button */}
-      <div className="flex items-center gap-3 shrink-0">
+      {/* Studio toolbar actions */}
+      <div className="flex items-center gap-2 shrink-0">
         {isAutopilotRunning && autopilotLabel && (
-          <span className="hidden sm:inline text-xs font-mono text-[#00F5A0] whitespace-nowrap">
+          <span className="hidden sm:inline-flex ember-badge ember-badge-brand ember-data">
+            <Loader2 className="size-3 animate-spin" />
             {autopilotLabel}
           </span>
         )}
-        <button type="button" onClick={onOpenAdmin} aria-label="Admin" className="inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg border border-white/15 px-2.5 text-xs text-slate-200 hover:bg-white/10">
+
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          className="btn-icon border border-[var(--color-outline-variant)]"
+        >
+          {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenAdmin}
+          aria-label="Admin"
+          className="btn btn-outline px-3"
+        >
           <Settings2 className="size-4" />
           <span className="hidden sm:inline">Admin</span>
         </button>
+
+        {/* Secondary charcoal fill so the active stage owns the single Ember Orange primary CTA */}
         <button
           type="button"
           aria-label="Prepare episode"
+          aria-busy={isAutopilotRunning}
           title="Generate script, storyboard, narration and metadata. Render the MP4 in Stage 4."
           onClick={onRunAutopilot}
           disabled={isAutopilotRunning}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#0E1117] bg-[#00F5A0] hover:bg-[#00DF92] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="btn btn-secondary"
         >
           {isAutopilotRunning ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            <Loader2 className="size-4 animate-spin" />
           ) : (
-            <Play className="w-3.5 h-3.5 fill-current" />
+            <Play className="size-4 fill-current" />
           )}
-          <span className="hidden sm:inline">{isAutopilotRunning ? 'Running Pipeline…' : 'Prepare episode'}</span>
+          <span className="hidden sm:inline">
+            {isAutopilotRunning ? 'Running pipeline…' : 'Prepare episode'}
+          </span>
         </button>
       </div>
     </header>

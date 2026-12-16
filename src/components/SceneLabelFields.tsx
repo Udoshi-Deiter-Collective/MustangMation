@@ -1,3 +1,4 @@
+import { AlertTriangle } from 'lucide-react';
 import { GRAPHIC_LABEL_MAX_LENGTH, resolveSceneTemplate, templateSpec } from '../data/visualTemplates';
 import type { GraphicLabelSlot, SceneGraphicLabels, StoryboardScene } from '../types/pipeline';
 
@@ -19,20 +20,28 @@ export function SceneLabelFields({ scene, onChange }: {
   const idPrefix = `scene-${scene.sceneNumber}-label`;
 
   return (
-    <fieldset className="rounded-lg border border-white/[0.08] p-3">
-      <legend className="px-1 text-[11px] font-mono text-slate-400">On-screen figures</legend>
+    <fieldset className="rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-4">
+      <legend className="px-1.5 ember-overline text-[var(--color-on-surface-variant)]">
+        On-screen figures
+      </legend>
       {fallsBack && (
-        <p role="status" className="mb-2 text-xs text-amber-300">
-          Fill the required figures to use this template. Until then the scene renders its kinetic text as a callout.
-        </p>
+        <div role="status" className="ember-alert ember-alert-warning mb-3 py-3 text-xs">
+          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+          <p>
+            Fill the required figures to use this template. Until then the scene renders its kinetic text as a callout.
+          </p>
+        </div>
       )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {slots.map(([slot, meaning]) => {
           const required = spec.required.includes(slot);
           return (
             <div key={slot}>
-              <label htmlFor={`${idPrefix}-${slot}`} className="block text-[11px] font-mono text-slate-400 mb-1">
-                {SLOT_NAMES[slot]}{required ? ' (required)' : ''}
+              <label
+                htmlFor={`${idPrefix}-${slot}`}
+                className="field-label text-xs mb-1"
+              >
+                {SLOT_NAMES[slot]}{required ? ' *' : ''}
               </label>
               <input
                 id={`${idPrefix}-${slot}`}
@@ -40,9 +49,10 @@ export function SceneLabelFields({ scene, onChange }: {
                 maxLength={GRAPHIC_LABEL_MAX_LENGTH}
                 value={labels[slot] ?? ''}
                 placeholder={meaning}
+                aria-required={required}
                 aria-describedby={`${idPrefix}-${slot}-hint`}
                 onChange={(event) => onChange({ ...labels, [slot]: event.target.value })}
-                className="w-full px-3 py-1.5 text-xs font-mono bg-[#0E1117] border border-white/[0.08] rounded-lg text-slate-100 focus:outline-none focus:border-[#00F5A0]/60"
+                className="field-input ember-data text-sm"
               />
               <span id={`${idPrefix}-${slot}-hint`} className="sr-only">{meaning}</span>
             </div>

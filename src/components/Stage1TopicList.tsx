@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowUp, Plus, Search, ArrowRight, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ArrowUp, Plus, Search, ArrowRight, X } from 'lucide-react';
 import type { ContentPillar, ProductionRun, TopicItem, TopicStatus } from '../types/pipeline';
 
 interface Stage1TopicListProps {
@@ -13,12 +13,12 @@ interface Stage1TopicListProps {
   onPullNextQueued: () => void;
 }
 
-const STATUS_LABELS: Record<TopicStatus, { text: string; colorClass: string }> = {
-  queued: { text: 'Queued', colorClass: 'text-slate-400' },
-  scripting: { text: 'Scripting', colorClass: 'text-amber-400' },
-  storyboard: { text: 'Storyboard', colorClass: 'text-sky-400' },
-  producing: { text: 'Producing', colorClass: 'text-violet-400' },
-  published: { text: 'Published', colorClass: 'text-[#00F5A0]' },
+const STATUS_META: Record<TopicStatus, { text: string; badgeClass: string }> = {
+  queued: { text: 'Queued', badgeClass: 'ember-badge-neutral' },
+  scripting: { text: 'Scripting', badgeClass: 'ember-badge-warning' },
+  storyboard: { text: 'Storyboard', badgeClass: 'ember-badge-info' },
+  producing: { text: 'Producing', badgeClass: 'ember-badge-brand' },
+  published: { text: 'Published', badgeClass: 'ember-badge-success' },
 };
 
 export function Stage1TopicList({
@@ -40,6 +40,33 @@ export function Stage1TopicList({
   const [newTitle, setNewTitle] = useState('');
   const [newPearl, setNewPearl] = useState('');
   const [formError, setFormError] = useState('');
+
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!showAddModal) return;
+    titleInputRef.current?.focus();
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowAddModal(false);
+        addButtonRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showAddModal]);
+
+  const closeModal = () => {
+    setShowAddModal(false);
+    setFormError('');
+    requestAnimationFrame(() => addButtonRef.current?.focus());
+  };
 
   const pillarMap = useMemo(
     () => new Map(pillars.map((p) => [p.id, p])),
@@ -69,14 +96,13 @@ export function Stage1TopicList({
     });
   }, [sortedTopics, selectedPillarId, statusFilter, searchQuery]);
 
-  // 12x12 visual matrix sorted by pillar & ID (mirrors PDF cover page)
+  // One row per pillar, sorted by ID; past 12 topics the grid wraps onto more lines
   const matrixRows = useMemo(() => {
     return pillars.map((pillar) => ({
       pillar,
       cells: topics
         .filter((t) => t.pillarId === pillar.id)
-        .sort((a, b) => a.id - b.id)
-        .slice(0, 12),
+        .sort((a, b) => a.id - b.id),
     }));
   }, [pillars, topics]);
 
@@ -94,85 +120,95 @@ export function Stage1TopicList({
     setNewTitle('');
     setNewPearl('');
     setFormError('');
-    setShowAddModal(false);
+    closeModal();
   };
 
   return (
     <div className="space-y-8">
-      {/* Page Header + Next-In-Queue Trigger */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-white/[0.08]">
+      {/* Page Header + Single Primary Trigger */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
-          <p className="text-xs font-mono text-[#00F5A0]">Stage 1 · Pipeline Trigger</p>
-          <h1 className="mt-1 text-2xl lg:text-3xl font-bold tracking-tight text-white">
-            144-Topic Production Queue
+          <p className="ember-overline text-[var(--color-primary-strong)]">
+            Stage 1 · Pipeline trigger
+          </p>
+          <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+            Topic Production Queue
           </h1>
-          <p className="mt-1.5 text-sm text-slate-400 max-w-2xl">
+          <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
             12 content pillars engineered for global ages 17–27. Select any topic to inspect or run the five-stage pipeline, or pull the highest-priority queued seed.
           </p>
         </div>
-        <div className="flex items-center gap-3 shrink-0">
+
+        <div className="flex items-center gap-2 shrink-0">
           <button
+            ref={addButtonRef}
             type="button"
             onClick={() => setShowAddModal(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-200 bg-[#181E2B] hover:bg-[#222B3D] border border-white/[0.08] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            className="btn btn-outline"
           >
-            <Plus className="w-3.5 h-3.5" />
-            Add Topic
+            <Plus className="size-4" />
+            Add topic
           </button>
           {nextQueued && (
             <button
               type="button"
               onClick={onPullNextQueued}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#0E1117] bg-[#00F5A0] hover:bg-[#00DF92] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              className="btn btn-primary"
             >
-              Pull Next Seed (#{nextQueued.topicCode})
-              <ArrowRight className="w-3.5 h-3.5" />
+              Pull next seed (<span className="ember-data">#{nextQueued.topicCode}</span>)
+              <ArrowRight className="size-4" />
             </button>
           )}
         </div>
       </div>
 
-      {/* 12x12 Topic Library Matrix (PDF Cover Visual Motif) + Active JSON Seed */}
+      {/* Topic Library Matrix + Active JSON Seed */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
         <section
-          aria-label="144-topic pillar matrix"
-          className="xl:col-span-7 bg-[#141923] border border-white/[0.08] rounded-xl p-5"
+          aria-label="Topic pillar matrix"
+          className="xl:col-span-7 ember-card p-6"
         >
-          <div className="flex items-center justify-between gap-4 mb-4">
+          <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
             <div>
-              <h2 className="text-sm font-semibold text-white">12 × 12 Content Pillar Matrix</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+                Content Pillar Matrix
+              </h2>
+              <p className="text-sm text-[var(--color-on-surface-variant)] mt-0.5">
                 Each row is one content pillar; click any square to load that topic seed.
               </p>
             </div>
-            <div className="flex items-center gap-4 text-[11px] text-slate-400 whitespace-nowrap">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--color-on-surface-variant)]">
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-[3px] bg-[#FF4D6D]" />
+                <span className="w-3 h-3 rounded-[var(--radius-sm)] bg-[var(--color-primary)]" />
                 Active
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-[3px] bg-[#00F5A0]" />
+                <span className="w-3 h-3 rounded-[var(--radius-sm)] bg-[var(--color-success)]" />
                 Published
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-[3px] bg-[#16362F]" />
+                <span className="w-3 h-3 rounded-[var(--radius-sm)] bg-[var(--color-tertiary)]" />
+                In progress
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-[var(--radius-sm)] bg-[var(--color-surface-container-high)] border border-[var(--color-outline-variant)]" />
                 Queued
               </span>
             </div>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-3">
             {matrixRows.map(({ pillar, cells }) => (
-              <div key={pillar.id} className="flex items-center gap-2">
+              <div key={pillar.id} className="flex items-start gap-2">
                 <button
                   type="button"
                   onClick={() =>
                     setSelectedPillarId(selectedPillarId === pillar.id ? 'all' : pillar.id)
                   }
-                  className={`w-7 text-left font-mono text-[11px] tabular-nums transition-colors cursor-pointer ${
+                  className={`w-7 text-left ember-data text-xs leading-5 transition-colors cursor-pointer ${
                     selectedPillarId === pillar.id
-                      ? 'text-[#00F5A0] font-semibold'
-                      : 'text-slate-500 hover:text-slate-300'
+                      ? 'text-[var(--color-primary-strong)] font-semibold'
+                      : 'text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]'
                   }`}
                   title={`Filter Pillar ${pillar.code}: ${pillar.name}`}
                 >
@@ -185,15 +221,20 @@ export function Stage1TopicList({
                     const hasRun = Boolean(runs[topic.id]?.stage2);
                     const isBumped = Boolean(topic.bumpedReason);
 
-                    let cellColor = 'bg-[#152E28] hover:bg-[#1E473D] border-transparent';
+                    let cellColor =
+                      'bg-[var(--color-surface-container-high)] border-[var(--color-outline-variant)] hover:border-[var(--color-outline)]';
                     if (isActive) {
-                      cellColor = 'bg-[#FF4D6D] border-white/60';
+                      cellColor =
+                        'bg-[var(--color-primary)] border-[var(--color-on-surface)] ring-1 ring-[var(--color-on-surface)]';
                     } else if (isPublished) {
-                      cellColor = 'bg-[#00F5A0] hover:bg-[#33F7B3] border-transparent';
+                      cellColor =
+                        'bg-[var(--color-success)] border-transparent hover:opacity-85';
                     } else if (hasRun) {
-                      cellColor = 'bg-[#0C6E52] hover:bg-[#0F8A67] border-[#00F5A0]/40';
+                      cellColor =
+                        'bg-[var(--color-tertiary)] border-transparent hover:opacity-85';
                     } else if (isBumped) {
-                      cellColor = 'bg-amber-500/40 hover:bg-amber-500/60 border-amber-400/60';
+                      cellColor =
+                        'bg-[var(--color-warning-container)] border-[var(--color-on-warning-container)]';
                     }
 
                     return (
@@ -202,8 +243,8 @@ export function Stage1TopicList({
                         type="button"
                         onClick={() => onSelectTopic(topic.id, false)}
                         aria-label={`Topic ${topic.topicCode}: ${topic.title}`}
-                        title={`#${topic.topicCode} · ${topic.title} (${STATUS_LABELS[topic.status].text})`}
-                        className={`h-5 rounded-[4px] border transition-transform hover:scale-105 cursor-pointer ${cellColor}`}
+                        title={`#${topic.topicCode} · ${topic.title} (${STATUS_META[topic.status].text})`}
+                        className={`h-5 rounded-[var(--radius-sm)] border transition-transform hover:scale-105 cursor-pointer ${cellColor}`}
                       />
                     );
                   })}
@@ -216,7 +257,7 @@ export function Stage1TopicList({
         {/* Active Structured Topic Seed (JSON Handoff to Stage 2) */}
         <section
           aria-label="Structured topic seed handoff"
-          className="xl:col-span-5 bg-[#141923] border border-white/[0.08] rounded-xl p-5 flex flex-col justify-between"
+          className="xl:col-span-5 ember-card p-6 flex flex-col justify-between"
         >
           {(() => {
             const active = topics.find((t) => t.id === activeTopicId) ?? topics[0];
@@ -236,21 +277,21 @@ export function Stage1TopicList({
             return (
               <>
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <h2 className="text-sm font-semibold text-white">
+                  <div className="flex items-center justify-between gap-2 mb-4">
+                    <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
                       Stage 1 → Stage 2 JSON Seed
                     </h2>
-                    <span className="font-mono text-[11px] tabular-nums text-slate-400">
+                    <span className="ember-badge ember-badge-neutral ember-data">
                       Priority #{active.priority}
                     </span>
                   </div>
-                  <pre className="p-4 rounded-lg bg-[#0E1117] border border-white/[0.06] text-[12px] leading-relaxed font-mono text-slate-300 overflow-x-auto whitespace-pre-wrap">
+                  <pre className="ember-code whitespace-pre-wrap">
                     {JSON.stringify(seedObj, null, 2)}
                   </pre>
                 </div>
 
-                <div className="mt-4 pt-4 border-t border-white/[0.08] flex items-center justify-between gap-3">
-                  <div className="text-xs text-slate-400">
+                <div className="mt-4 pt-4 border-t border-[var(--color-outline-variant)] flex items-center justify-between gap-3">
+                  <div className="text-xs text-[var(--color-on-surface-variant)]">
                     {active.isSampleRun
                       ? 'Pre-loaded worked sample run across all 5 stages'
                       : active.bumpedReason
@@ -260,10 +301,10 @@ export function Stage1TopicList({
                   <button
                     type="button"
                     onClick={() => onSelectTopic(active.id, true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1F293B] hover:bg-[#2A374F] border border-white/10 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    className="btn btn-secondary shrink-0"
                   >
                     Open in Stage 2
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <ArrowRight className="size-4" />
                   </button>
                 </div>
               </>
@@ -274,16 +315,16 @@ export function Stage1TopicList({
 
       {/* Filters Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 min-w-0">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 min-w-0">
+          <div className="relative w-full sm:w-64">
+            <Search className="size-4 text-[var(--color-on-surface-variant)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search 144 topics or pearls..."
+              placeholder="Search topics or pearls..."
               aria-label="Search topics"
-              className="pl-8 pr-3 py-2 w-60 text-xs bg-[#141923] border border-white/[0.08] rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:border-[#00F5A0]/60"
+              className="field-input pl-9"
             />
           </div>
 
@@ -293,7 +334,7 @@ export function Stage1TopicList({
               setSelectedPillarId(e.target.value === 'all' ? 'all' : Number(e.target.value))
             }
             aria-label="Filter by content pillar"
-            className="px-3 py-2 text-xs bg-[#141923] border border-white/[0.08] rounded-lg text-slate-200 max-w-[250px] truncate focus:outline-none focus:border-[#00F5A0]/60"
+            className="field-select w-full sm:w-auto sm:max-w-[260px]"
           >
             <option value="all">All 12 Pillars ({topics.length})</option>
             {pillars.map((p) => (
@@ -304,11 +345,11 @@ export function Stage1TopicList({
           </select>
         </div>
 
-        {/* Interactive Status Segmented Control */}
+        {/* Status Segmented Control */}
         <div
           role="group"
           aria-label="Filter by topic status"
-          className="flex items-center gap-1 p-1 bg-[#141923] border border-white/[0.08] rounded-lg self-start"
+          className="ember-segmented self-start"
         >
           {(['all', 'queued', 'scripting', 'storyboard', 'producing', 'published'] as const).map(
             (st) => (
@@ -316,13 +357,12 @@ export function Stage1TopicList({
                 key={st}
                 type="button"
                 onClick={() => setStatusFilter(st)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                  statusFilter === st
-                    ? 'bg-[#222B3D] text-white'
-                    : 'text-slate-400 hover:text-slate-200'
+                aria-pressed={statusFilter === st}
+                className={`ember-segmented-btn ${
+                  statusFilter === st ? 'ember-segmented-btn-active' : ''
                 }`}
               >
-                {st === 'all' ? 'All' : STATUS_LABELS[st].text}
+                {st === 'all' ? 'All' : STATUS_META[st].text}
               </button>
             ),
           )}
@@ -330,23 +370,23 @@ export function Stage1TopicList({
       </div>
 
       {/* High-Density Queue Table */}
-      <div className="bg-[#141923] border border-white/[0.08] rounded-xl overflow-hidden">
+      <div className="ember-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-white/[0.08] text-[11px] font-medium text-slate-400">
-                <th className="py-3 pl-5 pr-3 w-16">Queue</th>
-                <th className="py-3 px-3 w-16">ID</th>
-                <th className="py-3 px-3">Topic & Learning Pearl</th>
-                <th className="py-3 px-3 hidden lg:table-cell w-56">Pillar</th>
-                <th className="py-3 px-3 w-28">Status</th>
-                <th className="py-3 pl-3 pr-5 text-right w-40">Actions</th>
+              <tr className="ember-table-head h-10">
+                <th className="py-2 pl-6 pr-3 w-16 text-right">Queue</th>
+                <th className="py-2 px-3 w-16">ID</th>
+                <th className="py-2 px-3">Topic & Learning Pearl</th>
+                <th className="py-2 px-3 hidden lg:table-cell w-56">Pillar</th>
+                <th className="py-2 px-3 w-32">Status</th>
+                <th className="py-2 pl-3 pr-6 text-right w-40">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.05] text-[13px]">
+            <tbody className="text-sm">
               {filteredTopics.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-sm text-slate-400">
+                  <td colSpan={6} className="py-12 text-center text-sm text-[var(--color-on-surface-variant)]">
                     No topics match the current search or filter criteria.
                   </td>
                 </tr>
@@ -354,52 +394,56 @@ export function Stage1TopicList({
                 filteredTopics.map((topic) => {
                   const pillar = pillarMap.get(topic.pillarId);
                   const isActive = topic.id === activeTopicId;
-                  const statusMeta = STATUS_LABELS[topic.status];
+                  const statusMeta = STATUS_META[topic.status];
                   return (
                     <tr
                       key={topic.id}
-                      className={`transition-colors ${
-                        isActive ? 'bg-[#1A2233]' : 'hover:bg-white/[0.025]'
-                      }`}
+                      className={isActive ? 'ember-table-row-selected' : 'ember-table-row'}
                     >
-                      <td className="py-3 pl-5 pr-3 font-mono text-xs tabular-nums text-slate-400">
+                      <td className="py-3 pl-6 pr-3 ember-data text-sm text-right opacity-80">
                         {topic.priority}
                       </td>
-                      <td className="py-3 px-3 font-mono text-xs tabular-nums text-[#00F5A0]">
+                      <td className="py-3 px-3 ember-data text-sm font-semibold text-[var(--color-primary-strong)]">
                         {topic.topicCode}
                       </td>
                       <td className="py-3 px-3">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={() => onSelectTopic(topic.id, false)}
-                            className="font-medium text-white hover:text-[#00F5A0] text-left transition-colors cursor-pointer"
+                            className="font-semibold text-left hover:underline underline-offset-2 cursor-pointer"
                           >
                             {topic.title}
                           </button>
                           {topic.isSampleRun && (
-                            <span className="text-[11px] font-mono text-[#FF4D6D] whitespace-nowrap">
-                              · Sample Run
-                            </span>
+                            <span className="ember-badge ember-badge-brand">Sample run</span>
                           )}
                           {topic.bumpedReason && (
-                            <span className="text-[11px] font-mono text-amber-400 whitespace-nowrap">
-                              · Telemetry Bumped
-                            </span>
+                            <span className="ember-badge ember-badge-warning">Telemetry bumped</span>
                           )}
                         </div>
-                        <p className="text-xs text-slate-400 mt-0.5 line-clamp-1">
+                        <p
+                          className={`text-xs mt-0.5 line-clamp-1 ${
+                            isActive ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                          }`}
+                        >
                           {topic.learningPearl}
                         </p>
                       </td>
-                      <td className="py-3 px-3 hidden lg:table-cell text-xs text-slate-400">
-                        <span className="font-mono text-slate-500 mr-1.5">P{pillar?.code}</span>
+                      <td
+                        className={`py-3 px-3 hidden lg:table-cell text-xs ${
+                          isActive ? 'opacity-90' : 'text-[var(--color-on-surface-variant)]'
+                        }`}
+                      >
+                        <span className="ember-data font-semibold mr-1.5">P{pillar?.code}</span>
                         <span className="line-clamp-1">{pillar?.name}</span>
                       </td>
-                      <td className="py-3 px-3 text-xs font-medium whitespace-nowrap">
-                        <span className={statusMeta.colorClass}>{statusMeta.text}</span>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span className={`ember-badge ${statusMeta.badgeClass}`}>
+                          {statusMeta.text}
+                        </span>
                       </td>
-                      <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                      <td className="py-3 pl-3 pr-6 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
                           {topic.priority > 1 && topic.status === 'queued' && (
                             <button
@@ -407,15 +451,15 @@ export function Stage1TopicList({
                               onClick={() => onPromoteTopic(topic.id)}
                               aria-label={`Promote Topic ${topic.topicCode} to top of queue`}
                               title="Bump to top of queue"
-                              className="p-1.5 text-slate-400 hover:text-white hover:bg-white/[0.06] rounded-md transition-colors cursor-pointer"
+                              className="btn-icon btn-icon-sm"
                             >
-                              <ArrowUp className="w-3.5 h-3.5" />
+                              <ArrowUp className="size-4" />
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={() => onSelectTopic(topic.id, true)}
-                            className="px-2.5 py-1 text-xs font-medium text-slate-200 bg-[#1D2536] hover:bg-[#28334B] rounded-md transition-colors cursor-pointer"
+                            className="btn btn-outline btn-sm"
                           >
                             Produce
                           </button>
@@ -436,32 +480,40 @@ export function Stage1TopicList({
           role="dialog"
           aria-modal="true"
           aria-labelledby="add-topic-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center ember-modal-scrim p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeModal();
+          }}
         >
-          <div className="w-full max-w-lg bg-[#141923] border border-white/[0.12] rounded-xl p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 id="add-topic-title" className="text-lg font-semibold text-white">
-                Add Topic to Queue
+          <div className="ember-modal w-full max-w-[480px]">
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <h2
+                id="add-topic-title"
+                className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]"
+              >
+                Add topic to queue
               </h2>
               <button
                 type="button"
-                onClick={() => setShowAddModal(false)}
+                onClick={closeModal}
                 aria-label="Close modal"
-                className="p-1 text-slate-400 hover:text-white rounded-md"
+                title="Close modal"
+                className="btn-icon btn-icon-sm"
               >
-                <X className="w-4 h-4" />
+                <X className="size-4" />
               </button>
             </div>
+
             <form onSubmit={handleCreateTopic} className="space-y-4">
               <div>
-                <label htmlFor="new-topic-pillar" className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Content Pillar
+                <label htmlFor="new-topic-pillar" className="field-label">
+                  Content pillar
                 </label>
                 <select
                   id="new-topic-pillar"
                   value={newPillarId}
                   onChange={(e) => setNewPillarId(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-sm bg-[#0E1117] border border-white/[0.1] rounded-lg text-white focus:outline-none focus:border-[#00F5A0]"
+                  className="field-select mt-1"
                 >
                   {pillars.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -472,48 +524,55 @@ export function Stage1TopicList({
               </div>
 
               <div>
-                <label htmlFor="new-topic-title" className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Topic Title
+                <label htmlFor="new-topic-title" className="field-label">
+                  Topic title *
                 </label>
                 <input
+                  ref={titleInputRef}
                   id="new-topic-title"
                   type="text"
+                  aria-required="true"
+                  aria-invalid={Boolean(formError && !newTitle.trim())}
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="e.g. Zero-Fee Index ETF Expense Ratios"
-                  className="w-full px-3 py-2 text-sm bg-[#0E1117] border border-white/[0.1] rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:border-[#00F5A0]"
+                  className="field-input mt-1"
                 />
               </div>
 
               <div>
-                <label htmlFor="new-topic-pearl" className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Core Learning Pearl
+                <label htmlFor="new-topic-pearl" className="field-label">
+                  Core learning pearl *
                 </label>
                 <textarea
                   id="new-topic-pearl"
                   rows={3}
+                  aria-required="true"
+                  aria-invalid={Boolean(formError && !newPearl.trim())}
                   value={newPearl}
                   onChange={(e) => setNewPearl(e.target.value)}
                   placeholder="The single counterintuitive 'aha!' insight viewers will share with a friend."
-                  className="w-full px-3 py-2 text-sm bg-[#0E1117] border border-white/[0.1] rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:border-[#00F5A0]"
+                  className="field-textarea mt-1"
                 />
               </div>
 
-              {formError && <p className="text-xs text-[#FF4D6D]">{formError}</p>}
+              {formError && (
+                <div role="alert" className="ember-alert ember-alert-error py-3 text-xs">
+                  <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+                  <p>{formError}</p>
+                </div>
+              )}
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-300 hover:text-white rounded-lg cursor-pointer"
+                  onClick={closeModal}
+                  className="btn btn-outline"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-[#0E1117] bg-[#00F5A0] hover:bg-[#00DF92] rounded-lg cursor-pointer"
-                >
-                  Add to Top of Queue
+                <button type="submit" className="btn btn-primary">
+                  Add to top of queue
                 </button>
               </div>
             </form>
