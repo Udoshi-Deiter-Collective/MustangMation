@@ -42,7 +42,7 @@ export default defineConfig(() => {
     server: {
       fs: {
         deny: [
-          '.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**',
+          '.env', '.env.*', '**/.apikeys', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**',
           '**/data/**', '**/workspace.json', '**/admin-settings.json', '**/renders/**',
           ...(process.env.DATA_DIR ? [`${path.resolve(process.env.DATA_DIR)}/**`] : []),
         ],
