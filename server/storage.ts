@@ -11,6 +11,7 @@ import {
   INITIAL_MONETIZATION_PROFILE,
   SAMPLE_RUN_TOPIC_13,
 } from '../src/data/sampleRun';
+import { parseWorkspacePayload } from './workspaceSchema';
 
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9_-]{1,48}$/;
 const SAFE_FILENAME_RE = /^[A-Za-z0-9._-]{1,140}$/;
@@ -223,6 +224,25 @@ function backupWorkspaceFile(filePath: string, dataDir?: string): void {
 
 export function getWorkspaceRevision(workspace: PipelineWorkspaceState): string {
   return '"' + createHash('sha256').update(JSON.stringify(workspace)).digest('hex') + '"';
+}
+
+/**
+ * Saves a workspace sent by the studio. Unlike internal saves, the client must name the revision it edited
+ * (If-Match), so a client that never read the workspace cannot overwrite it, and the body must match the schema.
+ */
+export function saveWorkspaceFromClient(payload: unknown, expectedRevision: string | undefined, dataDir?: string) {
+  if (!expectedRevision) {
+    throw Object.assign(new Error('Reload the workspace before saving: the request did not say which version it changes.'), {
+      statusCode: 428,
+    });
+  }
+  const parsed = parseWorkspacePayload(payload);
+  if (!parsed.ok) {
+    throw Object.assign(new Error(`The workspace was not saved because it is not valid. ${parsed.problems.join('; ')}`), {
+      statusCode: 400,
+    });
+  }
+  return saveWorkspaceToDisk(parsed.workspace, dataDir, expectedRevision);
 }
 
 export function saveWorkspaceToDisk(

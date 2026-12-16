@@ -166,8 +166,9 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           workspaceRevision.current = saved.revision;
           lastServerSnapshot.current = snapshot;
           setSyncNotice(null);
-        } catch {
-          setSyncNotice('Server save failed. Changes are saved in this browser. Export the workspace to keep a separate copy.');
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : 'The server could not save the workspace.';
+          setSyncNotice(`Server save failed: ${reason} Changes are saved in this browser. Export the workspace to keep a separate copy.`);
         }
       });
     }, 500);

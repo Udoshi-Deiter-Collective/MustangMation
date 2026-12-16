@@ -5,7 +5,7 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import type { PipelineWorkspaceState, VideoFormat } from './src/types/pipeline';
+import type { VideoFormat } from './src/types/pipeline';
 import { registerAdminRoutes, requireSession, sameOriginMutation } from './server/adminAuth';
 import { getCredential } from './server/adminSettings';
 import {
@@ -15,7 +15,7 @@ import {
   listTopicArtifacts,
   loadWorkspaceFromDisk,
   resolveArtifactFilePath,
-  saveWorkspaceToDisk,
+  saveWorkspaceFromClient,
 } from './server/storage';
 import {
   detectMediaBinaries,
@@ -125,12 +125,7 @@ async function createApp() {
 
   app.put('/api/workspace', (req, res) => {
     try {
-      const payload = req.body as Partial<PipelineWorkspaceState>;
-      if (!payload || !Array.isArray(payload.topics) || payload.topics.length === 0) {
-        res.status(400).json({ error: 'Invalid workspace payload: topics array is required.' });
-        return;
-      }
-      const saved = saveWorkspaceToDisk(payload as PipelineWorkspaceState, undefined, req.get('If-Match'));
+      const saved = saveWorkspaceFromClient(req.body, req.get('If-Match'));
       res.setHeader('ETag', getWorkspaceRevision(loadWorkspaceFromDisk()));
       res.json({ ok: true, topicCount: saved.topics.length });
     } catch (err) {

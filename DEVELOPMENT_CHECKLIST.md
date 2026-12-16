@@ -199,7 +199,11 @@ Items marked ↑ are already tracked in sections 1–5 above. They are repeated 
 
 **Milestone B — Shared beta exit (all P0 gates in BETA_READINESS.md plus the following)**
 
-- [ ] R2: Require `If-Match` and schema-validate workspace writes.
+- [x] R2: Require `If-Match` and schema-validate workspace writes.
+  - A missing `If-Match` returns 428. Bodies are checked against a Zod schema ([server/workspaceSchema.ts](server/workspaceSchema.ts)); invalid ones return 400 naming up to five fields, and the file is left untouched.
+  - Fields filled from model output stay bounded strings, not enums. For example, the live critic returned "Retention Rules", which is outside the TypeScript union.
+  - Unknown top-level keys are dropped rather than rejected, so an older browser copy can still save.
+  - Validated against the seed, the live-pilot workspace and its backups, and real browser saves including an on-screen figure edit. The studio now shows the server's reason when a save is rejected.
 - [ ] R3: Configure `trust proxy` correctly and add a per-username limiter.
 - [ ] R4: Return generic 500 messages with correlation IDs and add structured server logs.
 - [ ] R7: Automate the acceptance run with Playwright in CI.

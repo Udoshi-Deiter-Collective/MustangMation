@@ -48,10 +48,15 @@ export async function saveWorkspaceToServer(workspace: PipelineWorkspaceState, r
     headers: { 'Content-Type': 'application/json', 'If-Match': revision, 'X-Studio-Request': '1' },
     body: JSON.stringify(workspace),
     signal: AbortSignal.timeout(8000),
-  });
+  }).catch(() => { throw new Error('The server could not be reached.'); });
   if (res.status === 412) return { conflict: true as const };
   const newRevision = res.headers.get('ETag');
-  if (!res.ok || !newRevision) throw new Error('The server could not save the workspace.');
+  if (!res.ok) {
+    const body: unknown = await res.json().catch(() => null);
+    const detail = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : '';
+    throw new Error(detail || 'The server could not save the workspace.');
+  }
+  if (!newRevision) throw new Error('The server could not save the workspace.');
   return { conflict: false as const, revision: newRevision };
 }
 
