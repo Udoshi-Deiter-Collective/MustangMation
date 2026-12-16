@@ -13,6 +13,7 @@ import {
   ArrowRight,
   AlertTriangle,
   Film,
+  Info,
 } from 'lucide-react';
 import type {
   AudioDirection,
@@ -111,7 +112,10 @@ export function Stage4VideoProducer({
   const [isExportingVideo, setIsExportingVideo] = useState(false);
   const [exportProgressPct, setExportProgressPct] = useState(0);
   const [exportNote, setExportNote] = useState<string | null>(null);
+  const [exportSeverity, setExportSeverity] = useState<'info' | 'success' | 'error'>('info');
   const binaryReport = stage4.masterRender?.report;
+  const readyToPublish = canRecordPublication(run, banList);
+
   const voiceoverUrl = stage4.ttsGeneratedAt
     ? `/api/media/download/${encodeURIComponent(topic.topicCode)}/VID_${encodeURIComponent(topic.topicCode)}_voiceover.wav?v=${encodeURIComponent(stage4.ttsGeneratedAt)}`
     : undefined;
@@ -344,6 +348,7 @@ export function Stage4VideoProducer({
   const handleExportMasterVideo = async (serverMaster: boolean) => {
     if (!scenes.length || isExportingVideo) return;
     if (!serverMaster && typeof MediaRecorder === 'undefined') {
+      setExportSeverity('error');
       setExportNote('MediaRecorder is unavailable in this browser.');
       return;
     }
@@ -354,6 +359,7 @@ export function Stage4VideoProducer({
     audioEngineRef.current?.stop();
     setIsExportingVideo(true);
     setExportProgressPct(0);
+    setExportSeverity('info');
     setExportNote(serverMaster
       ? 'Rendering and verifying the MP4 on the server. This can take a minute.'
       : 'Recording the full timeline as WebM. Keep this tab in the foreground.');
@@ -376,6 +382,7 @@ export function Stage4VideoProducer({
         const timing = result.narrationTiming && result.narrationTiming.speed > 1
           ? ` The ${result.narrationTiming.sourceSec.toFixed(1)} s voiceover was sped up ${Math.round((result.narrationTiming.speed - 1) * 100)}% to fit; listen for rushed delivery.`
           : '';
+        setExportSeverity(result.report.passedAllHardChecks ? 'success' : 'error');
         setExportNote((result.report.passedAllHardChecks
           ? `Master passed all six file checks using ${narration}.`
           : `Master failed file QA. See the measured results below. Audio source is ${narration}.`) + timing);
@@ -387,9 +394,11 @@ export function Stage4VideoProducer({
         a.download = `${stage4.manifest.asset_id}_master.webm`;
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
+        setExportSeverity('success');
         setExportNote(`Exported WebM (${(blob.size / (1024 * 1024)).toFixed(2)} MB).`);
       }
     } catch (err) {
+      setExportSeverity('error');
       setExportNote(err instanceof Error ? err.message : 'Failed to export video master.');
     } finally {
       setIsExportingVideo(false);
@@ -398,10 +407,13 @@ export function Stage4VideoProducer({
 
   if (!scenes.length) {
     return (
-      <div className="bg-[#141923] border border-white/[0.08] rounded-xl p-10 text-center">
-        <h1 className="text-lg font-semibold text-white">Stage 3 Storyboard Required</h1>
-        <p className="mt-2 text-sm text-slate-400">
-          Compile and approve the storyboard in Stage 3 before rendering video assets and running the QA Gate for Topic #{topic.topicCode}.
+      <div className="ember-card p-12 text-center">
+        <h1 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+          Stage 3 Storyboard Required
+        </h1>
+        <p className="mt-2 text-sm text-[var(--color-on-surface-variant)]">
+          Compile and approve the storyboard in Stage 3 before rendering video assets and running the QA Gate for Topic{' '}
+          <span className="ember-data">#{topic.topicCode}</span>.
         </p>
       </div>
     );
@@ -410,47 +422,49 @@ export function Stage4VideoProducer({
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-white/[0.08]">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
-          <p className="text-xs font-mono text-[#00F5A0]">
+          <p className="ember-overline text-[var(--color-primary-strong)]">
             Stage 4 · AI Video Producer & Automated QA Gate
           </p>
-          <h1 className="mt-1 text-2xl lg:text-3xl font-bold tracking-tight text-white">
-            #{topic.topicCode} 9:16 Master Assembly
+          <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+            <span className="ember-data mr-2">#{topic.topicCode}</span>
+            9:16 Master Assembly
           </h1>
-          <p className="mt-1.5 text-sm text-slate-400 max-w-2xl">
+          <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
             Preview the 2.5D motion graphics master against TikTok, Reels, and Shorts safe zones, generate narration, check file QA, and export a master.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleDownloadManifest}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-200 bg-[#181E2B] hover:bg-[#222B3D] border border-white/[0.08] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            className="btn btn-outline"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="size-4" />
             Manifest JSON
           </button>
           <button
             type="button"
             onClick={() => void handleExportMasterVideo(false)}
             disabled={isExportingVideo}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-200 bg-[#181E2B] hover:bg-[#222B3D] border border-white/[0.08] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            className="btn btn-outline"
           >
-            <Film className="w-3.5 h-3.5" />
+            <Film className="size-4" />
             Export WebM
           </button>
           <button
             type="button"
             onClick={() => void handleExportMasterVideo(true)}
             disabled={isExportingVideo || run?.stage3?.verificationStatus !== 'approved'}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#0E1117] bg-[#00F5A0] hover:bg-[#00DF92] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            aria-busy={isExportingVideo}
+            className={readyToPublish ? 'btn btn-secondary' : 'btn btn-primary'}
           >
             {isExportingVideo ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Loader2 className="size-4 animate-spin" />
             ) : (
-              <Film className="w-3.5 h-3.5" />
+              <Film className="size-4" />
             )}
             {isExportingVideo ? 'Export in progress' : 'Master MP4 (FFmpeg)'}
           </button>
@@ -458,47 +472,61 @@ export function Stage4VideoProducer({
       </div>
 
       {error && (
-        <div
-          role="alert"
-          className="p-4 rounded-xl bg-[#FF4D6D]/10 border border-[#FF4D6D]/30 text-sm text-[#FF99AB] flex items-start gap-3"
-        >
-          <AlertTriangle className="w-4 h-4 text-[#FF4D6D] shrink-0 mt-0.5" />
+        <div role="alert" className="ember-alert ember-alert-error">
+          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
           <div>
-            <p className="font-medium text-white">Voiceover synthesis failed</p>
+            <p className="font-semibold">Voiceover synthesis failed</p>
             <p className="text-xs mt-0.5">{error}</p>
           </div>
         </div>
       )}
 
       {exportNote && (
-        <div className="px-4 py-3 rounded-xl bg-[#141923] border border-[#00F5A0]/30 text-xs font-mono text-[#00F5A0]">
-          {exportNote}
-          {exportProgressPct > 0 && isExportingVideo && <span> {exportProgressPct}%</span>}
+        <div
+          role={exportSeverity === 'error' ? 'alert' : 'status'}
+          className={`ember-alert ${
+            exportSeverity === 'success'
+              ? 'ember-alert-success'
+              : exportSeverity === 'error'
+                ? 'ember-alert-error'
+                : 'ember-alert-info'
+          }`}
+        >
+          {exportSeverity === 'success' ? (
+            <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
+          ) : exportSeverity === 'error' ? (
+            <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+          ) : (
+            <Info className="size-4 shrink-0 mt-0.5" />
+          )}
+          <p className="ember-data text-sm">
+            {exportNote}
+            {exportProgressPct > 0 && isExportingVideo && <span> {exportProgressPct}%</span>}
+          </p>
         </div>
       )}
 
-      {/* Main Two-Column Workstation: Left 9:16 Live Preview, Right Audio/Voice + Automated QA Gate */}
+      {/* Main Two-Column Workstation */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Left: 9:16 Motion Graphics Monitor */}
+        {/* Left: 9:16 Motion Graphics Monitor (isolated dark video canvas bezel) */}
         <section
           aria-label="9:16 vertical video preview monitor"
-          className="xl:col-span-5 bg-[#141923] border border-white/[0.08] rounded-xl p-5 flex flex-col items-center gap-4"
+          className="xl:col-span-5 ember-card p-6 flex flex-col items-center gap-4"
         >
           {/* Platform Overlay Template Switcher */}
           <div
             role="group"
             aria-label="Platform safe-zone overlay template"
-            className="w-full flex flex-wrap items-center justify-center gap-1 p-1 bg-[#0E1117] border border-white/[0.08] rounded-lg"
+            className="ember-segmented w-full justify-center"
           >
             {OVERLAY_OPTIONS.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
+                aria-pressed={overlay === opt.id}
                 onClick={() => setOverlay(opt.id)}
-                className={`px-2.5 py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                  overlay === opt.id
-                    ? 'bg-[#222B3D] text-white'
-                    : 'text-slate-400 hover:text-slate-200'
+                className={`ember-segmented-btn ${
+                  overlay === opt.id ? 'ember-segmented-btn-active' : ''
                 }`}
               >
                 {opt.label}
@@ -506,8 +534,8 @@ export function Stage4VideoProducer({
             ))}
           </div>
 
-          {/* 9:16 Canvas Viewport */}
-          <div className="relative rounded-2xl overflow-hidden border border-white/[0.12] bg-[#0E1117] shadow-2xl">
+          {/* 9:16 Canvas Viewport (isolated Brand Visual Bible canvas) */}
+          <div className="relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
             <canvas
               ref={previewCanvasRef}
               data-testid="video-preview-canvas"
@@ -518,8 +546,8 @@ export function Stage4VideoProducer({
           </div>
 
           {/* Transport Controls */}
-          <div className="w-full space-y-2.5">
-            <div className="flex items-center justify-between text-xs font-mono tabular-nums text-slate-400">
+          <div className="w-full space-y-3">
+            <div className="flex items-center justify-between text-xs ember-data text-[var(--color-on-surface-variant)]">
               <span>{currentTime.toFixed(1)}s</span>
               <span>1080×1920 · 30fps · 9:16</span>
               <span>{totalDuration.toFixed(1)}s</span>
@@ -532,7 +560,7 @@ export function Stage4VideoProducer({
               value={currentTime}
               aria-label="Scrub video timeline"
               onChange={(e) => setCurrentTime(Number(e.target.value))}
-              className="w-full accent-[#00F5A0] cursor-pointer"
+              className="w-full cursor-pointer"
             />
             <div className="flex items-center justify-between gap-2 pt-1">
               <div className="flex items-center gap-2">
@@ -540,27 +568,32 @@ export function Stage4VideoProducer({
                   type="button"
                   onClick={togglePlayback}
                   aria-label={isPlaying ? 'Pause preview' : 'Play preview'}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0E1117] bg-[#00F5A0] hover:bg-[#00DF92] rounded-lg cursor-pointer"
+                  className="btn btn-secondary"
                 >
-                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                  {isPlaying ? <Pause className="size-4" /> : <Play className="size-4 fill-current" />}
                   {isPlaying ? 'Pause' : 'Play'}
                 </button>
                 <button
                   type="button"
                   onClick={handleRestart}
                   aria-label="Restart preview"
-                  className="p-2 text-slate-300 bg-[#1B2231] hover:bg-[#242D40] rounded-lg cursor-pointer"
+                  title="Restart preview"
+                  className="btn-icon border border-[var(--color-outline-variant)]"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className="size-4" />
                 </button>
               </div>
               <button
                 type="button"
                 onClick={() => setEnableMusicBed((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs text-slate-300 bg-[#1B2231] hover:bg-[#242D40] rounded-lg cursor-pointer"
+                className="btn btn-outline btn-sm"
               >
-                {enableMusicBed ? <Volume2 className="w-3.5 h-3.5 text-[#00F5A0]" /> : <VolumeX className="w-3.5 h-3.5 text-slate-500" />}
-                {enableMusicBed ? '112 BPM Bed On' : 'Bed Muted'}
+                {enableMusicBed ? (
+                  <Volume2 className="size-4 text-[var(--color-primary-strong)]" />
+                ) : (
+                  <VolumeX className="size-4 text-[var(--color-on-surface-variant)]" />
+                )}
+                {enableMusicBed ? '112 BPM bed on' : 'Bed muted'}
               </button>
             </div>
           </div>
@@ -568,53 +601,58 @@ export function Stage4VideoProducer({
 
         {/* Right: 4A Audio/Voice + Automated QA Gate + 4C Manifest */}
         <div className="xl:col-span-7 space-y-6">
-          {/* 4A. Audio & Voice Direction + Gemini TTS */}
-          <section className="bg-[#141923] border border-white/[0.08] rounded-xl p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {/* 4A. Audio & Voice Direction */}
+          <section className="ember-card p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h2 className="text-sm font-semibold text-white">4A. Voiceover & Claim-Free Audio</h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  {voiceProvider ? PROVIDERS[voiceProvider].label : 'Configured voice provider'} · Target {stage4.audioDirection.targetLufs} LUFS
+                <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+                  4A. Voiceover & Claim-Free Audio
+                </h2>
+                <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
+                  {voiceProvider ? PROVIDERS[voiceProvider].label : 'Configured voice provider'} · Target{' '}
+                  <span className="ember-data">{stage4.audioDirection.targetLufs} LUFS</span>
                 </p>
-                <p className="mt-0.5 text-xs text-slate-400">
+                <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)]">
                   {captionProvider && captionProvider !== 'studio'
                     ? `MP4 captions use ${PROVIDERS[captionProvider].label} transcription. The preview uses storyboard timing.`
                     : 'Captions use storyboard timing.'}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {voiceProvider === 'gemini' && (
-                <select
-                  aria-label="Gemini TTS voice persona"
-                  value={stage4.audioDirection.voiceName}
-                  onChange={(e) =>
-                    onUpdateStage4({
-                      ...stage4,
-                      audioDirection: {
-                        ...stage4.audioDirection,
-                        voiceName: e.target.value as AudioDirection['voiceName'],
-                      },
-                    })
-                  }
-                  className="px-2.5 py-2 text-xs bg-[#0E1117] border border-white/[0.1] rounded-lg text-slate-200 focus:outline-none focus:border-[#00F5A0]"
-                >
-                  {VOICES.map((v) => (
-                    <option key={v} value={v}>
-                      Voice: {v}
-                    </option>
-                  ))}
-                </select>
+                  <select
+                    aria-label="Gemini TTS voice persona"
+                    value={stage4.audioDirection.voiceName}
+                    onChange={(e) =>
+                      onUpdateStage4({
+                        ...stage4,
+                        audioDirection: {
+                          ...stage4.audioDirection,
+                          voiceName: e.target.value as AudioDirection['voiceName'],
+                        },
+                      })
+                    }
+                    className="field-select w-auto"
+                  >
+                    {VOICES.map((v) => (
+                      <option key={v} value={v}>
+                        Voice: {v}
+                      </option>
+                    ))}
+                  </select>
                 )}
                 <button
                   type="button"
                   onClick={() => onGenerateVoiceover(stage4.audioDirection.voiceName)}
                   disabled={isGeneratingTts}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1F293B] hover:bg-[#2A374F] border border-white/10 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  aria-busy={isGeneratingTts}
+                  className="btn btn-outline"
                 >
                   {isGeneratingTts ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="size-4 animate-spin" />
                   ) : (
-                    <Mic className="w-3.5 h-3.5 text-[#00F5A0]" />
+                    <Mic className="size-4 text-[var(--color-primary-strong)]" />
                   )}
                   {voiceoverSrc ? 'Regenerate voiceover' : 'Generate voiceover'}
                 </button>
@@ -622,26 +660,26 @@ export function Stage4VideoProducer({
             </div>
 
             {voiceoverSrc && (
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-lg bg-[#0E1117] border border-white/[0.08]">
-                {stage4.ttsProvider && <span className="text-xs text-slate-400">{PROVIDERS[stage4.ttsProvider].label}</span>}
-                <audio
-                  controls
-                  src={voiceoverSrc}
-                  className="h-9 flex-1"
-                />
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-[var(--radius-md)] bg-[var(--color-surface-container-low)] border border-[var(--color-outline-variant)]">
+                {stage4.ttsProvider && (
+                  <span className="ember-badge ember-badge-neutral">
+                    {PROVIDERS[stage4.ttsProvider].label}
+                  </span>
+                )}
+                <audio controls src={voiceoverSrc} className="h-9 flex-1" />
                 <button
                   type="button"
                   onClick={handleDownloadWav}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#1B2231] hover:bg-[#242D40] rounded-md whitespace-nowrap cursor-pointer"
+                  className="btn btn-outline btn-sm shrink-0"
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="size-3.5" />
                   WAV
                 </button>
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-white/[0.06] text-xs">
-              <label className="inline-flex items-center gap-2 text-slate-300 cursor-pointer">
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-[var(--color-outline-variant)] text-sm">
+              <label className="inline-flex items-center gap-2 text-[var(--color-on-surface)] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={stage4.audioDirection.includeBrandMark}
@@ -657,12 +695,12 @@ export function Stage4VideoProducer({
                       manifest: { ...stage4.manifest, youtube_unlisted_verified: false },
                     })
                   }
-                  className="accent-[#00F5A0]"
+                  className="size-[18px]"
                 />
                 Include Mustangmation corner emblem (own brand logo permitted)
               </label>
 
-              <label className="inline-flex items-center gap-2 text-slate-300 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-[var(--color-on-surface)] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={stage4.youtubeUnlistedVerified}
@@ -676,72 +714,76 @@ export function Stage4VideoProducer({
                       },
                     })
                   }
-                  className="accent-[#00F5A0]"
+                  className="size-[18px]"
                 />
                 YouTube unlisted upload verified (0 copyright claims)
               </label>
             </div>
           </section>
 
-          {/* Automated QA Gate (Checklist Section 6: Fail = Regenerate) */}
+          {/* Automated QA Gate */}
           {qaResult && (
-            <section className="bg-[#141923] border border-white/[0.08] rounded-xl p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-white">
+            <section className="ember-card p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1.5">
+                  <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
                     Automated QA Gate (Fail = Regenerate)
                   </h2>
-                  <p className="text-xs font-mono tabular-nums mt-0.5">
-                    <span className={qaResult.readyToPublish ? 'text-[#00F5A0]' : 'text-[#FF4D6D]'}>
-                      {qaResult.readyToPublish
-                        ? `PASS · ${qaResult.passedCount}/${qaResult.checks.length} checks verified`
-                        : `BLOCKED · ${qaResult.hardFailedCount} hard check(s) failed`}
-                    </span>
-                  </p>
+                  <span
+                    className={`ember-badge ember-data ${
+                      qaResult.readyToPublish ? 'ember-badge-success' : 'ember-badge-error'
+                    }`}
+                  >
+                    {qaResult.readyToPublish
+                      ? `Pass · ${qaResult.passedCount}/${qaResult.checks.length} checks verified`
+                      : `Blocked · ${qaResult.hardFailedCount} hard check(s) failed`}
+                  </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {!qaResult.readyToPublish && (
                     <button
                       type="button"
                       onClick={onRegenerateFailedRun}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#FF4D6D] hover:bg-[#F0385B] rounded-lg transition-colors cursor-pointer"
+                      className="btn btn-destructive"
                     >
-                      Auto-Regenerate Failed Run
+                      Auto-regenerate failed run
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={onProceedToStage5}
-                    disabled={!canRecordPublication(run, banList)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#0E1117] bg-[#00F5A0] hover:bg-[#00DF92] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                    disabled={!readyToPublish}
+                    className={readyToPublish ? 'btn btn-primary' : 'btn btn-secondary'}
                   >
                     Proceed to Stage 5 Publish
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <ArrowRight className="size-4" />
                   </button>
                 </div>
               </div>
 
-              <div className="divide-y divide-white/[0.06] border-t border-white/[0.08]">
+              <div className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)]">
                 {qaResult.checks.map((check) => (
                   <div
                     key={check.id}
-                    className="py-2.5 flex items-start justify-between gap-4 text-xs"
+                    className="py-3 last:pb-0 flex items-start justify-between gap-4 text-sm"
                   >
-                    <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="flex items-start gap-3 min-w-0">
                       {check.passed ? (
-                        <CheckCircle2 className="w-4 h-4 text-[#00F5A0] shrink-0 mt-0.5" />
+                        <CheckCircle2 className="size-4 text-[var(--color-success)] shrink-0 mt-0.5" />
                       ) : (
-                        <XCircle className="w-4 h-4 text-[#FF4D6D] shrink-0 mt-0.5" />
+                        <XCircle className="size-4 text-[var(--color-error)] shrink-0 mt-0.5" />
                       )}
                       <div>
-                        <p className="font-medium text-slate-100">{check.label}</p>
-                        <p className="text-slate-400 mt-0.5">{check.requirement}</p>
+                        <p className="font-semibold text-[var(--color-on-surface)]">{check.label}</p>
+                        <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
+                          {check.requirement}
+                        </p>
                       </div>
                     </div>
                     <span
-                      className={`font-mono tabular-nums text-[11px] whitespace-nowrap shrink-0 ${
-                        check.passed ? 'text-[#00F5A0]' : 'text-[#FF4D6D]'
+                      className={`ember-badge ember-data shrink-0 ${
+                        check.passed ? 'ember-badge-success' : 'ember-badge-error'
                       }`}
                     >
                       {check.measured}
@@ -753,30 +795,36 @@ export function Stage4VideoProducer({
           )}
 
           {/* 4C. Finalized Output Manifest & Server Render Artifacts */}
-          <section className="bg-[#141923] border border-white/[0.08] rounded-xl p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-white">4C. Finalized Output Manifest</h2>
-            <pre className="p-4 rounded-lg bg-[#0E1117] border border-white/[0.06] text-[12px] font-mono text-slate-300 overflow-x-auto leading-relaxed">
+          <section className="ember-card p-6 space-y-4">
+            <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+              4C. Finalized Output Manifest
+            </h2>
+            <pre className="ember-code">
               {JSON.stringify(stage4.manifest, null, 2)}
             </pre>
 
             {binaryReport && (
-              <div className="pt-3 border-t border-white/[0.08] space-y-2.5">
-                <p className="text-xs font-semibold text-white">
-                  FFprobe Binary QA Audit ({binaryReport.filename})
+              <div className="pt-4 border-t border-[var(--color-outline-variant)] space-y-3">
+                <p className="text-sm font-semibold text-[var(--color-on-surface)]">
+                  FFprobe Binary QA Audit (<code className="font-mono text-xs">{binaryReport.filename}</code>)
                 </p>
                 {stage4.masterRender?.captionProvider && (
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-[var(--color-on-surface-variant)]">
                     Captions · {PROVIDERS[stage4.masterRender.captionProvider].label}
-                    {stage4.masterRender.voiceoverProvider && ` · Voiceover · ${PROVIDERS[stage4.masterRender.voiceoverProvider].label}`}
+                    {stage4.masterRender.voiceoverProvider &&
+                      ` · Voiceover · ${PROVIDERS[stage4.masterRender.voiceoverProvider].label}`}
                   </p>
                 )}
-                <div className="divide-y divide-white/[0.06]">
+                <div className="divide-y divide-[var(--color-outline-variant)]">
                   {binaryReport.qaChecks.map((chk) => (
-                    <div key={chk.id} className="py-2 flex items-center justify-between gap-3 text-xs">
-                      <span className="text-slate-300">{chk.label}</span>
+                    <div
+                      key={chk.id}
+                      className="py-2.5 flex items-center justify-between gap-3 text-sm"
+                    >
+                      <span className="text-[var(--color-on-surface)]">{chk.label}</span>
                       <span
-                        className={`font-mono tabular-nums ${
-                          chk.passed ? 'text-[#00F5A0]' : 'text-[#FF4D6D]'
+                        className={`ember-badge ember-data shrink-0 ${
+                          chk.passed ? 'ember-badge-success' : 'ember-badge-error'
                         }`}
                       >
                         {chk.measured}
@@ -788,32 +836,40 @@ export function Stage4VideoProducer({
             )}
 
             {stage4.masterRender?.report.passedAllHardChecks && (
-              <details className="pt-3 border-t border-white/10">
-                <summary className="cursor-pointer text-sm font-medium text-slate-200">Play rendered MP4</summary>
+              <details className="pt-4 border-t border-[var(--color-outline-variant)]">
+                <summary className="cursor-pointer text-sm font-semibold text-[var(--color-primary-strong)] hover:underline underline-offset-2">
+                  Play rendered MP4
+                </summary>
                 <video
-                  className="mx-auto mt-3 max-h-[560px] max-w-full rounded-lg"
-                  controls playsInline preload="none"
+                  className="mx-auto mt-4 max-h-[560px] max-w-full rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[#0E1117]"
+                  controls
+                  playsInline
+                  preload="none"
                   src={stage4.masterRender.downloadUrl}
                 />
               </details>
             )}
 
             {savedArtifacts.length > 0 && (
-              <div className="pt-3 border-t border-white/[0.08] space-y-2">
-                <p className="text-xs font-semibold text-white">Saved Disk Renders</p>
-                <ul className="divide-y divide-white/[0.06]">
+              <div className="pt-4 border-t border-[var(--color-outline-variant)] space-y-3">
+                <p className="text-sm font-semibold text-[var(--color-on-surface)]">
+                  Saved Disk Renders
+                </p>
+                <ul className="divide-y divide-[var(--color-outline-variant)]">
                   {savedArtifacts.map((art) => (
                     <li
                       key={art.filename}
-                      className="py-2 flex items-center justify-between gap-3 text-xs font-mono"
+                      className="py-2.5 flex items-center justify-between gap-3 text-xs"
                     >
-                      <span className="text-slate-300 truncate">{art.filename}</span>
+                      <code className="font-mono text-[var(--color-on-surface)] truncate">
+                        {art.filename}
+                      </code>
                       <a
                         href={art.downloadUrl}
                         download={art.filename}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#1B2231] hover:bg-[#242D40] text-[#00F5A0] whitespace-nowrap shrink-0"
+                        className="btn btn-outline btn-sm ember-data shrink-0"
                       >
-                        <Download className="w-3 h-3" />
+                        <Download className="size-3.5" />
                         {(art.sizeBytes / (1024 * 1024)).toFixed(2)} MB
                       </a>
                     </li>

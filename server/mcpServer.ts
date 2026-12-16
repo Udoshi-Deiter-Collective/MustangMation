@@ -55,7 +55,7 @@ export const MCP_TOOLS = [
   {
     name: 'list_topics',
     description:
-      'List topics from the Mustangmation 144-topic production queue, optionally filtered by pillarId, status, or search text.',
+      'List topics from the Mustangmation production topic queue, optionally filtered by pillarId, status, or search text.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -370,7 +370,7 @@ async function executeMcpTool(
       const status = typeof args.status === 'string' ? args.status : undefined;
       const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
       const limit =
-        typeof args.limit === 'number' && args.limit > 0 ? Math.min(args.limit, 144) : 20;
+        typeof args.limit === 'number' && args.limit > 0 ? args.limit : 20;
 
       const filtered = [...workspace.topics]
         .sort((a, b) => a.priority - b.priority)

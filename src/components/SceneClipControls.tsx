@@ -36,22 +36,65 @@ export function SceneClipControls({ topicCode, scene, provider }: {
   }
 
   return (
-    <div className="mt-2 space-y-2 rounded-lg border border-white/10 p-3">
-      <p className="text-xs font-medium text-slate-200">Scene clip · {PROVIDERS[clip?.provider ?? provider].label}</p>
-      <p className="text-xs text-slate-400">Preview or download this clip separately from the master. Generation uses provider credits.</p>
+    <div className="mt-2 space-y-2 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-4">
+      <p className="text-xs font-semibold text-[var(--color-on-surface)]">
+        Scene clip · {PROVIDERS[clip?.provider ?? provider].label}
+      </p>
+      <p className="text-xs text-[var(--color-on-surface-variant)]">
+        Preview or download this clip separately from the master. Generation uses provider credits.
+      </p>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" disabled={busy} onClick={() => void update(clip?.status === 'pending')} className="min-h-9 rounded-md border border-white/15 px-3 text-xs text-slate-100 disabled:opacity-50">
-          {clip?.status === 'pending' ? 'Check clip status' : clip ? 'Generate another clip' : 'Generate scene clip'}
+        <button
+          type="button"
+          disabled={busy}
+          aria-busy={busy}
+          onClick={() => void update(clip?.status === 'pending')}
+          className="btn btn-outline btn-sm"
+        >
+          {clip?.status === 'pending'
+            ? 'Check clip status'
+            : clip
+              ? 'Generate another clip'
+              : 'Generate scene clip'}
         </button>
-        {clip?.status === 'pending' && <span role="status" className="text-xs text-slate-400">Processing at the provider</span>}
-        {clip?.status === 'failed' && <span role="status" className="text-xs text-[#FF9CAF]">The provider did not complete this clip.</span>}
+        {clip?.status === 'pending' && (
+          <span role="status" className="ember-badge ember-badge-info">
+            Processing at provider
+          </span>
+        )}
+        {clip?.status === 'failed' && (
+          <span role="status" className="ember-badge ember-badge-error">
+            Provider did not complete this clip
+          </span>
+        )}
       </div>
-      {clip?.downloadUrl && <div className="space-y-2">
-        <video controls playsInline preload="none" className="max-h-64 max-w-full" src={clip.downloadUrl} />
-        <a className="inline-block text-xs text-[#00F5A0] underline" href={clip.downloadUrl} download>Download scene clip</a>
-      </div>}
-      {error && <p role="alert" className="text-xs text-[#FF9CAF]">{error}</p>}
-      <a href="https://runwayml.com" target="_blank" rel="noreferrer" className="inline-block text-xs text-slate-400 underline">Powered by Runway</a>
+      {clip?.downloadUrl && (
+        <div className="space-y-2">
+          <video
+            controls
+            playsInline
+            preload="none"
+            className="max-h-64 max-w-full rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[#0E1117]"
+            src={clip.downloadUrl}
+          />
+          <a className="ember-link inline-block text-xs font-semibold" href={clip.downloadUrl} download>
+            Download scene clip
+          </a>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-xs font-medium text-[var(--color-error)]">
+          {error}
+        </p>
+      )}
+      <a
+        href="https://runwayml.com"
+        target="_blank"
+        rel="noreferrer"
+        className="inline-block text-xs text-[var(--color-on-surface-variant)] underline underline-offset-2 hover:text-[var(--color-on-surface)]"
+      >
+        Powered by Runway
+      </a>
     </div>
   );
 }

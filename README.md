@@ -32,6 +32,7 @@ CI runs all four, plus a Docker image build, on every pull request.
 
 | Document | Contents |
 | --- | --- |
+| [DESIGN.md](DESIGN.md) | Emberline design system tokens, Light/Dark themes, Studio UI components, and isolated 9:16 video canvas boundary |
 | [DEVELOPMENT_CHECKLIST.md](DEVELOPMENT_CHECKLIST.md) | Runbook, verification status, readiness review and the milestone checklist to completion |
 | [BETA_READINESS.md](BETA_READINESS.md) | Usability findings, provider coverage and shared-beta gates |
 | [APPLICATION_ARCHITECTURE.md](APPLICATION_ARCHITECTURE.md) | Data model, storage layout and backend request flow |

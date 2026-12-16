@@ -15,7 +15,7 @@ services:
       DATA_DIR: /app/data
     volumes:
       - ${MUSTANGMATION_DATA_MOUNT:-studio-data}:/app/data
-    restart: unless-stopped
+    restart: "no"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
       interval: 30s
