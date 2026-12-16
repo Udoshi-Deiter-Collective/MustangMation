@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import type { CredentialId } from '../src/types/admin';
+import { GEMINI_MODEL_ID_RE, type CredentialId, type GeminiModelCheck, type GeminiModelKind } from '../src/types/admin';
 import type { CaptionWord } from '../src/types/media';
 import { getCredential, getProductionSettings } from './adminSettings';
 
@@ -19,6 +19,75 @@ export function geminiClient() {
     apiVersion: 'v1beta',
     httpOptions: { timeout: 90000 },
   });
+}
+
+/** Admin checks fail fast: one attempt, short timeout, so an overloaded model reports in seconds. */
+function geminiCheckClient() {
+  return new GoogleGenAI({
+    apiKey: requireCredential('gemini', 'Google Gemini'),
+    apiVersion: 'v1beta',
+    httpOptions: { timeout: 45000, retryOptions: { attempts: 1 } },
+  });
+}
+
+export interface GeminiModelListing {
+  id: string;
+  kind: GeminiModelKind;
+}
+
+/** Lists the Gemini models this key can see. Listing does not prove quota or capacity; use the check. */
+export async function listGeminiModels(): Promise<GeminiModelListing[]> {
+  const models: GeminiModelListing[] = [];
+  try {
+    const pager = await geminiCheckClient().models.list({ config: { pageSize: 200 } });
+    for await (const model of pager) {
+      const id = (model.name ?? '').replace(/^models\//, '');
+      if (!id.startsWith('gemini-') || !GEMINI_MODEL_ID_RE.test(id)) continue;
+      models.push({ id, kind: id.includes('tts') ? 'tts' : 'text' });
+    }
+  } catch (error) {
+    if ((error as { statusCode?: number }).statusCode) throw error;
+    throw geminiError(error);
+  }
+  return models.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+function describeGeminiFailure(error: unknown): string {
+  const status = (error as { status?: number }).status;
+  const text = error instanceof Error ? error.message : '';
+  if (status === 503 || /high demand|overloaded|unavailable/i.test(text)) return 'Overloaded: the model is reachable but not accepting requests right now.';
+  if (status === 429) return /limit: 0/i.test(text)
+    ? 'No quota: this model has zero quota on the key\'s current tier.'
+    : 'Rate limited: the key reached its quota for this model.';
+  if (status === 404) return 'Not available: this key cannot use this model.';
+  if (status === 401 || status === 403) return 'Rejected: check the key and account permissions.';
+  if ((error as { name?: string }).name === 'AbortError' || /timeout|timed out/i.test(text)) return 'Timed out after 45 seconds.';
+  return 'The request failed. Check the model ID and try again.';
+}
+
+/**
+ * Sends a minimal request (a one-word prompt, or one spoken word for voice models). It uses a few tokens on
+ * the account; the result reports the provider condition without exposing raw provider messages.
+ */
+export async function checkGeminiModel(kind: GeminiModelKind, model: string): Promise<GeminiModelCheck> {
+  if (!GEMINI_MODEL_ID_RE.test(model)) throw providerError(400, 'Enter a valid Gemini model ID.');
+  const client = geminiCheckClient();
+  const started = Date.now();
+  try {
+    if (kind === 'tts') {
+      const answer = await client.interactions.create({
+        model, store: false, input: [{ type: 'text', text: 'OK' }], response_format: { type: 'audio' },
+        generation_config: { speech_config: [{ language: 'en-US', voice: 'Kore' }] },
+      });
+      if (!answer.output_audio?.data) return { model, ok: false, latencyMs: Date.now() - started, message: 'Responded without audio. Choose a TTS model.' };
+    } else {
+      const answer = await client.interactions.create({ model, store: false, input: 'Reply with the single word OK.' });
+      if (!answer.output_text?.trim()) return { model, ok: false, latencyMs: Date.now() - started, message: 'Responded without text. Choose a text model.' };
+    }
+    return { model, ok: true, latencyMs: Date.now() - started, message: 'Responded.' };
+  } catch (error) {
+    return { model, ok: false, latencyMs: Date.now() - started, message: describeGeminiFailure(error) };
+  }
 }
 
 export async function providerFetch(label: string, url: string, options: RequestInit) {

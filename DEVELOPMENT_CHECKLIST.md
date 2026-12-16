@@ -147,7 +147,7 @@ Follow-ups:
 
 - [ ] Re-run Milestone A's live-generation items with a billing-enabled (paid-tier) Gemini key.
 - [ ] Add retry with backoff and a clear operator message for provider 503/429 responses. The SDK's own retries plus a 90 s client timeout currently hold a request for up to about 4 minutes before it surfaces the raw provider message.
-- [ ] Show the provider error category (overloaded, quota, unavailable model) in Stage 2 and in MCP results, not the raw text.
+- [ ] Show the provider error category (overloaded, quota, unavailable model) in Stage 2 and in MCP results, not the raw text. Admin's model test already classifies these; reuse that mapping.
 
 ### Path to completion
 
@@ -185,5 +185,5 @@ Items marked ↑ are already tracked in sections 1–5 above. They are repeated 
 - [ ] ↑ Outbound MCP client for grounded research and editorial sync, after trust boundaries are verified.
 - [ ] R9: Ship a compiled, dev-dependency-free runtime image.
 - [x] R11: Add a root README. A license decision is still open.
-- [x] R13: Gemini model IDs are configurable through `GEMINI_TEXT_MODEL` and `GEMINI_TTS_MODEL`. Runway and OpenAI model IDs are still fixed.
+- [x] R13: Gemini text and voice models are configurable in Admin (with model listing and a per-model test) or through `GEMINI_TEXT_MODEL` and `GEMINI_TTS_MODEL`. Runway and OpenAI model IDs are still fixed.
 - [ ] R8, R10, R12: Housekeeping (single lockfile, LFS or downscaled assets, doc drift).

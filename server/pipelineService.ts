@@ -1,4 +1,4 @@
-import { getCredential, getProductionSettings } from './adminSettings';
+import { getCredential, getProductionSettings, resolveGeminiModel } from './adminSettings';
 import { synthesizeLocalSpeech } from './headlessAudio';
 import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, providerError } from './providerClient';
 import type {
@@ -13,12 +13,10 @@ import type {
   VideoFormat,
 } from '../src/types/pipeline';
 
-// Read at call time so an operator can switch models (e.g. when a model is overloaded or not on the
-// account's tier) with an environment change instead of a code edit.
-const DEFAULT_GEMINI_TEXT_MODEL = 'gemini-4-hydrogen';
-const DEFAULT_GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
-export const geminiTextModel = () => process.env.GEMINI_TEXT_MODEL?.trim() || DEFAULT_GEMINI_TEXT_MODEL;
-export const geminiTtsModel = () => process.env.GEMINI_TTS_MODEL?.trim() || DEFAULT_GEMINI_TTS_MODEL;
+// Resolved per call (Admin → environment → default) so an operator can switch models when one is
+// overloaded or outside the account's tier, without a restart or code edit.
+export const geminiTextModel = () => resolveGeminiModel('text').effective;
+export const geminiTtsModel = () => resolveGeminiModel('tts').effective;
 
 export function hasConfiguredGeminiKey(): boolean {
   try {

@@ -1,22 +1,74 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { getAdminSettings, getProductionSettings, updateProductionSettings } from './adminSettings';
 import { geminiTextModel, geminiTtsModel } from './pipelineService';
 
-test('Gemini model IDs default to the production models and honor environment overrides', () => {
-  const saved = [process.env.GEMINI_TEXT_MODEL, process.env.GEMINI_TTS_MODEL];
+const ENV_NAMES = ['DATA_DIR', 'GEMINI_TEXT_MODEL', 'GEMINI_TTS_MODEL'] as const;
+
+function withIsolatedSettings(run: () => void) {
+  const saved = ENV_NAMES.map((name) => process.env[name]);
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'mustangmation-models-'));
+  process.env.DATA_DIR = directory;
+  delete process.env.GEMINI_TEXT_MODEL;
+  delete process.env.GEMINI_TTS_MODEL;
   try {
-    delete process.env.GEMINI_TEXT_MODEL;
-    process.env.GEMINI_TTS_MODEL = '   ';
+    run();
+  } finally {
+    ENV_NAMES.forEach((name, index) => {
+      if (saved[index] === undefined) delete process.env[name];
+      else process.env[name] = saved[index];
+    });
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+function saveModels(geminiModels: unknown) {
+  const { routing, elevenLabsVoiceId } = getProductionSettings();
+  return updateProductionSettings(routing, elevenLabsVoiceId, geminiModels);
+}
+
+test('Gemini models resolve as Admin value, then environment, then built-in default', () => {
+  withIsolatedSettings(() => {
     assert.equal(geminiTextModel(), 'gemini-4-hydrogen');
     assert.equal(geminiTtsModel(), 'gemini-3.8-flash-lite-tts');
+    assert.deepEqual(getAdminSettings().geminiModels.text, { saved: '', effective: 'gemini-4-hydrogen', source: 'default' });
 
     process.env.GEMINI_TEXT_MODEL = ' gemini-3.8-flash ';
-    process.env.GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts';
+    process.env.GEMINI_TTS_MODEL = '   ';
     assert.equal(geminiTextModel(), 'gemini-3.8-flash');
+    assert.equal(geminiTtsModel(), 'gemini-3.8-flash-lite-tts');
+    assert.equal(getAdminSettings().geminiModels.text.source, 'environment');
+
+    assert.equal(saveModels({ text: ' gemini-4-carbon ', tts: 'gemini-3.8-flash-tts' }), true);
+    assert.equal(geminiTextModel(), 'gemini-4-carbon');
     assert.equal(geminiTtsModel(), 'gemini-3.8-flash-tts');
-  } finally {
-    const [text, tts] = saved;
-    if (text === undefined) delete process.env.GEMINI_TEXT_MODEL; else process.env.GEMINI_TEXT_MODEL = text;
-    if (tts === undefined) delete process.env.GEMINI_TTS_MODEL; else process.env.GEMINI_TTS_MODEL = tts;
-  }
+    assert.deepEqual(getAdminSettings().geminiModels.text, { saved: 'gemini-4-carbon', effective: 'gemini-4-carbon', source: 'saved' });
+
+    assert.equal(saveModels({ text: '', tts: '' }), true);
+    assert.equal(geminiTextModel(), 'gemini-3.8-flash');
+    assert.equal(getAdminSettings().geminiModels.tts.source, 'default');
+  });
+});
+
+test('Admin rejects malformed Gemini model IDs and leaves saved models unchanged', () => {
+  withIsolatedSettings(() => {
+    assert.equal(saveModels({ text: 'gemini-4-carbon', tts: '' }), true);
+    for (const invalid of [
+      { text: '../models/secret', tts: '' },
+      { text: 'Gemini 4', tts: '' },
+      { text: 42, tts: '' },
+      'gemini-4-hydrogen',
+      null,
+    ]) {
+      assert.equal(saveModels(invalid), false, JSON.stringify(invalid));
+    }
+    assert.equal(geminiTextModel(), 'gemini-4-carbon');
+
+    const { routing, elevenLabsVoiceId } = getProductionSettings();
+    assert.equal(updateProductionSettings(routing, elevenLabsVoiceId), true, 'omitting geminiModels keeps older clients working');
+    assert.equal(geminiTextModel(), 'gemini-4-carbon');
+  });
 });
