@@ -23,7 +23,7 @@ To run in Docker instead, use `docker compose up --build -d`. Copy `.env.example
 npm run lint         # TypeScript, strict mode
 npm test             # unit tests
 npm run build        # production bundle
-npm run test:render  # renders 30 s and 65 s masters and verifies the file QA checks (needs FFmpeg)
+npm run test:render  # narration fitting, plus 30 s and 65 s masters through the file QA checks (needs FFmpeg)
 ```
 
 CI runs all four, plus a Docker image build, on every pull request.
