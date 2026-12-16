@@ -1,4 +1,4 @@
-import { getCredential, getProductionSettings } from './adminSettings';
+import { getCredential, getProductionSettings, resolveGeminiModel } from './adminSettings';
 import { synthesizeLocalSpeech } from './headlessAudio';
 import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, providerError } from './providerClient';
 import type {
@@ -12,6 +12,11 @@ import type {
   TopicItem,
   VideoFormat,
 } from '../src/types/pipeline';
+
+// Resolved per call (Admin → environment → default) so an operator can switch models when one is
+// overloaded or outside the account's tier, without a restart or code edit.
+export const geminiTextModel = () => resolveGeminiModel('text').effective;
+export const geminiTtsModel = () => resolveGeminiModel('tts').effective;
 
 export function hasConfiguredGeminiKey(): boolean {
   try {
@@ -97,7 +102,7 @@ ${
 ${learnedHooks.length ? `Winning hook formulas from prior telemetry (adapt where relevant): ${learnedHooks.map((h) => h.formula).join(' | ')}` : ''}`;
 
   const interaction = await createTextInteraction('script', {
-    model: 'gemini-4-hydrogen',
+    model: geminiTextModel(),
     system_instruction: systemInstruction,
     input: `Topic #${params.topic.topicCode}: "${params.topic.title}"
 Pillar: ${params.pillarName}
@@ -211,7 +216,7 @@ export async function runStage3StoryboardGeneration(params: {
     : '5 scenes (covering 0 to 30 seconds)';
 
   const interaction = await createTextInteraction('storyboard', {
-    model: 'gemini-4-hydrogen',
+    model: geminiTextModel(),
     system_instruction: `You are Stage 3 (AI Animator) for Mustangmation Studio.
 Brand Visual Bible:
 - Style: Crisp flat 2.5D motion graphics (Kurzgesagt meets modern fintech UI).
@@ -295,7 +300,7 @@ export async function runStage3CriticAudit(params: {
   const banList = params.banList ?? [];
 
   const interaction = await createTextInteraction('storyboard', {
-    model: 'gemini-4-hydrogen',
+    model: geminiTextModel(),
     system_instruction: `You are the Verification & Refinement Gate Critic Agent for Mustangmation Studio.
 Audit a 9:16 vertical storyboard for:
 1. Pacing & Clutter: side-by-side layouts that shrink mobile labels (prefer top-and-bottom stacked comparisons), overcrowded kinetic text (> 10 words).
@@ -392,7 +397,7 @@ export async function runStage4TtsSynthesis(params: {
   const voice = params.voice || 'Kore';
 
   const interaction = await geminiClient().interactions.create({
-    model: 'gemini-3.8-flash-lite-tts',
+    model: geminiTtsModel(),
     input: [
       {
         type: 'text',
@@ -440,7 +445,7 @@ export async function runStage5PackageGeneration(params: {
   script: Pick<Stage2ScriptOutput, 'topicKeyword' | 'payoffStatement' | 'sendTriggerLine'>;
 }): Promise<{ generatedAt: string; package: PublishingPackage }> {
   const interaction = await createTextInteraction('publishing', {
-    model: 'gemini-4-hydrogen',
+    model: geminiTextModel(),
     system_instruction: `You are Stage 5 (AI Publisher) for Mustangmation Studio.
 Tailor metadata cleanly for all 4 short-form monetization platforms:
 - TikTok: Put the topic keyword in the caption + 4–5 crisp niche hashtags. Write a curiosity-driven pinned comment (comment ask goes in pinned comment, NOT the 45–60s video slot).
@@ -517,7 +522,7 @@ export async function runStage5FeedbackGeneration(params: {
   const candidates = params.candidateTopics ?? [];
 
   const interaction = await createTextInteraction('publishing', {
-    model: 'gemini-4-hydrogen',
+    model: geminiTextModel(),
     system_instruction: `You are Stage 5 (AI Monitor / Feedback Loop Agent).
 Analyze 48-hour cross-platform telemetry (TikTok 5s pass rate, YT Shorts 3s hold & avg % viewed, IG Reels sends/reach & saves/1K, comment demand) and emit exactly 3 concrete optimization actions:
 1. Routed to "Stage 1": pick 2 existing topic IDs from the provided candidate list to bump to the top of the production queue based on viewer demand.

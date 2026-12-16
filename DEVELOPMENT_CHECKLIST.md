@@ -107,7 +107,7 @@ The prototype is well built for its stage. Shell-free FFmpeg invocation, path co
 | Gate | Command | Result |
 | --- | --- | --- |
 | Type check | `npm run lint` | Pass, 0 errors |
-| Strict type check | `npx tsc --noEmit --strict` | Pass, 0 errors. `strict` is not yet enabled in `tsconfig.json`; see R6. |
+| Strict type check | `npx tsc --noEmit --strict` | Pass, 0 errors. `strict` is now enabled in `tsconfig.json` (R6). |
 | Unit tests | `npm test` | 19/19 pass |
 | Production build | `npx vite build` | Pass, 404.5 kB JS (121.1 kB gzip) |
 | Render integration | `npm run test:render` | Pass. Rapid sample and 65 s fixture both 6/6 file checks, 30.6 s wall time. |
@@ -131,15 +131,35 @@ The prototype is well built for its stage. Shell-free FFmpeg invocation, path co
 | R12 | P2 | Documentation drift. HANDOFF.md §1–2 still says Compose mounts `./data` (it now uses the `studio-data` named volume) and lists P2.1 (headless renderer) as future work, although it shipped. Its verification command list omits `adminProviders.test.ts` and `headlessRenderer.test.ts`. | Mark P2.1 done, fix the mount description, and point the command list at `npm test`. |
 | R13 | P2 | Model IDs are hard-coded in the provider layer (`gemini-4-hydrogen`, `gemini-3.8-flash-lite-tts`, Runway Gen-4.5, Veo 3.1 Fast). | Move them to Admin settings or env with defaults, and include them in the live-provider verification below. |
 
+### Live provider check — 2026-12-15
+
+A first live run used a **free-tier** Gemini key, driven over stdio MCP on a new topic (Topic 001, Rule of 72, rapid format). It did not get past Stage 2. `pull_next_topic` worked. `generate_script` failed three times:
+
+| Model | Result |
+| --- | --- |
+| `gemini-4-hydrogen` (text default at the time) | HTTP 503 "high demand" on every attempt; the pipeline waited 116–260 s before failing |
+| `gemini-3.8-flash` (via `GEMINI_TEXT_MODEL`) | Answered a one-word probe in 73–118 s, then returned 503 inside the pipeline |
+| `gemini-4-carbon`, `gemini-4-neon` | HTTP 429: the free-tier quota is 0 (carbon: 0 requests per day) |
+| `gemini-4-argon` | HTTP 404: no longer available to new users |
+| `gemini-3.8-flash-lite-tts` (TTS default) | Works, 1.9 s |
+
+Follow-ups:
+
+- [x] Text default changed to `gemini-4-carbon` ([SU] decision, 2026-12-15). Carbon has no free-tier quota, so the default requires a paid-tier key; free-tier operators must pick another model in Admin.
+- [ ] Re-run Milestone A's live-generation items with a billing-enabled (paid-tier) Gemini key.
+- [ ] Add retry with backoff and a clear operator message for provider 503/429 responses. The SDK's own retries plus a 90 s client timeout currently hold a request for up to about 4 minutes before it surfaces the raw provider message.
+- [ ] Show the provider error category (overloaded, quota, unavailable model) in Stage 2 and in MCP results, not the raw text. Admin's model test already classifies these; reuse that mapping.
+
 ### Path to completion
 
 Items marked ↑ are already tracked in sections 1–5 above. They are repeated here only to put them in milestone order.
 
 **Milestone A — Supervised local pilot (remaining)**
 
-- [ ] R1: Remove the silent reseed on a corrupt workspace and keep rolling backups.
-- [ ] R6: Enable `strict` in `tsconfig.json`.
-- [ ] R5: Add CI (lint, test, build, render) and branch protection on `main`.
+- [x] R1: Remove the silent reseed on a corrupt workspace and keep rolling backups. Damaged files now return HTTP 503 and are preserved; saves keep throttled copies in `DATA_DIR/backups/`.
+- [x] R6: Enable `strict` in `tsconfig.json`.
+- [x] R5: Add CI (`.github/workflows/ci.yml`: lint, test, build, render, Docker build).
+- [ ] Protect `main` and require the CI checks. Blocked: GitHub offers branch protection on private repositories only on a paid plan (API returns 403 on the current free plan). Until then, merge only after CI is green.
 - [ ] ↑ Exercise workspace import/export and one newly created topic end to end with a live Gemini key.
 - [ ] ↑ Verify a Gemini voiceover through browser playback, the saved WAV, and a rendered master.
 - [ ] Run the prototype acceptance run above on a second machine from a fresh clone. Confirm the README/runbook alone is sufficient.
@@ -165,4 +185,6 @@ Items marked ↑ are already tracked in sections 1–5 above. They are repeated 
 - [ ] ↑ Analytics collectors and the T+48h snapshot scheduler, with `AUTO_APPLY_FEEDBACK` off by default.
 - [ ] ↑ Outbound MCP client for grounded research and editorial sync, after trust boundaries are verified.
 - [ ] R9: Ship a compiled, dev-dependency-free runtime image.
-- [ ] R8, R10–R13: Housekeeping (single lockfile, LFS or downscaled assets, README/LICENSE, doc drift, configurable model IDs).
+- [x] R11: Add a root README. A license decision is still open.
+- [x] R13: Gemini text and voice models are configurable in Admin (with model listing and a per-model test) or through `GEMINI_TEXT_MODEL` and `GEMINI_TTS_MODEL`. Runway and OpenAI model IDs are still fixed.
+- [ ] R8, R10, R12: Housekeeping (single lockfile, LFS or downscaled assets, doc drift).

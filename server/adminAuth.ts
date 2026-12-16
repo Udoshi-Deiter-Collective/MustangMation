@@ -1,7 +1,8 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
-import { CREDENTIALS, type CredentialId } from '../src/types/admin';
+import { CREDENTIALS, GEMINI_MODELS, type CredentialId, type GeminiModelKind } from '../src/types/admin';
 import { getAdminSettings, getCredential, updateCredential, updateProductionSettings } from './adminSettings';
+import { checkGeminiModel, listGeminiModels } from './providerClient';
 
 const COOKIE = 'mustangmation_session';
 const MAX_AGE = 8 * 60 * 60 * 1000;
@@ -76,6 +77,16 @@ function settingsAction(res: Response, action: () => void) {
   }
 }
 
+/** Provider errors raised through providerError() carry a safe message and status; anything else stays generic. */
+function providerFailure(res: Response, error: unknown) {
+  const status = (error as { statusCode?: number }).statusCode;
+  if (status) {
+    res.status(status).json({ error: (error as Error).message });
+    return;
+  }
+  res.status(502).json({ error: 'Google Gemini could not be reached. Try again.' });
+}
+
 export function registerAdminRoutes(app: Express) {
   app.use(['/api/auth', '/api/admin'], (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -106,12 +117,34 @@ export function registerAdminRoutes(app: Express) {
   app.use('/api/admin', requireSession);
   app.get('/api/admin/settings', (_req, res) => settingsAction(res, () => res.json(getAdminSettings())));
   app.put('/api/admin/settings', (req, res) => settingsAction(res, () => {
-    if (!updateProductionSettings(req.body?.routing, req.body?.elevenLabsVoiceId)) {
-      res.status(400).json({ error: 'Choose a supported provider for each task and enter a valid ElevenLabs Voice ID.' });
+    if (!updateProductionSettings(req.body?.routing, req.body?.elevenLabsVoiceId, req.body?.geminiModels)) {
+      res.status(400).json({ error: 'Choose a supported provider for each task, enter a valid ElevenLabs Voice ID, and use valid Gemini model IDs (lowercase letters, digits, dots, dashes).' });
       return;
     }
     res.json(getAdminSettings());
   }));
+
+  app.get('/api/admin/gemini-models', async (_req, res) => {
+    try {
+      res.json({ models: await listGeminiModels() });
+    } catch (error) {
+      providerFailure(res, error);
+    }
+  });
+
+  app.post('/api/admin/gemini-models/check', async (req, res) => {
+    const kind = req.body?.kind as GeminiModelKind;
+    const model = typeof req.body?.model === 'string' ? req.body.model.trim() : '';
+    if (!Object.hasOwn(GEMINI_MODELS, kind) || !model) {
+      res.status(400).json({ error: 'Choose a model type and enter a model ID to check.' });
+      return;
+    }
+    try {
+      res.json(await checkGeminiModel(kind, model));
+    } catch (error) {
+      providerFailure(res, error);
+    }
+  });
 
   app.param('credential', (req, res, next, value: string) => {
     if (!Object.hasOwn(CREDENTIALS, value)) {

@@ -27,9 +27,16 @@ function postJson<T>(url: string, body: unknown): Promise<T> {
 }
 
 export async function fetchWorkspaceFromServer() {
-  const res = await fetch('/api/workspace', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+  // Network and timeout failures carry browser-specific messages; keep the notice consistent.
+  const res = await fetch('/api/workspace', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
+    .catch(() => { throw new Error('The server workspace is unavailable.'); });
   const revision = res.headers.get('ETag');
-  if (!res.ok || !revision) throw new Error('The server workspace is unavailable.');
+  if (!res.ok) {
+    const body: unknown = await res.json().catch(() => null);
+    const detail = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : '';
+    throw new Error(detail || 'The server workspace is unavailable.');
+  }
+  if (!revision) throw new Error('The server workspace is unavailable.');
   const workspace: PipelineWorkspaceState = await res.json();
   if (!workspace.topics?.length) throw new Error('The server returned an empty workspace.');
   return { workspace, revision };

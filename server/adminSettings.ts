@@ -1,7 +1,10 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CREDENTIALS, ROUTES, type AdminSettings, type CredentialId, type ProductionRouting } from '../src/types/admin';
+import {
+  CREDENTIALS, GEMINI_MODEL_ID_RE, GEMINI_MODELS, ROUTES,
+  type AdminSettings, type CredentialId, type GeminiModelKind, type GeminiModelSetting, type ProductionRouting,
+} from '../src/types/admin';
 import { ensureDirSync, getDataDir } from './storage';
 
 const DEFAULT_ROUTING: ProductionRouting = {
@@ -12,6 +15,7 @@ const DEFAULT_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
 interface StoredSettings {
   routing: ProductionRouting;
   elevenLabsVoiceId: string;
+  geminiModels: Partial<Record<GeminiModelKind, string>>;
   encryptedKeys: Partial<Record<CredentialId, string>>;
 }
 
@@ -19,11 +23,12 @@ function readSettings(): StoredSettings {
   const defaults = {
     routing: { ...DEFAULT_ROUTING, voiceover: environmentCredential('gemini') ? 'gemini' as const : 'studio' as const },
     elevenLabsVoiceId: DEFAULT_VOICE,
+    geminiModels: {},
     encryptedKeys: {},
   };
   try {
     const saved = JSON.parse(fs.readFileSync(path.join(getDataDir(), 'admin-settings.json'), 'utf8')) as Partial<StoredSettings>;
-    return { ...defaults, ...saved, routing: { ...defaults.routing, ...saved.routing } };
+    return { ...defaults, ...saved, routing: { ...defaults.routing, ...saved.routing }, geminiModels: { ...saved.geminiModels } };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return defaults;
     throw new Error('Admin settings could not be loaded.');
@@ -105,25 +110,58 @@ export function getProductionSettings() {
   return { routing, elevenLabsVoiceId };
 }
 
+function resolveModel(kind: GeminiModelKind, saved: string | undefined): GeminiModelSetting {
+  const environment = process.env[GEMINI_MODELS[kind].env]?.trim();
+  if (saved) return { saved, effective: saved, source: 'saved' };
+  if (environment) return { saved: '', effective: environment, source: 'environment' };
+  return { saved: '', effective: GEMINI_MODELS[kind].fallback, source: 'default' };
+}
+
+/** Saved Admin value, then the environment variable, then the built-in default. */
+export function resolveGeminiModel(kind: GeminiModelKind): GeminiModelSetting {
+  return resolveModel(kind, readSettings().geminiModels[kind]);
+}
+
 export function getAdminSettings(): AdminSettings {
-  const { encryptedKeys, routing, elevenLabsVoiceId } = readSettings();
+  const { encryptedKeys, routing, elevenLabsVoiceId, geminiModels } = readSettings();
   const credentials = Object.fromEntries(
     (Object.keys(CREDENTIALS) as CredentialId[]).map((id) =>
       [id, encryptedKeys[id] ? 'saved' : environmentCredential(id) ? 'environment' : 'missing']),
   ) as AdminSettings['credentials'];
-  return { routing, elevenLabsVoiceId, credentials };
+  const models = Object.fromEntries(
+    (Object.keys(GEMINI_MODELS) as GeminiModelKind[]).map((kind) => [kind, resolveModel(kind, geminiModels[kind])]),
+  ) as AdminSettings['geminiModels'];
+  return { routing, elevenLabsVoiceId, geminiModels: models, credentials };
 }
 
-export function updateProductionSettings(routing: unknown, voiceId: unknown) {
+/** Returns the cleaned model map, or null when any value is not a plausible model ID. Empty clears the override. */
+function parseGeminiModels(input: unknown): Partial<Record<GeminiModelKind, string>> | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const values = input as Record<string, unknown>;
+  const result: Partial<Record<GeminiModelKind, string>> = {};
+  for (const kind of Object.keys(GEMINI_MODELS) as GeminiModelKind[]) {
+    const value = values[kind] ?? '';
+    if (typeof value !== 'string') return null;
+    const cleaned = value.trim();
+    if (cleaned && !GEMINI_MODEL_ID_RE.test(cleaned)) return null;
+    if (cleaned) result[kind] = cleaned;
+  }
+  return result;
+}
+
+export function updateProductionSettings(routing: unknown, voiceId: unknown, geminiModels?: unknown) {
   if (!routing || typeof routing !== 'object' || typeof voiceId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(voiceId)) {
     return false;
   }
+  const models = geminiModels === undefined ? undefined : parseGeminiModels(geminiModels);
+  if (models === null) return false;
   const values = routing as Record<string, unknown>;
   const keys = Object.keys(ROUTES) as (keyof typeof ROUTES)[];
   if (keys.some((name) => !(ROUTES[name].choices as readonly unknown[]).includes(values[name]))) return false;
   const settings = readSettings();
   settings.routing = Object.fromEntries(keys.map((name) => [name, values[name]])) as ProductionRouting;
   settings.elevenLabsVoiceId = voiceId;
+  if (models) settings.geminiModels = models;
   saveSettings(settings);
   return true;
 }

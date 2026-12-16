@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Type check, unit tests, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  render:
+    name: Headless render (FFmpeg)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+      # Credential-free narration depends on the flite filter; fail early with a clear message if absent.
+      - name: Check FFmpeg capabilities
+        run: |
+          ffmpeg -hide_banner -filters | grep -qw flite || { echo "::error::FFmpeg lacks the flite filter"; exit 1; }
+          ffmpeg -hide_banner -encoders | grep -qw libx264 || { echo "::error::FFmpeg lacks libx264"; exit 1; }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:render
+
+  docker:
+    name: Docker image build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --tag mustangmation-studio:ci .

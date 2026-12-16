@@ -71,3 +71,93 @@ test('stale workspace save preserves a newer committed change', () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+function withTempDataDir(prefix: string, run: (dir: string) => void) {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  try {
+    run(tempDir);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+function withBackupPolicy(intervalSeconds: string, limit: string, run: () => void) {
+  const previous = [process.env.WORKSPACE_BACKUP_INTERVAL_SECONDS, process.env.WORKSPACE_BACKUP_LIMIT];
+  process.env.WORKSPACE_BACKUP_INTERVAL_SECONDS = intervalSeconds;
+  process.env.WORKSPACE_BACKUP_LIMIT = limit;
+  try {
+    run();
+  } finally {
+    const [interval, max] = previous;
+    if (interval === undefined) delete process.env.WORKSPACE_BACKUP_INTERVAL_SECONDS;
+    else process.env.WORKSPACE_BACKUP_INTERVAL_SECONDS = interval;
+    if (max === undefined) delete process.env.WORKSPACE_BACKUP_LIMIT;
+    else process.env.WORKSPACE_BACKUP_LIMIT = max;
+  }
+}
+
+const backupFiles = (dir: string) =>
+  fs.existsSync(path.join(dir, 'backups')) ? fs.readdirSync(path.join(dir, 'backups')).sort() : [];
+
+test('an unreadable workspace fails loudly instead of reseeding, and is never overwritten by a revisioned save', () => {
+  withTempDataDir('mustangmation-corrupt-', (dir) => {
+    const seed = loadWorkspaceFromDisk(dir);
+    const seedRevision = getWorkspaceRevision(seed);
+    const workspacePath = path.join(dir, 'workspace.json');
+    fs.writeFileSync(workspacePath, '{"topics": [ {"id": 1, "title": "truncated');
+
+    assert.throws(() => loadWorkspaceFromDisk(dir), { statusCode: 503 });
+    assert.throws(() => saveWorkspaceToDisk(seed, dir, seedRevision), { statusCode: 503 });
+    assert.equal(fs.readFileSync(workspacePath, 'utf-8'), '{"topics": [ {"id": 1, "title": "truncated');
+  });
+});
+
+test('a workspace with no topics fails loudly instead of reseeding', () => {
+  withTempDataDir('mustangmation-empty-', (dir) => {
+    fs.writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify({ topics: [] }));
+    assert.throws(() => loadWorkspaceFromDisk(dir), { statusCode: 503 });
+  });
+});
+
+test('an unrevisioned save over an unreadable workspace keeps a backup of the damaged file', () => {
+  withBackupPolicy('3600', '5', () => {
+    withTempDataDir('mustangmation-corrupt-backup-', (dir) => {
+      const seed = loadWorkspaceFromDisk(dir);
+      saveWorkspaceToDisk({ ...seed, activeTopicId: 20 }, dir);
+      fs.writeFileSync(path.join(dir, 'workspace.json'), 'not json');
+
+      saveWorkspaceToDisk(seed, dir);
+
+      const copies = backupFiles(dir).map((name) => fs.readFileSync(path.join(dir, 'backups', name), 'utf-8'));
+      assert.ok(copies.includes('not json'), 'damaged workspace must be preserved in backups/');
+    });
+  });
+});
+
+test('workspace saves keep rolling backups of the previous file up to the configured limit', () => {
+  withBackupPolicy('0', '3', () => {
+    withTempDataDir('mustangmation-backups-', (dir) => {
+      const seed = loadWorkspaceFromDisk(dir);
+      for (const topicId of [21, 22, 23, 24, 25]) {
+        saveWorkspaceToDisk({ ...seed, activeTopicId: topicId }, dir);
+      }
+      const backups = backupFiles(dir);
+      assert.equal(backups.length, 3);
+      const newest = JSON.parse(fs.readFileSync(path.join(dir, 'backups', backups.at(-1)!), 'utf-8'));
+      assert.equal(newest.activeTopicId, 24);
+      assert.equal(loadWorkspaceFromDisk(dir).activeTopicId, 25);
+    });
+  });
+});
+
+test('workspace backups are throttled to the configured interval', () => {
+  withBackupPolicy('3600', '10', () => {
+    withTempDataDir('mustangmation-throttle-', (dir) => {
+      const seed = loadWorkspaceFromDisk(dir);
+      saveWorkspaceToDisk({ ...seed, activeTopicId: 30 }, dir);
+      saveWorkspaceToDisk({ ...seed, activeTopicId: 31 }, dir);
+      saveWorkspaceToDisk({ ...seed, activeTopicId: 32 }, dir);
+      assert.equal(backupFiles(dir).length, 1);
+    });
+  });
+});
