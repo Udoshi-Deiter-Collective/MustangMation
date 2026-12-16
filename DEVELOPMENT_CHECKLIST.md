@@ -183,6 +183,12 @@ Still open from this run:
   - Provider auth failures return 502, so they never read as a studio sign-in failure.
   - Wrapped SDK errors no longer pass through as "safe" because they carry a numeric `statusCode`. Our own errors are now marked explicitly.
 
+### Runway key check — 2026-12-15
+
+- [x] The key is valid (`GET /v1/organization` returns 200). `gen4.5` and `veo3.1_fast` are enabled at 1 concurrent generation and 50 per day.
+- [ ] **The API credit balance is 0.** Runway API credits are prepaid in the developer portal, separately from any Runway app subscription. Scene clips cannot generate until credits are added. Once they are, run one live clip from Stage 3 (Topic 001, scene 2) through to download.
+- [x] An out-of-credits response used to surface as "Runway returned HTTP 400". It now returns 402 with "Runway has no API credits left. Add credits to the Runway developer account, then try again." Verified live through the studio's scene-clip path; no credits were charged at zero balance.
+
 ### Path to completion
 
 Items marked ↑ are already tracked in sections 1–5 above. They are repeated here only to put them in milestone order.
