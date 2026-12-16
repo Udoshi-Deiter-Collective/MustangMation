@@ -106,7 +106,14 @@ export async function providerFetch(label: string, url: string, options: Request
     throw providerError(403, `${label} rejected the credential or account permissions. Check Admin.`);
   }
   if (response.status === 429) throw providerError(429, `${label} reached its quota or rate limit.`);
-  if (!response.ok) throw providerError(502, `${label} returned HTTP ${response.status}.`);
+  if (!response.ok) {
+    // Read a bounded slice only to recognize known conditions; provider text is never passed on.
+    const detail = (await response.text().catch(() => '')).slice(0, 2_000);
+    if (response.status === 402 || /not have enough credits|insufficient (?:credits|balance|funds)|credit balance/i.test(detail)) {
+      throw providerError(402, `${label} has no API credits left. Add credits to the ${label} developer account, then try again.`);
+    }
+    throw providerError(502, `${label} returned HTTP ${response.status}.`);
+  }
   return response;
 }
 

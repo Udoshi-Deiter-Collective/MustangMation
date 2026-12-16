@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { getAdminSettings, getCredential, getProductionSettings, updateCredential, updateProductionSettings } from './adminSettings';
-import { checkGeminiModel, createTextInteraction, elevenLabsVoiceover, transcribeCaptions } from './providerClient';
+import { checkGeminiModel, createTextInteraction, elevenLabsVoiceover, providerFetch, transcribeCaptions } from './providerClient';
 import { getSceneClip, startSceneClip } from './sceneClips';
 
 test('settings isolate encrypted credentials and route text, voice, captions and clips', async (context) => {
@@ -110,4 +110,23 @@ test('Admin model checks make one request and report the condition without provi
   assert.equal(result.ok, false);
   assert.match(result.message, /^No quota/);
   assert.ok(!result.message.includes('RAW'));
+});
+
+test('an out-of-credits provider response says to add credits instead of showing a bare HTTP status', async (context) => {
+  context.mock.method(globalThis, 'fetch', async () => new Response(
+    JSON.stringify({ error: 'You do not have enough credits to run this task.', docUrl: 'https://docs.dev.runwayml.com/api' }),
+    { status: 400, headers: { 'content-type': 'application/json' } },
+  ));
+  await assert.rejects(providerFetch('Runway', 'https://api.dev.runwayml.com/v1/text_to_video', { method: 'POST' }), (error: Error & { statusCode?: number }) => {
+    assert.equal(error.statusCode, 402);
+    assert.match(error.message, /^Runway has no API credits left\. Add credits/);
+    return true;
+  });
+
+  context.mock.method(globalThis, 'fetch', async () => new Response('{"error":"Internal detail"}', { status: 400 }));
+  await assert.rejects(providerFetch('Runway', 'https://api.dev.runwayml.com/v1/text_to_video', {}), (error: Error & { statusCode?: number }) => {
+    assert.equal(error.statusCode, 502);
+    assert.ok(!error.message.includes('Internal detail'));
+    return true;
+  });
 });
