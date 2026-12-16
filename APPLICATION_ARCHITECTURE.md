@@ -1,0 +1,41 @@
+# Application data model and backend
+
+Mustangmation is a React/Vite studio with a TypeScript Express server and a shared MCP tool router. Express serves the production bundle or embeds Vite for local development. The app runs as a single local workspace and uses a file-backed data directory. The Compose stack mounts that directory on a named volume.
+
+## Workspace records
+
+[TypeScript domain types](src/types/pipeline.ts) define the structure of [the workspace file](server/storage.ts). A topic ID is the numeric key used in memory and in `runs`. The associated padded `topicCode` identifies its media directory. One current run is stored for each topic.
+
+| Record | Main fields and relationships |
+| --- | --- |
+| Content pillar | Numeric ID, code, name and weight. Each topic references one pillar. The seed has 12 pillars. |
+| Topic | ID, topic code, title, learning pearl, priority, status and optional demo flag. The initial workspace has 144 topics. |
+| Production run | Topic ID, format, update timestamp and optional stage outputs. The two formats are approximately 30 seconds and 62–68 seconds. |
+| Script output | Topic keyword, payoff, research stats/bullets, learning pearls, three hook variants, selected hook and timed narration beats. |
+| Storyboard output | Timed scenes with visual actions, template IDs, narration, kinetic copy, SFX, asset prompts and highlight words. Critic flags and approval status belong to the storyboard. |
+| Producer output | Audio direction, voiceover timestamp and provider, manual unlisted claim check, manifest and most recent master result. The result records the file URL, narration and caption sources, and six measured file checks. |
+| Publishing output | Platform-specific metadata, manual publication timestamp, telemetry rows and proposed feedback actions. Feedback can reorder topics or add a learned hook or visual template. |
+| Shared editorial state | Active stage/topic, learned hooks and templates, ban list, A/B hypotheses and monetization profile. |
+
+The browser uses a working copy, stores a local workspace snapshot and uses the server’s ETag for autosave. The server writes `workspace.json` via a temporary file and rename. A stale revision returns HTTP 412. The local snapshot is available to the same browser profile and can be exported as a JSON bundle. Inline voiceover base64 is removed from workspace persistence. The revision check is useful for a single studio instance and has no cross-process transaction or merge history.
+
+## Media and preferences
+
+| Location | Contents |
+| --- | --- |
+| `DATA_DIR/workspace.json` | Editorial workspace and latest run state. |
+| `DATA_DIR/renders/topic_<code>/` | Voiceover WAVs, final and failed master MP4s, and downloaded cloud scene clips. The renderer produces the file in temporary storage, runs FFprobe, then commits it. |
+| `DATA_DIR/renders/topic_<code>/.clips/` | Per-scene Runway task receipt with task ID, provider, status and expected artifact filename. The client can refresh the provider’s task status after reload. |
+| `DATA_DIR/admin-settings.json` | Provider choice by production task, ElevenLabs voice ID, and AES-256-GCM-encrypted credential entries. This file is separate from workspace export and import. |
+| `DATA_DIR/admin-settings.key` | Local encryption key when `STUDIO_SETTINGS_KEY` is absent. App-created key and settings files use owner-only permissions. A separately supplied encryption key provides stronger separation from the data volume. |
+| Express process memory | Hashed session tokens, expiry times, failed-authentication counters and per-process render or clip guards. A restart signs browser clients out. |
+
+Saved credential entries override their matching environment variables. Admin returns a credential's source and status during a normal settings read. A reveal call requires the session and current password and sends a no-store response. The UI clears the visible value after 30 seconds, when hidden, or on leaving the panel. Provider adapters use credentials on the server. [Admin settings](server/adminSettings.ts) · [Session and key routes](server/adminAuth.ts)
+
+## Backend flow
+
+1. Browser clients sign in through `/api/auth/login`. The server sets an eight-hour HttpOnly, SameSite=Strict cookie and verifies it for workspace, media, pipeline and Admin APIs. Mutations also require a studio request header and a matching Origin when the browser sends one. HTTP MCP uses a separately configured bearer token. Stdio MCP uses the local OS process boundary. [API entry point](server.ts) · [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
+2. `/api/workspace` reads and writes the workspace. `/api/admin/settings` reads and updates provider routing. `/api/admin/keys/:credential` saves or removes a key, and its `/reveal` action checks the current password. Cloud clip routes live under `/api/media/scene-clips`. [API entry point](server.ts) · [Settings catalog](src/types/admin.ts)
+3. `/api/pipeline/*` and the generation MCP tools resolve the active provider for each operation. Text generation can use Gemini Interactions or OpenAI JSON output with local validation. Stage 4 narration can use the saved voiceover, local synthesis, Gemini or ElevenLabs. Cloud captions transcribe dry narration with Deepgram or ElevenLabs. Scene clip tasks call Runway with either Gen-4.5 or Veo. [Pipeline service](server/pipelineService.ts) · [Provider clients](server/providerClient.ts) · [Scene clips](server/sceneClips.ts)
+4. The headless renderer feeds native Canvas frames and mixed audio to FFmpeg. FFprobe and FFmpeg measure duration, dimensions, frame rate, codecs, bitrate and audio continuity. Optional cloud clips are saved as separately reviewable assets. The current master still uses the local frame renderer. [Headless renderer](server/headlessRenderer.ts) · [Media engine](server/mediaEngine.ts)
+5. Stage 5 builds metadata and records manual publication and telemetry. The feedback reducer applies actions to the shared workspace. Live platform uploads, analytics collection, durable workers and a relational database are future milestones. [Feedback engine](src/utils/feedbackEngine.ts) · [Beta gates](BETA_READINESS.md)

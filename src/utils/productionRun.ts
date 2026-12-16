@@ -1,0 +1,75 @@
+import type { MasterRenderResult } from '../types/media';
+import type { ProductionRun, Stage3StoryboardOutput, Stage4ProducerOutput } from '../types/pipeline';
+import { evaluateQAGate } from './qaValidator';
+
+export function buildStage4FromStoryboard(
+  topicCode: string,
+  storyboard: Stage3StoryboardOutput,
+  existing?: Stage4ProducerOutput,
+): Stage4ProducerOutput {
+  const durationSec = Number(
+    Math.max(
+      storyboard.scenes.reduce((max, s) => Math.max(max, s.endSec), 0),
+      1,
+    ).toFixed(1),
+  );
+
+  return {
+    audioDirection: existing?.audioDirection ?? {
+      voicePersona:
+        'Conversational, sharp, 24-year-old gender-neutral narrator (a curious peer, not a lecturing professor).',
+      voiceName: 'Kore',
+      musicBedDescription: 'Minimalist lo-fi synth pluck at 112 BPM, original claim-free synthesis.',
+      musicBpm: 112,
+      duckingDb: -18,
+      targetLufs: -14.0,
+      captionStyle: 'Bold sans-serif word-by-word highlighting power words in Mint Green or Coral.',
+      captionYBand: 'y 950–1250 px (central 70% safe zone)',
+      includeBrandMark: true,
+    },
+    youtubeUnlistedVerified: false,
+    manifest: {
+      asset_id: `VID_${topicCode}_V1_FINAL`,
+      file_path: `VID_${topicCode}_1080x1920_30fps_master.mp4`,
+      duration_sec: durationSec,
+      resolution: '1080x1920',
+      fps: 30,
+      bitrate_mbps: 6.2,
+      audio_loudness_lufs: -14.0,
+      subtitles_burned: true,
+      loop_seamless: true,
+      claim_free_audio: true,
+      youtube_unlisted_verified: false,
+      compliance_check: 'PASS (Educational only; no personalized financial advice)',
+    },
+  };
+}
+
+export function recordMasterRender(stage4: Stage4ProducerOutput, result: MasterRenderResult): Stage4ProducerOutput {
+  return {
+    ...stage4,
+    masterRender: result,
+    manifest: result.report.passedAllHardChecks ? {
+      ...stage4.manifest,
+      file_path: result.downloadUrl,
+      duration_sec: result.report.durationSec,
+      bitrate_mbps: result.report.videoBitrateMbps,
+    } : stage4.manifest,
+  };
+}
+
+export function canRecordPublication(run: ProductionRun | undefined, banList: string[]): boolean {
+  return Boolean(run?.stage3?.verificationStatus === 'approved' &&
+    run.stage4?.masterRender?.report.passedAllHardChecks &&
+    evaluateQAGate(run, banList).readyToPublish);
+}
+
+export function invalidateDownstreamApproval(run: ProductionRun, topicCode: string): ProductionRun {
+  const storyboard = run.stage3;
+  if (!storyboard) return run;
+  return {
+    ...run,
+    stage3: { ...storyboard, verificationStatus: 'draft' },
+    stage4: buildStage4FromStoryboard(topicCode, storyboard, run.stage4),
+  };
+}

@@ -1,0 +1,143 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { Express, NextFunction, Request, Response } from 'express';
+import { CREDENTIALS, type CredentialId } from '../src/types/admin';
+import { getAdminSettings, getCredential, updateCredential, updateProductionSettings } from './adminSettings';
+
+const COOKIE = 'mustangmation_session';
+const MAX_AGE = 8 * 60 * 60 * 1000;
+const sessions = new Map<string, number>();
+const failures = new Map<string, { count: number; expires: number }>();
+const WINDOW = 15 * 60 * 1000;
+const cookieOptions = { httpOnly: true, sameSite: 'strict' as const, secure: process.env.STUDIO_SECURE_COOKIES === 'true', path: '/' };
+const digest = (value: string) => createHash('sha256').update(value).digest();
+
+function sessionId(req: Request) {
+  const cookie = req.get('cookie')?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${COOKIE}=`));
+  const token = cookie?.slice(COOKIE.length + 1);
+  return token && /^[a-f0-9]{64}$/.test(token) ? digest(token).toString('hex') : '';
+}
+
+export function isSignedIn(req: Request) {
+  const id = sessionId(req);
+  const expires = sessions.get(id) ?? 0;
+  if (expires > Date.now()) return true;
+  sessions.delete(id);
+  return false;
+}
+
+export function requireSession(req: Request, res: Response, next: NextFunction) {
+  if (!isSignedIn(req)) {
+    res.status(401).json({ error: 'Sign in to continue.' });
+    return;
+  }
+  next();
+}
+
+export function sameOriginMutation(req: Request, res: Response, next: NextFunction) {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const origin = req.get('origin');
+  const expected = process.env.STUDIO_ORIGIN || `${req.protocol}://${req.get('host')}`;
+  if (req.get('X-Studio-Request') !== '1' || (origin && origin !== expected) || req.get('sec-fetch-site') === 'cross-site') {
+    res.status(403).json({ error: 'This action requires a same-origin studio request.' });
+    return;
+  }
+  next();
+}
+
+function attempt(req: Request, res: Response, username: unknown, password: unknown, scope: string) {
+  const now = Date.now();
+  for (const [ip, entry] of failures) if (entry.expires <= now) failures.delete(ip);
+  const key = `${scope}:${req.ip}`;
+  const current = failures.get(key) ?? { count: 0, expires: now + WINDOW };
+  if (current.count >= 8) {
+    res.setHeader('Retry-After', String(Math.ceil((current.expires - now) / 1000)));
+    res.status(429).json({ error: 'Too many attempts. Try again later.' });
+    return false;
+  }
+  const configuredUser = process.env.STUDIO_ADMIN_USERNAME || 'admin';
+  const configuredPassword = process.env.STUDIO_ADMIN_PASSWORD || 'admin';
+  const validUser = typeof username === 'string' && timingSafeEqual(digest(username), digest(configuredUser));
+  const validPassword = typeof password === 'string' && timingSafeEqual(digest(password), digest(configuredPassword));
+  if (!validUser || !validPassword) {
+    current.count++;
+    failures.set(key, current);
+    res.status(401).json({ error: 'Check your username and password.' });
+    return false;
+  }
+  failures.delete(key);
+  return true;
+}
+
+function settingsAction(res: Response, action: () => void) {
+  try {
+    action();
+  } catch {
+    res.status(500).json({ error: 'Could not access admin settings. Check storage permissions and the settings key.' });
+  }
+}
+
+export function registerAdminRoutes(app: Express) {
+  app.use(['/api/auth', '/api/admin'], (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  }, sameOriginMutation);
+
+  app.get('/api/auth/session', (req, res) => {
+    res.json({ authenticated: isSignedIn(req), usesDefaultLogin: !process.env.STUDIO_ADMIN_USERNAME && !process.env.STUDIO_ADMIN_PASSWORD });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    if (!attempt(req, res, req.body?.username, req.body?.password, 'login')) return;
+    const now = Date.now();
+    for (const [id, expires] of sessions) if (expires <= now) sessions.delete(id);
+    const token = randomBytes(32).toString('hex');
+    sessions.delete(sessionId(req));
+    sessions.set(digest(token).toString('hex'), now + MAX_AGE);
+    res.cookie(COOKIE, token, { ...cookieOptions, maxAge: MAX_AGE });
+    res.json({ authenticated: true });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    sessions.delete(sessionId(req));
+    res.clearCookie(COOKIE, cookieOptions);
+    res.status(204).end();
+  });
+
+  app.use('/api/admin', requireSession);
+  app.get('/api/admin/settings', (_req, res) => settingsAction(res, () => res.json(getAdminSettings())));
+  app.put('/api/admin/settings', (req, res) => settingsAction(res, () => {
+    if (!updateProductionSettings(req.body?.routing, req.body?.elevenLabsVoiceId)) {
+      res.status(400).json({ error: 'Choose a supported provider for each task and enter a valid ElevenLabs Voice ID.' });
+      return;
+    }
+    res.json(getAdminSettings());
+  }));
+
+  app.param('credential', (req, res, next, value: string) => {
+    if (!Object.hasOwn(CREDENTIALS, value)) {
+      res.status(404).json({ error: 'Unknown credential.' });
+      return;
+    }
+    next();
+  });
+
+  app.put('/api/admin/keys/:credential', (req, res) => settingsAction(res, () => {
+    const value = req.body?.value;
+    if (value !== null && (typeof value !== 'string' || !/^[!-~]{8,4096}$/.test(value.trim()))) {
+      res.status(400).json({ error: 'Enter a valid key, or use Remove to clear the saved value.' });
+      return;
+    }
+    updateCredential(req.params.credential as CredentialId, value === null ? null : value.trim());
+    res.json(getAdminSettings());
+  }));
+
+  app.post('/api/admin/keys/:credential/reveal', (req, res) => settingsAction(res, () => {
+    if (!attempt(req, res, process.env.STUDIO_ADMIN_USERNAME || 'admin', req.body?.password, 'reveal')) return;
+    const value = getCredential(req.params.credential as CredentialId);
+    if (!value) {
+      res.status(404).json({ error: 'No key is configured.' });
+      return;
+    }
+    res.json({ value });
+  }));
+}

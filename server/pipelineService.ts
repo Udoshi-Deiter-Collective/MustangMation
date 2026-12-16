@@ -1,0 +1,585 @@
+import { getCredential, getProductionSettings } from './adminSettings';
+import { synthesizeLocalSpeech } from './headlessAudio';
+import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, providerError } from './providerClient';
+import type {
+  CriticFlag,
+  FeedbackLoopAction,
+  PlatformTelemetryRow,
+  PublishingPackage,
+  Stage2ScriptOutput,
+  Stage3StoryboardOutput,
+  StoryboardScene,
+  TopicItem,
+  VideoFormat,
+} from '../src/types/pipeline';
+
+export function hasConfiguredGeminiKey(): boolean {
+  try {
+    return Boolean(getCredential('gemini'));
+  } catch {
+    return false;
+  }
+}
+
+function parseJsonSafe<T>(raw: string | undefined, fallbackLabel: string): T {
+  const cleaned = (raw ?? '').trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+  if (!cleaned) {
+    throw new Error(`Model returned an empty response for ${fallbackLabel}.`);
+  }
+  return JSON.parse(cleaned) as T;
+}
+
+export function formatApiError(err: unknown): { status: number; message: string } {
+  const customStatus = (err as { statusCode?: number })?.statusCode;
+  const msg = err instanceof Error ? err.message : String(err);
+  if (customStatus) {
+    return { status: customStatus, message: msg };
+  }
+  if (msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY_INVALID')) {
+    return {
+      status: 403,
+      message:
+        'Gemini API key was rejected. Please verify your API key in .env or Settings > Secrets.',
+    };
+  }
+  if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
+    return {
+      status: 429,
+      message:
+        'Gemini API rate limit or quota reached. Please wait a moment or check your billing-enabled API key.',
+    };
+  }
+  return { status: 500, message: msg };
+}
+
+export async function runStage2ScriptGeneration(params: {
+  topic: Pick<TopicItem, 'topicCode' | 'title' | 'learningPearl'>;
+  pillarName: string;
+  format?: VideoFormat;
+  learnedHooks?: { formula: string }[];
+  banList?: string[];
+}): Promise<Stage2ScriptOutput> {
+  const format = params.format ?? 'crosspost-65s';
+  const learnedHooks = params.learnedHooks ?? [];
+  const banList = params.banList ?? [];
+  const isLongMaster = format === 'crosspost-65s';
+
+  const systemInstruction = `You are Stage 2 (AI Script Writer) for Mustangmation Studio, producing educational vertical motion-graphics animations for global Gen Z viewers (ages 17–27).
+
+Follow the Gen Z Short-Form Retention Playbook strictly:
+1. Generate the PAYOFF first, then write hooks promising exactly that payoff and nothing bigger.
+2. First spoken word MUST occur in frame 1 (0.0s). NEVER use silent intros, "hey guys", "welcome back", or "follow for more".
+3. Put the exact topic keyword in the first sentence.
+4. Show a concrete proof number, stat, or result BEFORE 5.0 seconds (TikTok CRP qualified-view gate).
+5. Generate 3 single-variable hook variants:
+   - Variant A: spoken claim + result on screen
+   - Variant B: spoken question + face
+   - Variant C: result visual first + voice
+6. Include one specific spoken "send trigger" ("send this to the friend who…") right after the main payoff.
+7. NEVER include real company brand names that cause trademark issues (keep globally evergreen) and NEVER use any term in the Negative Prompt Ban List: ${banList.join(', ')}.
+${
+  isLongMaster
+    ? `8. Format is CROSS-POST MASTER (62–68 seconds total, ~160–185 words at 165 WPM). Follow the 7-window timeline:
+   - 0–1s: Frame-1 hook + headline <= 6 words
+   - 1–3s: Specific checkable promise + topic keyword aloud
+   - 3–5s: First proof / concrete number before 5.0s
+   - 5–15s: First full value point + open 1 curiosity loop
+   - 15–45s: 3–4 numbered beats (each ~7–8s), closing secondary loop
+   - 45–60s: Biggest payoff promised at 0–3s + spoken send trigger
+   - 60–65s: Real bonus beat (not padding) whose final words loop seamlessly back into frame 1.`
+    : `8. Format is RAPID 30-SECOND FOUR-BEAT ANIMATION (29–30 seconds total, 72–85 words at 165 WPM). Follow 5 tight beats:
+   - 0–3s: Hook (pattern interrupt + topic keyword)
+   - 3–11s: The mechanism (concrete proof numbers before 5s)
+   - 11–20s: The psychology / visual metaphor
+   - 20–26s: Actionable learning pearl / catch
+   - 26–30s: Curiosity / seamless loop CTA linking back to opening.`
+}
+${learnedHooks.length ? `Winning hook formulas from prior telemetry (adapt where relevant): ${learnedHooks.map((h) => h.formula).join(' | ')}` : ''}`;
+
+  const interaction = await createTextInteraction('script', {
+    model: 'gemini-4-hydrogen',
+    system_instruction: systemInstruction,
+    input: `Topic #${params.topic.topicCode}: "${params.topic.title}"
+Pillar: ${params.pillarName}
+Core Learning Pearl: ${params.topic.learningPearl}
+Target Format: ${isLongMaster ? '62-68s Cross-Post Master (TikTok CRP + Shorts + Reels + FB)' : '30s Rapid Four-Beat Animation'}
+
+Produce the complete Stage 2 JSON output with 4 fact-checked research stats, 4 research bullets, 2 key learning pearls, 3 hook variants (a, b, c), payoff statement, send trigger line, and timed voiceover beats.`,
+    store: false,
+    generation_config: { thinking_level: 'low' },
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
+        properties: {
+          topicKeyword: { type: 'string' },
+          payoffStatement: { type: 'string' },
+          sendTriggerLine: { type: 'string' },
+          researchStats: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                value: { type: 'string' },
+                label: { type: 'string' },
+              },
+              required: ['value', 'label'],
+            },
+          },
+          researchBullets: { type: 'array', items: { type: 'string' } },
+          learningPearls: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                kind: { type: 'string' },
+                text: { type: 'string' },
+              },
+              required: ['kind', 'text'],
+            },
+          },
+          hookVariants: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                label: { type: 'string' },
+                mechanic: { type: 'string' },
+                line: { type: 'string' },
+                visualCue: { type: 'string' },
+              },
+              required: ['id', 'label', 'mechanic', 'line', 'visualCue'],
+            },
+          },
+          beats: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                startSec: { type: 'number' },
+                endSec: { type: 'number' },
+                beatLabel: { type: 'string' },
+                voiceover: { type: 'string' },
+                onScreenHeadline: { type: 'string' },
+                isProofShot: { type: 'boolean' },
+                opensLoop: { type: 'boolean' },
+                closesLoop: { type: 'boolean' },
+              },
+              required: ['id', 'startSec', 'endSec', 'beatLabel', 'voiceover'],
+            },
+          },
+        },
+        required: [
+          'topicKeyword',
+          'payoffStatement',
+          'sendTriggerLine',
+          'researchStats',
+          'researchBullets',
+          'learningPearls',
+          'hookVariants',
+          'beats',
+        ],
+      },
+    },
+  });
+
+  const parsed = parseJsonSafe<Omit<Stage2ScriptOutput, 'format' | 'selectedHookId' | 'targetWpm' | 'generatedAt'>>(
+    interaction.output_text,
+    'Stage 2 Script',
+  );
+  return {
+    ...parsed,
+    format,
+    selectedHookId: 'a',
+    targetWpm: 165,
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+export async function runStage3StoryboardGeneration(params: {
+  topic: Pick<TopicItem, 'topicCode' | 'title'>;
+  script: Stage2ScriptOutput;
+  learnedTemplates?: { name: string; description: string }[];
+}): Promise<Stage3StoryboardOutput> {
+  const learnedTemplates = params.learnedTemplates ?? [];
+  const isLongMaster = params.script.format === 'crosspost-65s';
+  const targetShotCount = isLongMaster
+    ? '14 shots (4–5 seconds each, strictly between 13 and 16 shots covering 0 to 65 seconds)'
+    : '5 scenes (covering 0 to 30 seconds)';
+
+  const interaction = await createTextInteraction('storyboard', {
+    model: 'gemini-4-hydrogen',
+    system_instruction: `You are Stage 3 (AI Animator) for Mustangmation Studio.
+Brand Visual Bible:
+- Style: Crisp flat 2.5D motion graphics (Kurzgesagt meets modern fintech UI).
+- Palette: Deep Charcoal #0E1117 background, Mint Green #00F5A0 for money/growth, Electric Coral #FF4D6D for traps/fees, Pure White #FFFFFF for kinetic typography.
+- Safe Zone: All key text & icons locked strictly inside x 90–990 px, y 270–1250 px (captions at y 950–1250 px, <= 2 lines, <= 6 words per line).
+- Visual Template options (pick the best semantic fit for each scene from this exact enum):
+  "checkout-vault" | "stacked-fee-comparison" | "price-tag-slice" | "calendar-late-fee" | "checkout-loop" | "compound-curve" | "split-comparison" | "metric-callout"
+- Ensure at least one non-face diagram/demo shot before 30s (prefer flat 2.5D vector graphics with hasFace: false).
+- Never use real trademarked brand logos (use generic UI like "4x PAY" or "CARD NETWORK").
+${learnedTemplates.length ? `High-performing visual templates from prior telemetry: ${learnedTemplates.map((t) => `${t.name}: ${t.description}`).join(' | ')}` : ''}`,
+    input: `Compile a complete scene-by-scene storyboard for Topic #${params.topic.topicCode}: "${params.topic.title}".
+Target shot count: ${targetShotCount}.
+Script beats:
+${JSON.stringify(params.script.beats, null, 2)}
+
+Return a JSON object with "scenes" array. Keep kineticText ultra-concise (<= 8 words, high punch) and highlightWords to 1–3 uppercase power words from the voiceover.`,
+    store: false,
+    generation_config: { thinking_level: 'low' },
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
+        properties: {
+          scenes: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                sceneNumber: { type: 'integer' },
+                startSec: { type: 'number' },
+                endSec: { type: 'number' },
+                voiceover: { type: 'string' },
+                visualAction: { type: 'string' },
+                kineticText: { type: 'string' },
+                audioSfx: { type: 'string' },
+                visualTemplate: { type: 'string' },
+                hasFace: { type: 'boolean' },
+                highlightWords: { type: 'array', items: { type: 'string' } },
+                assetPrompt: { type: 'string' },
+              },
+              required: [
+                'sceneNumber',
+                'startSec',
+                'endSec',
+                'voiceover',
+                'visualAction',
+                'kineticText',
+                'audioSfx',
+                'visualTemplate',
+                'hasFace',
+                'highlightWords',
+                'assetPrompt',
+              ],
+            },
+          },
+        },
+        required: ['scenes'],
+      },
+    },
+  });
+
+  const parsed = parseJsonSafe<{ scenes: StoryboardScene[] }>(
+    interaction.output_text,
+    'Stage 3 Storyboard',
+  );
+  return {
+    generatedAt: new Date().toISOString(),
+    verificationStatus: 'draft',
+    scenes: parsed.scenes,
+    criticFlags: [],
+  };
+}
+
+export async function runStage3CriticAudit(params: {
+  topic: Pick<TopicItem, 'topicCode' | 'title'>;
+  scenes: StoryboardScene[];
+  format: VideoFormat;
+  banList?: string[];
+}): Promise<{ criticFlags: CriticFlag[]; refinedScenes: StoryboardScene[] }> {
+  const banList = params.banList ?? [];
+
+  const interaction = await createTextInteraction('storyboard', {
+    model: 'gemini-4-hydrogen',
+    system_instruction: `You are the Verification & Refinement Gate Critic Agent for Mustangmation Studio.
+Audit a 9:16 vertical storyboard for:
+1. Pacing & Clutter: side-by-side layouts that shrink mobile labels (prefer top-and-bottom stacked comparisons), overcrowded kinetic text (> 10 words).
+2. Global Neutrality: any specific trademarked consumer brand names (Klarna, Afterpay, Robinhood, Chase, etc.) that should be replaced with generic evergreen UI labels.
+3. Safe Zone: ensure captions and icons stay within x90–990, y270–1250.
+4. Negative Prompt compliance: zero banned intros/outros/trademarks (${banList.join(', ')}).
+5. Retention Rules: proof before 5s, seamless loop ending, ${params.format === 'crosspost-65s' ? '62–68s total duration and 13–16 shots' : '29–30s total duration'}.
+
+Return 1–3 crisp, actionable critic flags (even minor polish refinements if already clean) AND return the refined "scenes" array with those fixes applied cleanly.`,
+    input: `Audit Topic #${params.topic.topicCode ?? '000'}: "${params.topic.title ?? ''}" (${params.format}).
+Current scenes:
+${JSON.stringify(params.scenes, null, 2)}`,
+    store: false,
+    generation_config: { thinking_level: 'low' },
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
+        properties: {
+          criticFlags: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                category: { type: 'string' },
+                sceneNumber: { type: 'integer' },
+                issue: { type: 'string' },
+                refinement: { type: 'string' },
+                resolved: { type: 'boolean' },
+              },
+              required: ['id', 'category', 'sceneNumber', 'issue', 'refinement', 'resolved'],
+            },
+          },
+          refinedScenes: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                sceneNumber: { type: 'integer' },
+                startSec: { type: 'number' },
+                endSec: { type: 'number' },
+                voiceover: { type: 'string' },
+                visualAction: { type: 'string' },
+                kineticText: { type: 'string' },
+                audioSfx: { type: 'string' },
+                visualTemplate: { type: 'string' },
+                hasFace: { type: 'boolean' },
+                highlightWords: { type: 'array', items: { type: 'string' } },
+                assetPrompt: { type: 'string' },
+                revisionNote: { type: 'string' },
+              },
+              required: [
+                'sceneNumber',
+                'startSec',
+                'endSec',
+                'voiceover',
+                'visualAction',
+                'kineticText',
+                'audioSfx',
+                'visualTemplate',
+                'hasFace',
+                'highlightWords',
+                'assetPrompt',
+              ],
+            },
+          },
+        },
+        required: ['criticFlags', 'refinedScenes'],
+      },
+    },
+  });
+
+  return parseJsonSafe<{ criticFlags: CriticFlag[]; refinedScenes: StoryboardScene[] }>(
+    interaction.output_text,
+    'Stage 3 Critic Gate',
+  );
+}
+
+export async function runStage4TtsSynthesis(params: {
+  text: string;
+  voice?: string;
+  style?: string;
+}): Promise<{ audioBase64: string; mimeType: string; generatedAt: string; provider: 'studio' | 'gemini' | 'elevenlabs' }> {
+  const text = params.text.trim();
+  if (!text || text.length > 5000) throw providerError(400, 'Narration must contain between 1 and 5,000 characters.');
+  const { routing, elevenLabsVoiceId } = getProductionSettings();
+  const provider = routing.voiceover;
+  if (provider !== 'gemini') {
+    const wave = provider === 'elevenlabs' ? await elevenLabsVoiceover(text, elevenLabsVoiceId) : await synthesizeLocalSpeech(text);
+    return { audioBase64: wave.toString('base64'), mimeType: 'audio/wav', generatedAt: new Date().toISOString(), provider };
+  }
+  const voice = params.voice || 'Kore';
+
+  const interaction = await geminiClient().interactions.create({
+    model: 'gemini-3.8-flash-lite-tts',
+    input: [
+      {
+        type: 'text',
+        text: params.text.trim(),
+        annotations: [
+          {
+            type: 'speech_metadata',
+            style:
+              params.style ||
+              'Conversational, sharp, energetic 24-year-old peer explaining money mechanics clearly at ~165 WPM',
+          },
+        ],
+      },
+    ],
+    response_format: { type: 'audio' },
+    generation_config: {
+      speech_config: [
+        {
+          language: 'en-US',
+          voice,
+        },
+      ],
+    },
+    store: false,
+  }).catch((error) => { throw geminiError(error); });
+
+  const audio = interaction.output_audio;
+  if (!audio?.data) {
+    const err = new Error('Gemini TTS returned no audio payload.') as Error & { statusCode?: number };
+    err.statusCode = 502;
+    throw err;
+  }
+
+  return {
+    provider,
+    audioBase64: audio.data,
+    mimeType: audio.mime_type || 'audio/wav',
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+export async function runStage5PackageGeneration(params: {
+  topic: Pick<TopicItem, 'topicCode' | 'title'>;
+  pillarName: string;
+  script: Pick<Stage2ScriptOutput, 'topicKeyword' | 'payoffStatement' | 'sendTriggerLine'>;
+}): Promise<{ generatedAt: string; package: PublishingPackage }> {
+  const interaction = await createTextInteraction('publishing', {
+    model: 'gemini-4-hydrogen',
+    system_instruction: `You are Stage 5 (AI Publisher) for Mustangmation Studio.
+Tailor metadata cleanly for all 4 short-form monetization platforms:
+- TikTok: Put the topic keyword in the caption + 4–5 crisp niche hashtags. Write a curiosity-driven pinned comment (comment ask goes in pinned comment, NOT the 45–60s video slot).
+- YouTube Shorts: SEO-optimized searchable title, concise description reinforcing the keyword & payoff, and related video/playlist link idea.
+- Instagram Reels: High-forwardability caption triggering sends per reach, plus a 1:1 profile-grid cover frame spec.
+- Facebook Reels: Direct punchy cross-post caption suitable for Meta Creator Fast Track.
+Keep tone authentic, educational, zero hard-sell hype.`,
+    input: `Topic #${params.topic.topicCode}: "${params.topic.title}" (${params.pillarName})
+Keyword: ${params.script.topicKeyword}
+Payoff: ${params.script.payoffStatement}
+Send Trigger: ${params.script.sendTriggerLine}`,
+    store: false,
+    generation_config: { thinking_level: 'low' },
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
+        properties: {
+          tiktok: {
+            type: 'object',
+            properties: {
+              caption: { type: 'string' },
+              pinnedComment: { type: 'string' },
+            },
+            required: ['caption', 'pinnedComment'],
+          },
+          youtubeShorts: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              description: { type: 'string' },
+              relatedVideoLink: { type: 'string' },
+            },
+            required: ['title', 'description', 'relatedVideoLink'],
+          },
+          instagramReels: {
+            type: 'object',
+            properties: {
+              caption: { type: 'string' },
+              coverFrameSpec: { type: 'string' },
+            },
+            required: ['caption', 'coverFrameSpec'],
+          },
+          facebookReels: {
+            type: 'object',
+            properties: {
+              caption: { type: 'string' },
+              fastTrackSlotDay: { type: 'integer' },
+            },
+            required: ['caption', 'fastTrackSlotDay'],
+          },
+        },
+        required: ['tiktok', 'youtubeShorts', 'instagramReels', 'facebookReels'],
+      },
+    },
+  });
+
+  const parsed = parseJsonSafe<PublishingPackage>(
+    interaction.output_text,
+    'Stage 5 Publishing Package',
+  );
+  return {
+    generatedAt: new Date().toISOString(),
+    package: parsed,
+  };
+}
+
+export async function runStage5FeedbackGeneration(params: {
+  topic: Pick<TopicItem, 'topicCode' | 'title'>;
+  telemetry: PlatformTelemetryRow[];
+  candidateTopics?: { id: number; title: string; learningPearl: string }[];
+}): Promise<{ feedbackActions: FeedbackLoopAction[] }> {
+  const candidates = params.candidateTopics ?? [];
+
+  const interaction = await createTextInteraction('publishing', {
+    model: 'gemini-4-hydrogen',
+    system_instruction: `You are Stage 5 (AI Monitor / Feedback Loop Agent).
+Analyze 48-hour cross-platform telemetry (TikTok 5s pass rate, YT Shorts 3s hold & avg % viewed, IG Reels sends/reach & saves/1K, comment demand) and emit exactly 3 concrete optimization actions:
+1. Routed to "Stage 1": pick 2 existing topic IDs from the provided candidate list to bump to the top of the production queue based on viewer demand.
+2. Routed to "Stage 3": log 1 winning visual mechanic template to the Animator library.
+3. Routed to "Stage 2": log 1 winning hook formula to the Script Writer library.`,
+    input: `Published Topic #${params.topic.topicCode}: "${params.topic.title}"
+48h Telemetry:
+${JSON.stringify(params.telemetry, null, 2)}
+
+Candidate Queued Topics (pick 2 IDs from here for Stage 1 bump):
+${JSON.stringify(candidates.slice(0, 30), null, 2)}`,
+    store: false,
+    generation_config: { thinking_level: 'low' },
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
+        properties: {
+          feedbackActions: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                title: { type: 'string' },
+                signalAndResponse: { type: 'string' },
+                routedTo: { type: 'string' },
+                bumpTopicIds: { type: 'array', items: { type: 'integer' } },
+                newVisualTemplate: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string' },
+                    name: { type: 'string' },
+                    description: { type: 'string' },
+                  },
+                  required: ['id', 'name', 'description'],
+                },
+                newHookFormula: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string' },
+                    formula: { type: 'string' },
+                    bestPillars: { type: 'string' },
+                  },
+                  required: ['id', 'formula', 'bestPillars'],
+                },
+              },
+              required: ['id', 'title', 'signalAndResponse', 'routedTo'],
+            },
+          },
+        },
+        required: ['feedbackActions'],
+      },
+    },
+  });
+
+  const parsed = parseJsonSafe<{ feedbackActions: FeedbackLoopAction[] }>(
+    interaction.output_text,
+    'Stage 5 Feedback Loop',
+  );
+  return {
+    feedbackActions: parsed.feedbackActions.map((a) => ({ ...a, applied: false })),
+  };
+}

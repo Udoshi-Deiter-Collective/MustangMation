@@ -1,0 +1,6 @@
+{
+  "name": "Mustangmation Studio",
+  "description": "End-to-end AI short-form video content pipeline desktop studio automating topic queueing, retention-engineered scripting, 2.5D storyboarding, voiceover and canvas video rendering, QA gating, multi-platform publishing, and performance feedback loops.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

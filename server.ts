@@ -1,0 +1,461 @@
+import 'dotenv/config';
+import crypto from 'crypto';
+import express from 'express';
+import fs from 'fs';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import type { PipelineWorkspaceState, VideoFormat } from './src/types/pipeline';
+import { registerAdminRoutes, requireSession, sameOriginMutation } from './server/adminAuth';
+import { getCredential } from './server/adminSettings';
+import {
+  assertSafeFilename,
+  assertSafeTopicCode,
+  getWorkspaceRevision,
+  listTopicArtifacts,
+  loadWorkspaceFromDisk,
+  resolveArtifactFilePath,
+  saveWorkspaceToDisk,
+} from './server/storage';
+import {
+  detectMediaBinaries,
+  probeMediaFile,
+  transcodeMasterMp4,
+} from './server/mediaEngine';
+import {
+  formatApiError,
+  hasConfiguredGeminiKey,
+  runStage2ScriptGeneration,
+  runStage3CriticAudit,
+  runStage3StoryboardGeneration,
+  runStage4TtsSynthesis,
+  runStage5FeedbackGeneration,
+  runStage5PackageGeneration,
+} from './server/pipelineService';
+import { getSceneClip, startSceneClip } from './server/sceneClips';
+import { renderHeadlessMaster, renderWorkspaceMaster } from './server/headlessRenderer';
+import { handleMcpJsonRpc, type JsonRpcRequest } from './server/mcpServer';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+function isValidMcpAuth(req: express.Request): boolean {
+  const configuredToken = getCredential('mcp');
+  if (!configuredToken) return false;
+  const authHeader = req.headers.authorization ?? '';
+  const prefix = 'Bearer ';
+  if (!authHeader.startsWith(prefix)) return false;
+  const provided = authHeader.slice(prefix.length).trim();
+  const a = Buffer.from(provided);
+  const b = Buffer.from(configuredToken);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+async function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  const studioOrigin = process.env.STUDIO_ORIGIN ? new URL(process.env.STUDIO_ORIGIN) : undefined;
+  const configuredHost = studioOrigin?.host;
+  const remoteOrigin = studioOrigin && !['localhost', '127.0.0.1', '[::1]'].includes(studioOrigin.hostname);
+  if (remoteOrigin && (process.env.NODE_ENV !== 'production' ||
+      studioOrigin.protocol !== 'https:' || process.env.STUDIO_SECURE_COOKIES !== 'true' ||
+      !process.env.STUDIO_ADMIN_PASSWORD || process.env.STUDIO_ADMIN_PASSWORD === 'admin')) {
+    throw new Error('A non-local studio origin requires the production build, HTTPS, secure cookies, and a custom admin password.');
+  }
+  app.use((req, res, next) => {
+    const host = req.get('host');
+    if (host !== configuredHost && (!host || !/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host))) {
+      res.status(400).send('Unrecognized studio host.');
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    }
+    next();
+  });
+  app.use(['/api/workspace', '/api/pipeline', '/api/media'], (_req, res, next) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    next();
+  }, requireSession, sameOriginMutation);
+
+  const standardJson = express.json({ limit: '10mb' });
+  const mediaJson = express.json({ limit: '50mb' });
+
+  const accountJson = express.json({ limit: '16kb' });
+  app.use((req, res, next) => {
+    if (/^\/api\/(auth|admin)(?:\/|$)/.test(req.path)) {
+      accountJson(req, res, next);
+    } else if (req.path === '/api/media/transcode') {
+      mediaJson(req, res, next);
+    } else {
+      standardJson(req, res, next);
+    }
+  });
+
+  registerAdminRoutes(app);
+  // Health & runtime capability probe (used by Docker HEALTHCHECK and Studio UI)
+  app.get('/api/health', async (_req, res) => {
+    const media = await detectMediaBinaries();
+    res.json({
+      ok: true,
+      hasGeminiKey: hasConfiguredGeminiKey(),
+      ffmpegAvailable: media.ffmpegAvailable,
+      ffprobeAvailable: media.ffprobeAvailable,
+      ffmpegVersion: media.ffmpegVersion,
+      mcpEndpoint: '/api/mcp',
+      mcpAuthProtected: true,
+    });
+  });
+
+  // Local Disk Workspace Persistence
+  app.get('/api/workspace', (_req, res) => {
+    try {
+      const workspace = loadWorkspaceFromDisk();
+      res.setHeader('ETag', getWorkspaceRevision(workspace));
+      res.json(workspace);
+    } catch (err) {
+      const { status, message } = formatApiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.put('/api/workspace', (req, res) => {
+    try {
+      const payload = req.body as Partial<PipelineWorkspaceState>;
+      if (!payload || !Array.isArray(payload.topics) || payload.topics.length === 0) {
+        res.status(400).json({ error: 'Invalid workspace payload: topics array is required.' });
+        return;
+      }
+      const saved = saveWorkspaceToDisk(payload as PipelineWorkspaceState, undefined, req.get('If-Match'));
+      res.setHeader('ETag', getWorkspaceRevision(loadWorkspaceFromDisk()));
+      res.json({ ok: true, topicCount: saved.topics.length });
+    } catch (err) {
+      const { status, message } = formatApiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // STAGE 2: AI Script Writer
+  app.post('/api/pipeline/script', async (req, res) => {
+    try {
+      const { topic, pillarName, format = 'crosspost-65s', learnedHooks = [], banList = [] } =
+        req.body ?? {};
+      if (!topic?.title || !topic?.learningPearl) {
+        res.status(400).json({ error: 'Missing required topic title or learningPearl.' });
+        return;
+      }
+      const result = await runStage2ScriptGeneration({
+        topic,
+        pillarName: String(pillarName ?? ''),
+        format,
+        learnedHooks,
+        banList,
+      });
+      res.json(result);
+    } catch (err) {
+      const { status, message } = formatApiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // STAGE 3A: AI Animator Storyboard Generator
+  app.post('/api/pipeline/storyboard', async (req, res) => {
+    try {
+      const { topic, script, learnedTemplates = [] } = req.body ?? {};
+      if (!topic || !script?.beats?.length) {
+        res.status(400).json({ error: 'Missing topic or Stage 2 script beats.' });
+        return;
+      }
+      const result = await runStage3StoryboardGeneration({
+        topic,
+        script,
+        learnedTemplates,
+      });
+      res.json(result);
+    } catch (err) {
+      const { status, message } = formatApiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // STAGE 3B: Critic Verification & Refinement Gate
+  app.post('/api/pipeline/critic', async (req, res) => {
+    try {
+      const { topic, scenes, format = 'crosspost-65s', banList = [] } = req.body ?? {};
+      if (!scenes?.length) {
+        res.status(400).json({ error: 'Missing storyboard scenes to audit.' });
+        return;
+      }
+      const result = await runStage3CriticAudit({
+        topic,
+        scenes,
+        format,
+        banList,
+      });
+      res.json(result);
+    } catch (err) {
+      const { status, message } = formatApiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // STAGE 4: Gemini TTS Voiceover Synthesis (also saves WAV to disk when topicCode is provided)
+  app.post('/api/pipeline/tts', async (req, res) => {
+    try {
+      const { text, voice = 'Kore', style, topicCode } = req.body ?? {};
+      if (!text || typeof text !== 'string' || !text.trim()) {
+        res.status(400).json({ error: 'Missing voiceover script text for TTS.' });
+        return;
+      }
+      const result = await runStage4TtsSynthesis({ text, voice, style });
+
+      let savedFilename: string | undefined;
+      if (typeof topicCode === 'string' && topicCode.trim()) {
+        const safeCode = assertSafeTopicCode(topicCode);
+        savedFilename = `VID_${safeCode}_voiceover.wav`;
+        const wavPath = resolveArtifactFilePath(safeCode, savedFilename);
+        fs.writeFileSync(wavPath, Buffer.from(result.audioBase64, 'base64'));
+      }
+
+      res.json({
+        ...result,
+        savedFilename,
+      });
+    } catch (err) {
+      const { status, message } = formatApiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // STAGE 4B: Server-Side FFmpeg Master MP4 Transcode + FFprobe QA Audit
+  app.post('/api/media/transcode', async (req, res) => {
+    try {
+      const { topicCode, videoBase64, audioWavBase64, format = 'crosspost-65s' } = req.body ?? {};
+      if (typeof topicCode !== 'string' || typeof videoBase64 !== 'string' || !videoBase64) {
+        res.status(400).json({ error: 'topicCode and videoBase64 are required.' });
+        return;
+      }
+      const safeFormat: VideoFormat = format === 'rapid-30s' ? 'rapid-30s' : 'crosspost-65s';
+      const result = await transcodeMasterMp4({
+        topicCode,
+        videoBase64,
+        audioWavBase64: typeof audioWavBase64 === 'string' ? audioWavBase64 : undefined,
+        format: safeFormat,
+      });
+      res.json(result);
+    } catch (err) {
+      const { status, message } = formatApiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/media/render-headless', async (req, res) => {
+    try {
+      const { topicId, topicCode, title, storyboard, format, includeBrandMark, useSavedVoiceover, voiceoverProvider } = req.body ?? {};
+      if (Number.isInteger(topicId)) {
+        const workspace = loadWorkspaceFromDisk();
+        const topic = workspace.topics.find((candidate) => candidate.id === topicId);
+        const run = workspace.runs[topicId];
+        if (!topic || !run) {
+          res.status(404).json({ error: 'No production run found for this topic.' });
+          return;
+        }
+        res.json(await renderWorkspaceMaster(topic, run));
+        return;
+      }
+      if (typeof topicCode !== 'string' || typeof title !== 'string' ||
+          (format !== 'rapid-30s' && format !== 'crosspost-65s')) {
+        res.status(400).json({ error: 'A topic ID or topic code, title, and video format is required.' });
+        return;
+      }
+      res.json(await renderHeadlessMaster({
+        topicCode, title, storyboard, format,
+        includeBrandMark: includeBrandMark === true,
+        useSavedVoiceover: useSavedVoiceover === true,
+        voiceoverProvider: ['studio', 'gemini', 'elevenlabs'].includes(voiceoverProvider) ? voiceoverProvider : undefined,
+      }));
+    } catch (err) {
+      const { status, message } = formatApiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.get('/api/media/scene-clips/:topicCode/:sceneNumber', async (req, res) => {
+    try {
+      res.json(await getSceneClip(req.params.topicCode, Number(req.params.sceneNumber)));
+    } catch (error) {
+      const { status, message } = formatApiError(error);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/media/scene-clips/:topicCode/:sceneNumber', async (req, res) => {
+    try {
+      const { topicCode, sceneNumber } = req.params;
+      const clip = req.body?.refresh === true
+        ? await getSceneClip(topicCode, Number(sceneNumber), true)
+        : await startSceneClip(topicCode, Number(sceneNumber), req.body?.prompt);
+      res.json(clip);
+    } catch (error) {
+      const { status, message } = formatApiError(error);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/media/probe', async (req, res) => {
+    try {
+      const { topicCode, filename, format = 'crosspost-65s' } = req.body ?? {};
+      if (typeof topicCode !== 'string' || typeof filename !== 'string') {
+        res.status(400).json({ error: 'topicCode and filename are required.' });
+        return;
+      }
+      const filePath = resolveArtifactFilePath(topicCode, filename);
+      if (!fs.existsSync(filePath)) {
+        res.status(404).json({ error: 'Media artifact not found on disk.' });
+        return;
+      }
+      const safeFormat: VideoFormat = format === 'rapid-30s' ? 'rapid-30s' : 'crosspost-65s';
+      const report = await probeMediaFile({
+        filePath,
+        filename: assertSafeFilename(filename),
+        format: safeFormat,
+      });
+      res.json(report);
+    } catch (err) {
+      const { status, message } = formatApiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.get('/api/media/artifacts/:topicCode', (req, res) => {
+    try {
+      const safeCode = assertSafeTopicCode(req.params.topicCode);
+      const artifacts = listTopicArtifacts(safeCode);
+      res.json({ topicCode: safeCode, artifacts });
+    } catch (err) {
+      const { status, message } = formatApiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.get('/api/media/download/:topicCode/:filename', (req, res) => {
+    try {
+      const safeCode = assertSafeTopicCode(req.params.topicCode);
+      const safeName = assertSafeFilename(req.params.filename);
+      const filePath = resolveArtifactFilePath(safeCode, safeName);
+      if (!fs.existsSync(filePath)) {
+        res.status(404).json({ error: 'Artifact not found.' });
+        return;
+      }
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+      res.sendFile(filePath);
+    } catch (err) {
+      const { status, message } = formatApiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // STAGE 5A: Multi-Platform Publishing Package Generator
+  app.post('/api/pipeline/publish-package', async (req, res) => {
+    try {
+      const { topic, pillarName, script } = req.body ?? {};
+      if (!topic || !script) {
+        res.status(400).json({ error: 'Missing topic or script for publishing package.' });
+        return;
+      }
+      const result = await runStage5PackageGeneration({
+        topic,
+        pillarName: String(pillarName ?? ''),
+        script,
+      });
+      res.json(result);
+    } catch (err) {
+      const { status, message } = formatApiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // STAGE 5C: Automated Telemetry Feedback Loop Generator
+  app.post('/api/pipeline/feedback', async (req, res) => {
+    try {
+      const { topic, telemetry, candidateTopics = [] } = req.body ?? {};
+      if (!topic || !telemetry?.length) {
+        res.status(400).json({ error: 'Missing topic or telemetry rows.' });
+        return;
+      }
+      const result = await runStage5FeedbackGeneration({
+        topic,
+        telemetry,
+        candidateTopics,
+      });
+      res.json(result);
+    } catch (err) {
+      const { status, message } = formatApiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // MODEL CONTEXT PROTOCOL (MCP) Streamable HTTP JSON-RPC 2.0 Endpoint
+  app.post('/api/mcp', async (req, res) => {
+    let tokenValid: boolean;
+    try {
+      tokenValid = isValidMcpAuth(req);
+    } catch {
+      res.status(503).json({ error: 'MCP access settings are unavailable.' });
+      return;
+    }
+    if (!tokenValid) {
+      res.status(401).json({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32001, message: 'Unauthorized: invalid or missing MCP Bearer token.' },
+      });
+      return;
+    }
+
+    const body = req.body as JsonRpcRequest;
+    const response = await handleMcpJsonRpc(body);
+    if (response === null) {
+      res.status(204).end();
+      return;
+    }
+    res.json(response);
+  });
+
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown API route.' }));
+  const httpServer = http.createServer(app);
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        allowedHosts: studioOrigin ? [studioOrigin.hostname] : [],
+        ws: { server: httpServer },
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  const port = Number(process.env.PORT) || 3000;
+  const bindHost = process.env.STUDIO_BIND_HOST || '127.0.0.1';
+  httpServer.listen(port, bindHost, () => {
+    console.log(`Mustangmation Studio server listening on port ${port} (${bindHost})`);
+  });
+}
+
+createApp().catch((err) => {
+  console.error('Failed to start Mustangmation Studio server:', err);
+  process.exit(1);
+});

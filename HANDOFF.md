@@ -1,0 +1,277 @@
+# Mustangmation Studio — Engineering Handoff for Codex / Claude Code
+
+> **Purpose**: This document is a complete technical handoff for an AI coding assistant (Codex, Claude Code, Cursor, etc.) taking over **Mustangmation Studio** locally to complete Phase 2 (real multi-platform OAuth publishing, 48-hour analytics ingestion, fully headless MP4 rendering, database/queue scaling, and outbound MCP client tooling) inside a locally Dockerized environment.
+
+---
+
+> The local prototype now includes headless mastering via Stage 4, REST, and MCP, with file QA and local narration for the seeded run. See the [development checklist](DEVELOPMENT_CHECKLIST.md) for the current runbook and verification status. See the [beta readiness review](BETA_READINESS.md) and [backend and data model](APPLICATION_ARCHITECTURE.md) for the current sign-in and provider architecture. The sections below preserve the original handoff and Phase 2 design notes.
+
+## 1. System Overview & Current Architecture
+
+**Mustangmation Studio** automates a 5-stage short-form educational video production pipeline (targeting global Gen Z ages 17–27 across TikTok, YouTube Shorts, Instagram Reels, and Facebook Reels):
+
+1. **Stage 1 — The List**: 144 pre-loaded topics across 12 content pillars, priority queue, 12×12 visual matrix, and Stage 1 → Stage 2 JSON seed handoff.
+2. **Stage 2 — AI Script Writer**: Gemini Interactions API (`gemini-4-hydrogen`) generating fact-checked stats, learning pearls, payoff-first hooks (3 single-variable variants A/B/C), send triggers, and timed beats for either **62–68s Cross-Post Master** or **30s Rapid Four-Beat** format.
+3. **Stage 3 — AI Animator + Critic Gate**: Gemini generates Brand Visual Bible 9:16 storyboards (`#0E1117`, `#00F5A0`, `#FF4D6D`, `#FFFFFF`) and runs a Verification & Refinement Critic Gate to strip trademarks, fix layout clutter, and enforce safe zones (`x 90–990`, `y 270–1250`).
+4. **Stage 4 — AI Video Producer + Automated QA Gate**:
+   - Browser 2.5D Canvas motion graphics renderer (`1080×1920` logical coordinate space) + claim-free 112 BPM Web Audio synth pluck bed with `-18 dB` ducking.
+   - Server-side Gemini TTS (`gemini-3.8-flash-lite-tts` via `v1beta` Interactions API) producing WAV voiceover saved to disk (`data/renders/topic_<code>/`).
+   - Server-side **FFmpeg** transcode (`POST /api/media/transcode`) producing **H.264 / AAC / 1080×1920 / 30fps / ≥5 Mbps `.mp4`** masters + **FFprobe & `silencedetect`** binary QA auditing (`POST /api/media/probe`).
+5. **Stage 5 — AI Publisher & Monitor + Feedback Loop**: Platform-tailored metadata generation (TikTok, YT Shorts, IG Reels, FB Reels), monetization readiness tracking (TikTok CRP >60s & >5s gate, YT Shorts Feb 1 2027 10M/90d cliff, IG Sends÷Reach, FB Creator Fast Track), 48h telemetry table, and closed-loop actions that directly mutate Stage 1 queue priority, Stage 2 learned hooks, and Stage 3 learned visual templates.
+
+### Runtime Stack
+- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Vite 8 (`src/`).
+- **Backend**: Express 4 + `tsx` (`server.ts`, `server/*.ts`) serving REST APIs, Streamable HTTP MCP (`/api/mcp`), and Vite dev middleware (dev) or static `dist/` (production).
+- **AI SDK**: `@google/genai` (`^2.4.0`) using the **Interactions API** (`ai.interactions.create`).
+- **Media Engine**: System `ffmpeg` and `ffprobe` invoked via `child_process.execFile` (`server/mediaEngine.ts`).
+- **MCP Server**: Spec-compliant JSON-RPC 2.0 MCP server (`server/mcpServer.ts`) accessible over **Streamable HTTP** (`POST /api/mcp`) and **stdio** (`mcp-stdio.ts` / `npm run mcp`).
+- **Packaging**: Multi-stage `Dockerfile` (Node 22 + FFmpeg + non-root user + healthcheck) and `docker-compose.yml` mounting `./data:/app/data`.
+
+---
+
+## 2. Repository File Inventory
+
+### Root & Docker
+- `Dockerfile` — Multi-stage build (`node:22-bookworm-slim`), installs `ffmpeg` + `curl`, builds `dist/`, runs `npx tsx server.ts` as non-root user `node` on port `3000`.
+- `docker-compose.yml` — Local container runner mounting `./data:/app/data`, reading `.env`, with commented templates for Phase 2 `postgres` + `redis`.
+- `.dockerignore` — Excludes `node_modules`, `dist`, `data`, `.env`, `.git`, `.playwright-cli`.
+- `.env.example` — Complete environment template for Phase 1 + Phase 2 variables.
+- `package.json` — Scripts: `dev`, `start`, `mcp`, `build`, `lint`.
+- `server.ts` — Express entrypoint mounting all REST routes, `/api/mcp`, and Vite middleware (dev) / static `dist/` (prod).
+- `mcp-stdio.ts` — Stdio JSON-RPC 2.0 MCP entrypoint for Claude Desktop / Codex CLI / Cursor.
+
+### Backend Modules (`server/`)
+- `server/storage.ts` — Atomic local disk JSON workspace persistence (`data/workspace.json`), render artifact directory management (`data/renders/topic_<code>/`), and strict path-confinement validators (`resolveConfinedPath`, `assertSafeTopicCode`, `assertSafeFilename`).
+- `server/pipelineService.ts` — Shared Gemini Interactions API business logic for Stages 2, 3A, 3B, 4 (TTS), 5A, and 5C. Consumed by both Express routes and MCP tools.
+- `server/mediaEngine.ts` — `ffmpeg` / `ffprobe` capability detection, WebM+WAV → 1080×1920 H.264/AAC ≥5 Mbps MP4 transcoding, and FFprobe + `silencedetect` binary QA evaluation.
+- `server/mcpServer.ts` — MCP JSON-RPC 2.0 router exposing 9 tools and 3 resources.
+- `server/*.test.ts` — Unit tests (`node:test`) covering storage confinement, FFmpeg/FFprobe binary QA, and MCP protocol handlers.
+
+### Frontend (`src/`)
+- `src/types/pipeline.ts` — Canonical TypeScript domain types (`PipelineWorkspaceState`, `TopicItem`, `ProductionRun`, `Stage2ScriptOutput`, `Stage3StoryboardOutput`, `Stage4ProducerOutput`, `Stage5PublisherOutput`, `MonetizationProfile`, etc.).
+- `src/data/topics.ts` — All 144 topics verbatim across 12 content pillars.
+- `src/data/sampleRun.ts` — Pre-loaded Topic #013 (*How "Buy Now, Pay Later" (BNPL) Makes Money*) complete sample run, `SYSTEM_PROMPT_BLOCK`, `DEFAULT_BAN_LIST`, `[TEST]` A/B hypotheses, initial hooks/templates, and monetization baseline.
+- `src/utils/qaValidator.ts` (+ `.test.ts`) — Deterministic Stage 4 Automated QA Gate + negative-prompt scanner + monetization readiness calculator.
+- `src/utils/feedbackEngine.ts` (+ `.test.ts`) — Stage 5 telemetry rate math (saves/1K, shares/1K, sends÷reach, likes÷reach) and pure workspace mutation engine.
+- `src/utils/canvasRenderer.ts` — 1080×1920 9:16 2.5D motion-graphics renderer (8 animated vector templates, burned captions in `y 950–1250`, TikTok/IG/YT safe-zone overlays).
+- `src/utils/audioEngine.ts` — Claim-free 112 BPM lo-fi synth pluck Web Audio engine + WAV voiceover ducking mixer.
+- `src/utils/apiClient.ts` — Typed frontend REST client for `/api/workspace`, `/api/pipeline/*`, and `/api/media/*`.
+- `src/components/*` — `Sidebar.tsx`, `TopBar.tsx`, `Stage1TopicList.tsx`, `Stage2ScriptWriter.tsx`, `Stage3Animator.tsx`, `Stage4VideoProducer.tsx`, `Stage5PublisherMonitor.tsx`, `PlaybookRulesView.tsx`.
+- `public/assets/aistudio/` — Original reference attachments including `mustangmation_0fe0acca.png` (brand emblem), topic list PDF, prompt checklist PDF, and Gen Z retention playbook markdown.
+
+---
+
+## 3. Existing API & MCP Contracts (Already Working)
+
+### REST API Endpoints (`server.ts`)
+| Method & Path | Purpose |
+|---|---|
+| `GET /api/health` | Docker healthcheck & runtime capability probe (`hasGeminiKey`, `ffmpegAvailable`, `ffprobeAvailable`, `dataDir`, `mcpEndpoint`, `mcpAuthProtected`). |
+| `GET /api/workspace` | Loads `data/workspace.json` (auto-seeds on first run). |
+| `PUT /api/workspace` | Atomically saves `PipelineWorkspaceState` (strips inline base64 audio to keep JSON light). |
+| `POST /api/pipeline/script` | Stage 2 Gemini script + research + 3 hook variants. |
+| `POST /api/pipeline/storyboard` | Stage 3A Gemini Brand Visual Bible storyboard. |
+| `POST /api/pipeline/critic` | Stage 3B Gemini Critic Gate audit & auto-refinement. |
+| `POST /api/pipeline/tts` | Stage 4A Gemini TTS WAV synthesis; saves `VID_<code>_voiceover.wav` when `topicCode` is passed. |
+| `POST /api/media/transcode` | Stage 4B FFmpeg transcode (base64 WebM + optional WAV → 1080×1920 30fps H.264/AAC ≥5 Mbps `.mp4`) + FFprobe QA report. |
+| `POST /api/media/probe` | Runs FFprobe + FFmpeg `silencedetect` on an existing artifact on disk. |
+| `GET /api/media/artifacts/:topicCode` | Lists saved `.mp4`/`.wav` renders for a topic. |
+| `GET /api/media/download/:topicCode/:filename` | Downloads a saved render artifact (path-confined). |
+| `POST /api/pipeline/publish-package` | Stage 5A multi-platform metadata package. |
+| `POST /api/pipeline/feedback` | Stage 5C AI telemetry analysis & 3 cross-stage feedback actions. |
+| `POST /api/mcp` | Streamable HTTP JSON-RPC 2.0 MCP endpoint (optional `Authorization: Bearer $MCP_API_TOKEN`). |
+
+### MCP Tools (`server/mcpServer.ts`)
+1. `list_topics` — Query/filter the 144-topic queue.
+2. `pull_next_topic` — Fetch highest-priority queued Stage 1 → Stage 2 JSON seed.
+3. `generate_script` — Run Stage 2 and persist to disk.
+4. `generate_storyboard` — Run Stage 3A and persist to disk.
+5. `run_critic_gate` — Run Stage 3B Critic refinement and mark storyboard approved.
+6. `synthesize_voiceover` — Run Stage 4A Gemini TTS and write WAV to `data/renders/topic_<code>/`.
+7. `run_qa_gate` — Evaluate deterministic QA Gate + optional FFprobe binary audit.
+8. `generate_publish_package` — Run Stage 5A metadata compilation.
+9. `apply_telemetry_feedback` — Run Stage 5C analysis and/or apply feedback mutations across Stages 1–3.
+
+### MCP Resources
+- `mustangmation://workspace/summary`
+- `mustangmation://playbook/system-prompt`
+- `mustangmation://topics/queue`
+
+---
+
+## 4. Phase 2 — Remaining Implementation Blueprint (For Codex / Claude)
+
+Execute the tasks below in order. Each task is designed to slot cleanly into the existing architecture without breaking Phase 1 tests or UI flows.
+
+### Task P2.1 — Fully Headless Server-Side 2.5D MP4 Renderer (Decouple from Browser)
+**Current limitation**: Stage 4 currently captures 2.5D frames in the browser via `<canvas>` + `MediaRecorder` and uploads WebM to `/api/media/transcode` for FFmpeg MP4 mastering. MCP callers cannot render a full 65s MP4 without an open browser tab.
+
+**What to build**:
+1. Create `server/headlessRenderer.ts` using either **Remotion** (`@remotion/renderer`) OR **Playwright + `canvasRenderer.ts` frame stepping** + FFmpeg stdin pipe (`image2pipe` PNG frames at exact 30fps):
+   - **Recommended fast path**: Add a headless route (e.g., `/render-frame?topicId=...`) or run `node-canvas` / `@napi-rs/canvas` directly with `src/utils/canvasRenderer.ts` so every frame `0 .. durationSec * 30` renders deterministically at true **1080×1920** (no real-time waiting, no dropped frames).
+   - Pipe raw PNG/RGBA frames directly into `ffmpeg` via `spawn('ffmpeg', [...])` (never `shell: true`) and mix the saved `VID_<code>_voiceover.wav` + synthesized claim-free 112 BPM synth loop using FFmpeg's `sidechaincompress` (`-18 dB` ducking under narration) and `loudnorm=I=-14:TP=-1.5:LRA=11`.
+   - Burn synced ASS/SRT captions strictly within `y 950–1250` (max 2 lines, 5–7 words/line) if not already drawn on canvas.
+2. Expose a new REST endpoint `POST /api/media/render-headless` and a new MCP tool `render_master_mp4` in `server/mcpServer.ts` that runs:
+   - Headless render → `VID_<code>_1080x1920_30fps_master.mp4`
+   - Automatic `probeMediaFile()` binary QA Gate (Fail = return actionable QA failure payload; do not mark ready).
+3. Update `Dockerfile` if Chromium or `@napi-rs/canvas` native libs are added.
+
+**Acceptance criteria**:
+- Calling `render_master_mp4` via MCP (`curl POST /api/mcp`) with no browser open produces a valid `1080×1920`, `30fps`, `H.264/AAC`, `≥5 Mbps` `.mp4` on disk whose `probeMediaFile()` report passes all 6 hard binary QA checks.
+
+---
+
+### Task P2.2 — Real Multi-Platform Publishing Connectors (OAuth + Upload APIs)
+**Current limitation**: Stage 5 generates platform-optimized metadata and tracks publish status manually, without calling external platform APIs.
+
+**What to build**:
+Create `server/publishers/` with a shared interface:
+```ts
+export interface PublishRequest {
+  topicCode: string;
+  mp4FilePath: string;
+  pkg: PublishingPackage;
+  mode: 'unlisted_check' | 'draft' | 'publish';
+}
+export interface PublishReceipt {
+  platform: 'YouTube Shorts' | 'TikTok' | 'Instagram Reels' | 'Facebook Reels';
+  externalPostId: string;
+  status: 'unlisted_checking' | 'copyright_claimed' | 'draft' | 'published';
+  url?: string;
+  checkedAt: string;
+}
+```
+Implement 3 concrete adapters:
+1. **`server/publishers/youtube.ts` (YouTube Data API v3)**:
+   - OAuth2 refresh token flow (`YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `YOUTUBE_REFRESH_TOKEN`, scopes: `youtube.upload`, `youtube.force-ssl`, `yt-analytics.readonly`).
+   - **Mandatory Playbook Rule**: Always upload with `status.privacyStatus = "unlisted"` first. Poll `videos.list(part=contentDetails,status)` to verify `licensedContent === false` and zero copyright/Content ID claims before flipping `privacyStatus` to `"public"` and updating `stage4.youtubeUnlistedVerified = true`.
+2. **`server/publishers/tiktok.ts` (TikTok Content Posting API v2)**:
+   - Uses `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `TIKTOK_ACCESS_TOKEN` (`video.upload`, `video.publish`, `video.list`).
+   - Supports `PULL_FROM_URL` or `FILE_UPLOAD` chunked upload (`post/publish/inbox/video/init/` for draft review or `post/publish/video/init/` once audited).
+   - Verify duration `> 60.0s` before submitting for Creator Rewards Program eligibility.
+3. **`server/publishers/meta.ts` (Meta Graph API for IG Reels & FB Reels)**:
+   - Uses `META_APP_ID`, `META_APP_SECRET`, `META_PAGE_ACCESS_TOKEN`, `IG_BUSINESS_ACCOUNT_ID`, `FB_PAGE_ID`.
+   - Because Meta Reels Container API requires a publicly reachable HTTPS `video_url`, upload the MP4 to a signed S3/Cloudflare R2 URL or expose a signed one-time token URL via `MEDIA_PUBLIC_BASE_URL` (e.g., local Cloudflare Tunnel).
+   - Poll container `status_code === "FINISHED"`, then call `media_publish`, and optionally post the pinned comment ask via `/{media-id}/comments`.
+
+4. Add routes `POST /api/publish/:platform` and `POST /api/publish/all`, plus MCP tool `publish_episode` (`mode: "unlisted_check" | "draft" | "publish"`).
+5. Wire Stage 5 UI (`Stage5PublisherMonitor.tsx`) with per-platform "Publish / Upload Unlisted" actions showing live `PublishReceipt` links and claim-check status.
+
+---
+
+### Task P2.3 — Automated 48-Hour Telemetry Ingestion & Autonomous Scheduler
+**Current limitation**: 48h telemetry rows in Stage 5 are editable in the UI or passed manually; they are not yet pulled automatically from platform analytics APIs.
+
+**What to build**:
+1. Create `server/analytics/collector.ts`:
+   - **YouTube Analytics API**: Fetch `views`, `engagedViews` (when available), `averageViewPercentage`, `likes`, `shares` for each published `externalPostId`.
+   - **TikTok Creator/Display API**: Fetch view count, 5-second pass rate (revenue KPI), saves, shares, likes, and top comments.
+   - **Meta Graph Insights API**: Fetch IG Reels & FB Reels `plays`, `reach`, `shares` (`sends ÷ reach`), `saved`, `likes` (`likes ÷ reach`), and monthly Account Status check.
+2. Create `server/scheduler.ts` (using `node-cron` or BullMQ repeatable jobs):
+   - Daily queue check: pull next topic, run Stages 2 → 3A → 3B → 4 (headless MP4 + QA Gate).
+   - T+48h post-publish trigger: pull live platform analytics → call `runStage5FeedbackGeneration()` → persist proposed feedback actions (with configurable `AUTO_APPLY_FEEDBACK=true|false` safety toggle).
+3. Expose MCP tool `sync_platform_telemetry` (`topicId`).
+
+---
+
+### Task P2.4 — Database Migration (SQLite/Drizzle or PostgreSQL) & Job Queue
+**Current limitation**: State is stored atomically in `data/workspace.json`, which is ideal for single-user local usage but does not support concurrent worker processes or historical telemetry time-series queries.
+
+**What to build**:
+1. Add Drizzle ORM + `better-sqlite3` (zero extra Docker container needed) or `pg` (uncomment `postgres` + `redis` in `docker-compose.yml`).
+2. Keep the function signatures in `server/storage.ts` intact (or async wrappers) and create normalized tables:
+   - `topics` (144 seed rows + custom topics, indexed by `priority`, `status`, `pillar_id`)
+   - `production_runs` (`topic_id`, `format`, `stage2_json`, `stage3_json`, `stage4_json`, `stage5_json`, `updated_at`)
+   - `render_artifacts` (`topic_id`, `filename`, `mime_type`, `size_bytes`, `ffprobe_qa_json`, `created_at`)
+   - `publish_receipts` (`topic_id`, `platform`, `external_post_id`, `status`, `published_at`)
+   - `telemetry_snapshots` (`topic_id`, `platform`, `captured_at`, `metrics_json`)
+   - `oauth_credentials` (encrypted-at-rest refresh/access tokens using AES-256-GCM key from `TOKEN_ENCRYPTION_KEY` env var)
+   - `learned_hooks`, `learned_templates`, `ban_list`, `ab_hypotheses`
+3. Add BullMQ (`redis`) or SQLite-backed job queue (`jobs` table) for long-running FFmpeg renders and YouTube claim-check polling, with `GET /api/jobs/:jobId` polling endpoint for the UI.
+
+---
+
+### Task P2.5 — Outbound MCP Client Connections (Research, Assets, Calendar)
+**Current limitation**: Mustangmation currently acts as an **MCP Server** (`server/mcpServer.ts`). It does not yet connect outbound as an **MCP Client** to external MCP servers.
+
+**What to build**:
+1. Install `@modelcontextprotocol/sdk` and create `server/mcpClientManager.ts` reading a `mcp-clients.json` config file (stored in `DATA_DIR`).
+2. Connect optional external MCP servers into pipeline stages:
+   - **Stage 2 (Research)**: Call a configured Web Search / Brave / Perplexity MCP tool to ground `researchStats` with real-time citations before passing context to `runStage2ScriptGeneration()`.
+   - **Stage 1 / 5 (Editorial Calendar)**: Sync topic statuses and publish receipts to Notion, Airtable, or Google Sheets MCP servers.
+
+---
+
+## 5. Non-Negotiable Domain Rules (Do Not Break)
+
+These hard specs come directly from the user's attached Playbook & Checklist PDFs and are enforced by `src/utils/qaValidator.ts` and `server/mediaEngine.ts`:
+
+1. **Length**: Cross-post masters MUST be **62.0–68.0s** (never `60.0s` — TikTok Creator Rewards pays only on videos strictly over `1:00`). Rapid template is `27.0–32.0s`.
+2. **Master File Specs**: `1080×1920`, `9:16` full frame, `30 fps`, `H.264 + AAC`, `≥ 5.0 Mbps`, no letterbox/black bars, no watermarks or other-app logos (own Mustangmation logo is allowed).
+3. **Safe Zones**: All key visuals/text inside `x 90–990`, `y 270–1250`. Burned captions centered at `y 950–1250`, `≤ 2` lines, `5–7` words/line.
+4. **Audio**: Never silent (`> 0.5s` silence fails QA). Zero licensed/claimable tracks (a YouTube Short >60s with any copyright claim earns `$0`). Speech starts `≤ 0.33s` (frame 1). First proof number/result appears `< 5.0s`.
+5. **Negative Prompts**: Never allow `"hey guys"`, `"welcome back"`, `"follow for more"`, `"link in bio"`, silent intros, end cards, or trademarked consumer brand names in scripts/storyboards.
+6. **Brand Visual Bible**: Deep Charcoal `#0E1117`, Mint Green `#00F5A0` (growth/money), Electric Coral `#FF4D6D` (fees/traps), Pure White `#FFFFFF` (kinetic type).
+7. **YouTube Monetization Gate**: Upload unlisted first, verify `0` copyright claims, then publish. Track the **Feb 1, 2027** 10M Shorts views / 90-day revenue threshold.
+
+---
+
+## 6. Security Invariants (Preserve Across All Phase 2 Edits)
+
+- **No shell interpolation**: Always invoke `ffmpeg` / `ffprobe` / external CLIs with `execFile` or `spawn` using argument arrays (`shell: false`). Never use `exec()` or template strings with user/AI input.
+- **Path confinement**: Every file read/write/download must go through `resolveConfinedPath()`, `assertSafeTopicCode()`, and `assertSafeFilename()` in `server/storage.ts`.
+- **Secrets strictly in `process.env`**: Never hardcode API keys or OAuth client secrets; never expose them to Vite (`VITE_*`); encrypt stored OAuth refresh tokens at rest when moving to SQLite/Postgres.
+- **MCP Auth**: Keep `isValidMcpAuth()` constant-time (`crypto.timingSafeEqual`) Bearer check on `POST /api/mcp` whenever `MCP_API_TOKEN` is set.
+- **Gemini SDK**: Continue using `@google/genai` Interactions API (`ai.interactions.create`) with `store: false` and `apiVersion: 'v1beta'` for `gemini-3.8-flash-lite-tts`.
+
+---
+
+## 7. Local Docker Runbook & Verification Commands
+
+### Run Locally in Docker
+```bash
+cp .env.example .env
+# Edit .env and set GEMINI_API_KEY (and optional MCP_API_TOKEN)
+docker compose up --build -d
+
+# Verify container health & FFmpeg/MCP availability
+curl -s http://localhost:3000/api/health | jq
+```
+
+### Connect Claude Desktop / Codex CLI to the Dockerized MCP Server
+**Option A — Stdio (recommended for local desktop agents):**
+```json
+{
+  "mcpServers": {
+    "mustangmation": {
+      "command": "docker",
+      "args": ["exec", "-i", "mustangmation-studio", "npm", "run", "mcp"]
+    }
+  }
+}
+```
+**Option B — Streamable HTTP:**
+```bash
+curl -s -X POST http://localhost:3000/api/mcp \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${MCP_API_TOKEN}" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq
+```
+
+### Local Development & Test Verification Suite
+Run all of these before every commit or PR:
+```bash
+# 1. TypeScript type-check (must pass with 0 errors)
+npm run lint
+
+# 2. Production frontend build
+npm run build
+
+# 3. Full unit test suite (frontend logic + storage confinement + FFmpeg/FFprobe + MCP JSON-RPC)
+npx --yes tsx --test \
+  src/utils/qaValidator.test.ts \
+  src/utils/feedbackEngine.test.ts \
+  server/storage.test.ts \
+  server/mediaEngine.test.ts \
+  server/mcpServer.test.ts
+```

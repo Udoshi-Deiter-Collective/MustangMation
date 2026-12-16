@@ -1,0 +1,168 @@
+# Mustangmation Studio development checklist
+
+The first milestone is a local prototype that takes an approved storyboard through a downloadable MP4 and measured file QA. Topic 013, the seeded Buy Now, Pay Later episode, provides a repeatable 30-second demo. A 65-second fixture verifies the cross-post path. Use the editorial source material in `background/` and the architecture and Phase 2 contracts in [HANDOFF.md](HANDOFF.md).
+
+## Run the prototype
+
+```bash
+npm ci
+npm run dev
+```
+
+Open `http://localhost:3000`, sign in with `admin / admin` on the local prototype, and select **Video Producer → Master MP4 (FFmpeg)** on Topic 013. The sample works without a Gemini key. The server uses a saved voiceover when present and local flite narration otherwise. A master typically takes several dozen seconds.
+
+Use **Admin** to set provider routes and keys. The separate HTTP MCP endpoint requires a configured bearer token. For Docker, run `docker compose up --build -d`. Compose binds to localhost and stores the workspace and media in the `studio-data` named volume. To retain the original project-folder bind mount, create `./data` writable by UID 1000 and set `MUSTANGMATION_DATA_MOUNT=./data` in `.env`.
+
+Run `npm run test:render` to generate and probe both formats in temporary directories. For a single stored run over stdio MCP:
+
+```bash
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"render_master_mp4","arguments":{"topicId":13}}}' |
+  npm run --silent mcp
+```
+
+In a Docker deployment, use `docker compose exec -T studio npm run --silent mcp` as the command after the pipe to use the container's workspace.
+
+## 1. Reproducible local setup
+
+- [x] Use Node 22.12+ with npm, FFmpeg and FFprobe. FFmpeg needs libx264, AAC, and the flite filter for credential-free narration.
+- [x] Install with `npm ci`, run `npm run lint`, `npm test`, and `npm run build`.
+- [x] Start with `npm run dev`. For production, build then run `NODE_ENV=production npm start`.
+- [x] Build and run with Docker Compose as the non-root runtime user. Verify health, render Topic 013, restart, and confirm the MP4 and QA metadata remain available.
+- [ ] Verify a custom host bind mount with the target deployment UID.
+- [x] Keep credentials server-side. Set `GEMINI_API_KEY` for AI generation and `MCP_API_TOKEN` for bearer authentication on the HTTP MCP endpoint.
+
+## 2. Workspace and editorial flow
+
+- [x] Seed 144 topics in 12 pillars and load Topic 013 with script, storyboard, example telemetry, and feedback.
+- [x] Verify the seeded workflow, navigation, queue priority updates, and content and file QA controls.
+- [ ] Exercise workspace import/export and a full run of a newly created topic with live Gemini generation.
+- [x] Load disk state before browser autosave. Detect stale browser saves and preserve the user's local copy for export and recovery.
+- [x] Keep new media metadata compatible with older workspace JSON.
+- [ ] Before adding workers, replace whole-workspace writes with transactional updates on topics, runs, artifacts, receipts, telemetry, and feedback. Test concurrent writes, retry idempotency, and migration from JSON.
+
+## 3. Render, audio, and QA
+
+- [x] Run the same canvas scene renderer in Stage 4 preview and the server renderer. Generate frame timestamps from frame number at 30 fps.
+- [x] Render at native 1080×1920. Preserve brand palette, templates, safe zones, and burned captions. Review exported frames against the checklist.
+- [x] Use local spoken narration for a credential-free run and identify the source in the render result. Mix the 112 BPM bed and normalize toward −14 LUFS.
+- [ ] Verify a newly generated Gemini voiceover through browser playback, the saved WAV path, and a rendered master.
+- [x] Produce H.264/AAC in MP4. Probe duration (27–32 seconds rapid, 62–68 cross-post), dimensions, frame rate, codecs, bitrate (at least 5 Mbps), and silence stretches (at most 0.5 seconds).
+- [x] Return measured QA on failed artifacts, and require successful content and file checks for the Stage 4 publish action. Treat the YouTube unlisted claim review as a manual check in the prototype.
+- [x] Expose the same headless renderer in Stage 4, `POST /api/media/render-headless`, and MCP `render_master_mp4`. Display saved QA after reload and publish artifacts atomically after encoding.
+- [x] Verify that the browser downloads a full-length WebM and that the legacy transcode route accepts it. The rapid sample transcoded at 30.05 seconds.
+- [ ] Before automating production, measure audio loudness, frame and text safe zones, word-level alignment, and first spoken word and proof timing against the actual file. Add versioned artifact provenance and invalidate approvals on upstream edits.
+
+## 4. Publishing and telemetry
+
+- [x] Verify the seeded four-platform package and sample feedback application to queue priorities, hook formulas, and visual templates.
+- [ ] Exercise manual telemetry editing and publication receipts on an unpublished episode in an authorized publishing test.
+- [ ] Verify live Gemini generation with an authorized key, including model availability, response schema, TTS MIME and decoding, quota failures, and user-visible errors. Ground research and return citations before relying on generated facts.
+- [ ] Verify platform API and account permissions before implementing OAuth publishing. Request minimal scopes, encrypt refresh tokens, and capture draft and publication receipts.
+- [ ] Implement YouTube unlisted upload, human or authorized claim review, and explicit publication approval. Verify which claim signals the account can access through official interfaces.
+- [ ] Implement TikTok draft/upload and audited publish where supported. Implement Instagram and Facebook Reels transfers and processing status via the APIs available to the account.
+- [ ] Add platform analytics collectors, store reach and views independently, and schedule retries and a T+48h snapshot from each publish receipt. Test with sandbox or explicitly authorized accounts.
+- [ ] Make feedback analysis reviewable, preserve history, and apply actions idempotently. Add explicit opt-in to automatic feedback.
+
+## 5. Operational readiness
+
+- [x] Verify development and production startup, authenticated HTTP MCP, and stdio MCP.
+- [ ] Exercise renderer timeout and concurrent-request recovery under load.
+- [ ] Put render, upload, and telemetry jobs in a persistent queue with progress, retries, cancellation, and deduplication. Add retention policies for drafts and artifacts.
+- [ ] Add deployment access controls, per-operation authorization for publishing, secret rotation, request and upload limits, durable logs, and backup/restore testing.
+- [ ] Connect outbound MCP for grounded research or editorial sync only after provider access, tool permissions, trust boundaries, and cancellation behavior are verified.
+
+## Prototype acceptance run
+
+1. Start the studio and open Topic 013. Visit script, storyboard, and publishing metadata.
+2. Open **Video Producer → Master MP4 (FFmpeg)**. Verify the six measured file checks, download and play the master, and reload to confirm it remains available.
+3. Apply sample feedback and confirm the refreshed queue and learned hooks/templates. Use the sample's existing status and telemetry for this walkthrough.
+4. Run MCP `render_master_mp4` with `{"topicId":13}` from the same data directory. Run the cross-post fixture and verify all six checks at 65 seconds.
+5. Try a failing input or unset a manual approval and confirm the failure reads clearly in the UI.
+
+## Verification results
+
+| Run | Entry point | Duration | Video bitrate | File QA |
+| --- | --- | ---: | ---: | --- |
+| Topic 013 (rapid sample) | Stage 4 and Docker REST | 30.00 s | 5.98 Mbps | 6/6 |
+| Cross-post fixture | stdio MCP | 65.00 s | 5.99 Mbps | 6/6 |
+
+Both outputs measured 1080×1920 with H.264/AAC at 30 fps. The rapid sample measured −14.08 LUFS integrated in a separate audio probe. Browser verification covered file QA display after reload, the manual unlisted-check control, seeded feedback, and rejection of a stale workspace write. The fixture uses local narration and repeats test scenes to exercise the long-form render path.
+
+## Readiness review — 2026-12-15
+
+Reviewed by Claude Code (Opus 5.5) on the initial import to `Udoshi-Deiter-Collective/mustangmation`. Covers the full source tree, the three design documents, and a clean verification run on Ubuntu 24.04 with Node 22.22.1 and FFmpeg 8.0.1 (flite enabled).
+
+### Verdict
+
+| Milestone | Status | Basis |
+| --- | --- | --- |
+| Supervised local pilot (seeded Topic 013, single operator) | **Ready** | All automated gates pass; the render path produces QA-passing 30 s and 65 s masters headlessly. |
+| Shared / invited beta | **Not ready** | Single shared admin login, in-memory sessions, whole-document JSON persistence with a silent data-loss path (R1), no CI, and no live-provider verification. |
+| Production automation (OAuth publishing, analytics, scheduler) | **Not started** | Phase 2 tasks P2.2–P2.5 in [HANDOFF.md](HANDOFF.md) remain design-only. |
+
+The prototype is well built for its stage. Shell-free FFmpeg invocation, path confinement, AES-256-GCM credential storage, constant-time token comparison, host-header allow-listing, same-origin mutation checks, and a production CSP are already in place. What remains is mostly multi-user hardening and the live integrations, not rework.
+
+### Verification run
+
+| Gate | Command | Result |
+| --- | --- | --- |
+| Type check | `npm run lint` | Pass, 0 errors |
+| Strict type check | `npx tsc --noEmit --strict` | Pass, 0 errors. `strict` is not yet enabled in `tsconfig.json`; see R6. |
+| Unit tests | `npm test` | 19/19 pass |
+| Production build | `npx vite build` | Pass, 404.5 kB JS (121.1 kB gzip) |
+| Render integration | `npm run test:render` | Pass. Rapid sample and 65 s fixture both 6/6 file checks, 30.6 s wall time. |
+| Secret scan | grep for provider key patterns, excluding `node_modules`/`dist` | Clean. No `.env` present. `data/` and `dist/` are git-ignored. |
+
+### New findings (not already tracked above or in BETA_READINESS.md)
+
+| ID | Priority | Finding | Fix |
+| --- | --- | --- | --- |
+| R1 | **P0** | `loadWorkspaceFromDisk()` returns a fresh seed workspace when `workspace.json` fails to parse or has an empty `topics` array. The next autosave or MCP write passes the revision check against that seed and overwrites the original file, so a truncated or corrupt workspace is lost with no backup. | Fail loudly on parse errors (HTTP 500 plus a clear UI state). Move the bad file to `workspace.corrupt-<ts>.json` before anything can reseed. Keep the last N good revisions on every save. |
+| R2 | **P0** | `PUT /api/workspace` skips the stale-write check when `If-Match` is absent. It validates only that `topics` is a non-empty array, so any signed-in client can replace the whole workspace with arbitrary JSON. | Require `If-Match` (HTTP 428 if missing). Validate the payload against a Zod schema derived from `src/types/pipeline.ts`. |
+| R3 | **P0** before any proxied deploy | The login and reveal rate limiter keys on `req.ip`, and Express `trust proxy` is unset. Behind the HTTPS reverse proxy that a non-local origin requires, every client shares the proxy's IP, so 8 bad attempts lock everyone out for 15 minutes. Setting `trust proxy` too broadly would instead let clients spoof `X-Forwarded-For`. | Set `trust proxy` to the exact proxy hop count or address. Add a per-username limiter alongside the per-IP one. |
+| R4 | P1 | `formatApiError()` returns the raw `err.message` on HTTP 500. Filesystem paths, FFmpeg stderr, or provider error bodies can reach the browser and MCP callers. | Log the full error server-side with a correlation ID. Return a generic message plus that ID. |
+| R5 | P1 | No CI. All gates above are manual. | Add a GitHub Actions workflow: `npm ci`, `lint`, `test`, `build`, and `test:render` (apt `ffmpeg` on `ubuntu-24.04` includes libflite). Add `docker build` as a separate job. Protect `main`. |
+| R6 | P1 | `tsconfig.json` does not set `strict`. The code already passes strict mode, so enabling it now costs nothing and prevents regressions. | Add `"strict": true`. Consider `noUncheckedIndexedAccess` next. |
+| R7 | P1 | Test depth is thin. The 19 unit tests are server- and utility-focused. There are no React component tests and no browser E2E, and the prototype acceptance run above is entirely manual. | Automate the acceptance run with Playwright: sign in, open Topic 013, render, reload, verify QA. Add tests for R1–R3 when fixing them. |
+| R8 | P2 | Two lockfiles: `bun.lock` and `package-lock.json`. Docker and the docs use npm. | Delete `bun.lock`, or document why it exists. |
+| R9 | P2 | The runtime image copies all of `node_modules` (dev dependencies included) plus `src/`, and compiles TypeScript at startup through `tsx`. | Bundle the server (esbuild or `tsc`) into `dist-server/`, run plain `node`, and install with `npm ci --omit=dev` in the runtime stage. |
+| R10 | P2 | About 24 MB of binaries are committed. The 4096×4096 brand PNG appears in both `background/` and `public/assets/aistudio/` (10.4 MB served to browsers). | Serve a downscaled logo (512 px is enough). Move source-resolution media to Git LFS or release assets before history grows. |
+| R11 | P2 | No `README.md` or `LICENSE` at the repo root, so the GitHub landing page is blank. | Add a short README that points to this checklist and the three design documents. Record a license decision for the collective. |
+| R12 | P2 | Documentation drift. HANDOFF.md §1–2 still says Compose mounts `./data` (it now uses the `studio-data` named volume) and lists P2.1 (headless renderer) as future work, although it shipped. Its verification command list omits `adminProviders.test.ts` and `headlessRenderer.test.ts`. | Mark P2.1 done, fix the mount description, and point the command list at `npm test`. |
+| R13 | P2 | Model IDs are hard-coded in the provider layer (`gemini-4-hydrogen`, `gemini-3.8-flash-lite-tts`, Runway Gen-4.5, Veo 3.1 Fast). | Move them to Admin settings or env with defaults, and include them in the live-provider verification below. |
+
+### Path to completion
+
+Items marked ↑ are already tracked in sections 1–5 above. They are repeated here only to put them in milestone order.
+
+**Milestone A — Supervised local pilot (remaining)**
+
+- [ ] R1: Remove the silent reseed on a corrupt workspace and keep rolling backups.
+- [ ] R6: Enable `strict` in `tsconfig.json`.
+- [ ] R5: Add CI (lint, test, build, render) and branch protection on `main`.
+- [ ] ↑ Exercise workspace import/export and one newly created topic end to end with a live Gemini key.
+- [ ] ↑ Verify a Gemini voiceover through browser playback, the saved WAV, and a rendered master.
+- [ ] Run the prototype acceptance run above on a second machine from a fresh clone. Confirm the README/runbook alone is sufficient.
+
+**Milestone B — Shared beta exit (all P0 gates in BETA_READINESS.md plus the following)**
+
+- [ ] R2: Require `If-Match` and schema-validate workspace writes.
+- [ ] R3: Configure `trust proxy` correctly and add a per-username limiter.
+- [ ] R4: Return generic 500 messages with correlation IDs and add structured server logs.
+- [ ] R7: Automate the acceptance run with Playwright in CI.
+- [ ] ↑ Named accounts and roles. Remove `admin/admin`. Persist sessions with an expiry and revocation path. Audit secret changes and reveals.
+- [ ] ↑ Hold `STUDIO_SETTINGS_KEY` outside the data volume. Test rotation and backup/restore of both.
+- [ ] ↑ Replace whole-workspace writes with transactional storage (SQLite or PostgreSQL per HANDOFF P2.4) and a migration from `workspace.json`.
+- [ ] ↑ Put renders, clips, and TTS behind a durable job queue with progress, retry, cancellation, deduplication, and restart recovery. The in-memory `activeRenders`, scene-clip locks, and sessions do not survive a restart.
+- [ ] ↑ Produce one new rapid episode and one new cross-post episode from a blank topic with live providers. Include cited research, editorial sign-off, caption review, and measured loudness, safe-zone, and first-word timing on the actual file.
+- [ ] ↑ Verify a custom host bind mount with the target deployment UID.
+- [ ] ↑ Complete the keyboard and screen-reader pass and a 3–5 editor usability run.
+
+**Milestone C — Production automation (HANDOFF P2.2–P2.5)**
+
+- [ ] ↑ YouTube: unlisted upload, claim check, explicit approval, publish.
+- [ ] ↑ TikTok draft/upload and Meta Reels container publishing, with encrypted OAuth tokens and minimal scopes.
+- [ ] ↑ Analytics collectors and the T+48h snapshot scheduler, with `AUTO_APPLY_FEEDBACK` off by default.
+- [ ] ↑ Outbound MCP client for grounded research and editorial sync, after trust boundaries are verified.
+- [ ] R9: Ship a compiled, dev-dependency-free runtime image.
+- [ ] R8, R10–R13: Housekeeping (single lockfile, LFS or downscaled assets, README/LICENSE, doc drift, configurable model IDs).

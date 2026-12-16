@@ -1,0 +1,38 @@
+export interface MediaProbeReport {
+  filename: string;
+  sizeBytes: number;
+  durationSec: number;
+  width: number;
+  height: number;
+  fps: number;
+  videoCodec: string;
+  audioCodec: string | null;
+  videoBitrateMbps: number;
+  maxSilenceSec: number;
+  qaChecks: {
+    id: string;
+    label: string;
+    passed: boolean;
+    measured: string;
+    requirement: string;
+  }[];
+  passedAllHardChecks: boolean;
+}
+
+export interface MasterRenderResult {
+  filename: string;
+  downloadUrl: string;
+  report: MediaProbeReport;
+  narration: 'saved-voiceover' | 'local-synthesis' | 'generated-voiceover';
+  captionProvider?: 'studio' | 'deepgram' | 'elevenlabs';
+  voiceoverProvider?: 'studio' | 'gemini' | 'elevenlabs';
+}
+
+export interface CaptionWord { text: string; start: number; end: number; }
+
+export interface SceneClip {
+  sceneNumber: number;
+  provider: 'runway' | 'veo';
+  status: 'pending' | 'ready' | 'failed';
+  downloadUrl?: string;
+}
