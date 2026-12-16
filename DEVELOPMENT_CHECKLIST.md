@@ -204,7 +204,13 @@ Items marked ↑ are already tracked in sections 1–5 above. They are repeated 
   - Fields filled from model output stay bounded strings, not enums. For example, the live critic returned "Retention Rules", which is outside the TypeScript union.
   - Unknown top-level keys are dropped rather than rejected, so an older browser copy can still save.
   - Validated against the seed, the live-pilot workspace and its backups, and real browser saves including an on-screen figure edit. The studio now shows the server's reason when a save is rejected.
-- [ ] R3: Configure `trust proxy` correctly and add a per-username limiter.
+- [x] R3: Configure `trust proxy` correctly and add a per-username limiter.
+  - New setting `STUDIO_TRUST_PROXY`: a hop count of 1–5, `loopback`, or proxy IPs/CIDRs ([server/trustProxy.ts](server/trustProxy.ts)).
+  - `true`, `*` and zero-length prefixes are refused at startup.
+  - A non-local origin refuses to start without the setting, because the server speaks plain HTTP, so an HTTPS origin implies a proxy.
+  - Limits: 8 failures per client address and 20 per account in 15 minutes. Only attempts on the real account name count toward the account limit, so made-up usernames cannot fill memory or lock the account.
+  - Trade-off: a distributed guess can lock the real admin out for up to 15 minutes. That is accepted over unlimited guessing.
+  - Covered by HTTP tests through a real Express listener: per-client isolation behind a proxy, spoofed `X-Forwarded-For` without one, and the account limit.
 - [ ] R4: Return generic 500 messages with correlation IDs and add structured server logs.
 - [ ] R7: Automate the acceptance run with Playwright in CI.
 - [ ] ↑ Named accounts and roles. Remove `admin/admin`. Persist sessions with an expiry and revocation path. Audit secret changes and reveals.
