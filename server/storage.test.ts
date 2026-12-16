@@ -161,3 +161,22 @@ test('workspace backups are throttled to the configured interval', () => {
     });
   });
 });
+
+test('workspaces saved before on-screen labels existed get the Topic 013 sample labels back, and only those', () => {
+  withTempDataDir('mustangmation-labels-', (dir) => {
+    const seed = loadWorkspaceFromDisk(dir);
+    const strip = (scenes: NonNullable<typeof seed.runs[13]['stage3']>['scenes']) =>
+      scenes.map(({ graphicLabels: _removed, ...scene }) => scene);
+    const sampleStoryboard = seed.runs[13].stage3!;
+    const otherTopic = { ...seed.runs[13], topicId: 1, stage3: { ...sampleStoryboard, scenes: strip(sampleStoryboard.scenes).map((scene) => ({ ...scene, kineticText: 'RULE OF 72' })) } };
+    fs.writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify({
+      ...seed,
+      runs: { 13: { ...seed.runs[13], stage3: { ...sampleStoryboard, scenes: strip(sampleStoryboard.scenes) } }, 1: otherTopic },
+    }));
+
+    const loaded = loadWorkspaceFromDisk(dir);
+    assert.deepEqual(loaded.runs[13].stage3!.scenes.map((scene) => scene.graphicLabels), sampleStoryboard.scenes.map((scene) => scene.graphicLabels));
+    assert.ok(loaded.runs[1].stage3!.scenes.every((scene) => scene.graphicLabels === undefined), 'other topics must not inherit sample figures');
+    assert.doesNotThrow(() => saveWorkspaceToDisk(loaded, dir, getWorkspaceRevision(loadWorkspaceFromDisk(dir))));
+  });
+});

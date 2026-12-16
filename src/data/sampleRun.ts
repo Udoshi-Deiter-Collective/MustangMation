@@ -225,6 +225,7 @@ export const SAMPLE_RUN_TOPIC_13: ProductionRun = {
         kineticText: '0% INTEREST → $BILLIONS?',
         audioSfx: 'Cash register chime and bass drop.',
         visualTemplate: 'checkout-vault',
+        graphicLabels: { label: 'CHECKOUT', value: '0% APR', footer: '$BILLIONS' },
         hasFace: false,
         highlightWords: ['ZERO', 'BILLIONS'],
         assetPrompt:
@@ -241,6 +242,10 @@ export const SAMPLE_RUN_TOPIC_13: ProductionRun = {
         kineticText: 'CARD: ~2.5% / BNPL: UP TO 6%',
         audioSfx: 'Crisp scissor-snip effect (a small snip, then a heavy chop).',
         visualTemplate: 'stacked-fee-comparison',
+        graphicLabels: {
+          label: 'CARD NETWORK', value: '$100', note: 'CARD: ~2.5%',
+          compareLabel: 'PAY-IN-FOUR APP', compareValue: '$100', compareNote: 'BNPL: UP TO 6%',
+        },
         hasFace: false,
         highlightWords: ['2.5%', '6%'],
         assetPrompt:
@@ -258,6 +263,7 @@ export const SAMPLE_RUN_TOPIC_13: ProductionRun = {
         kineticText: '$100 → 4 × $25 / ORDERS +20%↑',
         audioSfx: 'Soft alarm beep, power-down hum, then 2 cheerful pop-in blips.',
         visualTemplate: 'price-tag-slice',
+        graphicLabels: { value: '$100', unit: '$25', footer: 'ORDERS +20% ↑' },
         hasFace: false,
         highlightWords: ['$25', '20%'],
         assetPrompt:
@@ -274,6 +280,7 @@ export const SAMPLE_RUN_TOPIC_13: ProductionRun = {
         kineticText: 'LATE FEES + LONG-TERM APR',
         audioSfx: 'Rapid calendar flip, stamp thud, and coin clink.',
         visualTemplate: 'calendar-late-fee',
+        graphicLabels: { unit: '$25', note: 'LATE FEE' },
         hasFace: false,
         highlightWords: ['LATE', 'BILLIONS'],
         assetPrompt:
@@ -289,6 +296,7 @@ export const SAMPLE_RUN_TOPIC_13: ProductionRun = {
         kineticText: 'CHEAPER? / OR EASIER TO OVERSPEND?',
         audioSfx: 'Music cuts cleanly on the final word for a dramatic pause.',
         visualTemplate: 'checkout-loop',
+        graphicLabels: { label: 'CHECKOUT', note: '$100', value: '4× PAY' },
         hasFace: false,
         highlightWords: ['CHEAPER', 'OVERSPEND'],
         assetPrompt:

@@ -373,9 +373,12 @@ export function Stage4VideoProducer({
         setSavedArtifacts(await fetchTopicArtifacts(topic.topicCode));
         const narration = result.narration === 'saved-voiceover' ? 'saved voiceover'
           : result.narration === 'generated-voiceover' ? 'new provider narration' : 'local narration';
-        setExportNote(result.report.passedAllHardChecks
+        const timing = result.narrationTiming && result.narrationTiming.speed > 1
+          ? ` The ${result.narrationTiming.sourceSec.toFixed(1)} s voiceover was sped up ${Math.round((result.narrationTiming.speed - 1) * 100)}% to fit; listen for rushed delivery.`
+          : '';
+        setExportNote((result.report.passedAllHardChecks
           ? `Master passed all six file checks using ${narration}.`
-          : `Master failed file QA. See the measured results below. Audio source is ${narration}.`);
+          : `Master failed file QA. See the measured results below. Audio source is ${narration}.`) + timing);
       } else {
         const blob = await captureCleanMasterBlob();
         const url = URL.createObjectURL(blob);

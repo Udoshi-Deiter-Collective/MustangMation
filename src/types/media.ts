@@ -26,6 +26,8 @@ export interface MasterRenderResult {
   narration: 'saved-voiceover' | 'local-synthesis' | 'generated-voiceover';
   captionProvider?: 'studio' | 'deepgram' | 'elevenlabs';
   voiceoverProvider?: 'studio' | 'gemini' | 'elevenlabs';
+  /** Present when a saved or generated voiceover was used. speed > 1 means it was sped up to fit. */
+  narrationTiming?: { sourceSec: number; speed: number };
 }
 
 export interface CaptionWord { text: string; start: number; end: number; }

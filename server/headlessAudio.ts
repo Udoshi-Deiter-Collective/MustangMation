@@ -11,6 +11,44 @@ const run = promisify(execFile);
 const SAMPLE_RATE = 48000;
 const PCM_OUTPUT = ['-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 's16le'];
 const PCM_INPUT = ['-f', 's16le', '-ac', '1', '-ar', String(SAMPLE_RATE)];
+// Above ~15% faster, speech starts to sound rushed; past that the script must be shortened instead.
+const MAX_NARRATION_SPEEDUP = 1.15;
+// Leave a short tail so the last word is not clipped by the final frame.
+const NARRATION_TAIL_SEC = 0.15;
+const DECODE_BUFFER = 16 * 1024 * 1024;
+
+export interface NarrationTiming {
+  /** Length of the supplied voiceover before fitting. */
+  sourceSec: number;
+  /** atempo factor applied; 1 when the voiceover already fits. */
+  speed: number;
+}
+
+function audioError(statusCode: number, message: string) {
+  return Object.assign(new Error(message), { statusCode });
+}
+
+/**
+ * Decodes a saved or generated voiceover and, when it runs past the storyboard, speeds it up so the whole
+ * narration is heard. Truncating it would silently drop the closing lines (send trigger, loop CTA).
+ */
+async function fitVoiceover(file: string, durationSec: number): Promise<{ pcm: Buffer; timing: NarrationTiming }> {
+  const { stdout: full } = await run('ffmpeg', ['-v', 'error', '-i', file, ...PCM_OUTPUT, 'pipe:1'],
+    { encoding: 'buffer', timeout: 20000, maxBuffer: DECODE_BUFFER });
+  const sourceSec = full.length / 2 / SAMPLE_RATE;
+  const targetSec = durationSec - NARRATION_TAIL_SEC;
+  if (sourceSec <= targetSec) return { pcm: full, timing: { sourceSec, speed: 1 } };
+
+  const speed = sourceSec / targetSec;
+  if (speed > MAX_NARRATION_SPEEDUP) {
+    throw audioError(422, `The voiceover runs ${sourceSec.toFixed(1)} s against a ${durationSec.toFixed(1)} s storyboard, ` +
+      `too long to fit without rushing the delivery. Shorten the narration or regenerate the voiceover, then render again.`);
+  }
+  const { stdout } = await run('ffmpeg', [
+    '-v', 'error', '-i', file, '-af', `atempo=${speed.toFixed(5)}`, ...PCM_OUTPUT, 'pipe:1',
+  ], { encoding: 'buffer', timeout: 20000, maxBuffer: DECODE_BUFFER });
+  return { pcm: stdout, timing: { sourceSec, speed } };
+}
 
 async function synthesizePcm(text: string, cwd: string): Promise<Buffer> {
   await writeFile(path.join(cwd, 'narration.txt'), text.trim());
@@ -57,16 +95,16 @@ export async function renderMasterAudio(params: {
   workDir: string;
   savedVoiceover?: string;
   needDryNarration?: boolean;
-}): Promise<{ audioPath: string; dryNarration?: Buffer }> {
+}): Promise<{ audioPath: string; dryNarration?: Buffer; narrationTiming?: NarrationTiming }> {
   const { scenes, durationSec, workDir, savedVoiceover } = params;
   const sampleCount = Math.round(durationSec * SAMPLE_RATE);
   const voice = new Float32Array(sampleCount);
+  let narrationTiming: NarrationTiming | undefined;
   if (savedVoiceover) {
-    const { stdout } = await run('ffmpeg', [
-      '-v', 'error', '-i', savedVoiceover, '-t', String(durationSec), ...PCM_OUTPUT, 'pipe:1',
-    ], { encoding: 'buffer', timeout: 20000, maxBuffer: 8 * 1024 * 1024 });
-    for (let sample = 0; sample < Math.min(sampleCount, stdout.length / 2); sample++) {
-      voice[sample] = stdout.readInt16LE(sample * 2) / 32768;
+    const fitted = await fitVoiceover(savedVoiceover, durationSec);
+    narrationTiming = fitted.timing;
+    for (let sample = 0; sample < Math.min(sampleCount, fitted.pcm.length / 2); sample++) {
+      voice[sample] = fitted.pcm.readInt16LE(sample * 2) / 32768;
     }
   } else {
     for (const scene of scenes) {
@@ -108,5 +146,5 @@ export async function renderMasterAudio(params: {
     '-v', 'error', ...PCM_INPUT, '-i', pcmPath, '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11',
     '-ar', String(SAMPLE_RATE), '-ac', '1', audioPath,
   ], { timeout: 30000 });
-  return { audioPath, dryNarration: dry && pcmToWav(dry, SAMPLE_RATE) };
+  return { audioPath, dryNarration: dry && pcmToWav(dry, SAMPLE_RATE), narrationTiming };
 }

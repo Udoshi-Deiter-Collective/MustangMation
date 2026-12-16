@@ -1,5 +1,6 @@
 import type { CaptionWord } from '../types/media';
 import type { StoryboardScene } from '../types/pipeline';
+import { resolveSceneTemplate } from '../data/visualTemplates';
 
 export type OverlayTemplate = 'none' | 'safezone' | 'tiktok' | 'reels' | 'shorts';
 
@@ -11,6 +12,25 @@ export interface RenderFrameOptions {
   includeBrandMark: boolean;
   captionWords?: CaptionWord[];
   brandLogoImg?: HTMLImageElement | null;
+}
+
+/**
+ * Draws text with the current font, shrinking it (down to 55%) until it fits maxWidth. Topic labels come
+ * from the storyboard, so their length is not known when the template is designed.
+ */
+function fillFitted(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number) {
+  ctx.save();
+  const match = /(\d+(?:\.\d+)?)px/.exec(String(ctx.font));
+  if (match) {
+    const base = Number(match[1]);
+    let size = base;
+    while (size > base * 0.55 && ctx.measureText(text).width > maxWidth) {
+      size -= 2;
+      ctx.font = String(ctx.font).replace(/\d+(?:\.\d+)?px/, `${size}px`);
+    }
+  }
+  ctx.fillText(text, x, y);
+  ctx.restore();
 }
 
 function easeOutCubic(t: number): number {
@@ -53,9 +73,11 @@ function drawSceneGraphic(
   timeSec: number,
 ) {
   const e = easeOutCubic(Math.min(1, progress * 1.45));
+  // resolveSceneTemplate guarantees each figure template's required labels are present.
+  const labels = scene.graphicLabels ?? {};
 
   ctx.save();
-  switch (scene.visualTemplate) {
+  switch (resolveSceneTemplate(scene)) {
     case 'checkout-vault': {
       // Checkout card with 0% APR morphing into spinning mint vault
       drawRoundedRect(ctx, 180, 320, 720, 210, 28);
@@ -66,13 +88,13 @@ function drawSceneGraphic(
       ctx.stroke();
 
       ctx.fillStyle = '#94A3B8';
-      ctx.font = '600 28px "JetBrains Mono", monospace';
+      ctx.font = '600 28px "JetBrains Mono", "DejaVu Sans Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('CHECKOUT', 540, 382);
+      fillFitted(ctx, labels.label ?? '', 540, 382, 640);
 
       ctx.fillStyle = '#00F5A0';
-      ctx.font = '700 84px "Bricolage Grotesque", sans-serif';
-      ctx.fillText('0% APR', 540, 480);
+      ctx.font = '700 84px "Bricolage Grotesque", "DejaVu Sans", sans-serif';
+      fillFitted(ctx, labels.value ?? '', 540, 480, 640);
 
       // Down arrow
       ctx.strokeStyle = '#00F5A0';
@@ -121,9 +143,9 @@ function drawSceneGraphic(
       ctx.restore();
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 54px "Bricolage Grotesque", sans-serif';
+      ctx.font = '700 54px "Bricolage Grotesque", "DejaVu Sans", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('$BILLIONS', 540, 930);
+      if (labels.footer) fillFitted(ctx, labels.footer, 540, 930, 800);
       break;
     }
 
@@ -131,8 +153,8 @@ function drawSceneGraphic(
       // Top-and-bottom stacked comparison bars (verification gate refined layout)
       ctx.textAlign = 'left';
       ctx.fillStyle = '#94A3B8';
-      ctx.font = '600 28px "JetBrains Mono", monospace';
-      ctx.fillText('CARD NETWORK', 150, 380);
+      ctx.font = '600 28px "JetBrains Mono", "DejaVu Sans Mono", monospace';
+      fillFitted(ctx, labels.label ?? '', 150, 380, 780);
 
       // Bar 1 ($100 with 2.5% grey slice)
       drawRoundedRect(ctx, 150, 405, 780, 128, 20);
@@ -148,19 +170,19 @@ function drawSceneGraphic(
       ctx.fill();
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 48px "JetBrains Mono", monospace';
+      ctx.font = '700 48px "JetBrains Mono", "DejaVu Sans Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('$100', 500, 485);
+      fillFitted(ctx, labels.value ?? '', 500, 485, 600);
 
       ctx.fillStyle = '#CBD5E1';
-      ctx.font = '600 32px "DM Sans", sans-serif';
-      ctx.fillText('CARD: ~2.5%', 540, 585);
+      ctx.font = '600 32px "DM Sans", "DejaVu Sans", sans-serif';
+      fillFitted(ctx, labels.note ?? '', 540, 585, 780);
 
       // Bar 2 ($100 with 6% Electric Coral wedge)
       ctx.textAlign = 'left';
       ctx.fillStyle = '#94A3B8';
-      ctx.font = '600 28px "JetBrains Mono", monospace';
-      ctx.fillText('PAY-IN-FOUR APP', 150, 675);
+      ctx.font = '600 28px "JetBrains Mono", "DejaVu Sans Mono", monospace';
+      fillFitted(ctx, labels.compareLabel ?? '', 150, 675, 780);
 
       drawRoundedRect(ctx, 150, 700, 780, 128, 20);
       ctx.fillStyle = '#151B26';
@@ -175,13 +197,13 @@ function drawSceneGraphic(
       ctx.fill();
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 48px "JetBrains Mono", monospace';
+      ctx.font = '700 48px "JetBrains Mono", "DejaVu Sans Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('$100', 475, 780);
+      fillFitted(ctx, labels.compareValue ?? '', 475, 780, 560);
 
       ctx.fillStyle = '#FF4D6D';
-      ctx.font = '700 36px "DM Sans", sans-serif';
-      ctx.fillText('BNPL: UP TO 6%', 540, 886);
+      ctx.font = '700 36px "DM Sans", "DejaVu Sans", sans-serif';
+      fillFitted(ctx, labels.compareNote ?? '', 540, 886, 780);
       break;
     }
 
@@ -195,9 +217,9 @@ function drawSceneGraphic(
       ctx.stroke();
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 56px "JetBrains Mono", monospace';
+      ctx.font = '700 56px "JetBrains Mono", "DejaVu Sans Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('$100', 540, 410);
+      fillFitted(ctx, labels.value ?? '', 540, 410, 440);
 
       // Coral alarm slash fading out as squares appear
       const alarmAlpha = Math.max(0.15, 1 - progress * 1.1);
@@ -221,8 +243,8 @@ function drawSceneGraphic(
         ctx.fill();
 
         ctx.fillStyle = '#0E1117';
-        ctx.font = '700 42px "JetBrains Mono", monospace';
-        ctx.fillText('$25', startX + i * (sqW + gap) + sqW / 2, y + 74);
+        ctx.font = '700 42px "JetBrains Mono", "DejaVu Sans Mono", monospace';
+        fillFitted(ctx, labels.unit ?? '', startX + i * (sqW + gap) + sqW / 2, y + 74, sqW - 16);
       }
       ctx.globalAlpha = 1;
 
@@ -254,8 +276,8 @@ function drawSceneGraphic(
       ctx.stroke();
 
       ctx.fillStyle = '#00F5A0';
-      ctx.font = '700 40px "JetBrains Mono", monospace';
-      ctx.fillText('ORDERS +20% ↑', 540, 938);
+      ctx.font = '700 40px "JetBrains Mono", "DejaVu Sans Mono", monospace';
+      if (labels.footer) fillFitted(ctx, labels.footer, 540, 938, 800);
       break;
     }
 
@@ -279,12 +301,17 @@ function drawSceneGraphic(
         ctx.fillStyle = '#FFFFFF';
         ctx.textAlign = 'center';
         if (isLate) {
-          ctx.font = '700 38px "Bricolage Grotesque", sans-serif';
-          ctx.fillText('LATE', x + 140, y + 66);
-          ctx.fillText('FEE', x + 140, y + 114);
+          ctx.font = '700 38px "Bricolage Grotesque", "DejaVu Sans", sans-serif';
+          const [first, ...rest] = (labels.note ?? '').split(/\s+/);
+          if (rest.length) {
+            fillFitted(ctx, first, x + 140, y + 66, 250);
+            fillFitted(ctx, rest.join(' '), x + 140, y + 114, 250);
+          } else {
+            fillFitted(ctx, first, x + 140, y + 90, 250);
+          }
         } else {
-          ctx.font = '700 48px "JetBrains Mono", monospace';
-          ctx.fillText('$25', x + 140, y + 90);
+          ctx.font = '700 48px "JetBrains Mono", "DejaVu Sans Mono", monospace';
+          fillFitted(ctx, labels.unit ?? '', x + 140, y + 90, 250);
         }
       });
 
@@ -304,7 +331,7 @@ function drawSceneGraphic(
         ctx.fillStyle = '#00F5A0';
         ctx.fill();
         ctx.fillStyle = '#0E1117';
-        ctx.font = '700 36px "JetBrains Mono", monospace';
+        ctx.font = '700 36px "JetBrains Mono", "DejaVu Sans Mono", monospace';
         ctx.textAlign = 'center';
         ctx.fillText('$', cx, 893 + bounce);
       }
@@ -321,12 +348,12 @@ function drawSceneGraphic(
       ctx.stroke();
 
       ctx.fillStyle = '#94A3B8';
-      ctx.font = '600 28px "JetBrains Mono", monospace';
+      ctx.font = '600 28px "JetBrains Mono", "DejaVu Sans Mono", monospace';
       ctx.textAlign = 'left';
-      ctx.fillText('CHECKOUT', 235, 410);
+      if (labels.label) fillFitted(ctx, labels.label, 235, 410, 380);
       ctx.textAlign = 'right';
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText('$100', 845, 410);
+      if (labels.note) fillFitted(ctx, labels.note, 845, 410, 240);
 
       // Pulsing mint 4x PAY button
       const pulse = 1 + Math.sin(timeSec * 6) * 0.025;
@@ -337,9 +364,9 @@ function drawSceneGraphic(
       ctx.fillStyle = '#00F5A0';
       ctx.fill();
       ctx.fillStyle = '#0E1117';
-      ctx.font = '700 54px "Bricolage Grotesque", sans-serif';
+      ctx.font = '700 54px "Bricolage Grotesque", "DejaVu Sans", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('4× PAY', 0, 20);
+      fillFitted(ctx, labels.value ?? '', 0, 20, 440);
       ctx.restore();
 
       // Cursor hovering over button
@@ -359,9 +386,9 @@ function drawSceneGraphic(
 
       // Seamless loop indicator
       ctx.fillStyle = '#94A3B8';
-      ctx.font = '500 28px "JetBrains Mono", monospace';
+      ctx.font = '500 28px "JetBrains Mono", "DejaVu Sans Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('↻  LOOPS TO FRAME 1', 540, 860);
+      fillFitted(ctx, labels.footer || '↻  LOOPS TO FRAME 1', 540, 860, 760);
       break;
     }
 
@@ -408,9 +435,9 @@ function drawSceneGraphic(
       ctx.stroke();
 
       ctx.fillStyle = '#00F5A0';
-      ctx.font = '700 40px "Bricolage Grotesque", sans-serif';
+      ctx.font = '700 40px "Bricolage Grotesque", "DejaVu Sans", sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText('COMPOUND GROWTH', 200, 420);
+      fillFitted(ctx, labels.label || 'COMPOUND GROWTH', 200, 420, 700);
       break;
     }
 
@@ -424,11 +451,11 @@ function drawSceneGraphic(
       ctx.stroke();
 
       ctx.fillStyle = '#00F5A0';
-      ctx.font = '700 34px "JetBrains Mono", monospace';
+      ctx.font = '700 34px "JetBrains Mono", "DejaVu Sans Mono", monospace';
       ctx.textAlign = 'left';
-      ctx.fillText('01 · LEVERAGE', 200, 435);
+      fillFitted(ctx, labels.label || '01 · LEVERAGE', 200, 435, 680);
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '600 42px "DM Sans", sans-serif';
+      ctx.font = '600 42px "DM Sans", "DejaVu Sans", sans-serif';
       ctx.fillText(scene.kineticText.split('/')[0]?.trim() || 'SMART MECHANIC', 200, 515);
 
       drawRoundedRect(ctx, 150, 625, 780, 220, 24);
@@ -439,10 +466,10 @@ function drawSceneGraphic(
       ctx.stroke();
 
       ctx.fillStyle = '#FF4D6D';
-      ctx.font = '700 34px "JetBrains Mono", monospace';
-      ctx.fillText('02 · HIDDEN COST', 200, 705);
+      ctx.font = '700 34px "JetBrains Mono", "DejaVu Sans Mono", monospace';
+      fillFitted(ctx, labels.compareLabel || '02 · HIDDEN COST', 200, 705, 680);
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '600 42px "DM Sans", sans-serif';
+      ctx.font = '600 42px "DM Sans", "DejaVu Sans", sans-serif';
       ctx.fillText(scene.kineticText.split('/')[1]?.trim() || 'SILENT DRAIN', 200, 785);
       break;
     }
@@ -458,7 +485,7 @@ function drawSceneGraphic(
       ctx.stroke();
 
       ctx.fillStyle = '#00F5A0';
-      ctx.font = '700 32px "JetBrains Mono", monospace';
+      ctx.font = '700 32px "JetBrains Mono", "DejaVu Sans Mono", monospace';
       ctx.textAlign = 'center';
       ctx.fillText(`SCENE ${String(scene.sceneNumber).padStart(2, '0')}`, 540, 445);
 
@@ -478,7 +505,7 @@ function drawSceneGraphic(
       if (cur) lines.push(cur);
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 62px "Bricolage Grotesque", sans-serif';
+      ctx.font = '700 62px "Bricolage Grotesque", "DejaVu Sans", sans-serif';
       lines.slice(0, 3).forEach((line, idx) => {
         ctx.fillText(line, 540, 565 + idx * 78);
       });
@@ -526,7 +553,7 @@ function drawBurnedCaptions(
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  ctx.font = '700 48px "DM Sans", sans-serif';
+  ctx.font = '700 48px "DM Sans", "DejaVu Sans", sans-serif';
   ctx.textBaseline = 'middle';
 
   let globalWordIdx = activeChunkIdx * chunkSize;
@@ -586,7 +613,7 @@ function drawSafeZoneOverlay(ctx: CanvasRenderingContext2D, overlay: OverlayTemp
   ctx.strokeRect(90, 950, 900, 300);
 
   ctx.fillStyle = '#00F5A0';
-  ctx.font = '600 22px "JetBrains Mono", monospace';
+  ctx.font = '600 22px "JetBrains Mono", "DejaVu Sans Mono", monospace';
   ctx.textAlign = 'center';
   ctx.fillText('SAFE ZONE  x90–990 · y270–1250', 540, 248);
   ctx.fillText('CAPTION BAND  y950–1250', 540, 934);
@@ -597,7 +624,7 @@ function drawSafeZoneOverlay(ctx: CanvasRenderingContext2D, overlay: OverlayTemp
 
     // Top platform header mockup
     ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.font = '600 28px "DM Sans", sans-serif';
+    ctx.font = '600 28px "DM Sans", "DejaVu Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(
       overlay === 'tiktok'
@@ -618,7 +645,7 @@ function drawSafeZoneOverlay(ctx: CanvasRenderingContext2D, overlay: OverlayTemp
       ctx.fillStyle = 'rgba(255,255,255,0.22)';
       ctx.fill();
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '600 30px sans-serif';
+      ctx.font = '600 30px "DejaVu Sans", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(glyph, 1020, cy + 10);
     });
@@ -626,10 +653,10 @@ function drawSafeZoneOverlay(ctx: CanvasRenderingContext2D, overlay: OverlayTemp
     // Bottom caption & audio bar area (y > 1250)
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.font = '700 32px "DM Sans", sans-serif';
+    ctx.font = '700 32px "DM Sans", "DejaVu Sans", sans-serif';
     ctx.fillText(`@mustangmation  ·  ${label}`, 90, 1580);
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
-    ctx.font = '400 28px "DM Sans", sans-serif';
+    ctx.font = '400 28px "DM Sans", "DejaVu Sans", sans-serif';
     ctx.fillText('Caption & platform controls occupy bottom 670 px...', 90, 1630);
     ctx.fillText('♫ Original Audio — Mustangmation Studio', 90, 1685);
   }
@@ -665,7 +692,7 @@ export function renderVideoFrame(
 
     // Subtle kinetic kicker below captions (centered cleanly inside y950-1250 band)
     ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
-    ctx.font = '600 26px "JetBrains Mono", monospace';
+    ctx.font = '600 26px "JetBrains Mono", "DejaVu Sans Mono", monospace';
     ctx.textAlign = 'center';
     ctx.fillText(active.scene.kineticText.slice(0, 42), 540, 1206);
   }
