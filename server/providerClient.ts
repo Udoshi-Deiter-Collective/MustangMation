@@ -2,9 +2,22 @@ import { GoogleGenAI } from '@google/genai';
 import { GEMINI_MODEL_ID_RE, type CredentialId, type GeminiModelCheck, type GeminiModelKind } from '../src/types/admin';
 import type { CaptionWord } from '../src/types/media';
 import { getCredential, getProductionSettings } from './adminSettings';
+import { classifyGeminiFailure, geminiRequestOptions, type GeminiFailureCategory } from './geminiPolicy';
 
-export function providerError(statusCode: number, message: string) {
-  return Object.assign(new Error(message), { statusCode });
+const PROVIDER_ERROR = Symbol('providerError');
+
+export type ProviderError = Error & { statusCode: number; category?: GeminiFailureCategory; retryable?: boolean };
+
+export function providerError(statusCode: number, message: string, detail?: { category: GeminiFailureCategory; retryable: boolean }): ProviderError {
+  return Object.assign(new Error(message), { statusCode, [PROVIDER_ERROR]: true }, detail ?? {});
+}
+
+/**
+ * True only for errors built by providerError, whose message is safe to show. Wrapped SDK errors also carry a
+ * numeric statusCode, so that field alone must not mark an error as safe.
+ */
+export function isProviderError(error: unknown): error is ProviderError {
+  return Boolean(error && typeof error === 'object' && (error as Record<symbol, unknown>)[PROVIDER_ERROR]);
 }
 
 export function requireCredential(provider: CredentialId, label: string) {
@@ -17,7 +30,8 @@ export function geminiClient() {
   return new GoogleGenAI({
     apiKey: requireCredential('gemini', 'Google Gemini'),
     apiVersion: 'v1beta',
-    httpOptions: { timeout: 90000 },
+    // Applies to models.list; Interactions calls take geminiRequestOptions() per request instead.
+    httpOptions: { timeout: 90000, retryOptions: { attempts: 3, initialDelay: 2, maxDelay: 8, httpStatusCodes: [500, 502, 503, 504] } },
   });
 }
 
@@ -46,23 +60,14 @@ export async function listGeminiModels(): Promise<GeminiModelListing[]> {
       models.push({ id, kind: id.includes('tts') ? 'tts' : 'text' });
     }
   } catch (error) {
-    if ((error as { statusCode?: number }).statusCode) throw error;
+    if (isProviderError(error)) throw error;
     throw geminiError(error);
   }
   return models.sort((a, b) => a.id.localeCompare(b.id));
 }
 
 function describeGeminiFailure(error: unknown): string {
-  const status = (error as { status?: number }).status;
-  const text = error instanceof Error ? error.message : '';
-  if (status === 503 || /high demand|overloaded|unavailable/i.test(text)) return 'Overloaded: the model is reachable but not accepting requests right now.';
-  if (status === 429) return /limit: 0/i.test(text)
-    ? 'No quota: this model has zero quota on the key\'s current tier.'
-    : 'Rate limited: the key reached its quota for this model.';
-  if (status === 404) return 'Not available: this key cannot use this model.';
-  if (status === 401 || status === 403) return 'Rejected: check the key and account permissions.';
-  if ((error as { name?: string }).name === 'AbortError' || /timeout|timed out/i.test(text)) return 'Timed out after 45 seconds.';
-  return 'The request failed. Check the model ID and try again.';
+  return classifyGeminiFailure(error).summary;
 }
 
 /**
@@ -78,10 +83,10 @@ export async function checkGeminiModel(kind: GeminiModelKind, model: string): Pr
       const answer = await client.interactions.create({
         model, store: false, input: [{ type: 'text', text: 'OK' }], response_format: { type: 'audio' },
         generation_config: { speech_config: [{ language: 'en-US', voice: 'Kore' }] },
-      });
+      }, geminiRequestOptions('check'));
       if (!answer.output_audio?.data) return { model, ok: false, latencyMs: Date.now() - started, message: 'Responded without audio. Choose a TTS model.' };
     } else {
-      const answer = await client.interactions.create({ model, store: false, input: 'Reply with the single word OK.' });
+      const answer = await client.interactions.create({ model, store: false, input: 'Reply with the single word OK.' }, geminiRequestOptions('check'));
       if (!answer.output_text?.trim()) return { model, ok: false, latencyMs: Date.now() - started, message: 'Responded without text. Choose a text model.' };
     }
     return { model, ok: true, latencyMs: Date.now() - started, message: 'Responded.' };
@@ -139,11 +144,11 @@ export async function createTextInteraction(task: 'script' | 'storyboard' | 'pub
   let output: string | undefined;
   if (choice === 'gemini') {
     try {
-      const answer = await geminiClient().interactions.create({ ...request, store: false });
+      const answer = await geminiClient().interactions.create({ ...request, store: false }, geminiRequestOptions('generate'));
       output = answer.output_text;
     } catch (error) {
-      if ((error as { statusCode?: number }).statusCode) throw error;
-      throw geminiError(error);
+      if (isProviderError(error)) throw error;
+      throw geminiError(error, request.model);
     }
   } else {
     const response = await providerFetch('OpenAI', 'https://api.openai.com/v1/chat/completions', {
@@ -172,12 +177,15 @@ export async function createTextInteraction(task: 'script' | 'storyboard' | 'pub
   }
 }
 
-export function geminiError(error: unknown) {
-  const status = (error as { status?: number }).status;
-  if (status === 401 || status === 403 || status === 429) {
-    return providerError(status, 'Google Gemini could not authorize the request or reached its quota. Check the key and account in Admin.');
-  }
-  return providerError(502, 'Google Gemini did not complete the request. Check model access and try again.');
+/** Converts a Gemini SDK failure into a safe, categorized error that says what to do next. */
+export function geminiError(error: unknown, model?: string): ProviderError {
+  if (isProviderError(error)) return error;
+  const failure = classifyGeminiFailure(error);
+  const subject = model ? `Google Gemini (${model})` : 'Google Gemini';
+  return providerError(failure.status, `${subject}: ${failure.summary} ${failure.action}`, {
+    category: failure.category,
+    retryable: failure.retryable,
+  });
 }
 
 export function pcmToWav(pcm: Buffer, sampleRate: number) {

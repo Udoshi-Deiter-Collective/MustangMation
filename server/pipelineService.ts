@@ -1,6 +1,7 @@
 import { getCredential, getProductionSettings, resolveGeminiModel } from './adminSettings';
 import { synthesizeLocalSpeech } from './headlessAudio';
-import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, providerError } from './providerClient';
+import { geminiRequestOptions, type GeminiFailureCategory } from './geminiPolicy';
+import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, isProviderError, providerError } from './providerClient';
 import { cleanGraphicLabels, describeVisualTemplatesForPrompt, GRAPHIC_LABEL_MAX_LENGTH, GRAPHIC_LABEL_SLOTS } from '../src/data/visualTemplates';
 import type {
   CriticFlag,
@@ -35,27 +36,34 @@ function parseJsonSafe<T>(raw: string | undefined, fallbackLabel: string): T {
   return JSON.parse(cleaned) as T;
 }
 
-export function formatApiError(err: unknown): { status: number; message: string } {
+export interface ApiErrorBody {
+  error: string;
+  /** Present for provider failures, so callers can tell a retryable outage from a settings problem. */
+  category?: GeminiFailureCategory;
+  retryable?: boolean;
+}
+
+/** True for errors raised by the Gemini SDK, which carry provider status codes and raw provider messages. */
+function isGeminiSdkError(err: unknown) {
+  const candidate = err as { rawResponse?: unknown; httpMeta?: unknown; body?: unknown; statusCode?: unknown };
+  return Boolean(candidate && typeof candidate === 'object' && typeof candidate.statusCode === 'number'
+    && (candidate.rawResponse !== undefined || candidate.httpMeta !== undefined || typeof candidate.body === 'string'));
+}
+
+export function formatApiError(err: unknown): { status: number } & ApiErrorBody {
+  const safe = isProviderError(err) ? err : isGeminiSdkError(err) ? geminiError(err) : null;
+  if (safe) {
+    return {
+      status: safe.statusCode,
+      error: safe.message,
+      ...(safe.category ? { category: safe.category, retryable: safe.retryable } : {}),
+    };
+  }
   const customStatus = (err as { statusCode?: number })?.statusCode;
   const msg = err instanceof Error ? err.message : String(err);
-  if (customStatus) {
-    return { status: customStatus, message: msg };
-  }
-  if (msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY_INVALID')) {
-    return {
-      status: 403,
-      message:
-        'Gemini API key was rejected. Please verify your API key in .env or Settings > Secrets.',
-    };
-  }
-  if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
-    return {
-      status: 429,
-      message:
-        'Gemini API rate limit or quota reached. Please wait a moment or check your billing-enabled API key.',
-    };
-  }
-  return { status: 500, message: msg };
+  // Storage and render errors set statusCode with messages written for the editor.
+  if (customStatus) return { status: customStatus, error: msg };
+  return { status: 500, error: msg };
 }
 
 export async function runStage2ScriptGeneration(params: {
@@ -421,8 +429,9 @@ export async function runStage4TtsSynthesis(params: {
   }
   const voice = params.voice || 'Kore';
 
+  const ttsModel = geminiTtsModel();
   const interaction = await geminiClient().interactions.create({
-    model: geminiTtsModel(),
+    model: ttsModel,
     input: [
       {
         type: 'text',
@@ -447,13 +456,11 @@ export async function runStage4TtsSynthesis(params: {
       ],
     },
     store: false,
-  }).catch((error) => { throw geminiError(error); });
+  }, geminiRequestOptions('generate')).catch((error) => { throw geminiError(error, ttsModel); });
 
   const audio = interaction.output_audio;
   if (!audio?.data) {
-    const err = new Error('Gemini TTS returned no audio payload.') as Error & { statusCode?: number };
-    err.statusCode = 502;
-    throw err;
+    throw providerError(502, `Google Gemini (${ttsModel}) returned no audio. Choose a TTS model in Admin and try again.`);
   }
 
   return {

@@ -118,8 +118,8 @@ async function createApp() {
       res.setHeader('ETag', getWorkspaceRevision(workspace));
       res.json(workspace);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -134,8 +134,8 @@ async function createApp() {
       res.setHeader('ETag', getWorkspaceRevision(loadWorkspaceFromDisk()));
       res.json({ ok: true, topicCount: saved.topics.length });
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -157,8 +157,8 @@ async function createApp() {
       });
       res.json(result);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -177,8 +177,8 @@ async function createApp() {
       });
       res.json(result);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -198,8 +198,8 @@ async function createApp() {
       });
       res.json(result);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -226,8 +226,8 @@ async function createApp() {
         savedFilename,
       });
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -248,8 +248,8 @@ async function createApp() {
       });
       res.json(result);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -279,8 +279,8 @@ async function createApp() {
         voiceoverProvider: ['studio', 'gemini', 'elevenlabs'].includes(voiceoverProvider) ? voiceoverProvider : undefined,
       }));
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -288,8 +288,8 @@ async function createApp() {
     try {
       res.json(await getSceneClip(req.params.topicCode, Number(req.params.sceneNumber)));
     } catch (error) {
-      const { status, message } = formatApiError(error);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(error);
+      res.status(status).json(body);
     }
   });
 
@@ -301,8 +301,8 @@ async function createApp() {
         : await startSceneClip(topicCode, Number(sceneNumber), req.body?.prompt);
       res.json(clip);
     } catch (error) {
-      const { status, message } = formatApiError(error);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(error);
+      res.status(status).json(body);
     }
   });
 
@@ -326,8 +326,8 @@ async function createApp() {
       });
       res.json(report);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -337,8 +337,8 @@ async function createApp() {
       const artifacts = listTopicArtifacts(safeCode);
       res.json({ topicCode: safeCode, artifacts });
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -354,8 +354,8 @@ async function createApp() {
       res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
       res.sendFile(filePath);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -374,8 +374,8 @@ async function createApp() {
       });
       res.json(result);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 
@@ -394,8 +394,8 @@ async function createApp() {
       });
       res.json(result);
     } catch (err) {
-      const { status, message } = formatApiError(err);
-      res.status(status).json({ error: message });
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
     }
   });
 

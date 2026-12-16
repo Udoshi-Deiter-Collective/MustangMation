@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { CREDENTIALS, GEMINI_MODELS, type CredentialId, type GeminiModelKind } from '../src/types/admin';
 import { getAdminSettings, getCredential, updateCredential, updateProductionSettings } from './adminSettings';
-import { checkGeminiModel, listGeminiModels } from './providerClient';
+import { checkGeminiModel, isProviderError, listGeminiModels } from './providerClient';
 
 const COOKIE = 'mustangmation_session';
 const MAX_AGE = 8 * 60 * 60 * 1000;
@@ -79,9 +79,8 @@ function settingsAction(res: Response, action: () => void) {
 
 /** Provider errors raised through providerError() carry a safe message and status; anything else stays generic. */
 function providerFailure(res: Response, error: unknown) {
-  const status = (error as { statusCode?: number }).statusCode;
-  if (status) {
-    res.status(status).json({ error: (error as Error).message });
+  if (isProviderError(error)) {
+    res.status(error.statusCode).json({ error: error.message, ...(error.category ? { category: error.category, retryable: error.retryable } : {}) });
     return;
   }
   res.status(502).json({ error: 'Google Gemini could not be reached. Try again.' });

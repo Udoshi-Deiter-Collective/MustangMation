@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { getAdminSettings, getCredential, getProductionSettings, updateCredential, updateProductionSettings } from './adminSettings';
-import { createTextInteraction, elevenLabsVoiceover, transcribeCaptions } from './providerClient';
+import { checkGeminiModel, createTextInteraction, elevenLabsVoiceover, transcribeCaptions } from './providerClient';
 import { getSceneClip, startSceneClip } from './sceneClips';
 
 test('settings isolate encrypted credentials and route text, voice, captions and clips', async (context) => {
@@ -84,4 +84,30 @@ test('settings isolate encrypted credentials and route text, voice, captions and
     else process.env.DATA_DIR = savedEnv;
     rmSync(directory, { force: true, recursive: true });
   }
+});
+
+test('Admin model checks make one request and report the condition without provider text', async (context) => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'mustangmation-check-test-'));
+  const saved = { dataDir: process.env.DATA_DIR, key: process.env.GEMINI_API_KEY };
+  process.env.DATA_DIR = directory;
+  process.env.GEMINI_API_KEY = 'test-gemini-credential';
+  context.after(() => {
+    for (const [name, value] of [['DATA_DIR', saved.dataDir], ['GEMINI_API_KEY', saved.key]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    rmSync(directory, { recursive: true, force: true });
+  });
+  let calls = 0;
+  context.mock.method(globalThis, 'fetch', async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ error: { code: 429, message: 'RAW quota detail, limit: 0', status: 'RESOURCE_EXHAUSTED' } }), {
+      status: 429, headers: { 'content-type': 'application/json' },
+    });
+  });
+  const result = await checkGeminiModel('text', 'gemini-test-model');
+  assert.equal(calls, 1);
+  assert.equal(result.ok, false);
+  assert.match(result.message, /^No quota/);
+  assert.ok(!result.message.includes('RAW'));
 });
