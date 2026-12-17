@@ -146,15 +146,79 @@ Deferred. Tracked but not in the current roadmap.
 
 ## Traceability
 
-Populated by the roadmapper.
-
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| OBS-01 | Phase 1 | Pending |
+| OBS-02 | Phase 1 | Pending |
+| OBS-03 | Phase 1 | Pending |
+| OBS-04 | Phase 1 | Pending |
+| TEST-01 | Phase 1 | Pending |
+| TEST-02 | Phase 1 | Pending |
+| TEST-03 | Phase 1 | Pending |
+| AUTH-01 | Phase 3 | Pending |
+| AUTH-02 | Phase 3 | Pending |
+| AUTH-03 | Phase 3 | Pending |
+| AUTH-04 | Phase 3 | Pending |
+| AUTH-05 | Phase 3 | Pending |
+| AUTH-06 | Phase 3 | Pending |
+| AUTH-07 | Phase 3 | Pending |
+| SEC-01 | Phase 3 | Pending |
+| SEC-02 | Phase 3 | Pending |
+| SEC-03 | Phase 3 | Pending |
+| SEC-04 | Phase 3 | Pending |
+| DATA-01 | Phase 2 | Pending |
+| DATA-02 | Phase 2 | Pending |
+| DATA-03 | Phase 2 | Pending |
+| DATA-04 | Phase 2 | Pending |
+| DATA-05 | Phase 2 | Pending |
+| DATA-06 | Phase 2 | Pending |
+| JOB-01 | Phase 4 | Pending |
+| JOB-02 | Phase 4 | Pending |
+| JOB-03 | Phase 4 | Pending |
+| JOB-04 | Phase 4 | Pending |
+| JOB-05 | Phase 4 | Pending |
+| JOB-06 | Phase 4 | Pending |
+| JOB-07 | Phase 4 | Pending |
+| PROV-01 | Phase 4 | Pending |
+| PROV-02 | Phase 4 | Pending |
+| PROV-03 | Phase 4 | Pending |
+| EDIT-01 | Phase 5 | Pending |
+| EDIT-02 | Phase 5 | Pending |
+| EDIT-03 | Phase 5 | Pending |
+| QA-01 | Phase 5 | Pending |
+| QA-02 | Phase 5 | Pending |
+| QA-03 | Phase 5 | Pending |
+| QA-04 | Phase 5 | Pending |
+| QA-05 | Phase 5 | Pending |
+| EPIS-01 | Phase 6 | Pending |
+| EPIS-02 | Phase 6 | Pending |
+| EPIS-03 | Phase 6 | Pending |
+| EPIS-04 | Phase 6 | Pending |
+| EPIS-05 | Phase 6 | Pending |
+| A11Y-01 | Phase 6 | Pending |
+| A11Y-02 | Phase 6 | Pending |
+| A11Y-03 | Phase 6 | Pending |
+| PUB-01 | Phase 7 | Pending |
+| PUB-02 | Phase 7 | Pending |
+| PUB-03 | Phase 7 | Pending |
+| PUB-04 | Phase 7 | Pending |
+| PUB-05 | Phase 7 | Pending |
+| PUB-06 | Phase 7 | Pending |
+| ANLY-01 | Phase 8 | Pending |
+| ANLY-02 | Phase 8 | Pending |
+| ANLY-03 | Phase 8 | Pending |
+| ANLY-04 | Phase 8 | Pending |
+| ANLY-05 | Phase 8 | Pending |
+| OPS-01 | Phase 8 | Pending |
+| OPS-02 | Phase 1 | Pending |
+| OPS-03 | Phase 1 | Pending |
+| OPS-04 | Phase 8 | Pending |
+| OPS-05 | Phase 1 | Pending |
 
 **Coverage:**
-- v1 requirements: 63 total
-- Mapped to phases: 0
-- Unmapped: 63 ⚠️
+- v1 requirements: 66 total
+- Mapped to phases: 66
+- Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-12-16*
