@@ -63,7 +63,7 @@ Plans:
 - [ ] 02-08-PLAN.md — Client components: reserved ids, functional updates, idempotent publish (wave 3)
 - [ ] 02-09-PLAN.md — Workspace HTTP endpoints, boot order, health, shutdown, scheduled backups (wave 4)
 - [ ] 02-10-PLAN.md — Idempotent pipeline/media/publish routes, receipt + artifact recording, TTS replay hooks (wave 5)
-- [ ] 02-11-PLAN.md — MCP and renderer on the repository with merge + idempotency (wave 4)
+- [ ] 02-11-PLAN.md — MCP (pipeline + zero-API authoring tools) and renderer on the repository with merge + idempotency (wave 4)
 - [ ] 02-12-PLAN.md — useWorkspaceSync hook, App/StudioWorkspace cutover, per-browser view state (wave 4)
 - [ ] 02-13-PLAN.md — Conflict drafts panel, server-side Export/Import UI with replace-all confirmation (wave 5)
 - [ ] 02-14-PLAN.md — Per-run e2e databases, acceptance + two-editor specs, legacy storage removal (wave 6)
