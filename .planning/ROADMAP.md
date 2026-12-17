@@ -96,9 +96,9 @@ Plans:
 - [x] 03-12-PLAN.md — Central route policy, MCP identity + per-tool roles + audit (wave 3)
 - [x] 03-13-PLAN.md — Account settings UI: profile, password, sessions, MCP tokens, account menu (wave 3)
 - [x] 03-14-PLAN.md — Admin Users & access and Audit trail UI, reveal step-up (wave 3)
-- [ ] 03-15-PLAN.md — Server cutover: audited admin routes, installApi pipeline, boot refusals, coverage test (wave 4)
-- [ ] 03-16-PLAN.md — Client cutover: per-user storage, editor mode, access-denied, reauth return (wave 4)
-- [ ] 03-17-PLAN.md — Backup/restore tool (pg_dump + data, key excluded) with restore test and CI client (wave 4)
+- [x] 03-15-PLAN.md — Server cutover: audited admin routes, installApi pipeline, boot refusals, coverage test (wave 4)
+- [x] 03-16-PLAN.md — Client cutover: per-user storage, editor mode, access-denied, reauth return (wave 4)
+- [x] 03-17-PLAN.md — Backup/restore tool (pg_dump + data, key excluded) with restore test and CI client (wave 4)
 - [ ] 03-18-PLAN.md — E2E harness on seeded accounts plus roles/invite/token/SEC-04 specs (wave 5)
 - [ ] 03-19-PLAN.md — Process-level restart/boot/recovery tests and SEC-04 canary sweep (wave 5)
 - [ ] 03-20-PLAN.md — Docs, compose, backup timer units, D-24 rollout runbook (not executed) (wave 5)
@@ -175,7 +175,7 @@ Plans:
 |-------|----------------|--------|-----------|
 | 1. Observability, Acceptance Harness & Housekeeping | 8/8 | Complete    | 2026-12-17 |
 | 2. Transactional Storage | 15/15 | Complete    | 2026-12-17 |
-| 3. Identity, Secrets & Access Control | 14/20 | In Progress|  |
+| 3. Identity, Secrets & Access Control | 17/20 | In Progress|  |
 | 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
 | 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |
 | 6. Shared Beta Exit - Live Episodes & Accessibility | 0/TBD | Not started | - |
