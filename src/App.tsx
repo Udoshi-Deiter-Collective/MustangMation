@@ -13,15 +13,6 @@ import type {
   TopicStatus,
   VideoFormat,
 } from './types/pipeline';
-import { CONTENT_PILLARS, createInitialTopics } from './data/topics';
-import {
-  DEFAULT_BAN_LIST,
-  INITIAL_AB_HYPOTHESES,
-  INITIAL_LEARNED_HOOKS,
-  INITIAL_LEARNED_TEMPLATES,
-  INITIAL_MONETIZATION_PROFILE,
-  SAMPLE_RUN_TOPIC_13,
-} from './data/sampleRun';
 import {
   applyFeedbackActionToWorkspace,
   getNextQueuedTopic,
@@ -33,6 +24,8 @@ import {
   generateStage4Voiceover,
   generateStage5Feedback,
   generateStage5PublishPackage,
+  fetchWorkspaceExport,
+  importWorkspaceOnServer,
   reserveWorkspaceId,
   runStage3CriticGate,
 } from './utils/apiClient';
@@ -59,26 +52,11 @@ import { Stage5PublisherMonitor } from './components/Stage5PublisherMonitor';
 import { VideoCatalogue } from './components/VideoCatalogue';
 import { UploadVideoModal, type ExternalUploadCompletion } from './components/UploadVideoModal';
 import { PlaybookRulesView } from './components/PlaybookRulesView';
+import { ConflictDraftsPanel } from './components/ConflictDraftsPanel';
+import { ImportConfirmDialog } from './components/ImportConfirmDialog';
 import { useWorkspaceSync } from './hooks/useWorkspaceSync';
 import type { SyncState, WorkspaceSync } from './utils/workspaceSync';
 import type { ViewState } from './types/storage';
-
-function createDefaultWorkspace(): PipelineWorkspaceState {
-  return {
-    topics: createInitialTopics(),
-    pillars: CONTENT_PILLARS,
-    runs: {
-      13: SAMPLE_RUN_TOPIC_13,
-    },
-    activeTopicId: 13,
-    activeStage: 1,
-    learnedHooks: INITIAL_LEARNED_HOOKS,
-    learnedTemplates: INITIAL_LEARNED_TEMPLATES,
-    banList: DEFAULT_BAN_LIST,
-    abHypotheses: INITIAL_AB_HYPOTHESES,
-    monetization: INITIAL_MONETIZATION_PROFILE,
-  };
-}
 
 interface StudioWorkspaceProps {
   workspace: PipelineWorkspaceState;
@@ -97,7 +75,7 @@ function describeSyncNotice(syncState: SyncState): string | null {
   return null;
 }
 
-function StudioWorkspace({ workspace, setWorkspace, syncState, sync, onSignOut }: StudioWorkspaceProps) {
+function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, onSignOut }: StudioWorkspaceProps) {
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminSection, setAdminSection] = useState<AdminSectionId>('overview');
   const openAdmin = (targetSection: AdminSectionId = 'overview') => {
@@ -133,6 +111,13 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, onSignOut }
   const syncReference = syncState.status === 'offline' ? undefined : syncState.lastError?.correlationId;
   // Import results show on every stage; stage errors only render inside stages 2–5.
   const [importNotice, setImportNotice] = useState<ErrorNotice | null>(null);
+  const [pendingImport, setPendingImport] = useState<{
+    fileName: string;
+    parsed: Partial<PipelineWorkspaceState>;
+    counts: { topics: number; pillars: number; runs: number };
+  } | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importError, setImportError] = useState<ErrorNotice | null>(null);
 
   const activeTopics = useMemo(
     () => workspace.topics.filter((t) => !t.archived),
@@ -607,45 +592,66 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, onSignOut }
   };
 
   // Desktop Workspace Export & Import
-  const handleExportWorkspace = () => {
-    const blob = new Blob([JSON.stringify(workspace, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `mustangmation-pipeline-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    pushToast('Exported studio workspace JSON.', 'success');
+  const handleExportWorkspace = async () => {
+    try {
+      const exported = await fetchWorkspaceExport({ activeTopicId: workspace.activeTopicId, activeStage: workspace.activeStage });
+      const blob = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mustangmation-pipeline-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      pushToast('Exported studio workspace JSON.', 'success');
+    } catch (err) {
+      setImportNotice(toErrorNotice(err, 'Could not export the workspace.'));
+    }
   };
 
   const handleImportWorkspace = (file: File) => {
     const reader = new FileReader();
-    reader.onload = async () => {
+    reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<PipelineWorkspaceState>;
-        if (!Array.isArray(parsed.topics) || !parsed.topics.length) {
+        if (!parsed || !Array.isArray(parsed.topics) || !parsed.topics.length) {
           setImportNotice({ message: 'Imported file is not a valid Mustangmation Studio project bundle.' });
           return;
         }
-        // Check now with the server's rules, so a bundle the server would refuse is reported here instead of
-        // failing every autosave afterwards.
-        // Loaded on demand: the schema library is only needed for imports, not on every page load.
-        const { parseWorkspacePayload } = await import('./utils/workspaceSchema');
-        const checked = parseWorkspacePayload({ ...createDefaultWorkspace(), ...parsed });
-        if (!checked.ok) {
-          setImportNotice({ message: `This bundle was not imported because it does not match the studio format. ${checked.problems.join('; ')}` });
-          return;
-        }
-        setWorkspace(checked.workspace);
         setImportNotice(null);
-        pushToast('Imported studio workspace bundle.', 'success');
+        setImportError(null);
+        setPendingImport({
+          fileName: file.name,
+          parsed,
+          counts: {
+            topics: parsed.topics.length,
+            pillars: Array.isArray(parsed.pillars) ? parsed.pillars.length : 0,
+            runs: parsed.runs && typeof parsed.runs === 'object' ? Object.keys(parsed.runs).length : 0,
+          },
+        });
       } catch {
         setImportNotice({ message: 'Could not import this file. Check that it is a JSON bundle exported from the studio.' });
       }
     };
     reader.readAsText(file);
+  };
+
+  const confirmImport = async () => {
+    if (!pendingImport) return;
+    setImportBusy(true);
+    setImportError(null);
+    try {
+      const response = await importWorkspaceOnServer(pendingImport.parsed);
+      sync.resetFromSnapshot(response.snapshot, { clearDrafts: true });
+      // View state is per browser: only this browser follows the imported bundle's position.
+      setView({ activeTopicId: pendingImport.parsed.activeTopicId, activeStage: pendingImport.parsed.activeStage });
+      setPendingImport(null);
+      setImportNotice(null);
+      pushToast('Imported studio workspace bundle. A safety snapshot was saved on the server.', 'success');
+    } catch (err) {
+      setImportError(toErrorNotice(err, 'Could not import this bundle.'));
+    } finally {
+      setImportBusy(false);
+    }
   };
 
   const buildEmptyTelemetry = (): PlatformTelemetryRow[] => [
@@ -915,6 +921,11 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, onSignOut }
               </div>
             </div>
           )}
+          <ConflictDraftsPanel
+            drafts={syncState.drafts}
+            onReapply={(id) => sync.reapplyDraft(id)}
+            onDiscard={(id) => sync.discardDraft(id)}
+          />
           {importNotice && (
             <div role="alert" className="ember-alert ember-alert-error mb-6 justify-between">
               <div className="flex items-start gap-3 min-w-0">
@@ -1149,6 +1160,19 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, onSignOut }
         defaultTopicId={activeTopic.id}
         onComplete={handleExternalUploadComplete}
         onClose={() => setStage4UploadOpen(false)}
+      />
+
+      <ImportConfirmDialog
+        open={pendingImport !== null}
+        fileName={pendingImport?.fileName ?? ''}
+        counts={pendingImport?.counts ?? { topics: 0, pillars: 0, runs: 0 }}
+        busy={importBusy}
+        error={importError}
+        onConfirm={() => void confirmImport()}
+        onCancel={() => {
+          setPendingImport(null);
+          setImportError(null);
+        }}
       />
     </div>
   );
