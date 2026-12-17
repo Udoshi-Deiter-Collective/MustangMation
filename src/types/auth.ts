@@ -209,8 +209,10 @@ export type AuthErrorCode =
   | 'LAST_ADMIN'
   | 'SELF_ACTION'
   | 'DUPLICATE_TOKEN_NAME'
+  | 'INVALID_TOKEN_NAME'
   | 'TOO_MANY_TOKENS'
-  | 'REAUTH_REQUIRED';
+  | 'REAUTH_REQUIRED'
+  | 'SESSION_USER_CHANGED';
 /** Editor-safe projection of Admin settings: provider routing and per-platform readiness only (no credential status). */
 export interface SettingsSummary {
   routing: ProductionRouting;

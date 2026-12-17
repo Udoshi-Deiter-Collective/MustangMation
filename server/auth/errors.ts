@@ -4,7 +4,7 @@ import type { AuthErrorCode } from '../../src/types/auth';
  * Server error codes. Server-introduced: INVALID_TOKEN_NAME (WR-C06) so the client can tell a bad name from a duplicate
  * one, and SESSION_USER_CHANGED (WR-C01) when a tab's expected user no longer owns the browser's session cookie.
  */
-export type AccountErrorCode = AuthErrorCode | 'INVALID_TOKEN_NAME' | 'SESSION_USER_CHANGED';
+export type AccountErrorCode = AuthErrorCode;
 
 export class AccountError extends Error {
   constructor(
