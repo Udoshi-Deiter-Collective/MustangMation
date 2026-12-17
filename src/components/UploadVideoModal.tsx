@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Film, Loader2, Upload, X } from 'lucide-re
 import type { MasterRenderResult } from '../types/media';
 import type { ContentPillar, TopicItem, VideoFormat } from '../types/pipeline';
 import { uploadExternalVideo } from '../utils/apiClient';
+import { formatTopicCode, getNextTopicId } from '../utils/taxonomy';
 import { useFocusTrap } from '../utils/useFocusTrap';
 
 export interface ExternalUploadCompletion {
@@ -65,10 +66,23 @@ export function UploadVideoModal({
   onComplete,
   onClose,
 }: UploadVideoModalProps) {
+  const selectablePillars = useMemo(() => {
+    const active = pillars.filter((p) => !p.archived);
+    return active.length > 0 ? active : pillars;
+  }, [pillars]);
+
+  const sortedTopics = useMemo(() => {
+    const active = topics.filter((t) => !t.archived);
+    const basis = active.length > 0 ? active : topics;
+    return [...basis].sort((a, b) => a.id - b.id);
+  }, [topics]);
+
   const [mode, setMode] = useState<'new' | 'existing'>(defaultMode);
-  const [selectedTopicId, setSelectedTopicId] = useState<number>(defaultTopicId ?? topics[0]?.id ?? 1);
+  const [selectedTopicId, setSelectedTopicId] = useState<number>(
+    defaultTopicId ?? sortedTopics[0]?.id ?? topics[0]?.id ?? 1,
+  );
   const [title, setTitle] = useState('');
-  const [pillarId, setPillarId] = useState<number>(pillars[0]?.id ?? 1);
+  const [pillarId, setPillarId] = useState<number>(selectablePillars[0]?.id ?? 1);
   const [learningPearl, setLearningPearl] = useState('');
   const [sourceTool, setSourceTool] = useState('');
   const [formatChoice, setFormatChoice] = useState<VideoFormat | 'auto'>('auto');
@@ -85,21 +99,20 @@ export function UploadVideoModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const nextTopicId = useMemo(
-    () => Math.max(...topics.map((t) => t.id), 144) + 1,
-    [topics],
-  );
-  const nextTopicCode = String(nextTopicId).padStart(3, '0');
-
-  const sortedTopics = useMemo(
-    () => [...topics].sort((a, b) => a.id - b.id),
-    [topics],
-  );
+  const nextTopicId = useMemo(() => getNextTopicId(topics), [topics]);
+  const nextTopicCode = formatTopicCode(nextTopicId);
 
   useEffect(() => {
     if (!open) return;
     setMode(defaultMode);
-    if (defaultTopicId) setSelectedTopicId(defaultTopicId);
+    if (defaultTopicId && sortedTopics.some((t) => t.id === defaultTopicId)) {
+      setSelectedTopicId(defaultTopicId);
+    } else if (sortedTopics[0]) {
+      setSelectedTopicId(sortedTopics[0].id);
+    }
+    if (selectablePillars[0] && !selectablePillars.some((p) => p.id === pillarId)) {
+      setPillarId(selectablePillars[0].id);
+    }
     setTitle('');
     setLearningPearl('');
     setSourceTool('');
@@ -109,7 +122,7 @@ export function UploadVideoModal({
     setFile(null);
     setUploadPct(0);
     setError('');
-  }, [open, defaultMode, defaultTopicId]);
+  }, [open, defaultMode, defaultTopicId, sortedTopics, selectablePillars, pillarId]);
 
   const handleClose = () => {
     if (uploading) {
@@ -398,9 +411,9 @@ export function UploadVideoModal({
                     onChange={(e) => setPillarId(Number(e.target.value))}
                     className="field-select"
                   >
-                    {pillars.map((p) => (
+                    {selectablePillars.map((p) => (
                       <option key={p.id} value={p.id}>
-                        Pillar {p.code} · {p.name}
+                        Pillar {p.code} · {p.name}{p.archived ? ' (Archived)' : ''}
                       </option>
                     ))}
                   </select>

@@ -628,7 +628,7 @@ export function VideoCatalogue({
             <option value="all">All pillars</option>
             {pillars.map((p) => (
               <option key={p.id} value={p.id}>
-                Pillar {p.code} · {p.name}
+                Pillar {p.code} · {p.name}{p.archived ? ' (Archived)' : ''}
               </option>
             ))}
           </select>
@@ -841,6 +841,9 @@ export function VideoCatalogue({
                           <span className="ember-badge ember-badge-info">
                             {entry.externalSourceTool ? `External · ${entry.externalSourceTool}` : 'External upload'}
                           </span>
+                        )}
+                        {entry.topic.archived && (
+                          <span className="ember-badge ember-badge-neutral">Archived</span>
                         )}
                         {entry.topic.isSampleRun && (
                           <span className="ember-badge ember-badge-brand">Sample run</span>

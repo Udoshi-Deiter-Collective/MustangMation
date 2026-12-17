@@ -148,6 +148,17 @@ export async function fetchTopicArtifacts(topicCode: string): Promise<RenderArti
   }
 }
 
+export function deleteTopicArtifactsOnServer(topicCode: string): Promise<{
+  ok: boolean;
+  topicCode: string;
+  removedFiles: number;
+}> {
+  return studioRequest<{ ok: boolean; topicCode: string; removedFiles: number }>(
+    `/api/media/artifacts/${encodeURIComponent(topicCode)}`,
+    'DELETE',
+  );
+}
+
 export function generateStage5PublishPackage(params: {
   topic: TopicItem;
   pillarName: string;

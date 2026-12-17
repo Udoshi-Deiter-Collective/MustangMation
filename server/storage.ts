@@ -42,7 +42,10 @@ export function resolveConfinedPath(baseDir: string, ...segments: string[]): str
 export function assertSafeTopicCode(topicCode: string): string {
   const cleaned = String(topicCode ?? '').trim();
   if (!SAFE_SEGMENT_RE.test(cleaned)) {
-    throw new Error(`Invalid topic code "${cleaned}". Expected alphanumeric, dash, or underscore.`);
+    throw Object.assign(
+      new Error(`Invalid topic code "${cleaned}". Expected alphanumeric, dash, or underscore.`),
+      { statusCode: 400 },
+    );
   }
   return cleaned;
 }
@@ -337,4 +340,20 @@ export function listAllTopicArtifacts(dataDir?: string): Record<string, RenderAr
     }
   }
   return indexed;
+}
+
+/**
+ * Deletes the confined render artifact directory for a single topic code, if present.
+ */
+export function deleteTopicArtifacts(topicCode: string, dataDir?: string): { removedFiles: number } {
+  const safeCode = assertSafeTopicCode(topicCode);
+  const rendersRoot = getRendersRootDir(dataDir);
+  const topicDir = resolveConfinedPath(rendersRoot, `topic_${safeCode}`);
+  if (!fs.existsSync(topicDir)) {
+    return { removedFiles: 0 };
+  }
+  const entries = fs.readdirSync(topicDir, { withFileTypes: true });
+  const removedFiles = entries.filter((entry) => entry.isFile()).length;
+  fs.rmSync(topicDir, { recursive: true, force: true });
+  return { removedFiles };
 }

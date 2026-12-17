@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  FolderKanban,
   Loader2,
   LogOut,
   Moon,
@@ -39,11 +40,14 @@ import {
   savePublishingConfig,
 } from '../utils/apiClient';
 import { studioRequest } from '../utils/studioRequest';
+import type { PipelineWorkspaceState } from '../types/pipeline';
+import { getActivePillars, getActiveTopics } from '../utils/taxonomy';
 import { useTheme } from '../utils/theme';
 import { pushToast } from '../utils/toast';
 import { AdminCredentialRow } from './AdminCredentialRow';
+import { AdminPillarsTopicsPanel } from './AdminPillarsTopicsPanel';
 
-export type AdminSectionId = 'overview' | 'ai-media' | 'publishing' | 'studio';
+export type AdminSectionId = 'overview' | 'pillars-topics' | 'ai-media' | 'publishing' | 'studio';
 
 interface HealthStatus {
   ok: boolean;
@@ -204,11 +208,17 @@ export function AdminPanel({
   onSignOut,
   initialSection = 'overview',
   onSettingsUpdated,
+  workspace,
+  onUpdateWorkspace,
+  syncNotice,
 }: {
   onClose: () => void;
   onSignOut: () => Promise<void>;
   initialSection?: AdminSectionId;
   onSettingsUpdated?: (settings: AdminSettings) => void;
+  workspace: PipelineWorkspaceState;
+  onUpdateWorkspace: (next: PipelineWorkspaceState) => void;
+  syncNotice?: string | null;
 }) {
   const { theme, toggleTheme } = useTheme();
   const [section, setSection] = useState<AdminSectionId>(initialSection);
@@ -434,6 +444,11 @@ export function AdminPanel({
   const liveConnectedCount = Object.values(connectivity).filter((r) => r?.ok).length;
   const liveTestedCount = Object.values(connectivity).filter(Boolean).length;
 
+  const activePillarsCount = getActivePillars(workspace.pillars).length;
+  const activeTopicsCount = getActiveTopics(workspace.topics).length;
+  const archivedItemsCount =
+    workspace.pillars.length - activePillarsCount + (workspace.topics.length - activeTopicsCount);
+
   const navItems: Array<{
     id: AdminSectionId;
     label: string;
@@ -449,6 +464,14 @@ export function AdminPanel({
       icon: Settings2,
       badge: `${aiConfiguredCount + platformsReadyCount + (mcpConfigured ? 1 : 0)}/10`,
       badgeTone: 'ember-badge-neutral',
+    },
+    {
+      id: 'pillars-topics',
+      label: 'Pillars and Topics',
+      subtitle: 'Add, archive & delete taxonomy',
+      icon: FolderKanban,
+      badge: `${activePillarsCount}P · ${activeTopicsCount}T`,
+      badgeTone: 'ember-badge-brand',
     },
     {
       id: 'ai-media',
@@ -524,10 +547,10 @@ export function AdminPanel({
         >
           <div className="px-2 pb-3 mb-3 border-b border-[var(--color-outline-variant)]">
             <p className="ember-overline text-[var(--color-on-surface-variant)]">
-              Account &amp; Service Categories
+              Studio Administration
             </p>
             <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
-              Choose a category to manage credentials and test live connectivity.
+              Manage content taxonomy, provider routes, encrypted credentials, and live connectivity.
             </p>
           </div>
 
@@ -606,7 +629,13 @@ export function AdminPanel({
               </div>
             )}
 
-            {!settings ? (
+            {section === 'pillars-topics' ? (
+              <AdminPillarsTopicsPanel
+                workspace={workspace}
+                onUpdateWorkspace={onUpdateWorkspace}
+                syncNotice={syncNotice}
+              />
+            ) : !settings ? (
               !loadError && (
                 <div className="ember-card p-8 flex items-center gap-3 text-sm text-[var(--color-on-surface-variant)]">
                   <Loader2 className="size-4 animate-spin text-[var(--color-primary-strong)]" />
@@ -646,7 +675,29 @@ export function AdminPanel({
                     </div>
 
                     {/* KPI Summary Cards */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                      <button
+                        type="button"
+                        onClick={() => setSection('pillars-topics')}
+                        className="ember-card-interactive p-4 text-left cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="ember-overline text-[var(--color-on-surface-variant)]">Pillars &amp; Topics</span>
+                          <FolderKanban className="size-4 text-[var(--color-primary-strong)]" />
+                        </div>
+                        <p className="mt-2 text-2xl font-bold ember-data text-[var(--color-on-surface)]">
+                          {activePillarsCount}{' '}
+                          <span className="text-sm font-normal text-[var(--color-on-surface-variant)]">
+                            / {activeTopicsCount} topics
+                          </span>
+                        </p>
+                        <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
+                          {archivedItemsCount > 0
+                            ? `${archivedItemsCount} archived · Add, archive or delete`
+                            : 'Add, archive or delete pillars & topics'}
+                        </p>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => setSection('ai-media')}
