@@ -21,6 +21,16 @@ export function freePort(): Promise<number> {
   });
 }
 
+/** A cancellable delay: the caller clears it once a race is decided so no timer keeps the test process alive. */
+function delay<T>(ms: number, value: T): { promise: Promise<T>; clear: () => void } {
+  let handle: NodeJS.Timeout | undefined;
+  const promise = new Promise<T>((resolve) => {
+    handle = setTimeout(() => resolve(value), ms);
+    handle.unref();
+  });
+  return { promise, clear: () => clearTimeout(handle) };
+}
+
 export interface StudioProcessOptions {
   /** Scratch database URL. The helper refuses anything that is not a mustangmation_test_* / e2e database. */
   dbUrl: string;
@@ -86,7 +96,12 @@ async function spawnStudio(opts: StudioProcessOptions): Promise<{ proc: StudioPr
     async stop() {
       if (child.exitCode !== null) return;
       child.kill('SIGTERM');
-      await Promise.race([exit, new Promise((resolve) => setTimeout(resolve, 10_000))]);
+      const grace = delay(10_000, undefined);
+      try {
+        await Promise.race([exit, grace.promise]);
+      } finally {
+        grace.clear();
+      }
       if (child.exitCode === null) child.kill('SIGKILL');
       await exit;
     },
@@ -119,8 +134,13 @@ export async function startStudioProcess(opts: StudioProcessOptions, timeoutMs =
 /** Starts server.ts and resolves with the exit code and output when it refuses to boot. Rejects if it becomes healthy. */
 export async function expectRefusal(opts: StudioProcessOptions, timeoutMs = 60_000): Promise<{ code: number | null; output: string }> {
   const { proc } = await spawnStudio(opts);
-  const timer = new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), timeoutMs));
-  const result = await Promise.race([proc.exit, timer]);
+  const timer = delay(timeoutMs, 'timeout' as const);
+  let result: number | null | 'timeout';
+  try {
+    result = await Promise.race([proc.exit, timer.promise]);
+  } finally {
+    timer.clear();
+  }
   if (result === 'timeout') {
     await proc.stop();
     throw new Error(`expected a boot refusal but the process kept running: ${proc.output().slice(-2000)}`);
