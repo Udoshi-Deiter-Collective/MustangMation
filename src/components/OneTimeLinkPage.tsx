@@ -52,6 +52,7 @@ export function OneTimeLinkPage({ purpose, token, oidc, onSignedIn }: OneTimeLin
   const [inspectAttempt, setInspectAttempt] = useState(0);
   const passwordRef = useRef<HTMLInputElement>(null);
   const errorId = useId();
+  const mismatchId = useId();
 
   useEffect(() => {
     let alive = true;
@@ -208,9 +209,9 @@ export function OneTimeLinkPage({ purpose, token, oidc, onSignedIn }: OneTimeLin
               </button>
             </div>
             <p className="field-helper mt-1">{PASSWORD_HELPER}</p>
-            <p role="status" className="mt-1 text-xs text-[var(--color-on-surface-variant)]">{lengthStatus(debounced)}</p>
+            <p role="status" aria-live="polite" className="mt-1 text-xs text-[var(--color-on-surface-variant)]">{lengthStatus(debounced)}</p>
             {passwordError && (
-              <p id={errorId} className="mt-1 text-sm text-[var(--color-error)]">{passwordError}</p>
+              <p id={errorId} role="alert" className="mt-1 text-sm text-[var(--color-error)]">{passwordError}</p>
             )}
           </div>
 
@@ -225,9 +226,12 @@ export function OneTimeLinkPage({ purpose, token, oidc, onSignedIn }: OneTimeLin
               value={confirm}
               onChange={(event) => setConfirm(event.target.value)}
               aria-invalid={mismatch ? true : undefined}
+              aria-describedby={mismatch ? mismatchId : undefined}
               className="field-input mt-1"
             />
-            {mismatch && <p className="mt-1 text-sm text-[var(--color-error)]">The two passwords don&apos;t match.</p>}
+            {mismatch && (
+              <p id={mismatchId} role="alert" className="mt-1 text-sm text-[var(--color-error)]">The two passwords don&apos;t match.</p>
+            )}
           </div>
         </div>
 
