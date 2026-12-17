@@ -187,6 +187,29 @@ export async function rotateStoredCredentials(sql: Sql, params: {
   return count as number;
 }
 
+/**
+ * After an ambiguous rotation failure (for example the connection dropped while COMMIT was in flight): did the database
+ * end up on the new key? True when the rotation's audit row exists or any stored credential decrypts with the new key.
+ * Throws when the database cannot be read, so the caller keeps the new key file (WR-A05).
+ */
+export async function rotationCommitted(sql: Sql, params: {
+  newKey: Buffer; newKeyId: string; decrypt: (id: string, ciphertext: string, key: Buffer) => string;
+}): Promise<boolean> {
+  const audited = await sql<{ n: number }[]>`
+    select count(*)::int as n from studio.audit_events
+    where action = 'settings.key_rotated' and outcome = 'success' and details ->> 'newKeyId' = ${params.newKeyId}`;
+  if (audited[0].n > 0) return true;
+  const rows = await sql<{ credential_id: string; ciphertext: string }[]>`select credential_id, ciphertext from studio.admin_credentials`;
+  return rows.some((row) => {
+    try {
+      params.decrypt(row.credential_id, row.ciphertext, params.newKey);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
 export function resetAdminSettingsCacheForTests(): void {
   stopAdminSettingsRefresh();
   snapshot = EMPTY;
