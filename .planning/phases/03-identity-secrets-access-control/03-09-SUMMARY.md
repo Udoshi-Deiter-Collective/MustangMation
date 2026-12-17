@@ -26,7 +26,7 @@ Optional Authentik sign-in (authorization code + S256 PKCE, single-use server-si
 
 ## Commits
 - 036ffce: oidc.ts and fake provider
-- Task 2 commit: oidcRoutes.ts and oidc.test.ts (see git log)
+- 98c51a6: oidcRoutes.ts, oidc.test.ts and this summary
 
 ## Deviations from Plan
 None. Minor: the failure for a replayed/missing handshake logs and audits as reason `failed`; the reauth callback treats an unlinked-at-callback or non-active user as failure.
