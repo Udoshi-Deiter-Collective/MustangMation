@@ -65,12 +65,13 @@ interface Reply {
   headers: Headers;
 }
 
-async function call(path: string, opts: { method?: string; body?: unknown; cookie?: string | null; studio?: boolean; from?: string } = {}): Promise<Reply> {
+async function call(path: string, opts: { method?: string; body?: unknown; cookie?: string | null; studio?: boolean; from?: string; expectUser?: string } = {}): Promise<Reply> {
   const method = opts.method ?? (opts.body === undefined ? 'GET' : 'POST');
   const res = await fetch(`${base}${path}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
+      ...(opts.expectUser !== undefined ? { 'X-Studio-User': opts.expectUser } : {}),
       ...(opts.from ? { 'X-Forwarded-For': opts.from } : {}),
       ...(opts.studio === false ? {} : { 'X-Studio-Request': '1' }),
       ...(opts.cookie ? { Cookie: opts.cookie } : {}),
@@ -248,6 +249,32 @@ test('logout revokes the session, clears the cookie, audits, and later requests 
   assert.ok(state.setCookies.some((c) => /^mm_session=;/.test(c)));
   // Idempotent without a session.
   assert.equal((await call('/api/auth/logout', { method: 'POST', body: {} })).status, 204);
+});
+
+test('X-Studio-User: a tab expecting another user is refused and the session is left alone (WR-C01)', async () => {
+  const a = await signedIn();
+  const b = await signedIn();
+  // The browser's cookie now belongs to B; a tab still showing A sends A's id.
+  assert.equal((await call('/api/probe/editor', { cookie: b.cookie, expectUser: b.user.id })).status, 200);
+  const stale = await call('/api/probe/editor', { cookie: b.cookie, expectUser: a.user.id });
+  assert.equal(stale.status, 401);
+  assert.equal(stale.body.code, 'SESSION_USER_CHANGED');
+  assert.equal(typeof stale.body.error, 'string');
+  assert.equal(typeof stale.body.correlationId, 'string');
+  assert.equal(stale.setCookies.some((c) => /^mm_session=/.test(c)), false, 'the cookie is not cleared');
+  // Mutations and the session probe are refused the same way, without signing B out.
+  const out = await call('/api/auth/logout', { method: 'POST', body: {}, cookie: b.cookie, expectUser: a.user.id });
+  assert.equal(out.status, 401);
+  assert.equal(out.body.code, 'SESSION_USER_CHANGED');
+  assert.equal((await call('/api/auth/session', { cookie: b.cookie, expectUser: a.user.id })).body.code, 'SESSION_USER_CHANGED');
+  // B's session is untouched, and an absent header keeps today's behaviour.
+  assert.equal((await call('/api/probe/editor', { cookie: b.cookie })).status, 200);
+  const [row] = await sql<{ revoked: boolean }[]>`select revoked_at is not null as revoked from studio.sessions where user_id = ${b.user.id}`;
+  assert.equal(row.revoked, false);
+  // Without a session there is nothing to compare: the usual sign-in-required answer.
+  assert.equal((await call('/api/probe/editor', { expectUser: a.user.id })).body.code, 'SIGN_IN_REQUIRED');
+  // Signing in establishes a new identity, so a stale header does not block it.
+  assert.equal((await call('/api/auth/login', { body: { email: a.user.email, password: a.password }, cookie: b.cookie, expectUser: 'someone-else' })).status, 200);
 });
 
 test('no cookie on a protected route is SIGN_IN_REQUIRED', async () => {

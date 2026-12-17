@@ -172,6 +172,18 @@ test('the real stack enforces the editor/admin matrix', async () => {
     // The canonical admin path with a trailing slash still works for an admin.
     assert.equal((await send('GET', '/api/workspace/export/', admin)).status, 200);
     assert.equal((await send('GET', '/api/Workspace/export', admin)).status, 404);
+
+    // WR-C01 on the real stack (authenticate mounted at /api): a stale X-Studio-User is refused, sign-in is not.
+    const stale = await fetch(`${base}/api/workspace`, { headers: { Cookie: editor, 'X-Studio-User': '00000000-0000-4000-8000-000000000000' } });
+    assert.equal(stale.status, 401);
+    assert.equal(((await stale.json()) as { code: string }).code, 'SESSION_USER_CHANGED');
+    const { user: again, password: againPassword } = await createTestUser(sql, { role: 'editor' });
+    const relogin = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Studio-Request': '1', Cookie: editor, 'X-Studio-User': 'stale-tab-user' },
+      body: JSON.stringify({ email: again.email, password: againPassword }),
+    });
+    assert.equal(relogin.status, 200);
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));

@@ -1,10 +1,10 @@
 import type { AuthErrorCode } from '../../src/types/auth';
 
 /**
- * Server error codes. INVALID_TOKEN_NAME is server-introduced (WR-C06) so the client can tell a bad name from a
- * duplicate one.
+ * Server error codes. Server-introduced: INVALID_TOKEN_NAME (WR-C06) so the client can tell a bad name from a duplicate
+ * one, and SESSION_USER_CHANGED (WR-C01) when a tab's expected user no longer owns the browser's session cookie.
  */
-export type AccountErrorCode = AuthErrorCode | 'INVALID_TOKEN_NAME';
+export type AccountErrorCode = AuthErrorCode | 'INVALID_TOKEN_NAME' | 'SESSION_USER_CHANGED';
 
 export class AccountError extends Error {
   constructor(
@@ -27,6 +27,7 @@ export const ACCOUNT_MESSAGES = {
   INVALID_CREDENTIALS: "That email and password don't match. Check them and try again.",
   ACCOUNT_DISABLED: 'This account is disabled. Ask a studio admin to re-enable it.',
   SESSION_ENDED: 'Your session ended. Sign in again to continue.',
+  SESSION_USER_CHANGED: 'You signed in as someone else in another tab. Reload to continue as that account.',
   FORBIDDEN: "You don't have permission to do that. Ask a studio admin.",
   WRONG_CURRENT_PASSWORD: "Your current password isn't right.",
   REVEAL_WRONG_PASSWORD: "Your password isn't right. Try again.",
