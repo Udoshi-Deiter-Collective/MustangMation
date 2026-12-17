@@ -39,7 +39,7 @@ test('acceptance: render Topic 013 master, six passing file checks, survives rel
 
   await saved;
   await page.reload();
-  await expect(page.locator('input[name="username"]'), 'session must survive reload').toHaveCount(0);
+  await expect(page.locator('input[name="email"]'), 'session must survive reload').toHaveCount(0);
   await expect(page.locator('header button[aria-label="Sign out"]')).toBeVisible();
   await selectTopic013(page);
   await openStage(page, 'Video Producer');

@@ -124,6 +124,17 @@ async function main(): Promise<void> {
         () => sql`insert into studio.schema_migrations (version, name, checksum) values ('9999', 'forged', ${'a'.repeat(64)})`);
       await expectSqlState(`runtime role cannot update schema_migrations (${when})`, '42501', () => sql`update studio.schema_migrations set name = name`);
       await expectSqlState(`runtime role cannot delete from schema_migrations (${when})`, '42501', () => sql`delete from studio.schema_migrations`);
+      await sql`insert into studio.audit_events (actor_label, action, outcome) values ('rehearsal', 'auth.sign_in', 'success')`;
+      report(`runtime role can append to audit_events (${when})`, true);
+      const [{ n: auditRows }] = await sql<{ n: number }[]>`select count(*)::int as n from studio.audit_events`;
+      report(`runtime role reads audit_events (${when})`, auditRows >= 1, `${auditRows} rows`);
+      await expectSqlState(`runtime role cannot update audit_events (${when})`, '42501', () => sql`update studio.audit_events set actor_label = actor_label`);
+      await expectSqlState(`runtime role cannot delete from audit_events (${when})`, '42501', () => sql`delete from studio.audit_events`);
+      await expectSqlState(`runtime role cannot truncate audit_events (${when})`, '42501', () => sql`truncate studio.audit_events`);
+      const email = `rehearsal-${when.replace(/\W+/g, '-')}@example.test`;
+      const [account] = await sql<{ id: string }[]>`insert into studio.users (email, display_name, role, status) values (${email}, 'Rehearsal', 'editor', 'invited') returning id`;
+      await sql`update studio.users set display_name = 'Rehearsal' where id = ${account.id}`;
+      report(`runtime role keeps DML on studio.users (${when})`, true);
       const status = await getSchemaStatus(sql);
       report(`runtime role reads schema_migrations and sees a current schema (${when})`, status.current);
     };

@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
-import test from 'node:test';
+import test, { after, before } from 'node:test';
 import express from 'express';
-import { registerAdminRoutes, resetLoginLimits } from './adminAuth';
+import { resetLoginLimits } from './adminAuth';
+import { registerAuthRoutes } from './auth/authRoutes';
+import { setSqlForTests } from './db/pool';
+import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { apiErrorHandler } from './errorHandler';
 import { setLogDestination } from './logger';
 import { correlationMiddleware, getCorrelationId, rebindRequestContext } from './requestContext';
+
+let db: TestDatabase;
+// The sign-in route reads the account table, so the 401 case runs against a scratch database.
+before(async () => {
+  db = await createTestDatabase();
+  setSqlForTests(db.sql);
+});
+after(async () => {
+  setSqlForTests(null);
+  await db.drop();
+});
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -16,7 +30,7 @@ async function withApp(run: (base: string, lines: string[]) => Promise<void>) {
   app.use(correlationMiddleware);
   app.use(express.json());
   app.use(rebindRequestContext);
-  registerAdminRoutes(app);
+  registerAuthRoutes(app, { oidc: () => ({ enabled: false, label: 'Authentik' }), usesDefaultLogin: () => false, devLoginEmail: () => null });
   app.post('/api/echo-context', (_req, res) => { res.json({ correlationId: getCorrelationId() }); });
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown API route.' }));
   app.use(apiErrorHandler);
@@ -35,7 +49,7 @@ const headers = { 'Content-Type': 'application/json', 'X-Studio-Request': '1' };
 
 test('401 carries a correlationId equal to the response header, plus a completion log line', async () => {
   await withApp(async (base, lines) => {
-    const res = await fetch(`${base}/api/auth/login`, { method: 'POST', headers, body: JSON.stringify({ username: 'admin', password: 'wrong-password' }) });
+    const res = await fetch(`${base}/api/auth/login`, { method: 'POST', headers, body: JSON.stringify({ email: 'nobody@example.test', password: 'wrong-password' }) });
     assert.equal(res.status, 401);
     const id = res.headers.get('x-correlation-id');
     assert.match(id ?? '', UUID);

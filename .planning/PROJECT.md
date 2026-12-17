@@ -32,6 +32,7 @@ An editor can take any topic from the queue to a policy-compliant, QA-passing ma
 - ✓ Playwright acceptance + failure-path + visual suite, run in CI (`e2e` job) — Phase 1
 - ✓ Centralized, env-configurable body/upload limits with JSON 413s; single npm lockfile (bun.lock removed, CI guard); docs reconciled with 29c2bb0 — Phase 1
 - ✓ PostgreSQL transactional storage (postgres.js, forward-only migrations, runtime refuses a stale schema): per-item versioned writes with three-way field merge, conflict drafts, change feed + 12 s background refresh; first-start one-way migration from `workspace.json`/admin settings with refusal rules; idempotency keys on paid/irreversible routes and MCP tools (no duplicate paid calls on retry or disconnect); server-side Export/Import with pre-import snapshot; scheduled backups; least-privilege runtime role (provision.sql + rehearsal) — Phase 2 (live on kylo-ren since 2026-12-17)
+- ✓ Identity, secrets & access control: invite-only named accounts (scrypt, NIST rules, one-time links), optional invite-matched Authentik SSO, PG sessions (30 d idle / 90 d absolute, revocation next-request), admin/editor default-deny route policy (case-sensitive), per-user MCP tokens, append-only audit trail, external `STUDIO_SETTINGS_KEY` with boot refusals + rotation CLI, backup/restore CLI, operator recovery CLI — Phase 3 (PR #14; kylo-ren rollout pending per HANDOFF runbook, D-24)
 
 ### Active
 
@@ -43,8 +44,6 @@ An editor can take any topic from the queue to a policy-compliant, QA-passing ma
 - [ ] Custom host bind mount verified with the target deployment UID
 
 **Shared beta hardening (Milestone B)**
-- [ ] Named editor/admin accounts and roles; `admin/admin` removed; persisted sessions with expiry and revocation; audit trail for secret changes and reveals
-- [ ] `STUDIO_SETTINGS_KEY` held outside the data volume; rotation and backup/restore tested for key + settings
 - [ ] Durable job queue for renders, clips, TTS (progress, retry, cancellation, dedup, restart recovery); no duplicate paid calls
 - [ ] Versioned artifact provenance: voiceover and approvals invalidated when upstream storyboard/scene text changes
 - [ ] Editorial claims review: Stage 5 prompt + critic flag absolute/over-precise claims; research returns citations; editorial sign-off before publish
@@ -92,11 +91,12 @@ An editor can take any topic from the queue to a policy-compliant, QA-passing ma
 | Default text model `gemini-4-carbon` ([SU], 2026-12-15) | Only model that completed a live run; requires paid tier | ✓ Good |
 | Fail loudly on corrupt workspace (503 + preserve) instead of reseeding | Silent reseed overwrote data (R1) | ✓ Good |
 | Require `If-Match`; model-filled fields are bounded strings, not enums | Live critic returned values outside TS unions | ✓ Good |
-| Account limiter can lock the real admin for 15 min under distributed guessing | Accepted over unlimited guessing | — Pending (revisit with named accounts) |
+| Account limiter can lock the real admin for 15 min under distributed guessing | Accepted over unlimited guessing | ✓ Revisited Phase 3: locked account answers like a wrong password, correct password still works from a clean address |
 | Narration sped up ≤15% to fit, else 422 | Truncation silently dropped CTA | ✓ Good |
 | Master uses local templates; cloud clips separate | Determinism + QA; Runway credits 0 | — Pending |
 | Storage target: PostgreSQL ([SU], Phase 2 D-01) | Multi-editor concurrency, row locks, host PG already on kylo-ren; real PG in all tests | ✓ Good |
 | Same-field concurrent edits → conflict draft, never silent LWW (bounded LWW only for queue bookkeeping) | No editorial content may be lost (D-05..D-07) | ✓ Good |
+| Route policy is the single role gate; Express case-sensitive routing enforced (`createStudioApp`) after a case-variant bypass was found in review (Phase 3) | Policy and router must agree on path matching | ✓ Good |
 | Web process holds only the least-privilege app role; migrations run as owner out-of-band | D-02; runtime cannot run DDL or rewind sequences | ✓ Good |
 
 ## Evolution
@@ -117,4 +117,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-17 after Phase 2*
+*Last updated: 2026-12-17 after Phase 3*

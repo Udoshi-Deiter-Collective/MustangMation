@@ -231,8 +231,8 @@ Items marked ↑ are already tracked in sections 1–5 above. They are repeated 
   - Correlation IDs on every error response and in the UI; pino JSON logs with redaction; provider-call logging.
 - [x] R7: Automate the acceptance run with Playwright in CI.
   - `npm run test:e2e` (Playwright) runs sign-in → Topic 013 → render → reload → six passing checks plus failure paths; CI job `E2E acceptance (Playwright)`.
-- [ ] ↑ Named accounts and roles. Remove `admin/admin`. Persist sessions with an expiry and revocation path. Audit secret changes and reveals.
-- [ ] ↑ Hold `STUDIO_SETTINGS_KEY` outside the data volume. Test rotation and backup/restore of both.
+- [x] ↑ Named accounts and roles. Built in Phase 3: default `admin/admin` removed (dev seed only outside production), PostgreSQL-backed sessions with expiry and revocation, audit of secret changes and reveals (HANDOFF.md, Accounts and roles). **Production rollout is pending** the operator runbook (HANDOFF.md, Phase 3 rollout runbook); not yet applied to www.mustangmation.com.
+- [x] ↑ Hold `STUDIO_SETTINGS_KEY` outside the data volume. Built in Phase 3: external key with production boot guards, `settings:rotate-key`, `backup:create` / `backup:restore` with a daily timer unit (HANDOFF.md, Settings key and Backup and restore). **Production rollout is pending**; the restore drill is run during that rollout.
 - [ ] ↑ Replace whole-workspace writes with transactional storage (SQLite or PostgreSQL per HANDOFF P2.4) and a migration from `workspace.json`.
 - [ ] ↑ Put renders, clips, and TTS behind a durable job queue with progress, retry, cancellation, deduplication, and restart recovery. The in-memory `activeRenders`, scene-clip locks, and sessions do not survive a restart.
 - [ ] ↑ Produce one new rapid episode and one new cross-post episode from a blank topic with live providers. Include cited research, editorial sign-off, caption review, and measured loudness, safe-zone, and first-word timing on the actual file.

@@ -86,7 +86,13 @@
 | `GET /api/media/download/:topicCode/:filename` | Downloads a saved render artifact (path-confined). |
 | `POST /api/pipeline/publish-package` | Stage 5A multi-platform metadata package. |
 | `POST /api/pipeline/feedback` | Stage 5C AI telemetry analysis & 3 cross-stage feedback actions. |
-| `POST /api/mcp` | Streamable HTTP JSON-RPC 2.0 MCP endpoint (optional `Authorization: Bearer $MCP_API_TOKEN`). |
+| `POST /api/mcp` | Streamable HTTP JSON-RPC 2.0 MCP endpoint. Accepts a personal MCP token (acts as its owner) or the deprecated shared `MCP_API_TOKEN` (built-in Service identity, editor rights). |
+| `/api/auth/*` | Public sign-in surface: `GET session`, `POST login`, `POST logout`, `POST links/inspect`, `POST links/accept` (invite and reset links), `GET oidc/start`, `GET oidc/callback`. |
+| `/api/account/*` | The signed-in user: profile, `POST password`, sessions (list, revoke one, revoke others), MCP `tokens` (list, create, delete), `PUT preferences`. |
+| `/api/admin/users`, `/api/admin/invites`, `/api/admin/audit` | Admin only: user list and lifecycle (invite, re-issue, revoke, role, disable/enable, revoke sessions, reset), and the read-only audit trail. |
+| `GET /api/settings/summary` | Redacted provider settings for every signed-in user (no secret values). |
+
+All routes except `/api/health`, `/api/auth/*` and `/api/mcp` (which authenticates its own bearer token) require a session; the role of each route is in `server/auth/routePolicy.ts`. Mutating session requests also pass a CSRF check.
 
 Mutating requests accept an `Idempotency-Key` header (8-128 characters); a replay returns the stored response with `Idempotent-Replayed: true`.
 
@@ -233,7 +239,9 @@ These hard specs come directly from the user's attached Playbook & Checklist PDF
 - **Path confinement**: Every file read/write/download must go through `resolveConfinedPath()`, `assertSafeTopicCode()`, and `assertSafeFilename()` in `server/storage.ts`.
 - **Secrets strictly in `process.env`**: Never hardcode API keys or OAuth client secrets; never expose them to Vite (`VITE_*`); encrypt stored OAuth refresh tokens at rest when moving to SQLite/Postgres.
 - **Database credentials**: only in server env (`DATABASE_URL`, `DATABASE_MIGRATION_URL`, `POSTGRES_PASSWORD`), never in `VITE_*`. The runtime role is DML-only (no DDL); never log query parameters or connection strings.
-- **MCP Auth**: Keep `isValidMcpAuth()` constant-time (`crypto.timingSafeEqual`) Bearer check on `POST /api/mcp` whenever `MCP_API_TOKEN` is set.
+- **MCP Auth**: personal MCP tokens are stored as SHA-256 hashes and compared in constant time; the deprecated shared `MCP_API_TOKEN` comparison stays constant-time (`crypto.timingSafeEqual`).
+- **Sessions and routes**: sessions are stored hashed in PostgreSQL; every `/api` route must have a `ROUTE_POLICY` entry (the coverage test enforces it); the audit trail is append-only by permissions plus a trigger.
+- **Settings key**: never on the data volume in production and never in backups; credential values are never logged or audited.
 - **Gemini SDK**: Continue using `@google/genai` Interactions API (`ai.interactions.create`) with `store: false` and `apiVersion: 'v1beta'` for `gemini-3.8-flash-lite-tts`.
 
 ---
@@ -292,6 +300,93 @@ All commands read `DATABASE_URL`; `db:migrate` prefers `DATABASE_MIGRATION_URL` 
 
 - **Routine updates after the cutover.** `git merge --ff-only origin/main`, `npm ci`, `npx vite build`; if the release adds migrations, run `db:migrate` as the owner (step 4 above) before restarting; then `systemctl restart mustangmation`. The new build refuses to start while the schema is behind, so a skipped migration shows up as a failed start with a correlation ID, not as data damage.
 - **Cutover record (www.mustangmation.com).** Performed 2026-12-17 08:48 EST on kylo-ren (commit `e5d706d`, about 10 s of downtime): database `mustangmation` on host PostgreSQL 17 (psql 18.7), roles `mustangmation_owner` / `mustangmation_app`, `DATABASE_URL` from `/etc/mustangmation/database.env` via drop-in `20-database.conf`. Original file renamed to `data/production/workspace.migrated-2026-12-17T13-48-11-895Z.json` (checksum unchanged); a database export matched it section by section. There was no `admin-settings.json` to migrate (credentials come from the unit's environment file). The cluster is covered by the weekly full `pg_basebackup` job plus the studio's 5-minute workspace backups.
+
+### Accounts and roles (Phase 3)
+
+Every `/api` route has an entry in `server/auth/routePolicy.ts`; a coverage test fails if a route is missing. Sign-in is by email and password (optionally Authentik, below). There are two roles:
+
+| Capability | editor | admin |
+|---|---|---|
+| Topic queue, scripts, storyboards, rendering, QA, publishing, telemetry | yes | yes |
+| Own account: password, sessions, personal MCP tokens | yes | yes |
+| Provider credentials, models, publishing platforms (`/api/admin/*` settings) | no | yes |
+| Users and invites, audit trail | no | yes |
+| Workspace Import and Export, artifact deletion | no | yes |
+
+- **First admin and invites.** The first admin is created with the operator CLI (next section); the CLI prints a one-time setup link once and never stores it in plaintext. Admins invite further people in Admin → Users & access; the invite link is shown once and expires after `INVITE_TTL_HOURS` (default 72). Password resets use `RESET_TTL_HOURS` (default 24).
+- **Sessions** are stored hashed in PostgreSQL, so they survive restarts. Idle timeout `SESSION_IDLE_DAYS` (default 30), absolute lifetime `SESSION_ABSOLUTE_DAYS` (default 90). Admins can revoke a user's sessions; users can revoke their own.
+- **Development.** Outside production, a labelled dev admin `admin@localhost` / `admin` is seeded when no admin exists. Production refuses to start while it is active.
+- **Authentik (optional, additive).** Create an OAuth2/OpenID provider in Authentik with a confidential client, redirect URI `<origin>/api/auth/oidc/callback`, scopes `openid email profile`. Set `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI` (or `STUDIO_ORIGIN`), optionally `OIDC_LABEL` and `OIDC_SCOPES`. Authentik must return `email_verified: true`, and the person must already have an account (invited first): SSO never creates accounts. The first SSO sign-in links any non-disabled account with that verified email, including an already active password account, so Authentik's email verification is the trust boundary: use a property mapping that reports `email_verified` truthfully (not hard-coded to true) and turn off self-service email changes for studio users. After linking, the studio matches on the Authentik subject, not the email. A partial OIDC configuration is a production boot refusal. Revealing a stored credential re-authenticates through Authentik for SSO-only users.
+- **MCP.** Personal tokens (Account settings → MCP tokens) act as their owner. The stdio server (`npm run mcp`) acts as the owner of `STUDIO_MCP_TOKEN`. If that is unset it acts as the built-in Service identity (editor) **only while the deprecated shared `MCP_API_TOKEN` is configured** (environment or saved `mcp` credential), and logs a deprecation warning at start; once the shared token is retired, stdio without `STUDIO_MCP_TOKEN` refuses to start (message on stderr) and a running stdio process stops answering tool calls as Service. The shared `MCP_API_TOKEN` is deprecated: it still works as the Service identity and logs a boot warning.
+- **Audit trail.** Sign-ins, account and role changes, credential saves/removals/reveals, imports and exports are recorded with the actor. Credential values are never written to the log or the audit trail. The table is append-only (database permissions plus a trigger).
+
+### Operator recovery (AUTH-07)
+
+The operator CLI works without a signed-in admin, so it is the way back in. It connects with `DATABASE_MIGRATION_URL` or, if unset, `DATABASE_URL`; pass the owner URL inline for the one command (see the migration command in the runbook). It requires the schema to be current. Audit rows are written with the actor `Operator CLI`. Links are printed once, with their expiry; copy them straight to the person and do not paste them into chat or tickets.
+
+```bash
+npm run user:create -- --admin you@example.com --name "Your Name" --origin https://www.mustangmation.com
+npm run user:create -- --editor ed@example.com --name "Ed Itor" --origin https://www.mustangmation.com
+npm run user:reset -- you@example.com [--promote-admin] [--keep-mcp-tokens] [--origin <url>]   # new one-time password link; also revokes sessions and personal MCP tokens
+npm run user:list
+npm run user:disable -- you@example.com                                    # revokes sessions, blocks sign-in
+```
+
+`--origin` defaults to `STUDIO_ORIGIN`. Exit code 0 is success, 2 is a usage error, an unknown email or a duplicate email (the message names `user:reset`), 1 is any other failure.
+
+| Situation | Action |
+|---|---|
+| Lost the last admin password | `user:reset <email>`, open the link, set a new password |
+| No admin left (all demoted or disabled) | `user:reset <email> --promote-admin`, or `user:create --admin` for a new one |
+| Compromised account | `user:disable <email>`, then investigate in the audit trail; re-enable from Admin, or `user:reset` |
+| Boot refusal "No admin account exists" / "invite ... has expired" | `user:create --admin ...` / `user:reset <email>` as printed in the message |
+| Boot refusal "A local development account (...) is active" | Create the real admin first (`user:create --admin <email> --name "<name>"`), then `user:disable <dev email>`. The operator may disable the last active admin only while another admin can still sign in (active, or invited with a live link) |
+| Boot refusal about `STUDIO_ADMIN_USERNAME`/`PASSWORD` | Remove both from every environment file the service loads |
+| Boot refusal about OIDC | Set all four OIDC values or none |
+| Boot refusal about the settings key | See "Settings key" below |
+
+### Settings key (SEC-01, SEC-02)
+
+Provider credentials are encrypted in PostgreSQL with `STUDIO_SETTINGS_KEY` (64 hex characters). In production it is required and must come from the environment, not from the data volume: on kylo-ren from `/etc/mustangmation/settings.env` (root, mode 0600) through the drop-in `30-settings-key.conf` (`EnvironmentFile=`). Production refuses to start if the key is missing or invalid, or if `DATA_DIR/admin-settings.key` exists. In development a key file in `DATA_DIR` is still used when the variable is unset. Docker compose requires `STUDIO_SETTINGS_KEY` in `.env` (`openssl rand -hex 32`).
+
+The key's fingerprint (never the key) is recorded in backup manifests, so a restore can warn when a different key than the backup's was supplied. **The key is never part of a backup**; keep a copy in a password manager or other store separate from the backups. Losing it makes saved credentials unreadable (re-enter them in Admin).
+
+**Moving credentials saved under a file key.** If `DATA_DIR/admin-settings.key` exists and credentials are saved, re-encrypt them under a new external key instead of deleting the file:
+
+```bash
+npm run settings:rotate-key -- --current-key-file data/production/admin-settings.key --new-key-out /root/settings.env.new --dry-run
+npm run settings:rotate-key -- --current-key-file data/production/admin-settings.key --new-key-out /root/settings.env.new
+```
+
+**Rotation.** `--new-key-out` is written 0600, must not exist and must be outside `DATA_DIR`. Procedure: (1) take a backup; (2) stop the service, or pass `--allow-running` and restart immediately afterwards; (3) run with `--dry-run` (checks every credential decrypts with the current key, changes nothing; current key from `--current-key-file` or `STUDIO_SETTINGS_KEY`); (4) run without `--dry-run`, which re-encrypts all credentials in one transaction and writes an audit row; (5) install the new key into `/etc/mustangmation/settings.env` (as `STUDIO_SETTINGS_KEY=<hex>`), `sudo -A systemctl restart mustangmation`; (6) in Admin, reveal one credential to confirm; (7) destroy the old key copies, including any in backups of the environment file. Exit code 3 means the studio server is still connected to the database and nothing was changed (stop it, or pass `--allow-running`); a credential that cannot be decrypted with the current key aborts the run before anything is written.
+
+### Backup and restore (SEC-03)
+
+`npm run backup:create -- --out <new-dir>` writes `database.dump` (custom-format `pg_dump` of the `studio` schema), `data/` (a copy of `DATA_DIR`) and `manifest.json` with SHA-256 checksums. It needs `pg_dump` 17 (`PG_DUMP_PATH` / `PG_RESTORE_PATH` override the binaries), the owner/migration URL and the studio's `DATA_DIR` (set it explicitly; the fallback is `<working directory>/data`). A missing `DATA_DIR` fails the run with a non-zero exit; a symlinked `DATA_DIR` is followed; an empty one is reported as a warning. The CLI prints the data directory it copied. `pg_dump`/`pg_restore` receive the connection through libpq environment variables (never argv); the URL's libpq query parameters (`sslmode`, `sslrootcert`, `sslcert`, `sslkey`, `options`, `connect_timeout`, a Unix-socket `host=/var/run/postgresql`, ...) are passed through, and an unknown parameter is refused rather than dropped.
+
+- **Excluded:** `admin-settings.key`, `.admin-key-*`, the top-level `DATA_DIR/backups/` directory, symlinks, and the table data of sessions, OIDC handshakes and idempotency keys. After a restore everyone signs in again.
+- **Never included:** the settings key.
+- **Restore:** `DATABASE_MIGRATION_URL=<owner url> npm run backup:restore -- --from <dir> [--key-file <path>]`. It needs a freshly provisioned database whose `studio` schema has no tables, an empty `DATA_DIR`, and the key (`--key-file` or `STUDIO_SETTINGS_KEY`). It verifies the checksums and rejects any symlink, hard link, special file or unsafe path in the backup, then proves every stored credential in the dump decrypts with the supplied key **before writing anything** (a wrong key fails loudly, names the credential, and leaves the target untouched so the run can simply be repeated). It then copies the listed data files, restores the database in one transaction and re-applies migration bookkeeping. If the copy or `pg_restore` fails, the files this run copied are removed and the database is unchanged. Only a failure after the database commit (re-applying bookkeeping) leaves the target populated; the message says so, and the fix is to recreate the target database and run the restore again. Restore with the **owner** role's URL: the restored tables belong to the connecting role, and the runtime role only gets DML through the owner's default privileges. If the restore connected as another role (e.g. a superuser) or the restored tables grant nothing to any other role, the CLI prints a warning; re-run `deploy/postgres/provision.sql` against that database before starting the studio.
+- **Restore drill.** Do this after rollout and after any key rotation, never against production: create a scratch database with `deploy/postgres/provision.sql` (different database name and roles), point `DATABASE_MIGRATION_URL` and a temporary `DATA_DIR` at it, run `backup:restore`, start the studio against the scratch database on another port, sign in and reveal one credential, then drop the scratch database.
+- **Daily timer.** `deploy/systemd/mustangmation-backup.service` and `mustangmation-backup.timer` run `node --import tsx scripts/backup.ts create --out-root /var/backups/mustangmation --keep ${BACKUP_KEEP}` at about 03:30, which writes `/var/backups/mustangmation/<UTC stamp>` without a shell. Retention is built in: after a successful run it removes the oldest stamped backups beyond the newest `BACKUP_KEEP` (default 14 in the unit; override in `backup.env`). Only directories named like a stamp that hold a valid manifest are ever pruned; nothing is pruned when the run fails, and manual `--out` runs are never pruned. Copy the newest backup off the host as well. `ExecStart` runs `node` through `/usr/bin/env` with the unit's `Environment=PATH=`; set that to the directory of the node binary the main unit uses (nvm and `/opt` installs are not on systemd's default PATH). The operator installs both units during rollout step 6 (below). This closes the "daily pg_dump" to-do in `.planning/STATE.md`.
+
+### Phase 3 rollout runbook (kylo-ren) — not executed in this phase
+
+**Status: documentation only (D-24).** Nothing in Phase 3 was applied to www.mustangmation.com. The rollout is scheduled separately by the operator. Commands use `sudo -A`; passwords never go on a command line (the owner URL is built in the operator shell's environment for one command, as in the Phase 2 cutover).
+
+State before the rollout (verified 2026-12-17): systemd `mustangmation.service` (user `smudoshi`, `WorkingDirectory=/home/smudoshi/Github/UDC/Mustangmation`, `node --import tsx server.ts`, port 3100, `DATA_DIR=.../data/production`, `EnvironmentFile` `.apikeys`, plus `.env`), `DATABASE_URL` (app role) from `/etc/mustangmation/database.env` via drop-in `20-database.conf`, default `admin`/`admin` login behind an Apache Basic Auth gate with `STUDIO_DEV_PROXY_AUTH=true`, no `STUDIO_SETTINGS_KEY`, no stored encrypted credentials (provider keys come from `.apikeys`), one shared `MCP_API_TOKEN`.
+
+Before starting: take a database backup (`pg_dump` of `mustangmation`) and a file copy of `data/production`, and schedule a window. The old process keeps running (and working) through steps 1 and 2; the downtime is the restart in step 3.
+
+1. **Create the first admin with the CLI.** Pull the release: `git merge --ff-only origin/main`, `npm ci`, `npx vite build`. Apply migrations 0003 and 0004 as the owner first, because the accounts tables come from 0003 (0004 only adds a guard against emptying the audit trail): `DATABASE_MIGRATION_URL="postgres://mustangmation_owner:$(sudo -A cat /root/mm_owner.pw)@localhost:5432/mustangmation" npm run db:migrate`. It is additive, so the still-running old process is unaffected until restart. Then, with the same inline prefix, `npm run user:create -- --admin <email> --name "<name>" --origin https://www.mustangmation.com`, and keep the printed link private (do not open it yet if you want to open it after the restart; it stays valid for `INVITE_TTL_HOURS`).
+2. **Install the key env file.** `umask 077; openssl rand -hex 32 | sed 's/^/STUDIO_SETTINGS_KEY=/' | sudo -A tee /etc/mustangmation/settings.env >/dev/null; sudo -A chmod 0600 /etc/mustangmation/settings.env`, then add the drop-in `/etc/systemd/system/mustangmation.service.d/30-settings-key.conf` containing `[Service]` and `EnvironmentFile=/etc/mustangmation/settings.env`. Store a copy of the key in your password manager. Check `data/production/admin-settings.key`: if it exists and `studio.admin_credentials` is empty, move the file off the volume to `/root/` as a dated copy; if credentials exist, instead run `settings:rotate-key -- --current-key-file <file> --new-key-out /root/settings.env.new` (see "Settings key") and install that key rather than a fresh one. Remove `STUDIO_ADMIN_USERNAME` and `STUDIO_ADMIN_PASSWORD` from every environment file the unit loads (`.env`, `.apikeys`). Then `sudo -A systemctl daemon-reload`.
+3. **Deploy and migrate.** Confirm with the same owner prefix: `npm run db:migrate -- --status` (expect current). `sudo -A systemctl restart mustangmation` and watch `sudo -A journalctl -u mustangmation -n 50`; a refusal line names its fix (see the recovery table). Open the first-admin link and set the password.
+4. **Remove the Basic Auth gate and STUDIO_DEV_PROXY_AUTH.** In the Apache vhost remove the auth directives for the studio location, `sudo -A apachectl configtest`, `sudo -A systemctl reload apache2`. Remove `STUDIO_DEV_PROXY_AUTH` from the environment file, `sudo -A systemctl restart mustangmation`. The studio is now protected by named accounts only; keep the HTTPS vhost settings and `STUDIO_ORIGIN`, `STUDIO_TRUST_PROXY` and `STUDIO_SECURE_COOKIES` as they are.
+5. **Issue personal MCP tokens and retire MCP_API_TOKEN.** Each person creates a token in Account settings → MCP tokens and updates their agent configuration (HTTP `Authorization: Bearer <personal token>`, or `STUDIO_MCP_TOKEN` for stdio). Check the logs show no more shared-token use, then remove `MCP_API_TOKEN` (and any saved `mcp` credential via Admin) and restart.
+6. **Verify.** `curl -s https://www.mustangmation.com/api/health` shows `database: ok`. Admin sign-in works. Invite an editor and sign in as them in a private window; they cannot see Admin, Export or Import. The audit trail shows sign-ins, the invite and any credential events. Restart the service and confirm sessions survive. Run `backup:create` to a scratch path and a restore drill into a scratch database (see "Backup and restore"). Install the backup timer: create `/etc/mustangmation/backup.env` (root, 0600, with `DATABASE_MIGRATION_URL`, `STUDIO_SETTINGS_KEY` and `DATA_DIR`, the absolute data directory from the main unit), `sudo -A install -d -m 0700 -o smudoshi /var/backups/mustangmation`, fill in `User=` and `WorkingDirectory=` (and adjust `Environment=PATH=` to the node binary's directory) in a copy of `deploy/systemd/mustangmation-backup.service` from the main unit, copy both files to `/etc/systemd/system/`, `sudo -A systemctl daemon-reload`, `sudo -A systemctl enable --now mustangmation-backup.timer`, then `sudo -A systemctl start mustangmation-backup.service` once and check the result.
+
+**Rollback.** Stop the service, restore the previous build and environment files (re-add `STUDIO_ADMIN_USERNAME`/`STUDIO_ADMIN_PASSWORD` and `STUDIO_DEV_PROXY_AUTH`, restore the Apache gate and `MCP_API_TOKEN`), remove the `30-settings-key.conf` drop-in, and restart. Migrations 0003 and 0004 are additive and can stay; the accounts data remains for the next attempt. Credentials saved in Admin after the cutover are encrypted with the new key and are not readable by the previous build; re-enter them or keep the new key. If you are locked out of the new build, use the operator CLI (`user:reset <email>`), which needs no sign-in.
+
 
 ### Local Development & Test Verification Suite
 Run all of these before every commit or PR:

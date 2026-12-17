@@ -22,20 +22,20 @@
 
 ### Identity & Sessions
 
-- [ ] **AUTH-01**: Admin can create named editor and admin accounts with individually hashed passwords
-- [ ] **AUTH-02**: The deployment refuses to start with the default `admin/admin` credentials outside local development
-- [ ] **AUTH-03**: Sessions persist across server restarts and expire after a configured idle and absolute lifetime
-- [ ] **AUTH-04**: Admin can revoke a user's sessions and disable an account, effective on the next request
-- [ ] **AUTH-05**: Editors cannot access Admin settings, credential reveal, or publishing configuration (role-enforced on the server)
-- [ ] **AUTH-06**: Credential saves, removals and reveals are recorded in an append-only audit trail with user, time and credential name (never the value)
-- [ ] **AUTH-07**: An admin who loses access can recover it through a documented local CLI reset path
+- [x] **AUTH-01**: Admin can create named editor and admin accounts with individually hashed passwords
+- [x] **AUTH-02**: The deployment refuses to start with the default `admin/admin` credentials outside local development
+- [x] **AUTH-03**: Sessions persist across server restarts and expire after a configured idle and absolute lifetime
+- [x] **AUTH-04**: Admin can revoke a user's sessions and disable an account, effective on the next request
+- [x] **AUTH-05**: Editors cannot access Admin settings, credential reveal, or publishing configuration (role-enforced on the server)
+- [x] **AUTH-06**: Credential saves, removals and reveals are recorded in an append-only audit trail with user, time and credential name (never the value)
+- [x] **AUTH-07**: An admin who loses access can recover it through a documented local CLI reset path
 
 ### Secrets & Backups
 
-- [ ] **SEC-01**: In production, the server refuses to start unless `STUDIO_SETTINGS_KEY` is supplied from outside the data volume
-- [ ] **SEC-02**: Admin can rotate the settings encryption key, re-encrypting every stored credential without loss
-- [ ] **SEC-03**: A documented backup and restore procedure for data, settings and key is tested end to end (restore into a clean volume reproduces the workspace and credentials)
-- [ ] **SEC-04**: No browser, MCP, static asset, log or export path returns a credential value or another user's private data (covered by tests)
+- [x] **SEC-01**: In production, the server refuses to start unless `STUDIO_SETTINGS_KEY` is supplied from outside the data volume
+- [x] **SEC-02**: Admin can rotate the settings encryption key, re-encrypting every stored credential without loss
+- [x] **SEC-03**: A documented backup and restore procedure for data, settings and key is tested end to end (restore into a clean volume reproduces the workspace and credentials)
+- [x] **SEC-04**: No browser, MCP, static asset, log or export path returns a credential value or another user's private data (covered by tests)
 
 ### Transactional Storage
 
@@ -155,17 +155,17 @@ Deferred. Tracked but not in the current roadmap.
 | TEST-01 | Phase 1 | Complete |
 | TEST-02 | Phase 1 | Complete |
 | TEST-03 | Phase 1 | Complete |
-| AUTH-01 | Phase 3 | Pending |
-| AUTH-02 | Phase 3 | Pending |
-| AUTH-03 | Phase 3 | Pending |
-| AUTH-04 | Phase 3 | Pending |
-| AUTH-05 | Phase 3 | Pending |
-| AUTH-06 | Phase 3 | Pending |
-| AUTH-07 | Phase 3 | Pending |
-| SEC-01 | Phase 3 | Pending |
-| SEC-02 | Phase 3 | Pending |
-| SEC-03 | Phase 3 | Pending |
-| SEC-04 | Phase 3 | Pending |
+| AUTH-01 | Phase 3 | Complete |
+| AUTH-02 | Phase 3 | Complete |
+| AUTH-03 | Phase 3 | Complete |
+| AUTH-04 | Phase 3 | Complete |
+| AUTH-05 | Phase 3 | Complete |
+| AUTH-06 | Phase 3 | Complete |
+| AUTH-07 | Phase 3 | Complete |
+| SEC-01 | Phase 3 | Complete |
+| SEC-02 | Phase 3 | Complete |
+| SEC-03 | Phase 3 | Complete |
+| SEC-04 | Phase 3 | Complete |
 | DATA-01 | Phase 2 | Complete |
 | DATA-02 | Phase 2 | Complete |
 | DATA-03 | Phase 2 | Complete |

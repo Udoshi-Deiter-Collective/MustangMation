@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -7,6 +7,9 @@ import {
   type LlmProviderId, type ProductionRouting, type ProviderModelSetting,
   type PublishPlatformId, type PublishingAccountConfig,
 } from '../src/types/admin';
+import type { TxSql } from './db/pool';
+import { getSql } from './db/pool';
+import { StartupRefusal } from './db/errors';
 import { mutateAdminSettings, readAdminSnapshot, writeCredentialCiphertext } from './adminSettingsStore';
 import { ensureDirSync, getDataDir } from './storage';
 
@@ -70,11 +73,85 @@ function readSettingsFrom(savedRaw: Record<string, unknown>, credentials: Record
   };
 }
 
+const isProduction = () => process.env.NODE_ENV === 'production';
+const SETTINGS_KEY_FILE = 'admin-settings.key';
+
+/**
+ * Production refuses to start without an external key, while a legacy key file sits on the data volume, or when the
+ * key cannot decrypt a stored credential. Call after initAdminSettings so the credential snapshot is loaded.
+ */
+export function assertSettingsKeyForStartup(): void {
+  if (!isProduction()) return;
+  const supplied = process.env.STUDIO_SETTINGS_KEY;
+  if (!supplied) {
+    throw new StartupRefusal('STUDIO_SETTINGS_KEY is required in production. Install it in a root-only env file under /etc/mustangmation/ (see HANDOFF.md "Settings key").');
+  }
+  if (!/^[0-9a-f]{64}$/i.test(supplied)) throw new StartupRefusal('STUDIO_SETTINGS_KEY must contain 64 hexadecimal characters.');
+  if (fs.existsSync(path.join(getDataDir(), SETTINGS_KEY_FILE))) {
+    throw new StartupRefusal(
+      'DATA_DIR/admin-settings.key exists on the data volume. Production keeps the settings key outside DATA_DIR. '
+      + 'Re-encrypt any credentials it protects with: npm run settings:rotate-key -- --current-key-file <DATA_DIR>/admin-settings.key '
+      + '--new-key-out <path outside DATA_DIR>, install the new key, then delete the file.',
+    );
+  }
+  // A valid-looking key that cannot open the stored credentials would let the studio start and then fail every
+  // provider and publish call (WR-B05). Name the credential, never its value.
+  const key = Buffer.from(supplied, 'hex');
+  for (const [id, ciphertext] of Object.entries(readAdminSnapshot().credentials)) {
+    try {
+      decryptCredential(id, ciphertext, key);
+    } catch {
+      throw new StartupRefusal(
+        `Stored credential "${id}" does not decrypt with STUDIO_SETTINGS_KEY. Install the key that was in use when it was `
+        + 'saved, or re-encrypt with npm run settings:rotate-key -- --current-key-file <old key> --new-key-out <path>.',
+      );
+    }
+  }
+}
+
+export function currentSettingsKey(): Buffer {
+  return masterKey(false);
+}
+
+/** Non-reversible identifier for a key, safe to log and audit. */
+export function settingsKeyFingerprint(key: Buffer): string {
+  return createHmac('sha256', key).update('mustangmation/settings-key-id/v1').digest('hex').slice(0, 16);
+}
+
+/** Accepts `STUDIO_SETTINGS_KEY=<hex>`, a bare hex line, or the legacy 32-byte raw key file. */
+export function parseSettingsKeyFile(content: Buffer): Buffer {
+  if (content.length === 32) return Buffer.from(content);
+  const text = content.toString('utf8').trim();
+  const match = /^(?:STUDIO_SETTINGS_KEY=)?([0-9a-fA-F]{64})$/.exec(text);
+  if (!match) throw new Error('Settings key file is not in a recognised format.');
+  return Buffer.from(match[1], 'hex');
+}
+
+export function encryptCredential(id: string, value: string, key: Buffer): string {
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, nonce);
+  cipher.setAAD(Buffer.from(id));
+  const data = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+  return Buffer.concat([nonce, cipher.getAuthTag(), data]).toString('base64');
+}
+
+export function decryptCredential(id: string, ciphertext: string, key: Buffer): string {
+  const bytes = Buffer.from(ciphertext, 'base64');
+  const decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12));
+  decipher.setAAD(Buffer.from(id));
+  decipher.setAuthTag(bytes.subarray(12, 28));
+  return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString('utf8');
+}
+
 function masterKey(create: boolean) {
   const supplied = process.env.STUDIO_SETTINGS_KEY;
   if (supplied) {
     if (!/^[0-9a-f]{64}$/i.test(supplied)) throw new Error('STUDIO_SETTINGS_KEY must contain 64 hexadecimal characters.');
     return Buffer.from(supplied, 'hex');
+  }
+  // Production never falls back to (or creates) a key beside the ciphertexts it protects.
+  if (isProduction()) {
+    throw Object.assign(new Error('STUDIO_SETTINGS_KEY is not set. Production reads the settings key only from the environment.'), { statusCode: 503 });
   }
   const dir = getDataDir();
   const filename = path.join(dir, 'admin-settings.key');
@@ -110,26 +187,20 @@ export function getCredential(id: CredentialId): string | undefined {
   const saved = readSettings().encryptedKeys[id];
   if (!saved) return environmentCredential(id);
   try {
-    const bytes = Buffer.from(saved, 'base64');
-    const decipher = createDecipheriv('aes-256-gcm', masterKey(false), bytes.subarray(0, 12));
-    decipher.setAAD(Buffer.from(id));
-    decipher.setAuthTag(bytes.subarray(12, 28));
-    return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString('utf8');
+    return decryptCredential(id, saved, masterKey(false));
   } catch {
     throw new Error('Stored credentials cannot be decrypted. Check the original settings key.');
   }
 }
 
-export async function updateCredential(id: CredentialId, value: string | null): Promise<void> {
+export async function updateCredential(
+  id: CredentialId, value: string | null, opts: { onCommit?: (tx: TxSql) => Promise<void> } = {},
+): Promise<void> {
   if (value === null) {
-    await writeCredentialCiphertext(id, null);
+    await writeCredentialCiphertext(id, null, getSql(), opts);
     return;
   }
-  const nonce = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', masterKey(true), nonce);
-  cipher.setAAD(Buffer.from(id));
-  const data = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
-  await writeCredentialCiphertext(id, Buffer.concat([nonce, cipher.getAuthTag(), data]).toString('base64'));
+  await writeCredentialCiphertext(id, encryptCredential(id, value, masterKey(true)), getSql(), opts);
 }
 
 export function getProductionSettings() {

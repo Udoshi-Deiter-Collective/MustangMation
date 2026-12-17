@@ -1,8 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Eye, EyeOff, KeyRound, Trash2 } from 'lucide-react';
 import { CREDENTIALS, type CredentialId } from '../types/admin';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { oidcStartUrl } from '../utils/authApi';
 import { ErrorReference } from './ErrorReference';
+
+export type RevealProof = { password: string } | { reauth: true };
 
 const STATUS_META = {
   saved: { label: 'Saved in studio', badge: 'ember-badge-success' },
@@ -15,7 +18,15 @@ interface AdminCredentialRowProps {
   state: 'saved' | 'environment' | 'missing';
   busy: boolean;
   onSave: (id: CredentialId, value: string | null) => Promise<void>;
-  onReveal: (id: CredentialId, password: string) => Promise<string>;
+  onReveal: (id: CredentialId, proof: RevealProof) => Promise<string>;
+  /** 'sso' replaces the password prompt with an Authentik re-authentication for accounts without a local password. */
+  revealMode?: 'password' | 'sso';
+  /** Admin section to return to after the Authentik round trip. */
+  returnSection?: string;
+  /** Reveal once on mount using the fresh re-authentication window (set after the redirect back). */
+  autoReveal?: boolean;
+  /** Called as soon as the auto-reveal is sent, so the parent consumes the one-time reauth window (a remount must not retry). */
+  onAutoRevealStarted?: () => void;
 }
 
 export function AdminCredentialRow({
@@ -24,6 +35,10 @@ export function AdminCredentialRow({
   busy,
   onSave,
   onReveal,
+  revealMode = 'password',
+  returnSection = 'overview',
+  autoReveal = false,
+  onAutoRevealStarted,
 }: AdminCredentialRowProps) {
   const meta = CREDENTIALS[credentialId];
   const badgeMeta = STATUS_META[state];
@@ -47,6 +62,28 @@ export function AdminCredentialRow({
       document.removeEventListener('visibilitychange', clearHidden);
     };
   }, [visibleValue]);
+
+  const autoRevealed = useRef(false);
+  useEffect(() => {
+    if (!autoReveal || autoRevealed.current) return;
+    autoRevealed.current = true;
+    onAutoRevealStarted?.();
+    setRowBusy(true);
+    setRowError(null);
+    onReveal(credentialId, { reauth: true })
+      .then((value) => setVisibleValue(value))
+      .catch((err: unknown) => {
+        const notice = toErrorNotice(err, "We couldn't confirm it's you. Try again.");
+        setRowError({ message: "We couldn't confirm it's you. Try again.", correlationId: notice.correlationId });
+      })
+      .finally(() => setRowBusy(false));
+    // Runs once per mount; onReveal identity changes every render of the parent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoReveal, credentialId]);
+
+  function reauthenticate() {
+    window.location.assign(oidcStartUrl('reauth', `/?section=${encodeURIComponent(returnSection)}&credential=${encodeURIComponent(credentialId)}`));
+  }
 
   const disabled = busy || rowBusy;
 
@@ -86,7 +123,7 @@ export function AdminCredentialRow({
     setRowBusy(true);
     setRowError(null);
     try {
-      const value = await onReveal(credentialId, password);
+      const value = await onReveal(credentialId, { password });
       setVisibleValue(value);
       setRevealing(false);
     } catch (err) {
@@ -108,7 +145,7 @@ export function AdminCredentialRow({
           >
             {meta.label}
           </label>
-          <code className="font-mono text-[11px] text-[var(--color-on-surface-variant)] hidden sm:inline">
+          <code className="font-mono text-xs text-[var(--color-on-surface-variant)] hidden sm:inline">
             {meta.env}
           </code>
         </div>
@@ -164,7 +201,19 @@ export function AdminCredentialRow({
         )}
       </form>
 
-      {revealing && (
+      {revealing && revealMode === 'sso' && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-[var(--color-outline-variant)] pt-3">
+          <p className="flex-1 min-w-[180px] text-xs text-[var(--color-on-surface-variant)]">
+            Your account signs in with Authentik. Confirm it&apos;s you by signing in again.
+          </p>
+          <button type="button" disabled={disabled} onClick={reauthenticate} className="btn btn-outline btn-sm">
+            Re-authenticate with Authentik
+          </button>
+          <p className="basis-full text-xs text-[var(--color-on-surface-variant)]">Reveals are recorded in the audit trail.</p>
+        </div>
+      )}
+
+      {revealing && revealMode === 'password' && (
         <form onSubmit={handleReveal} className="mt-3 flex flex-wrap items-end gap-2 border-t border-[var(--color-outline-variant)] pt-3">
           <div className="flex-1 min-w-[180px]">
             <label htmlFor={`reveal-pw-${credentialId}`} className="field-label text-xs">
@@ -183,6 +232,7 @@ export function AdminCredentialRow({
           <button type="submit" disabled={disabled || !password} className="btn btn-outline btn-sm">
             Show value
           </button>
+          <p className="basis-full text-xs text-[var(--color-on-surface-variant)]">Reveals are recorded in the audit trail.</p>
         </form>
       )}
 
@@ -202,7 +252,7 @@ export function AdminCredentialRow({
       )}
 
       {rowError && (
-        <p role="alert" className="mt-2 text-xs font-medium text-[var(--color-error)]">
+        <p role="alert" className="mt-2 text-xs font-semibold text-[var(--color-error)]">
           {rowError.message}{' '}
           <ErrorReference correlationId={rowError.correlationId} />
         </p>

@@ -1,58 +1,37 @@
 import 'dotenv/config';
-import crypto from 'crypto';
 import express from 'express';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { registerAdminRoutes, requireSession, sameOriginMutation, sessionUser } from './server/adminAuth';
-import { installBodyParsers } from './server/requestLimits';
-import { apiErrorHandler } from './server/errorHandler';
 import { getLogger } from './server/logger';
-import { correlationMiddleware, newCorrelationId, setContextUser } from './server/requestContext';
+import { correlationMiddleware, newCorrelationId } from './server/requestContext';
 import { resolveTrustProxy } from './server/trustProxy';
-import { getCredential } from './server/adminSettings';
 import { getDataDir } from './server/storage';
 import { closeSql, getSql } from './server/db/pool';
 import { assertSchemaCurrent } from './server/db/migrate';
 import { bootstrapStorage } from './server/db/firstStart';
 import { StartupRefusal } from './server/db/errors';
 import { initAdminSettings, stopAdminSettingsRefresh } from './server/adminSettingsStore';
+import { assertSettingsKeyForStartup, getCredential } from './server/adminSettings';
 import { startBackupScheduler, startIdempotencySweep } from './server/backupScheduler';
-import { registerWorkspaceRoutes } from './server/workspaceRoutes';
-import { registerPipelineRoutes } from './server/pipelineRoutes';
-import { detectMediaBinaries } from './server/mediaEngine';
-import { formatApiError, hasConfiguredGeminiKey } from './server/pipelineService';
-import { handleMcpJsonRpc, type JsonRpcRequest } from './server/mcpServer';
+import { createStudioApp, installApi } from './server/registerRoutes';
+import { assertDevLoginNotExposed, assertProductionAccountStartup, startupWarnings } from './server/auth/startupGuards';
+import { devLoginInfo, seedDevAdmin } from './server/auth/devSeed';
+import { oidcEnvState } from './server/auth/oidc';
+import { purgeEndedSessions } from './server/auth/sessions';
+import { logSwallowedError } from './server/logger';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-function isValidMcpAuth(req: express.Request): boolean {
-  const configuredToken = getCredential('mcp');
-  if (!configuredToken) return false;
-  const authHeader = req.headers.authorization ?? '';
-  const prefix = 'Bearer ';
-  if (!authHeader.startsWith(prefix)) return false;
-  const provided = authHeader.slice(prefix.length).trim();
-  const a = Buffer.from(provided);
-  const b = Buffer.from(configuredToken);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
-
 async function createApp() {
-  const app = express();
-  app.disable('x-powered-by');
+  const app = createStudioApp();
   const studioOrigin = process.env.STUDIO_ORIGIN ? new URL(process.env.STUDIO_ORIGIN) : undefined;
   const configuredHost = studioOrigin?.host;
   const remoteOrigin = studioOrigin && !['localhost', '127.0.0.1', '[::1]'].includes(studioOrigin.hostname);
-  const defaultPassword = !process.env.STUDIO_ADMIN_PASSWORD || process.env.STUDIO_ADMIN_PASSWORD === 'admin';
-  const behindDevelopmentGate = process.env.STUDIO_DEV_PROXY_AUTH === 'true' &&
-    (process.env.STUDIO_BIND_HOST ?? '127.0.0.1') === '127.0.0.1';
   if (remoteOrigin && (process.env.NODE_ENV !== 'production' ||
-      studioOrigin.protocol !== 'https:' || process.env.STUDIO_SECURE_COOKIES !== 'true' ||
-      (defaultPassword && !behindDevelopmentGate))) {
-    throw new Error('A non-local studio origin requires the production build, HTTPS and secure cookies. A default password also requires the development proxy gate and a loopback backend.');
+      studioOrigin.protocol !== 'https:' || process.env.STUDIO_SECURE_COOKIES !== 'true')) {
+    throw new Error('A non-local studio origin requires the production build, HTTPS and secure cookies.');
   }
   // The studio serves plain HTTP, so an HTTPS origin always sits behind a reverse proxy. Without trust proxy every
   // client would share the proxy's address, and 8 bad sign-ins from anyone would lock everyone out.
@@ -70,12 +49,14 @@ async function createApp() {
   const dataDir = getDataDir();
   await bootstrapStorage(sql, { dataDir });
   await initAdminSettings(sql);
+  assertSettingsKeyForStartup();
+  const bindHost = process.env.STUDIO_BIND_HOST || '127.0.0.1';
+  if (process.env.NODE_ENV !== 'production') await seedDevAdmin(sql);
+  assertDevLoginNotExposed({ bindHost, usesDefaultLogin: devLoginInfo().usesDefaultLogin });
+  await assertProductionAccountStartup(sql, { oidcState: oidcEnvState() });
+  for (const warning of startupWarnings({ legacyMcpTokenConfigured: Boolean(getCredential('mcp')) })) getLogger().warn(warning);
   app.set('trust proxy', resolveTrustProxy(process.env.STUDIO_TRUST_PROXY));
   app.use(correlationMiddleware);
-  app.use((req, _res, next) => {
-    setContextUser(sessionUser(req));
-    next();
-  });
   app.use((req, res, next) => {
     const host = req.get('host');
     if (host !== configuredHost && (!host || !/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host))) {
@@ -90,76 +71,7 @@ async function createApp() {
     }
     next();
   });
-  app.use(['/api/workspace', '/api/pipeline', '/api/media', '/api/publish'], (_req, res, next) => {
-    res.setHeader('Cache-Control', 'private, no-store');
-    next();
-  }, requireSession, sameOriginMutation);
-
-  installBodyParsers(app);
-
-  registerAdminRoutes(app);
-  // Health & runtime capability probe (used by Docker HEALTHCHECK and Studio UI)
-  app.get('/api/health', async (_req, res) => {
-    const media = await detectMediaBinaries();
-    let timer: NodeJS.Timeout | undefined;
-    const database = await Promise.race([
-      sql`select 1`.then(() => 'ok' as const, () => 'unavailable' as const),
-      new Promise<'unavailable'>((resolve) => { timer = setTimeout(() => resolve('unavailable'), 2000); }),
-    ]);
-    clearTimeout(timer);
-    res.status(database === 'ok' ? 200 : 503).json({
-      ok: database === 'ok',
-      database,
-      hasGeminiKey: hasConfiguredGeminiKey(),
-      ffmpegAvailable: media.ffmpegAvailable,
-      ffprobeAvailable: media.ffprobeAvailable,
-      ffmpegVersion: media.ffmpegVersion,
-      mcpEndpoint: '/api/mcp',
-      mcpAuthProtected: true,
-    });
-  });
-
-  registerWorkspaceRoutes(app, { dataDir });
-
-  registerPipelineRoutes(app);
-
-  // MODEL CONTEXT PROTOCOL (MCP) Streamable HTTP JSON-RPC 2.0 Endpoint
-  app.post('/api/mcp', async (req, res) => {
-    let tokenValid: boolean;
-    try {
-      tokenValid = isValidMcpAuth(req);
-    } catch {
-      res.status(503).json({ error: 'MCP access settings are unavailable.' });
-      return;
-    }
-    if (!tokenValid) {
-      res.status(401).json({
-        jsonrpc: '2.0',
-        id: null,
-        error: { code: -32001, message: 'Unauthorized: invalid or missing MCP Bearer token.' },
-      });
-      return;
-    }
-
-    setContextUser('mcp-bearer');
-    const body = req.body as JsonRpcRequest;
-    let response: Awaited<ReturnType<typeof handleMcpJsonRpc>>;
-    try {
-      response = await handleMcpJsonRpc(body);
-    } catch (err) {
-      const { status, ...errBody } = formatApiError(err);
-      res.status(status).json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: errBody.error } });
-      return;
-    }
-    if (response === null) {
-      res.status(204).end();
-      return;
-    }
-    res.json(response);
-  });
-
-  app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown API route.' }));
-  app.use(apiErrorHandler);
+  installApi(app, { dataDir, sql });
   const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV !== 'production') {
@@ -182,12 +94,16 @@ async function createApp() {
   }
 
   const port = Number(process.env.PORT) || 3000;
-  const bindHost = process.env.STUDIO_BIND_HOST || '127.0.0.1';
   httpServer.listen(port, bindHost, () => {
     getLogger().info({ port, bindHost }, 'MustangMation Studio server listening');
   });
   const stopBackups = startBackupScheduler(sql, dataDir);
   const stopSweep = startIdempotencySweep(sql);
+  // Ended sessions are kept for the audit trail for a while, then removed so the table does not grow forever.
+  const sessionPurge = setInterval(() => {
+    purgeEndedSessions(sql).catch((err: unknown) => logSwallowedError(err, 'purging ended sessions failed'));
+  }, 60 * 60 * 1000);
+  sessionPurge.unref();
   let shuttingDown = false;
   const shutdown = (signal: string): void => {
     if (shuttingDown) return;
@@ -195,6 +111,7 @@ async function createApp() {
     getLogger().info({ signal }, 'MustangMation Studio shutting down');
     stopBackups();
     stopSweep();
+    clearInterval(sessionPurge);
     stopAdminSettingsRefresh();
     httpServer.close();
     httpServer.closeAllConnections();

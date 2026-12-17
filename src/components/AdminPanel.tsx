@@ -9,6 +9,7 @@ import {
   LogOut,
   Moon,
   RefreshCw,
+  ScrollText,
   Send,
   Server,
   Settings2,
@@ -16,6 +17,7 @@ import {
   Sparkles,
   Sun,
   Terminal,
+  Users,
   Wifi,
   WifiOff,
   XCircle,
@@ -60,8 +62,12 @@ import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
 import { AdminCredentialRow } from './AdminCredentialRow';
 import { AdminPillarsTopicsPanel } from './AdminPillarsTopicsPanel';
+import { AdminUsersSection } from './AdminUsersSection';
+import { AdminAuditSection } from './AdminAuditSection';
+import { useOptionalSessionUser } from './SessionUserContext';
+import { listUsers } from '../utils/adminUsersApi';
 
-export type AdminSectionId = 'overview' | 'pillars-topics' | 'ai-media' | 'publishing' | 'studio';
+export type AdminSectionId = 'overview' | 'pillars-topics' | 'ai-media' | 'publishing' | 'users' | 'audit' | 'studio';
 
 interface HealthStatus {
   ok: boolean;
@@ -305,6 +311,9 @@ export function AdminPanel({
   workspace,
   onUpdateWorkspace,
   syncNotice,
+  mode,
+  pendingReauthReveal = null,
+  onReauthRevealConsumed,
 }: {
   onClose: () => void;
   onSignOut: () => Promise<void>;
@@ -313,9 +322,18 @@ export function AdminPanel({
   workspace: PipelineWorkspaceState;
   onUpdateWorkspace: Dispatch<SetStateAction<PipelineWorkspaceState>>;
   syncNotice?: string | null;
+  /** Editors only see Pillars and Topics and never call /api/admin/*; the server stays authoritative. */
+  mode: 'admin' | 'editor';
+  /** Credential to reveal automatically after an SSO re-authentication round trip. */
+  pendingReauthReveal?: CredentialId | null;
+  /** The reauth marker is single-use server-side: clear the pending reveal once it is sent (WR-C03). */
+  onReauthRevealConsumed?: () => void;
 }) {
   const { theme, toggleTheme } = useTheme();
-  const [section, setSection] = useState<AdminSectionId>(initialSection);
+  const isAdminMode = mode === 'admin';
+  const sessionUser = useOptionalSessionUser();
+  const [activeUserCount, setActiveUserCount] = useState<number | null>(null);
+  const [section, setSection] = useState<AdminSectionId>(isAdminMode ? initialSection : 'pillars-topics');
   const [settings, setSettings] = useState<AdminSettings | null>(null);
   const [publishingDraft, setPublishingDraft] = useState<PublishingAccountConfig | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -384,8 +402,25 @@ export function AdminPanel({
   }
 
   useEffect(() => {
+    if (mode !== 'admin') return;
     void loadInitialData();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
+
+  useEffect(() => {
+    if (mode !== 'admin') return;
+    let cancelled = false;
+    listUsers({ filter: 'active' })
+      .then((res) => {
+        if (!cancelled) setActiveUserCount(res.users.length);
+      })
+      .catch(() => {
+        if (!cancelled) setActiveUserCount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode]);
 
   async function handleSaveCredential(id: CredentialId, value: string | null) {
     const saved = await studioRequest<AdminSettings>(`/api/admin/keys/${id}`, 'PUT', { value });
@@ -398,8 +433,8 @@ export function AdminPanel({
     );
   }
 
-  async function handleRevealCredential(id: CredentialId, password: string): Promise<string> {
-    const { value } = await studioRequest<{ value: string }>(`/api/admin/keys/${id}/reveal`, 'POST', { password });
+  async function handleRevealCredential(id: CredentialId, proof: { password: string } | { reauth: true }): Promise<string> {
+    const { value } = await studioRequest<{ value: string }>(`/api/admin/keys/${id}/reveal`, 'POST', proof);
     return value;
   }
 
@@ -693,7 +728,15 @@ export function AdminPanel({
     : false;
   const configurableCredentialServiceCount = AI_MEDIA_SERVICES.length + PUBLISHING_PLATFORMS.length + 1;
 
-  const navItems: Array<{
+  // SSO-only admins (no local password) re-authenticate with Authentik to reveal (D-19).
+  const revealProps = (id: CredentialId) => ({
+    revealMode: (sessionUser && !sessionUser.signInMethods.password ? 'sso' : 'password') as 'sso' | 'password',
+    returnSection: section,
+    autoReveal: pendingReauthReveal === id,
+    onAutoRevealStarted: onReauthRevealConsumed,
+  });
+
+  const allNavItems: Array<{
     id: AdminSectionId;
     label: string;
     subtitle: string;
@@ -734,14 +777,31 @@ export function AdminPanel({
       badgeTone: platformsReadyCount > 0 ? 'ember-badge-success' : 'ember-badge-neutral',
     },
     {
+      id: 'users',
+      label: 'Users & access',
+      subtitle: 'Invites, roles & sessions',
+      icon: Users,
+      badge: activeUserCount === null ? '' : String(activeUserCount),
+      badgeTone: 'ember-badge-neutral',
+    },
+    {
+      id: 'audit',
+      label: 'Audit trail',
+      subtitle: 'Who did what, and when',
+      icon: ScrollText,
+      badge: '',
+      badgeTone: 'ember-badge-neutral',
+    },
+    {
       id: 'studio',
       label: 'Studio & Automation',
       subtitle: 'MCP token & FFmpeg health',
       icon: Server,
-      badge: mcpConfigured ? 'Active' : 'Unset',
-      badgeTone: mcpConfigured ? 'ember-badge-success' : 'ember-badge-neutral',
+      badge: mcpConfigured ? 'Deprecated' : 'Unset',
+      badgeTone: mcpConfigured ? 'ember-badge-warning' : 'ember-badge-neutral',
     },
   ];
+  const navItems = isAdminMode ? allNavItems : allNavItems.filter((item) => item.id === 'pillars-topics');
 
   return (
     <div className="min-h-screen bg-[var(--color-background)] text-[var(--color-on-surface)] flex flex-col">
@@ -756,7 +816,7 @@ export function AdminPanel({
           <div className="hidden sm:flex items-center gap-2 min-w-0">
             <ShieldCheck className="size-4 text-[var(--color-primary-strong)] shrink-0" />
             <span className="text-sm font-semibold text-[var(--color-on-surface)] truncate">
-              Studio Administration
+              {isAdminMode ? 'Studio Administration' : 'Pillars and Topics'}
             </span>
           </div>
         </div>
@@ -826,7 +886,7 @@ export function AdminPanel({
                   <div className="min-w-0 flex-1 text-left">
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-sm font-semibold leading-5">{item.label}</span>
-                      <span className={`ember-badge ember-data shrink-0 ${item.badgeTone}`}>{item.badge}</span>
+                      {item.badge && <span className={`ember-badge ember-data shrink-0 ${item.badgeTone}`}>{item.badge}</span>}
                     </div>
                     <p
                       className={`text-xs leading-5 mt-1 hidden lg:block ${
@@ -857,7 +917,7 @@ export function AdminPanel({
         {/* Main Admin Content Pane */}
         <main className="flex-1 min-w-0 w-full">
           <div className="w-full">
-            {loadError && (
+            {isAdminMode && loadError && (
               <div role="alert" className="ember-alert ember-alert-error mb-6">
                 <AlertTriangle className="size-4 shrink-0 mt-0.5" />
                 <div className="flex-1">
@@ -874,11 +934,16 @@ export function AdminPanel({
               </div>
             )}
 
-            {section === 'pillars-topics' ? (
+            {isAdminMode && section === 'users' ? (
+              <AdminUsersSection />
+            ) : isAdminMode && section === 'audit' ? (
+              <AdminAuditSection />
+            ) : section === 'pillars-topics' ? (
               <AdminPillarsTopicsPanel
                 workspace={workspace}
                 onUpdateWorkspace={onUpdateWorkspace}
                 syncNotice={syncNotice}
+                canDeleteArtifacts={mode === 'admin'}
               />
             ) : !settings ? (
               !loadError && (
@@ -895,7 +960,7 @@ export function AdminPanel({
                     <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[var(--color-outline-variant)]">
                       <div>
                         <p className="ember-overline text-[var(--color-primary-strong)]">Overview & Routing</p>
-                        <h1 className="mt-1 text-[28px] leading-[36px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+                        <h1 className="mt-1 text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
                           Service health & provider routing
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
@@ -1439,7 +1504,7 @@ export function AdminPanel({
                     <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[var(--color-outline-variant)]">
                       <div>
                         <p className="ember-overline text-[var(--color-primary-strong)]">AI & Media Services</p>
-                        <h1 className="mt-1 text-[28px] leading-[36px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+                        <h1 className="mt-1 text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
                           Generation, voice &amp; caption keys
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
@@ -1717,6 +1782,7 @@ export function AdminPanel({
                                       busy={busy}
                                       onSave={handleSaveCredential}
                                       onReveal={handleRevealCredential}
+                                      {...revealProps(item.credentialId)}
                                     />
 
                                     {llmId && llmMeta && llmSetting && (
@@ -1850,7 +1916,7 @@ export function AdminPanel({
                     <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[var(--color-outline-variant)]">
                       <div>
                         <p className="ember-overline text-[var(--color-primary-strong)]">Publishing Platforms</p>
-                        <h1 className="mt-1 text-[28px] leading-[36px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+                        <h1 className="mt-1 text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
                           One-click official social accounts
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
@@ -2092,6 +2158,7 @@ export function AdminPanel({
                                   busy={busy}
                                   onSave={handleSaveCredential}
                                   onReveal={handleRevealCredential}
+                                  {...revealProps(credId)}
                                 />
                               ))}
                             </div>
@@ -2108,11 +2175,11 @@ export function AdminPanel({
                     <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[var(--color-outline-variant)]">
                       <div>
                         <p className="ember-overline text-[var(--color-primary-strong)]">Studio &amp; Automation</p>
-                        <h1 className="mt-1 text-[28px] leading-[36px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+                        <h1 className="mt-1 text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
                           MCP access &amp; local media engine
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
-                          Configure Bearer authentication for external Model Context Protocol (MCP) agents and inspect local FFmpeg/FFprobe media binaries.
+                          MCP agents connect with personal tokens that each person creates in Account settings. This section holds the legacy shared MCP token and the local FFmpeg/FFprobe media binaries.
                         </p>
                       </div>
                       <button
@@ -2135,12 +2202,22 @@ export function AdminPanel({
                               MCP Server Access Token
                             </h2>
                             <ConnectivityPill result={connectivity.mcp} testing={testingServices.mcp} />
+                            {mcpConfigured && <span className="ember-badge ember-badge-warning">Deprecated</span>}
                           </div>
                           <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
                             Protects <code className="font-mono">/api/mcp</code> Streamable HTTP JSON-RPC calls with a constant-time Bearer token check.
                           </p>
                         </div>
                       </div>
+
+                      {mcpConfigured && (
+                        <div role="status" className="ember-alert ember-alert-warning">
+                          <AlertTriangle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+                          <p className="text-sm font-semibold">
+                            The shared MCP token is deprecated. Move each person to a personal token, then remove this one.
+                          </p>
+                        </div>
+                      )}
 
                       {connectivity.mcp && (
                         <div
@@ -2161,6 +2238,7 @@ export function AdminPanel({
                         busy={busy}
                         onSave={handleSaveCredential}
                         onReveal={handleRevealCredential}
+                        {...revealProps('mcp')}
                       />
                     </section>
 
@@ -2208,7 +2286,7 @@ export function AdminPanel({
                               {health.mcpEndpoint || '/api/mcp'}
                             </p>
                             <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
-                              Bearer token auth {mcpConfigured ? 'active' : 'unconfigured'}
+                              Per-user token auth active
                             </p>
                           </div>
                         </div>

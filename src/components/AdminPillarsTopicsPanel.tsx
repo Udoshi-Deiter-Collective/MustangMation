@@ -68,6 +68,8 @@ interface AdminPillarsTopicsPanelProps {
   workspace: PipelineWorkspaceState;
   onUpdateWorkspace: Dispatch<SetStateAction<PipelineWorkspaceState>>;
   syncNotice?: string | null;
+  /** Render-artifact deletion is admin-only on the server; editors never see the option. Required: no allow default. */
+  canDeleteArtifacts: boolean;
 }
 
 type TaxonomyView = 'pillars' | 'topics';
@@ -187,6 +189,7 @@ export function AdminPillarsTopicsPanel({
   workspace,
   onUpdateWorkspace,
   syncNotice,
+  canDeleteArtifacts,
 }: AdminPillarsTopicsPanelProps) {
   const [view, setView] = useState<TaxonomyView>('pillars');
   // Awaiting an id reservation lets other edits land; validate against the latest workspace.
@@ -610,6 +613,7 @@ export function AdminPillarsTopicsPanel({
   }
 
   async function cleanupDiskArtifacts(topicCodes: string[]): Promise<{ filesRemoved: number; failures: number }> {
+    if (!canDeleteArtifacts) return { filesRemoved: 0, failures: 0 };
     const codesWithFiles = topicCodes.filter((code) => (artifactsByCode[code]?.length ?? 0) > 0);
     if (codesWithFiles.length === 0) return { filesRemoved: 0, failures: 0 };
     setDeletingDisk(true);
@@ -660,7 +664,7 @@ export function AdminPillarsTopicsPanel({
     const deletedLabel = `Pillar ${deletePillarTarget.code} · ${deletePillarTarget.name}`;
     setDeletePillarTarget(null);
 
-    if (result.deletedTopics.length > 0 && deletePillarDiskFiles) {
+    if (result.deletedTopics.length > 0 && canDeleteArtifacts && deletePillarDiskFiles) {
       const cleanup = await cleanupDiskArtifacts(result.deletedTopics.map((t) => t.topicCode));
       const diskNote =
         cleanup.filesRemoved > 0
@@ -925,7 +929,7 @@ export function AdminPillarsTopicsPanel({
     });
     setDeleteTopicsModalIds(null);
 
-    if (deleteTopicsDiskFiles) {
+    if (canDeleteArtifacts && deleteTopicsDiskFiles) {
       const cleanup = await cleanupDiskArtifacts(result.deletedTopics.map((t) => t.topicCode));
       const diskNote =
         cleanup.filesRemoved > 0
@@ -987,7 +991,7 @@ export function AdminPillarsTopicsPanel({
       <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[var(--color-outline-variant)]">
         <div>
           <p className="ember-overline text-[var(--color-primary-strong)]">Content Taxonomy</p>
-          <h1 className="mt-1 text-[28px] leading-[36px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+          <h1 className="mt-1 text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
             Pillars and Topics
           </h1>
           <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
@@ -2228,7 +2232,10 @@ export function AdminPillarsTopicsPanel({
                     </div>
                   ) : (
                     <div className="space-y-2.5">
-                      {stats.diskFiles > 0 && (
+                      {stats.diskFiles > 0 && !canDeleteArtifacts && (
+                        <p className="text-xs text-[var(--color-on-surface-variant)]">Render files are kept. An admin can delete them.</p>
+                      )}
+                      {stats.diskFiles > 0 && canDeleteArtifacts && (
                         <label className="flex items-start gap-2.5 text-xs cursor-pointer">
                           <input
                             type="checkbox"
@@ -2668,7 +2675,10 @@ export function AdminPillarsTopicsPanel({
               </div>
             )}
 
-            {deleteTopicsImpact.diskFiles > 0 && !deleteTopicsImpact.wouldEmptyWorkspace && (
+            {deleteTopicsImpact.diskFiles > 0 && !deleteTopicsImpact.wouldEmptyWorkspace && !canDeleteArtifacts && (
+              <p className="text-xs text-[var(--color-on-surface-variant)]">Render files are kept. An admin can delete them.</p>
+            )}
+            {deleteTopicsImpact.diskFiles > 0 && !deleteTopicsImpact.wouldEmptyWorkspace && canDeleteArtifacts && (
               <label className="flex items-start gap-2.5 text-xs cursor-pointer">
                 <input
                   type="checkbox"

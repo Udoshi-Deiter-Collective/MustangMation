@@ -79,6 +79,33 @@ Every response carries `X-Correlation-Id`, a server-generated UUID (inbound IDs 
 
 Logs are pino JSON lines on stdout (stdio MCP: stderr) at `LOG_LEVEL` (`info` in production, `debug` otherwise). Request lines carry time, level, correlationId, route (method plus route pattern), status, durationMs and user. MCP tool lines carry `tool` instead of route. Provider lines carry provider, model, operation, taskId, category (`ok` or the failure category), latencyMs and attempt; Gemini lines add `maxAttempts`, and SDK-internal 5xx retries happen inside one logged call. Credential, token and cookie keys are redacted, and request and response bodies are never logged. The app does not store logs durably; collect stdout through Docker or systemd. See [server/logger.ts](server/logger.ts) and [server/requestContext.ts](server/requestContext.ts).
 
+## Identity and access
+
+Phase 3 replaced the single shared login with named accounts. Modules live under `server/auth/`:
+
+- `users.ts`, `passwords.ts`, `oneTimeLinks.ts`, `tokens.ts`: accounts (roles `editor` / `admin`), password hashing and policy, one-time invite and reset links, token hashing. Only hashes are stored.
+- `sessions.ts`, `sessionMiddleware.ts`, `loginLimiter.ts`: sessions persisted in PostgreSQL (idle and absolute expiry, revocation), cookie handling and sign-in rate limits.
+- `oidc.ts`, `oidcRoutes.ts`: optional Authentik sign-in for people who already have an account; also used to re-authenticate credential reveals.
+- `routePolicy.ts`: the table that assigns every `/api` route `public`, `editor` or `admin` access; `server/routePolicyCoverage.test.ts` fails when a route has no entry.
+- `mcpAuth.ts`, `mcpTokens.ts`: MCP identity. A personal token acts as its owner; the deprecated shared `MCP_API_TOKEN` acts as the built-in Service identity (editor).
+- `audit.ts`: append-only audit trail (permissions plus trigger) written in the same transaction as the change it records.
+- `startupGuards.ts`: production boot refusals (key, usable admin, dev account, leftover env admin, partial OIDC) and warnings.
+- `authRoutes.ts`, `accountRoutes.ts`, `adminUserRoutes.ts` (and `server/adminAuth.ts`, `server/registerRoutes.ts`): the HTTP surface.
+
+Outside the request path, `scripts/user-admin.ts` (operator recovery, audit actor `Operator CLI`), `scripts/settings-rotate-key.ts` and `scripts/backup.ts` (`server/backup/`) work directly against the database.
+
+Request pipeline for `/api`:
+
+```
+request -> authenticate (session cookie, or MCP bearer on /api/mcp)
+        -> route policy (public / editor / admin; unknown route = deny)
+        -> CSRF check (mutating session requests)
+        -> body limits
+        -> route handler -> audit row (same transaction) -> response
+```
+
+The settings key (`STUDIO_SETTINGS_KEY`) encrypts stored provider credentials; in production it comes from the environment and never from the data volume or a backup. See HANDOFF.md, Accounts and roles, Settings key, and Backup and restore.
+
 ## Backend flow
 
 1. Every response carries an `X-Correlation-Id`; see Logging and correlation IDs. Browser clients sign in through `/api/auth/login`. The server sets an eight-hour HttpOnly, SameSite=Strict cookie and verifies it for workspace, media, pipeline and Admin APIs. Mutations also require a studio request header and a matching Origin when the browser sends one. Failed sign-ins and key reveals are limited to 8 per client address and 20 per account in 15 minutes; only attempts on the real account name count toward the account limit. Behind a reverse proxy, `STUDIO_TRUST_PROXY` (hop count, `loopback` or proxy addresses) makes the client address the one the limit sees. It is required for a non-local origin, and blanket trust is refused because clients could spoof `X-Forwarded-For`. HTTP MCP uses a separately configured bearer token. Stdio MCP uses the local OS process boundary. [API entry point](server.ts) · [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)

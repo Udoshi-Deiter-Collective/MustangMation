@@ -35,7 +35,11 @@ import {
   canRecordPublication,
   invalidateDownstreamApproval,
 } from './utils/productionRun';
-import type { AdminSettings } from './types/admin';
+import { CREDENTIALS, type CredentialId } from './types/admin';
+import type { SettingsSummary } from './types/auth';
+import { useSessionUser } from './components/SessionUserContext';
+import { AccessDenied } from './components/AccessDenied';
+import { AccountSettings } from './components/AccountSettings';
 import { addTopic as addTaxonomyTopic } from './utils/taxonomy';
 import { studioRequest } from './utils/studioRequest';
 import { pushToast } from './utils/toast';
@@ -81,15 +85,46 @@ function describeSyncNotice(syncState: SyncState): string | null {
 function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, onSignOut }: StudioWorkspaceProps) {
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminSection, setAdminSection] = useState<AdminSectionId>('overview');
+  const user = useSessionUser();
+  const isAdmin = user.role === 'admin';
+  const [accessDenied, setAccessDenied] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [pendingReauthReveal, setPendingReauthReveal] = useState<CredentialId | null>(null);
   const openAdmin = (targetSection: AdminSectionId = 'overview') => {
+    // Editors may edit taxonomy only (D-13); everything else is the admin-required page (D-14).
+    if (!isAdmin && targetSection !== 'pillars-topics') {
+      setAccessDenied(true);
+      return;
+    }
     setAdminSection(targetSection);
     setAdminOpen(true);
   };
-  const [settings, setSettings] = useState<AdminSettings | null>(null);
+  // Authentik re-authentication return (D-19): allowlisted values only; the server still enforces the reauth marker.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get('reauth');
+    if (result === null) return;
+    const section = params.get('section');
+    const credential = params.get('credential');
+    const sections: readonly AdminSectionId[] = ['overview', 'pillars-topics', 'ai-media', 'publishing', 'users', 'audit', 'studio'];
+    if (result === 'ok') {
+      const validSection = sections.find((candidate) => candidate === section);
+      const validCredential = (Object.keys(CREDENTIALS) as CredentialId[]).find((candidate) => candidate === credential);
+      if (validSection && validCredential && isAdmin) {
+        setPendingReauthReveal(validCredential);
+        setAdminSection(validSection);
+        setAdminOpen(true);
+      }
+    } else if (result === 'failed') {
+      pushToast("We couldn't confirm it's you. Try again.", 'error');
+    }
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [isAdmin]);
+  const [settings, setSettings] = useState<SettingsSummary | null>(null);
   useEffect(() => {
     if (adminOpen) return;
     let alive = true;
-    void studioRequest<AdminSettings>('/api/admin/settings').then((response) => {
+    void studioRequest<SettingsSummary>('/api/settings/summary').then((response) => {
       if (alive) setSettings(response);
     }).catch(() => {});
     return () => { alive = false; };
@@ -861,13 +896,24 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     isGeneratingPackage ||
     isGeneratingFeedback;
 
+  if (accessDenied) {
+    return <AccessDenied onBack={() => setAccessDenied(false)} />;
+  }
+
+  if (accountOpen) {
+    return <AccountSettings onClose={() => setAccountOpen(false)} onSignOut={onSignOut} />;
+  }
+
   if (adminOpen) {
     return (
       <AdminPanel
+        mode={isAdmin ? 'admin' : 'editor'}
+        pendingReauthReveal={pendingReauthReveal}
+        onReauthRevealConsumed={() => setPendingReauthReveal(null)}
         initialSection={adminSection}
         onClose={() => setAdminOpen(false)}
         onSignOut={onSignOut}
-        onSettingsUpdated={setSettings}
+        onSettingsUpdated={(next) => setSettings({ routing: next.routing, platformReadiness: next.platformReadiness })}
         workspace={workspace}
         onUpdateWorkspace={setWorkspace}
         syncNotice={syncNotice}
@@ -891,6 +937,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         generatedCount={generatedCount}
         onExportWorkspace={handleExportWorkspace}
         onImportWorkspace={handleImportWorkspace}
+        canTransferWorkspace={isAdmin}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
@@ -905,6 +952,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           onRunAutopilot={() => void handleRunFullPipeline()}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onOpenAdmin={() => openAdmin('overview')}
+          onOpenAccount={() => setAccountOpen(true)}
           onSignOut={async () => {
             try {
               await onSignOut();
@@ -1118,7 +1166,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 pushToast('Applied all pending feedback actions.', 'success');
               }}
               onRecordReceipts={(receipts) => handleRecordTopicReceipts(activeTopic.id, receipts)}
-              onOpenPublishingAdmin={() => openAdmin('publishing')}
+              onOpenPublishingAdmin={isAdmin ? () => openAdmin('publishing') : undefined}
               canMarkPublished={canRecordPublication(activeRun, workspace.banList)}
               onMarkPublished={() => {
                 if (!activeRun?.stage5 || !canRecordPublication(activeRun, workspace.banList)) return;
@@ -1148,7 +1196,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               }
               onUpdateTopicTelemetry={handleUpdateTopicTelemetry}
               onRecordTopicReceipts={handleRecordTopicReceipts}
-              onOpenPublishingAdmin={() => openAdmin('publishing')}
+              onOpenPublishingAdmin={isAdmin ? () => openAdmin('publishing') : undefined}
               onUploadExternalVideo={handleExternalUploadComplete}
               onOpenTopicInStage={(topicId, stage) => handleOpenTopicInStage(topicId, stage)}
               onOpenQueue={() => handleSelectStage(1)}
@@ -1196,7 +1244,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 }
 
 export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
-  const { workspace, setWorkspace, syncState, sync, retryLoad, setView } = useWorkspaceSync();
+  const user = useSessionUser();
+  const { workspace, setWorkspace, syncState, sync, retryLoad, setView } = useWorkspaceSync({ id: user.id, role: user.role });
   // Send the last edits while the session is still valid; whatever cannot be sent stays stored for the next sign-in.
   const signOut = async () => {
     await sync.flush();

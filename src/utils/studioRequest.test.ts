@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newIdempotencyKey, studioRequest } from './studioRequest';
+import { newIdempotencyKey, setExpectedUser, studioRequest } from './studioRequest';
 import { StudioApiError } from './apiError';
 import { generateStage2Script } from './apiClient';
 import { loadViewState, saveViewState, VIEW_STORAGE_KEY } from './viewState';
@@ -109,4 +109,84 @@ test('view state round-trips and rejects invalid values', () => {
   assert.deepEqual(loadViewState(storage), { activeTopicId: null, activeStage: null });
   store.set(VIEW_STORAGE_KEY, JSON.stringify({ activeTopicId: -2, activeStage: 9 }));
   assert.deepEqual(loadViewState(storage), { activeTopicId: null, activeStage: null });
+});
+
+test('401 SESSION_ENDED / ACCOUNT_DISABLED / SIGN_IN_REQUIRED emit session-ended once then throw', async () => {
+  const { onSessionEnded } = await import('./sessionEvents');
+  for (const [code, expected] of [['SESSION_ENDED', 'SESSION_ENDED'], ['ACCOUNT_DISABLED', 'ACCOUNT_DISABLED'], ['SIGN_IN_REQUIRED', 'SESSION_ENDED']] as const) {
+    const seen: string[] = [];
+    const off = onSessionEnded((r) => seen.push(r));
+    const s = scripted([{ status: 401, body: { error: 'x', code } }]);
+    await assert.rejects(studioRequest('/api/projects', 'GET', undefined, { fetchImpl: s.fetchImpl, sleep }), StudioApiError);
+    off();
+    assert.deepEqual(seen, [expected]);
+  }
+});
+
+test('credential endpoints never emit session-ended', async () => {
+  const { onSessionEnded } = await import('./sessionEvents');
+  const seen: string[] = [];
+  const off = onSessionEnded((r) => seen.push(r));
+  for (const url of ['/api/auth/login', '/api/auth/links/accept', '/api/account/password']) {
+    const s = scripted([{ status: 401, body: { error: 'x', code: 'SESSION_ENDED' } }]);
+    await assert.rejects(studioRequest(url, 'POST', {}, { fetchImpl: s.fetchImpl, sleep }));
+  }
+  off();
+  assert.deepEqual(seen, []);
+});
+
+test('403 FORBIDDEN emits forbidden; other statuses emit nothing', async () => {
+  const { onForbidden, onSessionEnded } = await import('./sessionEvents');
+  let forbidden = 0;
+  let ended = 0;
+  const offF = onForbidden(() => { forbidden += 1; });
+  const offE = onSessionEnded(() => { ended += 1; });
+  const a = scripted([{ status: 403, body: { error: 'no', code: 'FORBIDDEN' } }]);
+  await assert.rejects(studioRequest('/api/admin/users', 'GET', undefined, { fetchImpl: a.fetchImpl, sleep }));
+  const b = scripted([{ status: 500, body: { error: 'boom' } }]);
+  await assert.rejects(studioRequest('/api/x', 'GET', undefined, { fetchImpl: b.fetchImpl, sleep, networkRetries: 0 }));
+  offF();
+  offE();
+  assert.equal(forbidden, 1);
+  assert.equal(ended, 0);
+});
+
+test('X-Studio-User binds every /api request to the expected user, except the identity-establishing auth calls', async () => {
+  const s = scripted([{ status: 200, body: {} }]);
+  await studioRequest('/api/workspace', 'GET', undefined, { fetchImpl: s.fetchImpl, sleep });
+  assert.equal(s.calls[0].headers['X-Studio-User'], undefined, 'no header before identity is known');
+  setExpectedUser('user-a');
+  try {
+    await studioRequest('/api/workspace/batch', 'POST', {}, { idempotencyKey: 'k', fetchImpl: s.fetchImpl, sleep });
+    await studioRequest('/api/account/password', 'POST', {}, { fetchImpl: s.fetchImpl, sleep });
+    for (const url of ['/api/auth/login', '/api/auth/logout', '/api/auth/session', '/api/auth/links/inspect', '/api/auth/links/accept']) {
+      await studioRequest(url, 'POST', {}, { fetchImpl: s.fetchImpl, sleep });
+    }
+    assert.equal(s.calls[1].headers['X-Studio-User'], 'user-a');
+    assert.equal(s.calls[2].headers['X-Studio-User'], 'user-a');
+    for (const call of s.calls.slice(3)) assert.equal(call.headers['X-Studio-User'], undefined, call.url);
+  } finally {
+    setExpectedUser(null);
+  }
+});
+
+test('401 SESSION_USER_CHANGED ends the session (even on credential endpoints) and is never retried', async () => {
+  const { onSessionEnded } = await import('./sessionEvents');
+  const seen: string[] = [];
+  const off = onSessionEnded((r) => seen.push(r));
+  setExpectedUser('user-a');
+  try {
+    for (const url of ['/api/workspace/batch', '/api/account/password']) {
+      const s = scripted([{ status: 401, body: { error: 'x', code: 'SESSION_USER_CHANGED' } }]);
+      await assert.rejects(
+        studioRequest(url, 'POST', {}, { idempotencyKey: 'k', fetchImpl: s.fetchImpl, sleep }),
+        (err: unknown) => err instanceof StudioApiError && err.status === 401 && err.code === 'SESSION_USER_CHANGED',
+      );
+      assert.equal(s.calls.length, 1);
+    }
+  } finally {
+    setExpectedUser(null);
+    off();
+  }
+  assert.deepEqual(seen, ['SESSION_ENDED', 'SESSION_ENDED']);
 });

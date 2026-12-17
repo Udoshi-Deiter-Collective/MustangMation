@@ -41,8 +41,11 @@ if (!process.env.E2E_DATA_DIR) {
 }
 // One freshly migrated database per run; globalTeardown drops it, e2e-db.ts prepare sweeps stale ones.
 process.env.E2E_DATABASE_NAME ??= newTestDatabaseName('e2e');
-process.env.E2E_ADMIN_USERNAME ??= `e2e-${randomBytes(4).toString('hex')}`;
+process.env.E2E_ADMIN_EMAIL ??= `e2e-admin-${randomBytes(4).toString('hex')}@example.test`;
 process.env.E2E_ADMIN_PASSWORD ??= randomBytes(18).toString('base64url');
+process.env.E2E_EDITOR_EMAIL ??= `e2e-editor-${randomBytes(4).toString('hex')}@example.test`;
+process.env.E2E_EDITOR_PASSWORD ??= randomBytes(18).toString('base64url');
+process.env.E2E_SETTINGS_KEY ??= randomBytes(32).toString('hex');
 
 // Read by the server but not listed in CREDENTIALS: the shared Meta token fallback, publishing
 // account IDs and model overrides. Blank so the run never targets a real account or model.
@@ -106,14 +109,23 @@ export default defineConfig({
       DATABASE_URL: databaseUrlFor(process.env.E2E_DATABASE_NAME),
       DATABASE_MIGRATION_URL: '',
       WORKSPACE_BACKUP_INTERVAL_SECONDS: '0',
-      STUDIO_ADMIN_USERNAME: process.env.E2E_ADMIN_USERNAME,
-      STUDIO_ADMIN_PASSWORD: process.env.E2E_ADMIN_PASSWORD,
+      STUDIO_ADMIN_USERNAME: '',
+      STUDIO_ADMIN_PASSWORD: '',
+      STUDIO_MCP_TOKEN: '',
+      OIDC_ISSUER: '',
+      OIDC_CLIENT_ID: '',
+      OIDC_CLIENT_SECRET: '',
+      OIDC_REDIRECT_URI: '',
+      E2E_ADMIN_EMAIL: process.env.E2E_ADMIN_EMAIL,
+      E2E_ADMIN_PASSWORD: process.env.E2E_ADMIN_PASSWORD,
+      E2E_EDITOR_EMAIL: process.env.E2E_EDITOR_EMAIL,
+      E2E_EDITOR_PASSWORD: process.env.E2E_EDITOR_PASSWORD,
       LOG_LEVEL: process.env.LOG_LEVEL ?? 'info',
       STUDIO_ORIGIN: '',
       STUDIO_SECURE_COOKIES: 'false',
       STUDIO_DEV_PROXY_AUTH: '',
       STUDIO_TRUST_PROXY: '',
-      STUDIO_SETTINGS_KEY: '',
+      STUDIO_SETTINGS_KEY: process.env.E2E_SETTINGS_KEY,
       // Every Admin credential (AI providers, YouTube/TikTok OAuth, Meta tokens, MCP), derived from
       // CREDENTIALS so a newly added credential is blanked too, plus EXTRA_PROVIDER_ENV.
       ...credentialFreeEnv(),

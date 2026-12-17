@@ -6,6 +6,8 @@ import { getLogger, normalizePathForLog } from './logger';
 export interface RequestContext {
   correlationId: string;
   user: string | null;
+  userId?: string | null;
+  role?: string | null;
   tool?: string;
 }
 
@@ -31,6 +33,14 @@ export function getCorrelationId(): string | undefined {
 export function setContextUser(user: string | null): void {
   const ctx = storage.getStore();
   if (ctx) ctx.user = user;
+}
+
+export function setContextPrincipal(p: { userId: string | null; displayName: string; role: string } | null): void {
+  const ctx = storage.getStore();
+  if (!ctx) return;
+  ctx.user = p?.displayName ?? null;
+  ctx.userId = p?.userId ?? null;
+  ctx.role = p?.role ?? null;
 }
 
 export function setContextTool(tool: string): void {
@@ -79,6 +89,7 @@ export function correlationMiddleware(req: Request, res: Response, next: NextFun
         status,
         durationMs,
         user: ctx.user,
+        userId: ctx.userId ?? null,
         ...(ctx.tool ? { tool: ctx.tool } : {}),
       },
       'request completed',

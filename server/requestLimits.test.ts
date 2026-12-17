@@ -85,7 +85,7 @@ test('classifyBodyLimit matches Express case-insensitive, trailing-slash-toleran
 for (const route of ['/API/AUTH/LOGIN', '/api/auth/login/', '/Api/Auth/Login/']) {
   test(`auth bodies over 16 KB return JSON 413 for ${route}`, async () => {
     await withApp(undefined, async (port) => {
-      const res = await post(port, route, JSON.stringify({ username: 'a'.repeat(17 * 1024), password: 'x' }));
+      const res = await post(port, route, JSON.stringify({ email: 'a'.repeat(17 * 1024), password: 'x' }));
       await assertJsonError(res, 413, '16 KB');
     });
   });
@@ -177,7 +177,7 @@ test('configured standard limit is honoured', async () => {
 
 test('auth bodies over 16 KB return JSON 413', async () => {
   await withApp(undefined, async (port) => {
-    const res = await post(port, '/api/auth/login', JSON.stringify({ username: 'a'.repeat(17 * 1024), password: 'x' }));
+    const res = await post(port, '/api/auth/login', JSON.stringify({ email: 'a'.repeat(17 * 1024), password: 'x' }));
     await assertJsonError(res, 413, '16 KB');
   });
 });

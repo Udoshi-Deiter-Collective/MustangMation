@@ -2,6 +2,9 @@ import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import type { PipelineStage } from '../src/types/pipeline';
 import { SECTION_NAMES, type ImportResponse, type ItemKind, type ItemWrite, type SectionName } from '../src/types/storage';
+import { principalToActor, recordAudit, recordAuditBestEffort } from './auth/audit';
+import { limiterClientKey } from './auth/clientKey';
+import { getPrincipal } from './auth/context';
 import { ConflictError, RejectedWriteError, conflictMessage } from './db/conflicts';
 import { toStorageError } from './db/errors';
 import { getSql } from './db/pool';
@@ -192,6 +195,11 @@ export function registerWorkspaceRoutes(app: Express, opts: { dataDir?: string }
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="mustangmation-workspace-${stamp}.json"`);
       res.send(serializeWorkspaceExport(doc));
+      // Best effort and after the document is built: an audit outage never blocks a download.
+      await recordAuditBestEffort({
+        action: 'workspace.exported', outcome: 'success', actor: principalToActor(getPrincipal(res)), method: 'session',
+        target: { type: 'workspace', label: 'Workspace' }, clientAddress: limiterClientKey(req.ip),
+      });
     } catch (err) {
       fail(res, err);
     }
@@ -212,7 +220,27 @@ export function registerWorkspaceRoutes(app: Express, opts: { dataDir?: string }
         return;
       }
       const sql = getSql();
-      const { preImportBackup } = await importWorkspaceDocument(sql, dataDir(), body.workspace, { source: 'import' });
+      const actor = principalToActor(getPrincipal(res));
+      const clientAddress = limiterClientKey(req.ip);
+      let imported;
+      try {
+        imported = await importWorkspaceDocument(sql, dataDir(), body.workspace, {
+          source: 'import',
+          // Counts only, never workspace content.
+          onCommit: (tx, counts) => recordAudit(tx, {
+            action: 'workspace.imported', outcome: 'success', actor, method: 'session', clientAddress,
+            target: { type: 'workspace', label: 'Workspace' },
+            details: { topics: counts.topics, pillars: counts.pillars, runs: counts.runs },
+          }),
+        });
+      } catch (err) {
+        await recordAuditBestEffort({
+          action: 'workspace.imported', outcome: 'failure', actor, method: 'session', clientAddress,
+          target: { type: 'workspace', label: 'Workspace' },
+        });
+        throw err;
+      }
+      const { preImportBackup } = imported;
       const response: ImportResponse = { snapshot: await readSnapshot(sql), preImportBackup: preImportBackup ?? '' };
       res.json(response);
     } catch (err) {
