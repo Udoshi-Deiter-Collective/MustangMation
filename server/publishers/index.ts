@@ -7,6 +7,7 @@ import { publishError, type FetchLike, type PlatformPublishInput, type PublishAl
 import { publishToYouTube } from './youtube';
 import { getCorrelationId } from '../requestContext';
 import { instrumentFetch, trackProviderCall } from '../providerLog';
+import { logSwallowedError } from '../logger';
 
 export const PUBLISH_PLATFORM_IDS: readonly PublishPlatformId[] = ['youtube', 'tiktok', 'instagram', 'facebook'];
 
@@ -64,10 +65,10 @@ export async function publishEpisodeToAll(
       return { platformId, ok: true, receipt: result.value };
     }
     const err = result.reason as { statusCode?: number; message?: string };
-    const safeMessage =
-      err && typeof err.statusCode === 'number' && typeof err.message === 'string'
-        ? err.message
-        : `Could not publish to ${platformId}.`;
+    const isSafe = Boolean(err && typeof err.statusCode === 'number' && typeof err.message === 'string');
+    // The editor only sees a generic message and a Reference here, so the cause must be in the log.
+    if (!isSafe) logSwallowedError(result.reason, 'publish failed', { platformId });
+    const safeMessage = isSafe ? String(err.message) : `Could not publish to ${platformId}.`;
     return { platformId, ok: false, error: safeMessage, correlationId: getCorrelationId() };
   });
 }

@@ -103,6 +103,15 @@ export function setLogDestination(destination: Destination, level?: pino.LevelWi
   root = createStudioLogger({ destination, level });
 }
 
+/**
+ * Logs an error that a route answers with a fixed message instead of formatApiError(), at `error`
+ * level under the request's correlation ID, so the Reference the editor sees has a matching line.
+ * Pass only identifiers in `fields`; never request bodies or credential values.
+ */
+export function logSwallowedError(err: unknown, msg: string, fields: Record<string, unknown> = {}): void {
+  getLogger().error({ ...fields, correlationId: getCorrelationId(), err }, msg);
+}
+
 export function normalizePathForLog(path: string): string {
   return path
     .split('?')[0]
