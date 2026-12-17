@@ -227,6 +227,10 @@ export function registerAdminUserRoutes(app: Express): void {
       const body = resetBody.safeParse(req.body ?? {});
       if (!body.success) throw badRequest('Invalid reset options.');
       const target = await loadTarget(req);
+      // consumeLink refuses disabled accounts, so a link issued now could never work (IN-A10).
+      if (target.status === 'disabled') {
+        throw Object.assign(new Error('This account is disabled. Re-enable it first, then reset the password.'), { statusCode: 409 });
+      }
       const issued = await getSql().begin(async (tx) => {
         await revokeUserSessions(tx, target.id, 'reset');
         const mcpRevoked = body.data.revokeMcpTokens === true ? await revokeUserMcpTokens(tx, target.id, 'admin') : 0;
