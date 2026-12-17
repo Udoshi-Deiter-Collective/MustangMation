@@ -50,6 +50,9 @@ export interface ApiErrorBody {
   /** Present for provider failures, so callers can tell a retryable outage from a settings problem. */
   category?: GeminiFailureCategory;
   retryable?: boolean;
+  /** Stable machine-readable code (uppercase token) from structured storage errors. */
+  code?: string;
+  details?: unknown;
   /** Server-generated ID matching the X-Correlation-Id header; quote it to find the full error in the logs. */
   correlationId: string;
 }
@@ -81,7 +84,15 @@ export function formatApiError(err: unknown): { status: number } & ApiErrorBody 
   if (customStatus && err instanceof Error) {
     if (customStatus >= 500) log.error({ correlationId, status: customStatus, err }, 'request failed');
     else log.warn({ correlationId, status: customStatus, err }, 'request failed');
-    return { status: customStatus, error: err.message, correlationId };
+    const extras = err as { code?: unknown; details?: unknown; retryable?: unknown };
+    return {
+      status: customStatus,
+      error: err.message,
+      ...(typeof extras.code === 'string' && /^[A-Z][A-Z_]{2,40}$/.test(extras.code) ? { code: extras.code } : {}),
+      ...(typeof extras.details === 'object' && extras.details !== null && !Array.isArray(extras.details) ? { details: extras.details } : {}),
+      ...(typeof extras.retryable === 'boolean' ? { retryable: extras.retryable } : {}),
+      correlationId,
+    };
   }
   // Anything else (fs, network, FFmpeg, parser errors) can carry paths or model text: log it here, return a fixed message.
   log.error({ correlationId, err }, 'Unhandled studio error');
