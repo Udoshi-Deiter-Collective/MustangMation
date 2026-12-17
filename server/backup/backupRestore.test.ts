@@ -212,6 +212,10 @@ test('backup refuses a missing DATA_DIR and follows a symlinked DATA_DIR', { ski
     const manifest = await createBackup({ databaseUrl: source.url, dataDir: linked, outDir, settingsKey: null });
     assert.deepEqual(manifest.files.map((f) => f.path), ['renders/topic_T001/master.mp4', 'scene-clips/clip1.mp4', 'uploads/broll.png']);
     assert.equal(manifest.warnings.some((w) => /no files/.test(w)), false);
+    const emptyData = path.join(base, 'empty-data');
+    fs.mkdirSync(emptyData);
+    const empty = await createBackup({ databaseUrl: source.url, dataDir: emptyData, outDir: path.join(base, 'out-empty'), settingsKey: null });
+    assert.ok(empty.warnings.some((w) => /contains no files to back up/.test(w)), 'an empty DATA_DIR is called out');
     await assert.rejects(
       () => createBackup({ databaseUrl: source.url, dataDir: linked, outDir: path.join(realData, 'inside'), settingsKey: null }),
       /outside DATA_DIR/,
@@ -230,28 +234,47 @@ test('restore with the wrong settings key fails loudly naming the credential; a 
   const outDir = path.join(base, 'backup');
   try {
     await seedSource(source, key);
-    const emptyData = path.join(base, 'empty-data');
-    fs.mkdirSync(emptyData);
-    const created = await createBackup({ databaseUrl: source.url, dataDir: emptyData, outDir, settingsKey: key });
-    assert.ok(created.warnings.some((w) => /contains no files to back up/.test(w)), 'an empty DATA_DIR is called out');
+    const srcData = path.join(base, 'src-data');
+    seedDataDir(srcData);
+    await createBackup({ databaseUrl: source.url, dataDir: srcData, outDir, settingsKey: key });
+    const studioRelations = async () => (await target.sql`
+      select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'studio'`).length;
+    const dst = path.join(base, 'dst');
+
+    // WR-B03: the key is proven against the dump before anything is written, so the same target can be reused.
     await assert.rejects(
-      () => restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: path.join(base, 'dst'), settingsKey: randomBytes(32) }),
-      /Credential "geminiApiKey" does not decrypt with the supplied key/,
+      () => restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: dst, settingsKey: randomBytes(32) }),
+      /Credential "geminiApiKey" does not decrypt with the supplied key.*Nothing was written\./,
     );
+    assert.equal(await studioRelations(), 0, 'wrong key: target database untouched');
+    assert.equal(fs.existsSync(dst), false, 'wrong key: target data directory untouched');
+
+    // A pg_restore failure after the data copy removes the copied files and leaves the database unchanged.
+    pgToolHooks.onSpawn = (_bin, args) => {
+      if (args.includes('--single-transaction')) throw new Error('simulated pg_restore failure');
+    };
+    try {
+      await assert.rejects(
+        () => restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: dst, settingsKey: key }),
+        /Restore failed: simulated pg_restore failure Files this run copied into DATA_DIR were removed\. The target database was not changed\./,
+      );
+    } finally {
+      pgToolHooks.onSpawn = undefined;
+    }
+    assert.equal(await studioRelations(), 0, 'pg_restore failure: target database untouched');
+    assert.equal(fs.existsSync(dst), false, 'pg_restore failure: copied files removed');
 
     // Same key, manifest fingerprint rewritten (checksums cover files, not the manifest fields): warning only.
-    const target2 = await createTestDatabase('test', { migrate: false });
-    try {
-      const mp = path.join(outDir, 'manifest.json');
-      const m = JSON.parse(fs.readFileSync(mp, 'utf8')) as { keyFingerprint: string };
-      m.keyFingerprint = '0000000000000000';
-      fs.writeFileSync(mp, JSON.stringify(m));
-      const result = await restoreBackup({ databaseUrl: target2.url, fromDir: outDir, dataDir: path.join(base, 'dst2'), settingsKey: key });
-      assert.equal(result.fingerprintMatches, false);
-      assert.equal(result.warnings.length, 1);
-    } finally {
-      await target2.drop();
-    }
+    // The re-run goes into the very target the failed attempts used.
+    const mp = path.join(outDir, 'manifest.json');
+    const m = JSON.parse(fs.readFileSync(mp, 'utf8')) as { keyFingerprint: string };
+    m.keyFingerprint = '0000000000000000';
+    fs.writeFileSync(mp, JSON.stringify(m));
+    const result = await restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: dst, settingsKey: key });
+    assert.equal(result.fingerprintMatches, false);
+    assert.equal(result.warnings.length, 1);
+    assert.equal(result.credentials, 1);
+    assert.deepEqual(listFiles(dst), listFiles(path.join(outDir, 'data')));
   } finally {
     await source.drop();
     await target.drop();

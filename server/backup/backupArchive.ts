@@ -258,6 +258,53 @@ export function verifyBackupManifest(fromDir: string): BackupManifest {
   return manifest;
 }
 
+/** Undoes one COPY text-format field (backslash escapes; `\\N` is NULL). */
+function copyTextField(raw: string): string | null {
+  if (raw === '\\N') return null;
+  return raw.replace(/\\(x[0-9a-fA-F]{1,2}|[0-7]{1,3}|.)/g, (_m, esc: string) => {
+    if (esc[0] === 'x') return String.fromCharCode(parseInt(esc.slice(1), 16));
+    if (/^[0-7]/.test(esc)) return String.fromCharCode(parseInt(esc, 8));
+    return ({ b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' } as Record<string, string>)[esc] ?? esc;
+  });
+}
+
+/**
+ * Reads the stored credential rows straight out of the dump (pg_restore writing a script to stdout never connects
+ * to a database), so the settings key can be proven before anything is written to the target.
+ */
+async function readDumpCredentials(restoreBin: string, dumpPath: string): Promise<{ credential_id: string; ciphertext: string }[]> {
+  const { stdout } = await runPgTool(restoreBin, ['--data-only', '--schema=studio', '--table=admin_credentials', '--file=-', dumpPath], { env: {} });
+  const lines = stdout.split('\n');
+  const header = lines.findIndex((l) => /^COPY studio\.admin_credentials \(.*\) FROM stdin;$/.test(l));
+  if (header === -1) return [];
+  const columns = /\((.*)\)/.exec(lines[header])![1].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+  const idCol = columns.indexOf('credential_id');
+  const ctCol = columns.indexOf('ciphertext');
+  if (idCol === -1 || ctCol === -1) throw new Error('The backup\'s admin_credentials data has an unexpected layout.');
+  const rows: { credential_id: string; ciphertext: string }[] = [];
+  for (const line of lines.slice(header + 1)) {
+    if (line === '\\.') break;
+    const fields = line.split('\t').map(copyTextField);
+    rows.push({ credential_id: fields[idCol] ?? '', ciphertext: fields[ctCol] ?? '' });
+  }
+  return rows;
+}
+
+/** Removes, newest first, only the paths this run created (DATA_DIR was verified empty before the run). */
+function removeCreated(created: string[]): string[] {
+  const left: string[] = [];
+  for (const p of [...created].reverse()) {
+    try {
+      const st = fs.lstatSync(p);
+      if (st.isDirectory()) fs.rmdirSync(p);
+      else fs.unlinkSync(p);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') left.push(p);
+    }
+  }
+  return left;
+}
+
 export async function restoreBackup(params: {
   databaseUrl: string; fromDir: string; dataDir: string; settingsKey: Buffer;
 }): Promise<{ credentials: number; fingerprintMatches: boolean; warnings: string[] }> {
@@ -282,39 +329,57 @@ export async function restoreBackup(params: {
     if (relations > 0) throw new Error('The target database already has tables in the studio schema. Restore only into a clean database.');
 
     const dumpPath = path.join(fromDir, manifest.database.file);
-    const { stdout: listing } = await runPgTool(restore, ['-l', dumpPath], { env: pgEnv });
-    const lines = listing.split('\n');
-    const kept = schema_exists ? lines.filter((l) => !/^\d+; \d+ \d+ SCHEMA - studio(\s|$)/.test(l)) : lines;
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-restore-'));
-    try {
-      const listFile = path.join(tmp, 'restore.list');
-      fs.writeFileSync(listFile, kept.join('\n'), { mode: 0o600 });
-      await runPgTool(restore, [
-        '--single-transaction', '--exit-on-error', '--no-owner', '--no-privileges',
-        `--use-list=${listFile}`, `--dbname=${pgEnv.PGDATABASE}`, dumpPath,
-      ], { env: pgEnv });
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
 
-    // Re-applies bookkeeping and audit append-only restrictions; creates nothing the dump already carried.
-    await runMigrations(sql);
-
-    restoreDataFiles(path.join(fromDir, DATA_SUBDIR), dataDir, manifest.files, []);
-
-    const rows = await sql<{ credential_id: string; ciphertext: string }[]>`
-      select credential_id, ciphertext from studio.admin_credentials order by credential_id`;
+    // Prove the key before writing anything: a wrong key must leave the target exactly as it was (re-runnable).
     const fingerprint = settingsKeyFingerprint(settingsKey);
-    for (const row of rows) {
+    const credentials = await readDumpCredentials(restore, dumpPath);
+    for (const row of credentials) {
       try {
         decryptCredential(row.credential_id, row.ciphertext, settingsKey);
       } catch {
-        throw new Error(`Credential "${row.credential_id}" does not decrypt with the supplied key. Supply the key that was in use when the backup was made (fingerprint ${manifest.keyFingerprint ?? 'unrecorded'}).`);
+        throw new Error(`Credential "${row.credential_id}" does not decrypt with the supplied key. Supply the key that was in use when the backup was made (fingerprint ${manifest.keyFingerprint ?? 'unrecorded'}; supplied ${fingerprint}). Nothing was written.`);
       }
     }
     const fingerprintMatches = manifest.keyFingerprint === null || manifest.keyFingerprint === fingerprint;
     if (!fingerprintMatches) warnings.push(`The supplied key (fingerprint ${fingerprint}) differs from the key recorded in the backup (${manifest.keyFingerprint}), but every credential decrypts.`);
-    return { credentials: rows.length, fingerprintMatches, warnings };
+
+    const { stdout: listing } = await runPgTool(restore, ['-l', dumpPath], { env: pgEnv });
+    const lines = listing.split('\n');
+    const kept = schema_exists ? lines.filter((l) => !/^\d+; \d+ \d+ SCHEMA - studio(\s|$)/.test(l)) : lines;
+
+    // Files first, then the single-transaction database restore: a failure in either removes the files this run
+    // copied, and a failed pg_restore rolls back, so only a failure after the commit leaves the database populated.
+    const created: string[] = [];
+    let databaseCommitted = false;
+    try {
+      restoreDataFiles(path.join(fromDir, DATA_SUBDIR), dataDir, manifest.files, created);
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-restore-'));
+      try {
+        const listFile = path.join(tmp, 'restore.list');
+        fs.writeFileSync(listFile, kept.join('\n'), { mode: 0o600 });
+        await runPgTool(restore, [
+          '--single-transaction', '--exit-on-error', '--no-owner', '--no-privileges',
+          `--use-list=${listFile}`, `--dbname=${pgEnv.PGDATABASE}`, dumpPath,
+        ], { env: pgEnv });
+        databaseCommitted = true;
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+
+      // Re-applies bookkeeping and audit append-only restrictions; creates nothing the dump already carried.
+      await runMigrations(sql);
+    } catch (err) {
+      const left = removeCreated(created);
+      const reason = err instanceof Error ? err.message : String(err);
+      const files = left.length === 0
+        ? 'Files this run copied into DATA_DIR were removed.'
+        : `Could not remove ${left.length} path(s) this run created under DATA_DIR; empty ${dataDir} before retrying.`;
+      const database = databaseCommitted
+        ? 'The database restore had already committed, so the target\'s studio schema now holds the restored tables (nothing pre-existing was touched). To retry, recreate the target database (drop it and re-run deploy/postgres/provision.sql), then run backup:restore again.'
+        : 'The target database was not changed.';
+      throw new Error(`Restore failed: ${reason} ${files} ${database}`);
+    }
+    return { credentials: credentials.length, fingerprintMatches, warnings };
   } finally {
     await sql.end({ timeout: 5 });
   }
