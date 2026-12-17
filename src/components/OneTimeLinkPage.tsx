@@ -166,7 +166,7 @@ export function OneTimeLinkPage({ purpose, token, oidc, onSignedIn }: OneTimeLin
   return (
     <AuthCardShell>
       <form onSubmit={submit} noValidate>
-        <h1 className="text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+        <h1 className="text-[32px] leading-[40px] font-semibold tracking-[-0.015em] text-[var(--color-on-surface)]">
           {isInvite ? `Welcome, ${info.displayName}` : 'Set a new password'}
         </h1>
         <p className="mt-2 text-sm text-[var(--color-on-surface-variant)]">

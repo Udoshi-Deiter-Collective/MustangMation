@@ -991,7 +991,7 @@ export function AdminPillarsTopicsPanel({
       <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[var(--color-outline-variant)]">
         <div>
           <p className="ember-overline text-[var(--color-primary-strong)]">Content Taxonomy</p>
-          <h1 className="mt-1 text-[28px] leading-[36px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+          <h1 className="mt-1 text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
             Pillars and Topics
           </h1>
           <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
