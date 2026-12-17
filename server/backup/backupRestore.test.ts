@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -224,5 +224,105 @@ test('restore with the wrong settings key fails loudly naming the credential; a 
     await source.drop();
     await target.drop();
     fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+/** A hand-built backup directory: a dummy dump and a manifest over whatever `data/` holds, checksums made to match. */
+function craftBackup(base: string, files: { path: string; sha256?: string }[]): string {
+  const dir = path.join(base, 'crafted');
+  fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'database.dump'), 'not a real dump');
+  const sha = (p: string) => createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+  const manifest = {
+    version: 1, createdAt: new Date().toISOString(), schemaVersion: null, keyFingerprint: null,
+    database: { file: 'database.dump', sha256: sha(path.join(dir, 'database.dump')), size: 15 },
+    files: files.map((f) => ({ path: f.path, sha256: f.sha256 ?? '0'.repeat(64), size: 0 })),
+    excluded: { tableData: [], paths: [] }, warnings: [],
+  };
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
+  return dir;
+}
+
+test('restore rejects symlinks, hard links, special files, ../ and absolute paths before touching the target', async () => {
+  // Never contacted: every case must be refused during verification, before any connection.
+  const unreachableDb = 'postgres://nobody@127.0.0.1:1/mustangmation_test_never';
+  const cases: { name: string; build: (base: string) => string; error: RegExp }[] = [
+    {
+      name: 'unlisted symlink to a host file',
+      build: (base) => {
+        const dir = craftBackup(base, []);
+        fs.symlinkSync('/etc/hostname', path.join(dir, 'data', 'evil'));
+        return dir;
+      },
+      error: /Unsupported entry in backup \(symlink or special file\): data\/evil/,
+    },
+    {
+      name: 'listed symlink whose target checksum matches',
+      build: (base) => {
+        const outside = path.join(base, 'outside.txt');
+        fs.writeFileSync(outside, 'host secret');
+        const sha = createHash('sha256').update('host secret').digest('hex');
+        const dir = craftBackup(base, [{ path: 'leak.txt', sha256: sha }]);
+        fs.symlinkSync(outside, path.join(dir, 'data', 'leak.txt'));
+        return dir;
+      },
+      error: /Unsupported entry in backup \(symlink or special file\): data\/leak\.txt/,
+    },
+    {
+      name: 'symlinked directory',
+      build: (base) => {
+        const dir = craftBackup(base, []);
+        fs.symlinkSync('/', path.join(dir, 'data', 'renders'));
+        return dir;
+      },
+      error: /Unsupported entry in backup \(symlink or special file\): data\/renders/,
+    },
+    {
+      name: 'data root is a symlink',
+      build: (base) => {
+        const dir = craftBackup(base, []);
+        fs.rmdirSync(path.join(dir, 'data'));
+        fs.symlinkSync('/etc', path.join(dir, 'data'));
+        return dir;
+      },
+      error: /Unsupported entry in backup \(symlink or special file\): data$/,
+    },
+    {
+      name: 'hard link',
+      build: (base) => {
+        const outside = path.join(base, 'outside-hl.txt');
+        fs.writeFileSync(outside, 'linked');
+        const sha = createHash('sha256').update('linked').digest('hex');
+        const dir = craftBackup(base, [{ path: 'hl.txt', sha256: sha }]);
+        fs.linkSync(outside, path.join(dir, 'data', 'hl.txt'));
+        return dir;
+      },
+      error: /Unsupported entry in backup \(hard link\): data\/hl\.txt/,
+    },
+    {
+      name: 'FIFO',
+      build: (base) => {
+        const dir = craftBackup(base, [{ path: 'pipe' }]);
+        execFileSync('mkfifo', [path.join(dir, 'data', 'pipe')]);
+        return dir;
+      },
+      error: /Unsupported entry in backup \(symlink or special file\): data\/pipe/,
+    },
+    { name: '../ entry', build: (base) => craftBackup(base, [{ path: '../escape.txt' }]), error: /Unsafe path in manifest: \.\.\/escape\.txt/ },
+    { name: 'nested ../ entry', build: (base) => craftBackup(base, [{ path: 'renders/../../escape.txt' }]), error: /Unsafe path in manifest/ },
+    { name: 'absolute path', build: (base) => craftBackup(base, [{ path: '/etc/cron.d/evil' }]), error: /Unsafe path in manifest: \/etc\/cron\.d\/evil/ },
+    { name: 'dot segment', build: (base) => craftBackup(base, [{ path: './x' }]), error: /Unsafe path in manifest/ },
+  ];
+  for (const c of cases) {
+    const base = tmpDir('evil');
+    try {
+      const fromDir = c.build(base);
+      const dataDir = path.join(base, 'restore-target');
+      assert.throws(() => verifyBackupManifest(fromDir), c.error, c.name);
+      await assert.rejects(() => restoreBackup({ databaseUrl: unreachableDb, fromDir, dataDir, settingsKey: randomBytes(32) }), c.error, c.name);
+      assert.equal(fs.existsSync(dataDir), false, `${c.name}: nothing written to the target`);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
   }
 });

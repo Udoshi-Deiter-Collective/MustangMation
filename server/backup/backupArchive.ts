@@ -61,13 +61,79 @@ function isExcludedName(dataRoot: string, src: string): boolean {
   return top === 'backups';
 }
 
+/**
+ * Lists regular files under root. Anything else (symlink, hardlinked file, FIFO, socket, device) throws:
+ * backup:create never writes such entries, so in a backup tree they can only mean tampering.
+ */
 function walkFiles(root: string, dir = root, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
+    const rel = path.relative(root, full).split(path.sep).join('/');
     if (entry.isDirectory()) walkFiles(root, full, out);
-    else if (entry.isFile()) out.push(path.relative(root, full).split(path.sep).join('/'));
+    else if (entry.isFile()) {
+      if (fs.lstatSync(full).nlink > 1) throw new Error(`Unsupported entry in backup (hard link): data/${rel}`);
+      out.push(rel);
+    } else throw new Error(`Unsupported entry in backup (symlink or special file): data/${rel}`);
   }
   return out.sort();
+}
+
+/** Manifest paths are relative, '/'-separated, and never contain '', '.', '..' or NUL segments. */
+function assertSafeManifestPath(p: unknown): asserts p is string {
+  if (typeof p !== 'string' || p.length === 0 || p.startsWith('/') || path.isAbsolute(p)
+    || p.split('/').some((s) => s === '' || s === '.' || s === '..' || s.includes('\0'))) {
+    throw new Error(`Unsafe path in manifest: ${String(p)}`);
+  }
+}
+
+function lstatOrNull(p: string): fs.Stats | null {
+  try {
+    return fs.lstatSync(p);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+function isWithin(root: string, candidate: string): boolean {
+  return candidate === root || candidate.startsWith(root + path.sep);
+}
+
+/**
+ * Copies exactly the manifest's files (never links or special files) into dataDir. Every parent directory is
+ * created one segment at a time, must be a real directory, and its realpath must stay inside realpath(dataDir).
+ * Each created path is appended to `created` so a failed restore can remove only what this run wrote.
+ */
+function restoreDataFiles(srcRoot: string, dataDir: string, files: ManifestFile[], created: string[]): void {
+  if (!lstatOrNull(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    created.push(dataDir);
+  }
+  const root = fs.realpathSync(dataDir);
+  for (const f of files) {
+    assertSafeManifestPath(f.path);
+    const segments = f.path.split('/');
+    let dir = root;
+    for (const seg of segments.slice(0, -1)) {
+      dir = path.join(dir, seg);
+      const st = lstatOrNull(dir);
+      if (!st) {
+        fs.mkdirSync(dir, { mode: 0o700 });
+        created.push(dir);
+      } else if (!st.isDirectory()) {
+        throw new Error(`Refusing to restore data/${f.path}: ${path.relative(root, dir)} is not a directory.`);
+      }
+    }
+    const parentReal = fs.realpathSync(dir);
+    if (!isWithin(root, parentReal)) throw new Error(`Refusing to restore data/${f.path}: it resolves outside DATA_DIR.`);
+    const src = path.join(srcRoot, ...segments);
+    const srcStat = fs.lstatSync(src);
+    if (!srcStat.isFile() || srcStat.nlink > 1) throw new Error(`Unsupported entry in backup: data/${f.path}`);
+    const dest = path.join(parentReal, segments[segments.length - 1]);
+    // COPYFILE_EXCL: never follow or overwrite anything already at the destination (including a dangling link).
+    fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
+    created.push(dest);
+  }
 }
 
 export async function createBackup(params: {
@@ -165,15 +231,19 @@ export function verifyBackupManifest(fromDir: string): BackupManifest {
     throw new Error(`Checksum mismatch: ${DUMP_FILE}`);
   }
   const dataRoot = path.join(fromDir, DATA_SUBDIR);
-  for (const f of manifest.files) {
-    if (f.path.split('/').some((s) => s === '..' || s === '') || path.isAbsolute(f.path)) {
-      throw new Error(`Unsafe path in manifest: ${f.path}`);
-    }
-    const abs = path.join(dataRoot, ...f.path.split('/'));
-    if (!fs.existsSync(abs) || sha256File(abs) !== f.sha256) throw new Error(`Checksum mismatch: data/${f.path}`);
-  }
+  for (const f of manifest.files) assertSafeManifestPath(f.path);
   const listed = new Set(manifest.files.map((f) => f.path));
-  const extra = walkFiles(dataRoot).find((p) => !listed.has(p));
+  if (listed.size !== manifest.files.length) throw new Error('Duplicate path in manifest.');
+  // Walk before hashing anything: it rejects links and special files (a FIFO would block a checksum read).
+  const rootStat = lstatOrNull(dataRoot);
+  if (rootStat && !rootStat.isDirectory()) throw new Error(`Unsupported entry in backup (symlink or special file): ${DATA_SUBDIR}`);
+  const present = rootStat ? walkFiles(dataRoot) : [];
+  const presentSet = new Set(present);
+  for (const f of manifest.files) {
+    const abs = path.join(dataRoot, ...f.path.split('/'));
+    if (!presentSet.has(f.path) || sha256File(abs) !== f.sha256) throw new Error(`Checksum mismatch: data/${f.path}`);
+  }
+  const extra = present.find((p) => !listed.has(p));
   if (extra) throw new Error(`Unlisted file in backup: data/${extra}`);
   return manifest;
 }
@@ -220,9 +290,7 @@ export async function restoreBackup(params: {
     // Re-applies bookkeeping and audit append-only restrictions; creates nothing the dump already carried.
     await runMigrations(sql);
 
-    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-    const dataSrc = path.join(fromDir, DATA_SUBDIR);
-    if (fs.existsSync(dataSrc)) fs.cpSync(dataSrc, dataDir, { recursive: true });
+    restoreDataFiles(path.join(fromDir, DATA_SUBDIR), dataDir, manifest.files, []);
 
     const rows = await sql<{ credential_id: string; ciphertext: string }[]>`
       select credential_id, ciphertext from studio.admin_credentials order by credential_id`;
