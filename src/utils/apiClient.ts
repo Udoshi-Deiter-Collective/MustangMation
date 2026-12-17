@@ -1,4 +1,14 @@
-import { studioRequest } from './studioRequest';
+import { studioRequest, newIdempotencyKey } from './studioRequest';
+import { IDEMPOTENCY_HEADER } from '../types/storage';
+import type {
+  BatchResponse, ChangeFeed, IdReservation, ImportResponse, ItemWrite, ViewState, WorkspaceSnapshot,
+} from '../types/storage';
+
+export { newIdempotencyKey };
+
+export interface IdempotencyOptions {
+  idempotencyKey?: string;
+}
 import { apiErrorFromResponse } from './apiError';
 import type {
   AdminSettings,
@@ -33,8 +43,36 @@ export interface RenderArtifactInfo {
   downloadUrl: string;
 }
 
-function postJson<T>(url: string, body: unknown): Promise<T> {
-  return studioRequest<T>(url, 'POST', body);
+function postJson<T>(url: string, body: unknown, idempotencyKey: string = newIdempotencyKey()): Promise<T> {
+  return studioRequest<T>(url, 'POST', body, { idempotencyKey });
+}
+
+export function fetchWorkspaceSnapshot(signal?: AbortSignal): Promise<WorkspaceSnapshot> {
+  return studioRequest<WorkspaceSnapshot>('/api/workspace', 'GET', undefined, { signal });
+}
+
+export function fetchWorkspaceChanges(since: string, signal?: AbortSignal): Promise<ChangeFeed> {
+  return studioRequest<ChangeFeed>(`/api/workspace/changes?since=${encodeURIComponent(since)}`, 'GET', undefined, { signal });
+}
+
+export function postWorkspaceBatch(writes: ItemWrite[], idempotencyKey: string): Promise<BatchResponse> {
+  return studioRequest<BatchResponse>('/api/workspace/batch', 'POST', { writes }, { idempotencyKey });
+}
+
+export function reserveWorkspaceId(kind: 'topic' | 'pillar', idempotencyKey: string = newIdempotencyKey()): Promise<IdReservation> {
+  return studioRequest<IdReservation>('/api/workspace/ids', 'POST', { kind }, { idempotencyKey });
+}
+
+export function fetchWorkspaceExport(view: ViewState): Promise<PipelineWorkspaceState> {
+  const query = new URLSearchParams();
+  if (view.activeTopicId !== null) query.set('activeTopicId', String(view.activeTopicId));
+  if (view.activeStage !== null) query.set('activeStage', String(view.activeStage));
+  const qs = query.toString();
+  return studioRequest<PipelineWorkspaceState>(`/api/workspace/export${qs ? `?${qs}` : ''}`);
+}
+
+export function importWorkspaceOnServer(workspace: unknown, idempotencyKey: string = newIdempotencyKey()): Promise<ImportResponse> {
+  return studioRequest<ImportResponse>('/api/workspace/import', 'POST', { confirm: 'replace-all', workspace }, { idempotencyKey });
 }
 
 export async function fetchWorkspaceFromServer() {
@@ -75,16 +113,16 @@ export function generateStage2Script(params: {
   format: VideoFormat;
   learnedHooks: { formula: string }[];
   banList: string[];
-}) {
-  return postJson<Stage2ScriptOutput>('/api/pipeline/script', params);
+}, options?: IdempotencyOptions) {
+  return postJson<Stage2ScriptOutput>('/api/pipeline/script', params, options?.idempotencyKey);
 }
 
 export function generateStage3Storyboard(params: {
   topic: TopicItem;
   script: Stage2ScriptOutput;
   learnedTemplates: { name: string; description: string }[];
-}) {
-  return postJson<Stage3StoryboardOutput>('/api/pipeline/storyboard', params);
+}, options?: IdempotencyOptions) {
+  return postJson<Stage3StoryboardOutput>('/api/pipeline/storyboard', params, options?.idempotencyKey);
 }
 
 export function runStage3CriticGate(params: {
@@ -92,11 +130,11 @@ export function runStage3CriticGate(params: {
   scenes: StoryboardScene[];
   format: VideoFormat;
   banList: string[];
-}) {
+}, options?: IdempotencyOptions) {
   return postJson<{
     criticFlags: CriticFlag[];
     refinedScenes: StoryboardScene[];
-  }>('/api/pipeline/critic', params);
+  }>('/api/pipeline/critic', params, options?.idempotencyKey);
 }
 
 export function generateStage4Voiceover(params: {
@@ -104,14 +142,14 @@ export function generateStage4Voiceover(params: {
   voice: string;
   style?: string;
   topicCode?: string;
-}) {
+}, options?: IdempotencyOptions) {
   return postJson<{
     audioBase64: string;
     mimeType: string;
     generatedAt: string;
     savedFilename?: string;
     provider: 'studio' | 'gemini' | 'elevenlabs';
-  }>('/api/pipeline/tts', params);
+  }>('/api/pipeline/tts', params, options?.idempotencyKey);
 }
 
 export function transcodeServerMp4Master(params: {
@@ -119,12 +157,12 @@ export function transcodeServerMp4Master(params: {
   videoBase64: string;
   audioWavBase64?: string;
   format: VideoFormat;
-}) {
+}, options?: IdempotencyOptions) {
   return postJson<{
     filename: string;
     downloadUrl: string;
     report: MediaProbeReport;
-  }>('/api/media/transcode', params);
+  }>('/api/media/transcode', params, options?.idempotencyKey);
 }
 
 export async function fetchAllTopicArtifacts(): Promise<Record<string, RenderArtifactInfo[]>> {
@@ -164,21 +202,21 @@ export function generateStage5PublishPackage(params: {
   topic: TopicItem;
   pillarName: string;
   script: Stage2ScriptOutput;
-}) {
+}, options?: IdempotencyOptions) {
   return postJson<{
     generatedAt: string;
     package: PublishingPackage;
-  }>('/api/pipeline/publish-package', params);
+  }>('/api/pipeline/publish-package', params, options?.idempotencyKey);
 }
 
 export function generateStage5Feedback(params: {
   topic: TopicItem;
   telemetry: PlatformTelemetryRow[];
   candidateTopics: { id: number; title: string; learningPearl: string }[];
-}) {
+}, options?: IdempotencyOptions) {
   return postJson<{
     feedbackActions: FeedbackLoopAction[];
-  }>('/api/pipeline/feedback', params);
+  }>('/api/pipeline/feedback', params, options?.idempotencyKey);
 }
 
 export function renderHeadlessMaster(params: {
@@ -189,8 +227,8 @@ export function renderHeadlessMaster(params: {
   includeBrandMark: boolean;
   useSavedVoiceover: boolean;
   voiceoverProvider?: MasterRenderResult['voiceoverProvider'];
-}) {
-  return postJson<MasterRenderResult>('/api/media/render-headless', params);
+}, options?: IdempotencyOptions) {
+  return postJson<MasterRenderResult>('/api/media/render-headless', params, options?.idempotencyKey);
 }
 
 export function uploadExternalVideo(params: {
@@ -201,6 +239,7 @@ export function uploadExternalVideo(params: {
   sourceTool?: string;
   onProgress?: (percent: number) => void;
   signal?: AbortSignal;
+  idempotencyKey?: string;
 }): Promise<{ masterRender: MasterRenderResult; detectedFormat: VideoFormat }> {
   return new Promise((resolve, reject) => {
     const query = new URLSearchParams({
@@ -217,6 +256,7 @@ export function uploadExternalVideo(params: {
     xhr.open('POST', `/api/media/upload?${query.toString()}`, true);
     xhr.withCredentials = true;
     xhr.setRequestHeader('X-Studio-Request', '1');
+    xhr.setRequestHeader(IDEMPOTENCY_HEADER, params.idempotencyKey ?? newIdempotencyKey());
     xhr.setRequestHeader('Content-Type', params.file.type || 'application/octet-stream');
 
     const handleAbort = () => xhr.abort();
@@ -314,6 +354,7 @@ export interface PublishRequestPayload {
   durationSec?: number;
   mode?: 'default' | 'draft' | 'unlisted' | 'publish';
   platforms?: PublishPlatformId[];
+  topicId?: number;
 }
 
 export interface PublishAllResultItem {
@@ -327,12 +368,14 @@ export interface PublishAllResultItem {
 export function publishToPlatform(
   platformId: PublishPlatformId,
   payload: PublishRequestPayload,
-): Promise<{ receipt: PublishReceipt }> {
-  return postJson<{ receipt: PublishReceipt }>(`/api/publish/${encodeURIComponent(platformId)}`, payload);
+  options?: IdempotencyOptions,
+): Promise<{ receipt: PublishReceipt; receiptsRecorded?: boolean }> {
+  return postJson<{ receipt: PublishReceipt; receiptsRecorded?: boolean }>(`/api/publish/${encodeURIComponent(platformId)}`, payload, options?.idempotencyKey);
 }
 
 export function publishToAllPlatforms(
   payload: PublishRequestPayload,
-): Promise<{ results: PublishAllResultItem[] }> {
-  return postJson<{ results: PublishAllResultItem[] }>('/api/publish/all', payload);
+  options?: IdempotencyOptions,
+): Promise<{ results: PublishAllResultItem[]; receiptsRecorded?: boolean }> {
+  return postJson<{ results: PublishAllResultItem[]; receiptsRecorded?: boolean }>('/api/publish/all', payload, options?.idempotencyKey);
 }
