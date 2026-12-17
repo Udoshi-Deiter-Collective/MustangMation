@@ -42,20 +42,81 @@ test.describe('failure paths', () => {
   });
 
   test('an unset YouTube unlisted check blocks publishing with an explanation', async ({ page }) => {
+    // Tests in this file share one workspace (serial, one DATA_DIR). The previous test's "Re-open
+    // flag" rebuilds Stage 4 without a master, and isolated runs start with none. Without a passing
+    // master, "Render a master MP4…" would keep Proceed disabled whatever the checkbox does, so give
+    // the run a passing master (network mock, no FFmpeg cost) to make the checkbox the only blocker.
+    await page.route('**/api/media/render-headless', async (route) => {
+      const { format } = route.request().postDataJSON() as { format: string };
+      const durationSec = format === 'crosspost-65s' ? 65 : 30;
+      const passing = (id: string, label: string) => ({ id, label, passed: true, measured: 'ok', requirement: label });
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          filename: 'VID_013_e2e_mock_master.mp4',
+          downloadUrl: '/api/media/download/013/VID_013_e2e_mock_master.mp4',
+          narration: 'local-synthesis',
+          source: 'studio-render',
+          report: {
+            filename: 'VID_013_e2e_mock_master.mp4',
+            sizeBytes: 20_000_000,
+            durationSec,
+            width: 1080,
+            height: 1920,
+            fps: 30,
+            videoCodec: 'h264',
+            audioCodec: 'aac',
+            videoBitrateMbps: 6.2,
+            maxSilenceSec: 0.2,
+            qaChecks: [
+              passing('duration', 'Duration'),
+              passing('resolution', 'Resolution'),
+              passing('fps', 'Frame rate'),
+              passing('codec', 'Codec'),
+              passing('bitrate', 'Bitrate'),
+              passing('silence', 'Silence'),
+            ],
+            passedAllHardChecks: true,
+          },
+        }),
+      });
+    });
+
     await ensureStoryboardApproved(page);
     await openStage(page, 'Video Producer');
+    await page.getByTestId('render-master-button').click();
+    await expect(page.getByTestId('export-notice')).toHaveAttribute('data-severity', 'success');
+    await page.unroute('**/api/media/render-headless');
 
     const checkbox = page.getByTestId('youtube-unlisted-checkbox');
-    if (await checkbox.isChecked()) await checkbox.uncheck();
+    const proceed = page.getByTestId('proceed-to-publish-button');
+    const blocked = page.getByTestId('publish-blocked-reason');
+    const unlistedBlocker = blocked.getByRole('listitem').filter({ hasText: 'YouTube Unlisted Copyright Pre-Check' });
 
-    await expect(page.getByTestId('proceed-to-publish-button')).toBeDisabled();
-    await expect(page.getByTestId('publish-blocked-reason')).toContainText('YouTube Unlisted Copyright Pre-Check');
+    await checkbox.uncheck();
+    await expect(checkbox).not.toBeChecked();
+    await expect(proceed).toBeDisabled();
+    await expect(unlistedBlocker).toHaveCount(1);
+    // The checkbox must be the sole blocker, or the enable assertion below would prove nothing.
+    await expect(blocked.getByRole('listitem')).toHaveCount(1);
 
     await checkbox.check();
-    // The whole blocked-reason panel disappears once no blockers remain, so count matches rather than read text.
-    await expect(
-      page.getByTestId('publish-blocked-reason').filter({ hasText: 'YouTube Unlisted Copyright Pre-Check' }),
-    ).toHaveCount(0);
+    await expect(checkbox).toBeChecked();
+    await expect(unlistedBlocker).toHaveCount(0);
+    await expect(proceed).toBeEnabled();
+    await expect(blocked).toHaveCount(0);
+
+    await checkbox.uncheck();
+    await expect(proceed).toBeDisabled();
+    await expect(unlistedBlocker).toHaveCount(1);
+
+    // Drop the mocked master so later specs see the same workspace as before: toggling the emblem
+    // clears masterRender (and the unlisted flag) by design.
+    const emblem = page.getByRole('checkbox', { name: /Include Mustangmation corner emblem/ });
+    await emblem.click();
+    await emblem.click();
+    await expect(blocked).toContainText('Render a master MP4');
   });
 
   test('a server error shows a copyable reference', async ({ page, context, baseURL }) => {
