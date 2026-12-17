@@ -39,12 +39,12 @@
 
 ### Transactional Storage
 
-- [ ] **DATA-01**: Topics, runs, render artifacts, publish receipts, telemetry and feedback are stored in a relational database (SQLite or PostgreSQL, chosen in planning) with row-level transactional updates
-- [ ] **DATA-02**: On first start, an existing `workspace.json` (including older-format workspaces and backups) migrates to the database without data loss, and the original file is preserved
-- [ ] **DATA-03**: Two editors and an MCP client writing at the same time never lose each other's updates (concurrency tests)
-- [ ] **DATA-04**: Retrying a write with the same idempotency key does not duplicate records
-- [ ] **DATA-05**: Workspace export and import still work against the database and round-trip losslessly
-- [ ] **DATA-06**: OAuth tokens and credentials stored in the database are encrypted at rest (AES-256-GCM)
+- [x] **DATA-01**: Topics, runs, render artifacts, publish receipts, telemetry and feedback are stored in a relational database (SQLite or PostgreSQL, chosen in planning) with row-level transactional updates
+- [x] **DATA-02**: On first start, an existing `workspace.json` (including older-format workspaces and backups) migrates to the database without data loss, and the original file is preserved
+- [x] **DATA-03**: Two editors and an MCP client writing at the same time never lose each other's updates (concurrency tests)
+- [x] **DATA-04**: Retrying a write with the same idempotency key does not duplicate records
+- [x] **DATA-05**: Workspace export and import still work against the database and round-trip losslessly
+- [x] **DATA-06**: OAuth tokens and credentials stored in the database are encrypted at rest (AES-256-GCM)
 
 ### Durable Jobs
 
@@ -166,12 +166,12 @@ Deferred. Tracked but not in the current roadmap.
 | SEC-02 | Phase 3 | Pending |
 | SEC-03 | Phase 3 | Pending |
 | SEC-04 | Phase 3 | Pending |
-| DATA-01 | Phase 2 | Pending |
-| DATA-02 | Phase 2 | Pending |
-| DATA-03 | Phase 2 | Pending |
-| DATA-04 | Phase 2 | Pending |
-| DATA-05 | Phase 2 | Pending |
-| DATA-06 | Phase 2 | Pending |
+| DATA-01 | Phase 2 | Complete |
+| DATA-02 | Phase 2 | Complete |
+| DATA-03 | Phase 2 | Complete |
+| DATA-04 | Phase 2 | Complete |
+| DATA-05 | Phase 2 | Complete |
+| DATA-06 | Phase 2 | Complete |
 | JOB-01 | Phase 4 | Pending |
 | JOB-02 | Phase 4 | Pending |
 | JOB-03 | Phase 4 | Pending |
