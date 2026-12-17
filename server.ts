@@ -1,5 +1,4 @@
 import 'dotenv/config';
-import crypto from 'crypto';
 import express from 'express';
 import http from 'http';
 import path from 'path';
@@ -10,7 +9,6 @@ import { apiErrorHandler } from './server/errorHandler';
 import { getLogger } from './server/logger';
 import { correlationMiddleware, newCorrelationId, setContextUser } from './server/requestContext';
 import { resolveTrustProxy } from './server/trustProxy';
-import { getCredential } from './server/adminSettings';
 import { getDataDir } from './server/storage';
 import { closeSql, getSql } from './server/db/pool';
 import { assertSchemaCurrent } from './server/db/migrate';
@@ -23,22 +21,11 @@ import { registerPipelineRoutes } from './server/pipelineRoutes';
 import { detectMediaBinaries } from './server/mediaEngine';
 import { formatApiError, hasConfiguredGeminiKey } from './server/pipelineService';
 import { handleMcpJsonRpc, type JsonRpcRequest } from './server/mcpServer';
+import { resolveMcpBearer } from './server/auth/mcpAuth';
+import { setPrincipal } from './server/auth/context';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-function isValidMcpAuth(req: express.Request): boolean {
-  const configuredToken = getCredential('mcp');
-  if (!configuredToken) return false;
-  const authHeader = req.headers.authorization ?? '';
-  const prefix = 'Bearer ';
-  if (!authHeader.startsWith(prefix)) return false;
-  const provided = authHeader.slice(prefix.length).trim();
-  const a = Buffer.from(provided);
-  const b = Buffer.from(configuredToken);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
 
 async function createApp() {
   const app = express();
@@ -125,14 +112,12 @@ async function createApp() {
 
   // MODEL CONTEXT PROTOCOL (MCP) Streamable HTTP JSON-RPC 2.0 Endpoint
   app.post('/api/mcp', async (req, res) => {
-    let tokenValid: boolean;
-    try {
-      tokenValid = isValidMcpAuth(req);
-    } catch {
+    const auth = await resolveMcpBearer(req.get('authorization'));
+    if (!auth.ok && auth.status === 503) {
       res.status(503).json({ error: 'MCP access settings are unavailable.' });
       return;
     }
-    if (!tokenValid) {
+    if (!auth.ok) {
       res.status(401).json({
         jsonrpc: '2.0',
         id: null,
@@ -141,11 +126,11 @@ async function createApp() {
       return;
     }
 
-    setContextUser('mcp-bearer');
+    setPrincipal(res, auth.principal);
     const body = req.body as JsonRpcRequest;
     let response: Awaited<ReturnType<typeof handleMcpJsonRpc>>;
     try {
-      response = await handleMcpJsonRpc(body);
+      response = await handleMcpJsonRpc(body, { identity: auth.principal });
     } catch (err) {
       const { status, ...errBody } = formatApiError(err);
       res.status(status).json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: errBody.error } });
