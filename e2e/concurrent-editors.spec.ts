@@ -53,14 +53,23 @@ async function readMonetization(page: Page, selector: string): Promise<string> {
   return value;
 }
 
-/** Sets one field and saves; resolves with the batch response when the save was not rejected by the page being offline. */
-async function setMonetization(page: Page, selector: string, value: string): Promise<void> {
+/** Sets one field and saves; resolves with the batch response. */
+async function setMonetization(page: Page, selector: string, value: string): Promise<Response> {
   await openMonetization(page);
   await page.locator(selector).fill(value);
   const saved = batchSaved(page);
   await page.getByRole('button', { name: 'Save account metrics' }).click();
-  await saved;
+  const response = await saved;
   await expect(page.getByRole('dialog')).toBeHidden();
+  return response;
+}
+
+const CHANGES_ROUTE = '**/api/workspace/changes**';
+
+/** Status the server gave the monetization section in a batch response. */
+async function monetizationStatus(response: Response): Promise<string | undefined> {
+  const body = await response.json() as { results: Array<{ kind: string; id: unknown; status: string }> };
+  return body.results.find((r) => r.kind === 'section' && r.id === 'monetization')?.status;
 }
 
 async function expectMonetization(page: Page, selector: string, value: string): Promise<void> {
@@ -110,12 +119,13 @@ test.describe.serial('two editors on one workspace', () => {
     await b.page.reload();
     const originalFollowers = await readMonetization(a.page, followers);
     const originalViews = await readMonetization(a.page, views);
-    // B opens its modal now so it holds the pre-A snapshot and never reloads before saving.
-    await openMonetization(b.page);
-    await b.page.getByRole('button', { name: 'Cancel' }).click();
+    // B cannot refresh, so it still holds the pre-A copy when it saves: the server must merge the two fields.
+    await b.page.route(CHANGES_ROUTE, (route) => route.abort());
 
     await setMonetization(a.page, followers, '1234');
-    await setMonetization(b.page, views, '5678');
+    const merged = await setMonetization(b.page, views, '5678');
+    await b.page.unroute(CHANGES_ROUTE);
+    expect(await monetizationStatus(merged)).toBe('applied');
 
     for (const editor of [a, b]) {
       await editor.page.reload();
@@ -127,6 +137,32 @@ test.describe.serial('two editors on one workspace', () => {
     await setMonetization(a.page, views, originalViews);
   });
 
+  test("a live editor sees the other editor's change after saving something else, without reloading", async () => {
+    // Regression for CR-1: a batch response used to move the change-feed cursor past changes this browser never saw.
+    const phrase = `e2e-live-${randomBytes(3).toString('hex')}`;
+    const followers = '#mon-tt-followers';
+    await a.page.reload();
+    await b.page.reload();
+    await openPlaybook(a.page);
+    const original = await readMonetization(b.page, followers);
+
+    // B does not poll between A's change and its own save: exactly the window the old cursor skipped.
+    await b.page.route(CHANGES_ROUTE, (route) => route.abort());
+    await addBanPhrase(a.page, phrase);
+    expect(await monetizationStatus(await setMonetization(b.page, followers, '4242'))).toBe('applied');
+    await b.page.unroute(CHANGES_ROUTE);
+
+    await openPlaybook(b.page);
+    const term = b.page.getByRole('button', { name: `Remove banned term ${phrase}` });
+    await expect(async () => {
+      await b.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(term).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+
+    await removeBanPhrase(b.page, phrase);
+    await setMonetization(b.page, followers, original);
+  });
+
   test('same field from both editors becomes a draft that can be re-applied or discarded', async () => {
     const followers = '#mon-tt-followers';
     await a.page.reload();
@@ -135,7 +171,7 @@ test.describe.serial('two editors on one workspace', () => {
     const drafts = b.page.getByTestId('conflict-draft');
 
     // B cannot refresh, so its next save is based on stale data and clashes with A's.
-    await b.page.route('**/api/workspace/changes**', (route) => route.abort());
+    await b.page.route(CHANGES_ROUTE, (route) => route.abort());
     await setMonetization(a.page, followers, '1111');
     await setMonetization(b.page, followers, '2222');
 
@@ -147,20 +183,20 @@ test.describe.serial('two editors on one workspace', () => {
     const reapplied = batchSaved(b.page);
     await b.page.getByTestId('reapply-draft').click();
     await reapplied;
-    await b.page.unroute('**/api/workspace/changes**');
+    await b.page.unroute(CHANGES_ROUTE);
     await expect(drafts).toHaveCount(0);
 
     await a.page.reload();
     await expectMonetization(a.page, followers, '2222');
 
     // Second clash: B discards instead.
-    await b.page.route('**/api/workspace/changes**', (route) => route.abort());
+    await b.page.route(CHANGES_ROUTE, (route) => route.abort());
     await setMonetization(a.page, followers, '3333');
     await setMonetization(b.page, followers, '4444');
     await expect(draft).toBeVisible();
     await b.page.getByTestId('discard-draft').click();
     await expect(drafts).toHaveCount(0);
-    await b.page.unroute('**/api/workspace/changes**');
+    await b.page.unroute(CHANGES_ROUTE);
 
     await b.page.reload();
     await expectMonetization(b.page, followers, '3333');

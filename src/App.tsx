@@ -69,7 +69,10 @@ interface StudioWorkspaceProps {
 
 function describeSyncNotice(syncState: SyncState): string | null {
   if (syncState.status === 'offline') {
-    return `Offline: ${syncState.pendingCount} change(s) waiting to save. They are kept in this browser and sent when the server is reachable.`;
+    const kept = syncState.durable
+      ? 'They are stored in this browser and sent automatically once the server is reachable, or the next time the studio is opened in this browser.'
+      : 'This browser could not store them, so keep this tab open until they save.';
+    return `Offline: ${syncState.pendingCount} change(s) waiting to save. ${kept}`;
   }
   if (syncState.lastError) return syncState.lastError.message;
   return null;
@@ -641,7 +644,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     setImportError(null);
     try {
       const response = await importWorkspaceOnServer(pendingImport.parsed);
-      sync.resetFromSnapshot(response.snapshot, { clearDrafts: true });
+      await sync.resetFromSnapshot(response.snapshot, { clearDrafts: true });
       // View state is per browser: only this browser follows the imported bundle's position.
       setView({ activeTopicId: pendingImport.parsed.activeTopicId, activeStage: pendingImport.parsed.activeStage });
       setPendingImport(null);
@@ -921,6 +924,20 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               </div>
             </div>
           )}
+          {syncState.alerts.map((alert) => (
+            <div key={alert.id} role="alert" data-testid="sync-alert" className="ember-alert ember-alert-error mb-6 justify-between">
+              <div className="flex items-start gap-3 min-w-0">
+                <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="break-words">{alert.message}</p>
+                  <ErrorReference correlationId={alert.correlationId} className="mt-1" />
+                </div>
+              </div>
+              <button type="button" onClick={() => sync.dismissAlert(alert.id)} className="btn btn-outline btn-sm shrink-0">
+                Dismiss
+              </button>
+            </div>
+          ))}
           <ConflictDraftsPanel
             drafts={syncState.drafts}
             onReapply={(id) => sync.reapplyDraft(id)}
@@ -1180,6 +1197,11 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
 export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const { workspace, setWorkspace, syncState, sync, retryLoad, setView } = useWorkspaceSync();
+  // Send the last edits while the session is still valid; whatever cannot be sent stays stored for the next sign-in.
+  const signOut = async () => {
+    await sync.flush();
+    await onSignOut();
+  };
 
   if (!workspace) {
     if (syncState.status === 'error') {
@@ -1215,7 +1237,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       syncState={syncState}
       sync={sync}
       setView={setView}
-      onSignOut={onSignOut}
+      onSignOut={signOut}
     />
   );
 }

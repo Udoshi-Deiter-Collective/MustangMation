@@ -39,11 +39,11 @@ import {
 } from '../utils/catalogueMetrics';
 import {
   fetchAllTopicArtifacts,
-  newIdempotencyKey,
   publishToAllPlatforms,
   type RenderArtifactInfo,
 } from '../utils/apiClient';
-import { StudioApiError } from '../utils/apiError';
+import { errorReference } from '../utils/apiError';
+import { publishAttemptId, publishAttemptKey, publishPendingMessage, settlePublishAttempt } from '../utils/publishAttempts';
 import { renderVideoFrame } from '../utils/canvasRenderer';
 import { getNextQueuedTopic } from '../utils/feedbackEngine';
 import { useFocusTrap } from '../utils/useFocusTrap';
@@ -168,21 +168,13 @@ export function VideoCatalogue({
     [platformReadiness],
   );
 
-  // Attempt-scoped idempotency keys survive network/5xx failures so a manual retry never double-posts.
-  const attemptKeys = useRef(new Map<string, string>());
-  const keyFor = (attempt: string): string => {
-    const existing = attemptKeys.current.get(attempt);
-    if (existing) return existing;
-    const created = newIdempotencyKey();
-    attemptKeys.current.set(attempt, created);
-    return created;
-  };
+  // Same shared per-tab publish keys as Stage 5, so publishing from either place is one attempt (C-WR-06).
 
   const handleQuickPublishAll = async (entry: CatalogueEntry, filename: string) => {
     const pkg = entry.run.stage5?.package;
     if (!pkg || readyPlatforms.length === 0) return;
     setPublishingTopicId(entry.topic.id);
-    const attempt = `${entry.topic.id}:all:${[...readyPlatforms].sort().join(',')}:${filename}`;
+    const attempt = publishAttemptId('all', entry.topic.id, readyPlatforms, filename);
     try {
       const { results, receiptsRecorded } = await publishToAllPlatforms(
         {
@@ -193,9 +185,9 @@ export function VideoCatalogue({
           platforms: readyPlatforms,
           topicId: entry.topic.id,
         },
-        { idempotencyKey: keyFor(attempt) },
+        { idempotencyKey: publishAttemptKey(attempt) },
       );
-      attemptKeys.current.delete(attempt);
+      settlePublishAttempt(attempt);
       if (receiptsRecorded === false) {
         pushToast('Published, but the studio could not save the receipt. Tell an operator and quote this correlation id.', 'default', {
           correlationId: results.find((r) => r.correlationId)?.correlationId,
@@ -218,10 +210,10 @@ export function VideoCatalogue({
         );
       }
     } catch (err) {
-      if (err instanceof StudioApiError && err.status < 500) {
-        attemptKeys.current.delete(attempt);
-      }
-      pushErrorToast(err, 'Publishing failed.');
+      settlePublishAttempt(attempt, err);
+      const pending = publishPendingMessage(err);
+      if (pending) pushToast(pending, 'error', { correlationId: errorReference(err) });
+      else pushErrorToast(err, 'Publishing failed.');
     } finally {
       setPublishingTopicId(null);
     }

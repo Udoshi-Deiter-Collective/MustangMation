@@ -12,8 +12,11 @@ import {
 import { StudioApiError } from './apiError';
 import { mergeItem, type StoredItemState } from './itemMerge';
 import { itemValue } from './workspaceDiff';
+import { createWorkspaceSetter } from './workspaceSetter';
+import { combineWorkspace } from './workspaceView';
+import { OUTBOX_KEY_PREFIX, readOutbox, type OutboxRecord } from './syncOutbox';
 import {
-  DRAFTS_STORAGE_KEY, PENDING_STORAGE_KEY, REFRESH_INTERVAL_MS, WorkspaceSync, attachBrowserTriggers,
+  LEGACY_DRAFTS_KEY, LEGACY_PENDING_KEY, OUTBOX_STALE_MS, REFRESH_INTERVAL_MS, WorkspaceSync, attachBrowserTriggers,
   type SyncState, type SyncTransport,
 } from './workspaceSync';
 
@@ -140,7 +143,16 @@ class MemoryStorage {
   getItem(k: string) { return this.map.get(k) ?? null; }
   setItem(k: string, v: string) { this.map.set(k, v); }
   removeItem(k: string) { this.map.delete(k); }
+  key(i: number) { return [...this.map.keys()][i] ?? null; }
+  get length() { return this.map.size; }
 }
+
+/** Every page's stored outbox record. */
+function outboxes(storage: MemoryStorage): OutboxRecord[] {
+  return [...storage.map.keys()].filter((k) => k.startsWith(OUTBOX_KEY_PREFIX)).map((k) => readOutbox(storage, k)!);
+}
+const storedQueue = (storage: MemoryStorage) => outboxes(storage).flatMap((r) => r.queue);
+const storedDrafts = (storage: MemoryStorage) => outboxes(storage).flatMap((r) => r.drafts);
 
 class Timers {
   next = 1;
@@ -158,16 +170,18 @@ class Timers {
 
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
 
-function setup(opts: { server?: FakeServer; storage?: MemoryStorage; timers?: Timers } = {}) {
+let ownerCount = 0;
+function setup(opts: { server?: FakeServer; storage?: MemoryStorage; timers?: Timers; clock?: { ms: number } } = {}) {
   const server = opts.server ?? new FakeServer(seedData());
   const storage = opts.storage ?? new MemoryStorage();
   const timers = opts.timers ?? new Timers();
+  const clock = opts.clock ?? { ms: Date.parse('2026-12-16T10:00:00.000Z') };
   const states: SyncState[] = [];
   const sync = new WorkspaceSync({
     transport: server, storage, onState: (s) => states.push(s), debounceMs: 400, newKey: () => `key-${++server.keyCount}`,
-    setTimer: timers.setTimer, clearTimer: timers.clearTimer, now: () => new Date('2026-12-16T10:00:00.000Z'),
+    ownerId: `page-${++ownerCount}`, setTimer: timers.setTimer, clearTimer: timers.clearTimer, now: () => new Date(clock.ms),
   });
-  return { server, storage, timers, sync, states };
+  return { server, storage, timers, sync, states, clock };
 }
 
 const titleOf = (s: WorkspaceSync, id: number) => s.getState().data!.topics.find((t) => t.id === id)!.title;
@@ -226,14 +240,14 @@ test('a persisted pending batch is re-sent first with its original key', async (
   editTopic(first.sync, 13, { title: 'Offline edit' });
   await first.sync.flush();
   assert.equal(first.sync.getState().status, 'offline');
-  const stored = JSON.parse(first.storage.getItem(PENDING_STORAGE_KEY)!) as { key: string };
-  assert.equal(stored.key, 'key-1');
-  // Reload: new engine, same storage and server.
+  assert.deepEqual(storedQueue(first.storage).map((b) => b.key), ['key-1']);
+  // Reload: the page goes away (pagehide), a new engine starts on the same storage and server.
+  first.sync.release();
   const second = setup({ server: first.server, storage: first.storage });
   await second.sync.start();
   const resent = first.server.batches[first.server.batches.length - 1];
   assert.equal(resent.key, 'key-1');
-  assert.equal(first.storage.getItem(PENDING_STORAGE_KEY), null);
+  assert.deepEqual(storedQueue(first.storage), []);
   assert.equal(titleOf(second.sync, 13), 'Offline edit');
 });
 
@@ -342,6 +356,7 @@ test('reapplyDraft writes yours back and flushes; discardDraft removes; drafts p
   server.external('topic', 13, (v) => { v.title = 'Their title'; });
   editTopic(sync, 13, { title: 'My title' });
   await sync.flush();
+  sync.release();
   const reloaded = setup({ server, storage });
   await reloaded.sync.start();
   assert.equal(reloaded.sync.getState().drafts.length, 1);
@@ -358,7 +373,7 @@ test('reapplyDraft writes yours back and flushes; discardDraft removes; drafts p
   const d = reloaded.sync.getState().drafts[0];
   reloaded.sync.discardDraft(d.id);
   assert.equal(reloaded.sync.getState().drafts.length, 0);
-  assert.equal(storage.getItem(DRAFTS_STORAGE_KEY), null);
+  assert.deepEqual(storedDrafts(storage), []);
 });
 
 test('network failure goes offline, keeps pending, retries with backoff and the same key', async () => {
@@ -368,14 +383,14 @@ test('network failure goes offline, keeps pending, retries with backoff and the 
   editTopic(sync, 13, { title: 'Retry me' });
   await sync.flush();
   assert.equal(sync.getState().status, 'offline');
-  assert.ok(storage.getItem(PENDING_STORAGE_KEY));
+  assert.equal(storedQueue(storage).length, 1);
   assert.deepEqual(timers.pendingDelays(), [2000]);
   await timers.runAll();
   assert.equal(sync.getState().status, 'offline');
   assert.deepEqual(timers.pendingDelays(), [5000]);
   await timers.runAll();
   assert.equal(sync.getState().status, 'ready');
-  assert.equal(storage.getItem(PENDING_STORAGE_KEY), null);
+  assert.deepEqual(storedQueue(storage), []);
   assert.deepEqual(server.batches.map((b) => b.key), ['key-1', 'key-1', 'key-1']);
 });
 
@@ -391,8 +406,8 @@ test('a whole-batch 400 drafts every item, clears pending and reports the correl
   assert.equal(state.drafts.length, 1);
   assert.equal(state.drafts[0].yours, 'Nope');
   assert.equal(titleOf(sync, 13), original);
-  assert.equal(storage.getItem(PENDING_STORAGE_KEY), null);
-  assert.equal(state.lastError?.correlationId, correlationId);
+  assert.deepEqual(storedQueue(storage), []);
+  assert.equal(state.alerts[0]?.correlationId, correlationId);
 });
 
 test('refresh follows hasMore until the feed is drained', async () => {
@@ -424,10 +439,17 @@ test('stop cancels timers', async () => {
   assert.equal(timers.tasks.size, 0);
 });
 
-test('attachBrowserTriggers refreshes on focus, online and visible, and polls only while visible', async () => {
+test('attachBrowserTriggers: refresh on focus/visible, refresh+send on online, send when hidden, heartbeat, release, leave warning', async () => {
   const calls: string[] = [];
-  const sync = { refresh: async () => { calls.push('refresh'); } } as unknown as WorkspaceSync;
-  const winHandlers = new Map<string, () => void>();
+  let warn = false;
+  const sync = {
+    refresh: async () => { calls.push('refresh'); },
+    flush: async () => { calls.push('flush'); },
+    heartbeat: async () => { calls.push('heartbeat'); },
+    release: () => { calls.push('release'); },
+    shouldWarnBeforeLeaving: () => warn,
+  };
+  const winHandlers = new Map<string, (e?: unknown) => void>();
   const docHandlers = new Map<string, () => void>();
   const intervals = new Map<number, { fn: () => void; ms: number }>();
   let nextId = 1;
@@ -437,23 +459,39 @@ test('attachBrowserTriggers refreshes on focus, online and visible, and polls on
     removeEventListener: (t: string) => void docHandlers.delete(t),
   };
   const win = {
-    addEventListener: (t: string, fn: () => void) => void winHandlers.set(t, fn),
+    addEventListener: (t: string, fn: (e?: unknown) => void) => void winHandlers.set(t, fn),
     removeEventListener: (t: string) => void winHandlers.delete(t),
     setInterval: (fn: () => void, ms: number) => { const id = nextId++; intervals.set(id, { fn, ms }); return id; },
     clearInterval: (id: number) => void intervals.delete(id),
   };
   const detach = attachBrowserTriggers(sync, win as never, doc as never);
-  assert.equal([...intervals.values()][0].ms, REFRESH_INTERVAL_MS);
+  const delays = () => [...intervals.values()].map((i) => i.ms).sort((x, y) => x - y);
+  assert.deepEqual(delays(), [REFRESH_INTERVAL_MS, 30_000]);
   winHandlers.get('focus')!();
+  assert.deepEqual(calls.splice(0), ['refresh']);
   winHandlers.get('online')!();
-  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.splice(0), ['refresh', 'flush'], 'coming back online sends what waited');
   doc.visibilityState = 'hidden';
   docHandlers.get('visibilitychange')!();
-  assert.equal(intervals.size, 0);
+  assert.deepEqual(calls.splice(0), ['flush'], 'a hidden tab sends right away');
+  assert.deepEqual(delays(), [30_000], 'polling stops while hidden, the heartbeat does not');
   doc.visibilityState = 'visible';
   docHandlers.get('visibilitychange')!();
-  assert.equal(calls.length, 3);
-  assert.equal(intervals.size, 1);
+  assert.deepEqual(calls.splice(0), ['refresh']);
+  assert.deepEqual(delays(), [REFRESH_INTERVAL_MS, 30_000]);
+  [...intervals.values()].find((i) => i.ms === 30_000)!.fn();
+  assert.deepEqual(calls.splice(0), ['heartbeat']);
+  winHandlers.get('pagehide')!({ persisted: true });
+  assert.deepEqual(calls.splice(0), [], 'a page kept in the back/forward cache keeps its outbox');
+  winHandlers.get('pagehide')!({ persisted: false });
+  assert.deepEqual(calls.splice(0), ['release']);
+  const leave = { prevented: false, returnValue: 'x', preventDefault() { this.prevented = true; } };
+  winHandlers.get('beforeunload')!(leave);
+  assert.equal(leave.prevented, false);
+  warn = true;
+  winHandlers.get('beforeunload')!(leave);
+  assert.equal(leave.prevented, true);
+  assert.equal(leave.returnValue, '');
   detach();
   assert.equal(intervals.size, 0);
   assert.equal(winHandlers.size + docHandlers.size, 0);
@@ -462,11 +500,541 @@ test('attachBrowserTriggers refreshes on focus, online and visible, and polls on
 test('the engine never touches the legacy whole-workspace storage key', async () => {
   const { sync, storage } = setup();
   const seen: string[] = [];
-  const spy = { getItem: (k: string) => { seen.push(k); return storage.getItem(k); }, setItem: (k: string, v: string) => { seen.push(k); storage.setItem(k, v); }, removeItem: (k: string) => { seen.push(k); storage.removeItem(k); } };
+  const spy = {
+    getItem: (k: string) => { seen.push(k); return storage.getItem(k); },
+    setItem: (k: string, v: string) => { seen.push(k); storage.setItem(k, v); },
+    removeItem: (k: string) => { seen.push(k); storage.removeItem(k); },
+    key: (i: number) => storage.key(i),
+    get length() { return storage.length; },
+  };
   const probe = setup({ storage: spy as unknown as MemoryStorage });
   await probe.sync.start();
   editTopic(probe.sync, 13, { title: 'z' });
   await probe.sync.flush();
   assert.ok(!seen.includes('mustangmation_studio_workspace_v1'));
   void sync;
+});
+
+// ---- review fixes (02-REVIEW-C) -------------------------------------------------------------------------------
+
+function gate(server: FakeServer): () => void {
+  let release!: () => void;
+  server.gate = new Promise<void>((r) => { release = r; });
+  return () => { server.gate = null; release(); };
+}
+
+const topicOf = (s: WorkspaceSync, id: number) => s.getState().data!.topics.find((t) => t.id === id);
+
+test('CR-1: a batch never moves the feed cursor past another editor\'s unseen change', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  server.external('topic', 14, (v) => { v.title = 'Remote title'; });
+  editTopic(sync, 13, { title: 'My save' });
+  await sync.flush();
+  await sync.refresh();
+  assert.equal(titleOf(sync, 14), 'Remote title');
+  assert.equal(titleOf(sync, 13), 'My save');
+});
+
+test('CR-3: a rejected write rolls back only its own fields; an in-flight edit to another field survives', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  const original = titleOf(sync, 13);
+  const realPost = server.postBatch.bind(server);
+  // The server refuses (and does not store) any write that carries a title.
+  server.postBatch = async (writes, key) => {
+    const titled = writes.some((w) => w.op === 'update' && w.changes.some((c) => c.field === 'title'));
+    if (!titled) return realPost(writes, key);
+    server.batches.push({ writes: structuredClone(writes), key });
+    if (server.gate) await server.gate;
+    return { cursor: String(server.seq), results: writes.map((w) => ({ status: 'rejected', kind: w.kind, id: w.id, error: 'Title is not allowed.' })) as ItemWriteResult[] };
+  };
+  const open = gate(server);
+  editTopic(sync, 13, { title: 'Bad title' });
+  const flushing = sync.flush();
+  await settle();
+  editTopic(sync, 13, { learningPearl: 'Typed during the flight' });
+  open();
+  await flushing;
+  assert.equal(titleOf(sync, 13), original);
+  assert.equal(topicOf(sync, 13)!.learningPearl, 'Typed during the flight');
+  assert.deepEqual(sync.getState().drafts.map((d) => d.field), ['title']);
+});
+
+test('CR-3: a whole-batch 4xx rolls back only the written fields', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  const original = titleOf(sync, 13);
+  const open = gate(server);
+  server.failures.push(new StudioApiError('Invalid batch.', { status: 400, code: 'INVALID_ITEM' }));
+  editTopic(sync, 13, { title: 'Nope' });
+  const flushing = sync.flush();
+  await settle();
+  editTopic(sync, 13, { learningPearl: 'Pearl during flight' });
+  open();
+  await flushing;
+  await sync.flush();
+  assert.equal(titleOf(sync, 13), original);
+  assert.equal(topicOf(sync, 13)!.learningPearl, 'Pearl during flight');
+  assert.deepEqual(sync.getState().drafts.map((d) => d.field), ['title']);
+  assert.equal((server.items.get('topic:13')!.value as { learningPearl: string }).learningPearl, 'Pearl during flight');
+});
+
+test('WR-01: typing more in the same field during a save is not a self-conflict', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  const open = gate(server);
+  editTopic(sync, 13, { title: 'Hel' });
+  const flushing = sync.flush();
+  await settle();
+  editTopic(sync, 13, { title: 'Hello' });
+  open();
+  await flushing;
+  assert.equal(titleOf(sync, 13), 'Hello');
+  assert.equal(sync.getState().drafts.length, 0);
+  await sync.flush();
+  const last = server.batches[server.batches.length - 1].writes[0];
+  assert.ok(last.op === 'update');
+  assert.deepEqual(last.op === 'update' && last.changes.map((c) => [c.field, c.base, c.next]), [['title', 'Hel', 'Hello']]);
+  assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'Hello');
+  assert.equal(sync.getState().drafts.length, 0);
+});
+
+/** Commits the batch on the server but loses the response, like a proxy timeout after commit. */
+function loseNextResponse(server: FakeServer): void {
+  const realPost = server.postBatch.bind(server);
+  let armed = true;
+  server.postBatch = async (writes, key) => {
+    const res = await realPost(writes, key);
+    if (armed) {
+      armed = false;
+      throw new TypeError('network');
+    }
+    return res;
+  };
+}
+
+test('IN-01: a stale replayed result never resurrects an item deleted meanwhile (same session)', async () => {
+  const { sync, server, timers } = setup();
+  await sync.start();
+  const victim = server.data.topics[server.data.topics.length - 1].id;
+  loseNextResponse(server);
+  editTopic(sync, victim, { title: 'Edited then deleted' });
+  await sync.flush();
+  assert.equal(sync.getState().status, 'offline');
+  server.externalDelete('topic', victim);
+  await sync.refresh();
+  await timers.runAll();
+  assert.equal(topicOf(sync, victim), undefined);
+  await sync.refresh();
+  assert.equal(topicOf(sync, victim), undefined);
+});
+
+test('IN-01: a stale replayed result never resurrects an item deleted meanwhile (after reload)', async () => {
+  const first = setup();
+  await first.sync.start();
+  const victim = first.server.data.topics[first.server.data.topics.length - 1].id;
+  loseNextResponse(first.server);
+  editTopic(first.sync, victim, { title: 'Edited then deleted' });
+  await first.sync.flush();
+  first.sync.release();
+  first.server.externalDelete('topic', victim);
+  const second = setup({ server: first.server, storage: first.storage });
+  await second.sync.start();
+  await settle();
+  assert.equal(topicOf(second.sync, victim), undefined);
+  assert.equal(second.server.items.get(`topic:${victim}`)!.deleted, true);
+});
+
+test('WR-07: an unexpected throw inside the sync queue clears "saving" and surfaces an error', async () => {
+  const { sync, server, timers } = setup();
+  await sync.start();
+  const realPost = server.postBatch.bind(server);
+  let poison = true;
+  server.postBatch = async (writes, key) => {
+    const res = await realPost(writes, key);
+    if (!poison) return res;
+    poison = false;
+    const hostile = { get title(): string { throw new Error('boom'); } };
+    return { ...res, results: res.results.map((r) => ({ ...r, value: hostile })) as ItemWriteResult[] };
+  };
+  editTopic(sync, 13, { title: 'Survives' });
+  await sync.flush();
+  const state = sync.getState();
+  assert.ok(state.lastError, 'an error is shown instead of a silent stall');
+  assert.equal(titleOf(sync, 13), 'Survives');
+  assert.deepEqual(timers.pendingDelays(), [2000], 'a retry is scheduled');
+  await timers.runAll();
+  assert.equal(sync.getState().status, 'ready');
+  assert.equal(sync.getState().lastError, null);
+  assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'Survives');
+});
+
+test('WR-07: a snapshot that is not a workspace is a load error with retry, never endless loading', async () => {
+  const { sync, server } = setup();
+  server.fetchSnapshot = async () => ({}) as WorkspaceSnapshot;
+  await sync.start();
+  const state = sync.getState();
+  assert.equal(state.status, 'error');
+  assert.equal(state.data, null);
+  assert.ok(state.lastError?.message);
+});
+
+test('WR-07: an unreadable batch response is retried with the same key', async () => {
+  const { sync, server, timers } = setup();
+  await sync.start();
+  const realPost = server.postBatch.bind(server);
+  let garbage = true;
+  server.postBatch = async (writes, key) => {
+    const res = await realPost(writes, key);
+    if (!garbage) return res;
+    garbage = false;
+    return {} as BatchResponse;
+  };
+  editTopic(sync, 13, { title: 'Retry after garbage' });
+  await sync.flush();
+  assert.equal(sync.getState().status, 'offline');
+  await timers.runAll();
+  assert.equal(sync.getState().status, 'ready');
+  assert.deepEqual(server.batches.map((b) => b.key), ['key-1', 'key-1']);
+  assert.equal(titleOf(sync, 13), 'Retry after garbage');
+});
+
+test('WR-03: every unsent edit survives a reload while the first batch is still retrying', async () => {
+  const first = setup();
+  await first.sync.start();
+  first.server.failures.push(new TypeError('net'));
+  editTopic(first.sync, 13, { title: 'Offline title' });
+  await first.sync.flush();
+  assert.equal(first.sync.getState().status, 'offline');
+  editTopic(first.sync, 13, { learningPearl: 'Offline pearl' });
+  editTopic(first.sync, 14, { title: 'Offline 14' });
+  assert.equal(first.sync.getState().pendingCount, 2);
+  first.sync.release();
+  const second = setup({ server: first.server, storage: first.storage });
+  await second.sync.start();
+  await settle();
+  const stored = (id: number) => first.server.items.get(`topic:${id}`)!.value as { title: string; learningPearl: string };
+  assert.equal(stored(13).title, 'Offline title');
+  assert.equal(stored(13).learningPearl, 'Offline pearl');
+  assert.equal(stored(14).title, 'Offline 14');
+  assert.equal(second.sync.getState().pendingCount, 0);
+  assert.equal(second.sync.getState().drafts.length, 0);
+  assert.deepEqual(outboxes(first.storage), []);
+});
+
+test('WR-03: an unsent edit kept across a reload still clashes with a change someone made meanwhile', async () => {
+  const first = setup();
+  await first.sync.start();
+  first.server.failures.push(new TypeError('net'));
+  editTopic(first.sync, 14, { title: 'Pending 14' });
+  await first.sync.flush();
+  editTopic(first.sync, 13, { title: 'Mine while offline' });
+  first.sync.release();
+  first.server.external('topic', 13, (v) => { v.title = 'Theirs meanwhile'; });
+  const second = setup({ server: first.server, storage: first.storage });
+  await second.sync.start();
+  await settle();
+  assert.equal(titleOf(second.sync, 13), 'Theirs meanwhile');
+  const draft = second.sync.getState().drafts.find((d) => d.itemId === 13)!;
+  assert.equal(draft.yours, 'Mine while offline');
+  assert.equal(draft.theirs, 'Theirs meanwhile');
+  assert.equal((first.server.items.get('topic:13')!.value as { title: string }).title, 'Theirs meanwhile');
+});
+
+test('WR-03: stop() sends a keystroke typed just before sign-out', async () => {
+  const { sync, server, timers } = setup();
+  await sync.start();
+  editTopic(sync, 13, { title: 'Last keystroke' });
+  await sync.stop();
+  assert.equal(timers.tasks.size, 0);
+  assert.equal(server.batches.length, 1);
+  assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'Last keystroke');
+});
+
+test('WR-03: leaving warns only when unsaved changes cannot be sent now', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  editTopic(sync, 13, { title: 'Stored, server reachable' });
+  assert.equal(sync.shouldWarnBeforeLeaving(), false);
+  server.failures.push(new TypeError('net'));
+  await sync.flush();
+  assert.equal(sync.shouldWarnBeforeLeaving(), true);
+});
+
+test('WR-04: one tab finishing a save never deletes another tab\'s queued batch', async () => {
+  const storage = new MemoryStorage();
+  const tabA = setup({ storage });
+  await tabA.sync.start();
+  const tabB = setup({ storage, server: tabA.server });
+  await tabB.sync.start();
+  tabA.server.failures.push(new TypeError('net'));
+  editTopic(tabA.sync, 13, { title: 'A offline' });
+  await tabA.sync.flush();
+  editTopic(tabB.sync, 14, { title: 'B saves' });
+  await tabB.sync.flush();
+  assert.deepEqual(storedQueue(storage).map((b) => b.writes[0].id), [13]);
+  assert.equal(readOutbox(storage, tabA.sync.outboxKey)!.queue.length, 1);
+});
+
+test('WR-04: each tab\'s drafts survive the other tab\'s draft writes', async () => {
+  const storage = new MemoryStorage();
+  const tabA = setup({ storage });
+  await tabA.sync.start();
+  const tabB = setup({ storage, server: tabA.server });
+  await tabB.sync.start();
+  tabA.server.external('topic', 13, (v) => { v.title = 'Remote 13'; });
+  tabA.server.external('topic', 14, (v) => { v.title = 'Remote 14'; });
+  editTopic(tabB.sync, 14, { title: 'B 14' });
+  await tabB.sync.flush();
+  editTopic(tabA.sync, 13, { title: 'A 13' });
+  await tabA.sync.flush();
+  assert.deepEqual(storedDrafts(storage).map((d) => d.itemId).sort(), [13, 14]);
+});
+
+test('WR-04: a closed tab\'s outbox is adopted by the next page; a live tab\'s only once it goes silent', async () => {
+  const storage = new MemoryStorage();
+  const clock = { ms: Date.parse('2026-12-16T10:00:00.000Z') };
+  const tabA = setup({ storage, clock });
+  await tabA.sync.start();
+  tabA.server.failures.push(new TypeError('net'));
+  editTopic(tabA.sync, 13, { title: 'From a tab that crashed' });
+  await tabA.sync.flush();
+  const tabB = setup({ storage, clock, server: tabA.server });
+  await tabB.sync.start();
+  assert.equal(tabA.server.batches.length, 1, 'a live tab\'s queued batch is never taken');
+  assert.equal(readOutbox(storage, tabA.sync.outboxKey)!.queue.length, 1);
+  clock.ms += OUTBOX_STALE_MS + 1;
+  await tabB.sync.heartbeat();
+  await settle();
+  assert.deepEqual(tabA.server.batches.map((b) => b.key), ['key-1', 'key-1'], 'adopted and re-sent with the original key');
+  assert.equal(titleOf(tabB.sync, 13), 'From a tab that crashed');
+  assert.equal(readOutbox(storage, tabA.sync.outboxKey), null);
+});
+
+test('WR-04: legacy single-slot keys are migrated once', async () => {
+  const seed = setup();
+  await seed.sync.start();
+  const storage = new MemoryStorage();
+  const write = { op: 'update', kind: 'topic', id: 13, baseVersion: 2, changes: [{ field: 'title', base: titleOf(seed.sync, 13), next: 'Legacy pending' }] };
+  storage.setItem(LEGACY_PENDING_KEY, JSON.stringify({ key: 'legacy-key', writes: [write] }));
+  storage.setItem(LEGACY_DRAFTS_KEY, JSON.stringify([{ id: 'd1', kind: 'topic', itemId: 14, field: 'title', label: 'x', fieldLabel: 'Title', reason: 'conflict', createdAt: 'now' }]));
+  const page = setup({ storage, server: seed.server });
+  await page.sync.start();
+  assert.equal(seed.server.batches[seed.server.batches.length - 1].key, 'legacy-key');
+  assert.equal(titleOf(page.sync, 13), 'Legacy pending');
+  assert.deepEqual(page.sync.getState().drafts.map((d) => d.id), ['d1']);
+  assert.equal(storage.getItem(LEGACY_PENDING_KEY), null);
+  assert.equal(storage.getItem(LEGACY_DRAFTS_KEY), null);
+});
+
+test('IN-04: after a reload the replayed edits are shown and counted while they wait', async () => {
+  const first = setup();
+  await first.sync.start();
+  first.server.failures.push(new TypeError('net'));
+  editTopic(first.sync, 13, { title: 'Offline edit' });
+  await first.sync.flush();
+  first.sync.release();
+  first.server.failures.push(new TypeError('still down'));
+  const second = setup({ server: first.server, storage: first.storage });
+  await second.sync.start();
+  const state = second.sync.getState();
+  assert.equal(state.status, 'offline');
+  assert.equal(titleOf(second.sync, 13), 'Offline edit');
+  assert.equal(state.pendingCount, 1);
+});
+
+test('IN-04: a refresh that finds the server reachable again sends the waiting batch at once', async () => {
+  const { sync, server, timers } = setup();
+  await sync.start();
+  server.failures.push(new TypeError('net'));
+  editTopic(sync, 13, { title: 'Waiting' });
+  await sync.flush();
+  assert.equal(sync.getState().status, 'offline');
+  await sync.refresh();
+  await settle();
+  assert.equal(sync.getState().status, 'ready');
+  assert.equal(timers.tasks.size, 0, 'the backoff timer is cancelled');
+  assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'Waiting');
+});
+
+test('WR-05: drafts are never evicted; an overflow notice stays until dismissed', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  const base = sync.getState().data!;
+  const extra = Array.from({ length: 250 }, (_, i) => ({ ...base.topics[0], id: 5000 + i, topicCode: `Y${5000 + i}`, title: `Refused ${i}` }));
+  server.failures.push(new StudioApiError('Too large.', { status: 413 }), new StudioApiError('Too large.', { status: 413 }));
+  sync.edit({ ...base, topics: [...base.topics, ...extra] });
+  await sync.flush();
+  const state = sync.getState();
+  assert.equal(state.drafts.length, 250, 'no draft is dropped, not even the batch\'s own');
+  const overflow = state.alerts.find((a) => a.id === 'drafts-overflow');
+  assert.ok(overflow, 'the overflow is surfaced');
+  sync.dismissAlert('drafts-overflow');
+  assert.equal(sync.getState().alerts.some((a) => a.id === 'drafts-overflow'), false);
+});
+
+test('WR-05: a failed-batch notice survives later successful saves until the editor dismisses it', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  const correlationId = '3f2b8c1e-9a4d-4e2b-8f1a-0c9d7e6b5a43';
+  server.failures.push(new StudioApiError('Invalid batch.', { status: 400, correlationId }));
+  editTopic(sync, 13, { title: 'Refused' });
+  await sync.flush();
+  editTopic(sync, 14, { title: 'Saved later' });
+  await sync.flush();
+  const alerts = sync.getState().alerts;
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0].message, /Invalid batch\./);
+  assert.equal(alerts[0].correlationId, correlationId);
+  sync.dismissAlert(alerts[0].id);
+  assert.deepEqual(sync.getState().alerts, []);
+});
+
+/** The batch commits, but the stored replay is too large to return (server/idempotency.ts RESULT_UNAVAILABLE). */
+function resultUnavailableOnce(server: FakeServer): void {
+  const realPost = server.postBatch.bind(server);
+  let armed = true;
+  server.postBatch = async (writes, key) => {
+    const res = await realPost(writes, key);
+    if (!armed) return res;
+    armed = false;
+    throw new StudioApiError('The stored result is unavailable.', { status: 409, code: 'IDEMPOTENCY_RESULT_UNAVAILABLE' });
+  };
+}
+
+test('IN-06: a committed batch whose stored result is unavailable is reconciled by refresh, not drafted', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  resultUnavailableOnce(server);
+  editTopic(sync, 13, { title: 'Committed' });
+  await sync.flush();
+  const state = sync.getState();
+  assert.equal(state.drafts.length, 0);
+  assert.deepEqual(state.alerts, []);
+  assert.equal(titleOf(sync, 13), 'Committed');
+  assert.equal(state.pendingCount, 0);
+  assert.equal(server.batches.length, 1, 'nothing needed re-sending');
+});
+
+test('IN-06: result-unavailable while the editor keeps typing keeps the newer text and sends it', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  resultUnavailableOnce(server);
+  const open = gate(server);
+  editTopic(sync, 13, { title: 'Com' });
+  const flushing = sync.flush();
+  await settle();
+  editTopic(sync, 13, { title: 'Committed' });
+  open();
+  await flushing;
+  await sync.flush();
+  assert.equal(sync.getState().drafts.length, 0);
+  assert.equal(titleOf(sync, 13), 'Committed');
+  assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'Committed');
+});
+
+test('IN-06: 409 IDEMPOTENCY_IN_PROGRESS keeps the batch and retries with the same key', async () => {
+  const { sync, server, timers } = setup();
+  await sync.start();
+  server.failures.push(new StudioApiError('Still running.', { status: 409, code: 'IDEMPOTENCY_IN_PROGRESS' }));
+  editTopic(sync, 13, { title: 'Eventually' });
+  await sync.flush();
+  assert.equal(sync.getState().drafts.length, 0);
+  await timers.runAll();
+  assert.deepEqual(server.batches.map((b) => b.key), ['key-1', 'key-1']);
+  assert.equal(titleOf(sync, 13), 'Eventually');
+});
+
+test('IN-08: reapplyDraft sends on the first call, with no stray debounce timer', async () => {
+  const { sync, server, timers } = setup();
+  await sync.start();
+  server.external('topic', 13, (v) => { v.title = 'Their title'; });
+  editTopic(sync, 13, { title: 'My title' });
+  await sync.flush();
+  const before = server.batches.length;
+  sync.reapplyDraft(sync.getState().drafts[0].id);
+  assert.equal(timers.tasks.size, 0, 'no debounce timer is left behind');
+  await settle();
+  assert.equal(server.batches.length, before + 1);
+  assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'My title');
+  assert.equal(sync.getState().drafts.length, 0);
+});
+
+test('IN-08: re-applying a field of an item that no longer exists explains why instead of doing nothing', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  const victim = server.data.topics[server.data.topics.length - 1].id;
+  const realPost = server.postBatch.bind(server);
+  server.postBatch = async (writes, key) => {
+    const res = await realPost(writes, key);
+    return { ...res, results: res.results.map((r) => ({ status: 'rejected', kind: r.kind, id: r.id, error: 'No.' })) as ItemWriteResult[] };
+  };
+  editTopic(sync, victim, { title: 'Refused' });
+  await sync.flush();
+  server.postBatch = realPost;
+  server.externalDelete('topic', victim);
+  await sync.refresh();
+  const draft = sync.getState().drafts.find((d) => d.field === 'title')!;
+  sync.reapplyDraft(draft.id);
+  assert.ok(sync.getState().drafts.some((d) => d.id === draft.id), 'the draft is kept');
+  assert.ok(sync.getState().alerts.some((a) => /no longer exists/.test(a.message)));
+});
+
+async function staleRenderSetup() {
+  const ctx = setup();
+  await ctx.sync.start();
+  // What React last rendered; the engine moves on before the next render.
+  const rendered = ctx.sync.getState().data!;
+  const view = { activeTopicId: 13, activeStage: 1 as const };
+  const setWorkspace = createWorkspaceSetter(ctx.sync, () => rendered, () => view, () => {});
+  ctx.server.external('topic', 13, (v) => { v.title = 'Remote 13'; });
+  await ctx.sync.refresh();
+  return { ...ctx, rendered, view, setWorkspace };
+}
+
+test('WR-02: an updater runs against the engine copy, so a merged remote change that has not rendered yet survives', async () => {
+  const { sync, server, setWorkspace } = await staleRenderSetup();
+  const before = server.batches.length;
+  setWorkspace((prev) => ({ ...prev, topics: prev.topics.map((t) => (t.id === 14 ? { ...t, title: 'Mine 14' } : t)) }));
+  await sync.flush();
+  assert.equal(titleOf(sync, 13), 'Remote 13');
+  assert.equal(titleOf(sync, 14), 'Mine 14');
+  assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'Remote 13');
+  assert.deepEqual(server.batches.slice(before).flatMap((b) => b.writes.map((w) => w.id)), [14]);
+});
+
+test('WR-02: a plain value built from a stale render applies only its own changes', async () => {
+  const { sync, server, setWorkspace, rendered, view } = await staleRenderSetup();
+  const before = server.batches.length;
+  const stale = combineWorkspace(rendered, view);
+  setWorkspace({ ...stale, topics: stale.topics.map((t) => (t.id === 14 ? { ...t, title: 'Mine 14' } : t)) });
+  await sync.flush();
+  assert.equal(titleOf(sync, 13), 'Remote 13');
+  assert.equal(titleOf(sync, 14), 'Mine 14');
+  assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'Remote 13');
+  assert.deepEqual(server.batches.slice(before).flatMap((b) => b.writes.map((w) => w.id)), [14]);
+});
+
+test('WR-02: chained updaters in one tick see each other', async () => {
+  const { sync, setWorkspace } = await staleRenderSetup();
+  setWorkspace((prev) => ({ ...prev, topics: prev.topics.map((t) => (t.id === 14 ? { ...t, title: 'One' } : t)) }));
+  setWorkspace((prev) => ({ ...prev, topics: prev.topics.map((t) => (t.id === 14 ? { ...t, title: `${t.title} two` } : t)) }));
+  assert.equal(titleOf(sync, 14), 'One two');
+});
+
+test('WR-03: a restart of the same page keeps its unsent work and its stored outbox stays owned', async () => {
+  const { sync, server, storage } = setup();
+  await sync.start();
+  server.failures.push(new TypeError('net'), new TypeError('net'), new TypeError('net'));
+  editTopic(sync, 13, { title: 'Queued' });
+  await sync.flush();
+  editTopic(sync, 14, { title: 'Unsent' });
+  const stopping = sync.stop();
+  await sync.start();
+  await stopping;
+  assert.equal(titleOf(sync, 13), 'Queued');
+  assert.equal(titleOf(sync, 14), 'Unsent');
+  assert.equal(readOutbox(storage, sync.outboxKey)?.released, false);
+  assert.equal(sync.getState().drafts.length, 0);
 });
