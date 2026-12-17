@@ -197,14 +197,25 @@ export async function enableUser(sql: Sql, userId: string, opts: MutationOpts = 
   }
 }
 
-/** First matching Authentik sign-in activates an invited account (D-07). Null when already linked or disabled. */
+/**
+ * First matching Authentik sign-in activates an invited account (D-07). Null when already linked or disabled.
+ * Pending invite/reset links are revoked in the same statement: once SSO owns the account, a copied invite URL
+ * must not be able to set a password on it (WR-A01).
+ */
 export async function linkOidcIdentity(sql: Sql | TxSql, userId: string, issuer: string, subject: string): Promise<UserRow | null> {
   const rows = await (sql as Sql)<DbUser[]>`
-    update studio.users set oidc_issuer = ${issuer}, oidc_subject = ${subject},
-      activated_at = coalesce(activated_at, now()),
-      status = case when status = 'invited' then 'active' else status end,
-      updated_at = now()
-    where id = ${userId} and oidc_subject is null and status <> 'disabled' returning *`;
+    with linked as (
+      update studio.users set oidc_issuer = ${issuer}, oidc_subject = ${subject},
+        activated_at = coalesce(activated_at, now()),
+        status = case when status = 'invited' then 'active' else status end,
+        updated_at = now()
+      where id = ${userId} and oidc_subject is null and status <> 'disabled' returning *
+    ), revoked as (
+      update studio.one_time_links set revoked_at = now()
+      where user_id in (select id from linked) and used_at is null and revoked_at is null
+      returning id
+    )
+    select * from linked`;
   return rows[0] ? mapUser(rows[0]) : null;
 }
 

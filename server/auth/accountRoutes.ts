@@ -6,6 +6,7 @@ import { limiterClientKey } from './clientKey';
 import { requireUserPrincipal } from './context';
 import { ACCOUNT_MESSAGES, AccountError } from './errors';
 import { createMcpToken, listMcpTokens, revokeMcpToken } from './mcpTokens';
+import { revokePendingLinks } from './oneTimeLinks';
 import { checkPasswordPolicy, hashPassword, PASSWORD_POLICY_MESSAGES, verifyPassword } from './passwords';
 import { listUserSessions, revokeSession, revokeUserSessions, clearSessionCookie } from './sessions';
 import { findUserById, getPreferences, setPreferences, setUserPassword, toSessionUser } from './users';
@@ -97,6 +98,8 @@ export function registerAccountRoutes(app: Express): void {
       const hash = await hashPassword(body.data.newPassword);
       const revokedSessions = await sql.begin(async (tx) => {
         await setUserPassword(tx, user.id, hash);
+        // An outstanding admin-issued reset link must not undo the password the owner just chose (WR-A01).
+        await revokePendingLinks(tx, user.id);
         const n = await revokeUserSessions(tx, user.id, 'password_change', { exceptSessionId: principal.sessionId ?? undefined });
         await recordAudit(tx, {
           action: 'user.password_changed',

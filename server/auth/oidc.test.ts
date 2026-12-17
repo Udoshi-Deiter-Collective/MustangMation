@@ -14,6 +14,7 @@ import {
   buildAuthorizationUrl, newPkcePair, oidcEnvState, oidcPublicInfo, resetOidcCacheForTests, verifyIdToken,
 } from './oidc';
 import { registerOidcRoutes } from './oidcRoutes';
+import { inspectLink, issueLink } from './oneTimeLinks';
 import { createSession, SESSION_COOKIE } from './sessions';
 
 const CLIENT_ID = 'mm-test-client';
@@ -159,10 +160,14 @@ test('start sets the Lax state cookie and one hashed handshake', async () => {
 
 test('invited user with verified email is linked, activated and signed in; later email change still matches by sub', async () => {
   const u = await invited();
+  const invite = await db.sql.begin((tx) => issueLink(tx, { userId: u.id, purpose: 'invite', createdBy: null }));
+  assert.equal((await inspectLink(db.sql, invite.token)).state, 'valid');
   const sub = `sub-${seq}`;
   const s = (await start('signin')).started as Started;
   const res = await callback(s, { sub, email: u.email, email_verified: true, name: 'Ada' });
   assert.equal(loc(res), '/');
+  // WR-A01: the copied invite URL must not be able to set a password on the account SSO now owns.
+  assert.equal((await inspectLink(db.sql, invite.token)).state, 'invalid');
   assert.match(res.headers.get('set-cookie') ?? '', new RegExp(`${SESSION_COOKIE}=`));
   const [row] = await db.sql`select status, oidc_subject, oidc_issuer from studio.users where id = ${u.id}`;
   assert.equal(row.status, 'active');
