@@ -24,7 +24,15 @@ import type {
   TopicItem,
 } from '../types/pipeline';
 import { PROVIDERS, type ProductionRouting } from '../types/admin';
-import { canRecordPublication, isExternalRun, recordMasterRender } from '../utils/productionRun';
+import {
+  canRecordPublication,
+  isExternalRun,
+  publicationBlockers,
+  recordMasterRender,
+  renderBlocker,
+} from '../utils/productionRun';
+import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { ErrorReference } from './ErrorReference';
 import { evaluateQAGate } from '../utils/qaValidator';
 import { renderVideoFrame, type OverlayTemplate } from '../utils/canvasRenderer';
 import { ClaimFreeAudioEngine } from '../utils/audioEngine';
@@ -41,7 +49,7 @@ interface Stage4VideoProducerProps {
   isGeneratingTts: boolean;
   voiceProvider?: ProductionRouting['voiceover'];
   captionProvider?: ProductionRouting['captions'];
-  error: string | null;
+  error: ErrorNotice | null;
   onGenerateVoiceover: (voice: AudioDirection['voiceName']) => void;
   onUpdateStage4: (stage4: Stage4ProducerOutput, expectedStoryboard?: Stage3StoryboardOutput) => void;
   onRegenerateFailedRun: () => void;
@@ -115,9 +123,12 @@ export function Stage4VideoProducer({
   const [isExportingVideo, setIsExportingVideo] = useState(false);
   const [exportProgressPct, setExportProgressPct] = useState(0);
   const [exportNote, setExportNote] = useState<string | null>(null);
+  const [exportReference, setExportReference] = useState<string | undefined>();
   const [exportSeverity, setExportSeverity] = useState<'info' | 'success' | 'error'>('info');
   const binaryReport = stage4.masterRender?.report;
   const readyToPublish = canRecordPublication(run, banList);
+  const renderBlockedReason = renderBlocker(run);
+  const blockers = publicationBlockers(run, banList);
 
   const voiceoverUrl = stage4.ttsGeneratedAt
     ? `/api/media/download/${encodeURIComponent(topic.topicCode)}/VID_${encodeURIComponent(topic.topicCode)}_voiceover.wav?v=${encodeURIComponent(stage4.ttsGeneratedAt)}`
@@ -350,6 +361,7 @@ export function Stage4VideoProducer({
 
   const handleExportMasterVideo = async (serverMaster: boolean) => {
     if (!scenes.length || isExportingVideo) return;
+    setExportReference(undefined);
     if (!serverMaster && typeof MediaRecorder === 'undefined') {
       setExportSeverity('error');
       setExportNote('MediaRecorder is unavailable in this browser.');
@@ -402,7 +414,9 @@ export function Stage4VideoProducer({
       }
     } catch (err) {
       setExportSeverity('error');
-      setExportNote(err instanceof Error ? err.message : 'Failed to export video master.');
+      const notice = toErrorNotice(err, 'Failed to export video master.');
+      setExportNote(notice.message);
+      setExportReference(notice.correlationId);
     } finally {
       setIsExportingVideo(false);
     }
@@ -503,9 +517,9 @@ export function Stage4VideoProducer({
                   </span>
                 </div>
 
-                <div className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)]">
+                <div data-testid="file-checks" className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)]">
                   {extMaster.report.qaChecks.map((chk) => (
-                    <div key={chk.id} className="py-3 last:pb-0 flex items-start justify-between gap-4 text-sm">
+                    <div key={chk.id} data-testid="file-check" data-check-id={chk.id} data-passed={String(chk.passed)} className="py-3 last:pb-0 flex items-start justify-between gap-4 text-sm">
                       <div className="flex items-start gap-2.5 min-w-0">
                         {chk.passed ? (
                           <CheckCircle2 className="size-4 text-[var(--color-success)] shrink-0 mt-0.5" />
@@ -533,6 +547,7 @@ export function Stage4VideoProducer({
                     <input
                       type="checkbox"
                       checked={stage4.youtubeUnlistedVerified}
+                  data-testid="youtube-unlisted-checkbox"
                       onChange={(e) =>
                         onUpdateStage4({
                           ...stage4,
@@ -641,8 +656,10 @@ export function Stage4VideoProducer({
           <button
             type="button"
             onClick={() => void handleExportMasterVideo(true)}
-            disabled={isExportingVideo || run?.stage3?.verificationStatus !== 'approved'}
+            disabled={isExportingVideo || renderBlockedReason !== null}
             aria-busy={isExportingVideo}
+            aria-describedby={renderBlockedReason ? 'render-blocked-reason' : undefined}
+            data-testid="render-master-button"
             className={readyToPublish ? 'btn btn-secondary' : 'btn btn-primary'}
           >
             {isExportingVideo ? (
@@ -655,12 +672,25 @@ export function Stage4VideoProducer({
         </div>
       </div>
 
+      {renderBlockedReason && (
+        <div
+          id="render-blocked-reason"
+          data-testid="render-blocked-reason"
+          role="status"
+          className="ember-alert ember-alert-warning"
+        >
+          <Info className="size-4 shrink-0 mt-0.5" />
+          <p>{renderBlockedReason}</p>
+        </div>
+      )}
+
       {error && (
-        <div role="alert" className="ember-alert ember-alert-error">
+        <div role="alert" data-testid="stage-error" className="ember-alert ember-alert-error">
           <AlertTriangle className="size-4 shrink-0 mt-0.5" />
           <div>
             <p className="font-semibold">Voiceover synthesis failed</p>
-            <p className="text-xs mt-0.5">{error}</p>
+            <p className="text-xs mt-0.5">{error.message}</p>
+            <ErrorReference correlationId={error.correlationId} className="mt-1" />
           </div>
         </div>
       )}
@@ -668,6 +698,8 @@ export function Stage4VideoProducer({
       {exportNote && (
         <div
           role={exportSeverity === 'error' ? 'alert' : 'status'}
+          data-testid="export-notice"
+          data-severity={exportSeverity}
           className={`ember-alert ${
             exportSeverity === 'success'
               ? 'ember-alert-success'
@@ -683,10 +715,13 @@ export function Stage4VideoProducer({
           ) : (
             <Info className="size-4 shrink-0 mt-0.5" />
           )}
-          <p className="ember-data text-sm">
-            {exportNote}
-            {exportProgressPct > 0 && isExportingVideo && <span> {exportProgressPct}%</span>}
-          </p>
+          <div className="min-w-0">
+            <p className="ember-data text-sm">
+              {exportNote}
+              {exportProgressPct > 0 && isExportingVideo && <span> {exportProgressPct}%</span>}
+            </p>
+            {exportSeverity === 'error' && <ErrorReference correlationId={exportReference} className="mt-1" />}
+          </div>
         </div>
       )}
 
@@ -888,6 +923,7 @@ export function Stage4VideoProducer({
                 <input
                   type="checkbox"
                   checked={stage4.youtubeUnlistedVerified}
+                  data-testid="youtube-unlisted-checkbox"
                   onChange={(e) =>
                     onUpdateStage4({
                       ...stage4,
@@ -938,6 +974,8 @@ export function Stage4VideoProducer({
                     type="button"
                     onClick={onProceedToStage5}
                     disabled={!readyToPublish}
+                    aria-describedby={blockers.length > 0 ? 'publish-blocked-reason' : undefined}
+                    data-testid="proceed-to-publish-button"
                     className={readyToPublish ? 'btn btn-primary' : 'btn btn-secondary'}
                   >
                     Proceed to Stage 5 Publish
@@ -945,6 +983,25 @@ export function Stage4VideoProducer({
                   </button>
                 </div>
               </div>
+
+              {blockers.length > 0 && (
+                <div
+                  id="publish-blocked-reason"
+                  data-testid="publish-blocked-reason"
+                  role="status"
+                  className="ember-alert ember-alert-warning"
+                >
+                  <Info className="size-4 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold">Publishing is blocked until these pass:</p>
+                    <ul className="list-disc pl-5 text-sm">
+                      {blockers.map((blocker) => (
+                        <li key={blocker}>{blocker}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              )}
 
               <div className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)]">
                 {qaResult.checks.map((check) => (
@@ -999,10 +1056,13 @@ export function Stage4VideoProducer({
                       ` · Voiceover · ${PROVIDERS[stage4.masterRender.voiceoverProvider].label}`}
                   </p>
                 )}
-                <div className="divide-y divide-[var(--color-outline-variant)]">
+                <div data-testid="file-checks" className="divide-y divide-[var(--color-outline-variant)]">
                   {binaryReport.qaChecks.map((chk) => (
                     <div
                       key={chk.id}
+                      data-testid="file-check"
+                      data-check-id={chk.id}
+                      data-passed={String(chk.passed)}
                       className="py-2.5 flex items-center justify-between gap-3 text-sm"
                     >
                       <span className="text-[var(--color-on-surface)]">{chk.label}</span>
