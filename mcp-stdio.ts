@@ -1,4 +1,5 @@
-import 'dotenv/config';
+// Must stay the first import: stdout is the JSON-RPC transport and dotenv's banner would corrupt it.
+import './server/loadEnvQuiet';
 import readline from 'readline';
 import { handleMcpStdioLine } from './server/mcpServer';
 import { getLogger, setLogDestination } from './server/logger';
