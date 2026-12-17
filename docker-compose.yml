@@ -10,8 +10,10 @@ services:
       - pgdata:/var/lib/postgresql/data
     restart: unless-stopped
     # No published ports: only the studio container reaches the database.
+    # Over TCP: the image's temporary initdb server listens only on the Unix socket, so a socket probe can pass
+    # while initdb is still running and the real server has not started yet.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mustangmation -d mustangmation"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U mustangmation -d mustangmation"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -39,7 +41,9 @@ services:
     command: ["sh", "-c", "npx tsx scripts/db-migrate.ts && exec npx tsx server.ts"]
     volumes:
       - ${MUSTANGMATION_DATA_MOUNT:-studio-data}:/app/data
-    restart: "no"
+    # Retry a failed boot (for example migrations racing a database that is still starting), but not forever: a
+    # deliberate startup refusal (bad workspace.json, stale schema) keeps exiting and needs an operator.
+    restart: "on-failure:5"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
       interval: 30s
