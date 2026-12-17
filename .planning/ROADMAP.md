@@ -50,7 +50,22 @@ Plans:
   3. Retrying a write with the same idempotency key creates no duplicate records
   4. Workspace export then import round-trips losslessly against the database
   5. Stored credentials and OAuth tokens are AES-256-GCM encrypted at rest
-**Plans**: TBD
+**Plans**: 13 plans
+
+Plans:
+- [ ] 02-01-PLAN.md — PostgreSQL foundation: postgres.js, SQL migrations + runner, studio schema, scratch-DB test harness, env, CI services (wave 1)
+- [ ] 02-02-PLAN.md — Shared per-item write contract, field model, three-way merge, workspace diff (wave 1)
+- [ ] 02-03-PLAN.md — Workspace repository, change feed, id reservation, receipts/artifacts, concurrency tests on real PG (wave 2)
+- [ ] 02-04-PLAN.md — Idempotency keys: storage, Express middleware, MCP wrapper (wave 2)
+- [ ] 02-05-PLAN.md — Admin settings and encrypted credentials in PostgreSQL with one-time file migration (wave 2)
+- [ ] 02-06-PLAN.md — Browser sync engine, idempotent requests, drafts, background refresh, view state (wave 2)
+- [ ] 02-07-PLAN.md — First-start migration, Export/Import core, backup writer, db:import CLI (wave 3)
+- [ ] 02-08-PLAN.md — Client components: reserved ids, functional updates, idempotent publish (wave 3)
+- [ ] 02-09-PLAN.md — Server HTTP cutover: workspace endpoints, idempotent routes, boot sequence, health, scheduled backups (wave 4)
+- [ ] 02-10-PLAN.md — MCP and renderer on the repository with merge + idempotency (wave 4)
+- [ ] 02-11-PLAN.md — App integration: sync hook, conflict drafts panel, server Export/Import (wave 4)
+- [ ] 02-12-PLAN.md — Per-run e2e databases, acceptance + two-editor specs, legacy storage removal (wave 5)
+- [ ] 02-13-PLAN.md — Compose Postgres, least-privilege provisioning + rehearsal, docs, kylo-ren cutover checkpoint (wave 5)
 
 ### Phase 3: Identity, Secrets & Access Control
 **Goal**: Only invited, named users can use the studio, with roles enforced on the server and secrets protected, rotatable and recoverable.
@@ -135,7 +150,7 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Observability, Acceptance Harness & Housekeeping | 8/8 | Complete    | 2026-12-17 |
-| 2. Transactional Storage | 0/TBD | Not started | - |
+| 2. Transactional Storage | 0/13 | Planned | - |
 | 3. Identity, Secrets & Access Control | 0/TBD | Not started | - |
 | 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
 | 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |
