@@ -88,14 +88,14 @@ Plans:
 - [x] 03-04-PLAN.md — Users repository, one-time links, audit writer, test harness (wave 2)
 - [x] 03-05-PLAN.md — PostgreSQL sessions and personal MCP tokens (wave 2)
 - [x] 03-06-PLAN.md — Client auth layer: session context, events, sign-in rewrite, invite/reset pages (wave 2)
-- [ ] 03-07-PLAN.md — Login limiter, session middleware, sign-in/out and link routes (wave 3)
-- [ ] 03-08-PLAN.md — Account self-service and admin user-management routes (wave 3)
-- [ ] 03-09-PLAN.md — Optional Authentik OIDC sign-in and reauth with PKCE/nonce (wave 3)
-- [ ] 03-10-PLAN.md — External settings key, startup refusal, fingerprint, transactional key rotation CLI (wave 3)
-- [ ] 03-11-PLAN.md — Operator CLI (create/reset/list/disable), production startup guards, dev seed (wave 3)
-- [ ] 03-12-PLAN.md — Central route policy, MCP identity + per-tool roles + audit (wave 3)
-- [ ] 03-13-PLAN.md — Account settings UI: profile, password, sessions, MCP tokens, account menu (wave 3)
-- [ ] 03-14-PLAN.md — Admin Users & access and Audit trail UI, reveal step-up (wave 3)
+- [x] 03-07-PLAN.md — Login limiter, session middleware, sign-in/out and link routes (wave 3)
+- [x] 03-08-PLAN.md — Account self-service and admin user-management routes (wave 3)
+- [x] 03-09-PLAN.md — Optional Authentik OIDC sign-in and reauth with PKCE/nonce (wave 3)
+- [x] 03-10-PLAN.md — External settings key, startup refusal, fingerprint, transactional key rotation CLI (wave 3)
+- [x] 03-11-PLAN.md — Operator CLI (create/reset/list/disable), production startup guards, dev seed (wave 3)
+- [x] 03-12-PLAN.md — Central route policy, MCP identity + per-tool roles + audit (wave 3)
+- [x] 03-13-PLAN.md — Account settings UI: profile, password, sessions, MCP tokens, account menu (wave 3)
+- [x] 03-14-PLAN.md — Admin Users & access and Audit trail UI, reveal step-up (wave 3)
 - [ ] 03-15-PLAN.md — Server cutover: audited admin routes, installApi pipeline, boot refusals, coverage test (wave 4)
 - [ ] 03-16-PLAN.md — Client cutover: per-user storage, editor mode, access-denied, reauth return (wave 4)
 - [ ] 03-17-PLAN.md — Backup/restore tool (pg_dump + data, key excluded) with restore test and CI client (wave 4)
@@ -175,7 +175,7 @@ Plans:
 |-------|----------------|--------|-----------|
 | 1. Observability, Acceptance Harness & Housekeeping | 8/8 | Complete    | 2026-12-17 |
 | 2. Transactional Storage | 15/15 | Complete    | 2026-12-17 |
-| 3. Identity, Secrets & Access Control | 6/20 | In Progress|  |
+| 3. Identity, Secrets & Access Control | 14/20 | In Progress|  |
 | 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
 | 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |
 | 6. Shared Beta Exit - Live Episodes & Accessibility | 0/TBD | Not started | - |
