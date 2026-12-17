@@ -24,6 +24,8 @@ interface SidebarProps {
   generatedCount: number;
   onExportWorkspace: () => void;
   onImportWorkspace: (file: File) => void;
+  /** Export/Import are admin-only; editors get no Workspace actions group. */
+  canTransferWorkspace?: boolean;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -52,6 +54,7 @@ export function Sidebar({
   generatedCount,
   onExportWorkspace,
   onImportWorkspace,
+  canTransferWorkspace = true,
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
@@ -243,6 +246,7 @@ export function Sidebar({
       </nav>
 
       {/* Desktop Project Bundle Actions */}
+      {canTransferWorkspace && (
       <div className="p-3 border-t border-[var(--color-outline-variant)] shrink-0">
         <div className="flex items-center gap-2">
           <button
@@ -275,6 +279,7 @@ export function Sidebar({
           }}
         />
       </div>
+      )}
     </div>
   );
 

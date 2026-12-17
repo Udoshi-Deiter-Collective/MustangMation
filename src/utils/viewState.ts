@@ -10,6 +10,7 @@ function defaultStorage(): Storage | undefined {
   return typeof window === 'undefined' ? undefined : window.localStorage;
 }
 
+/** Callers pass the per-user namespaced storage (see namespacedStorage.ts) so views never leak between accounts. */
 export function loadViewState(storage: Pick<Storage, 'getItem'> | undefined = defaultStorage()): ViewState {
   try {
     const raw = storage?.getItem(VIEW_STORAGE_KEY);

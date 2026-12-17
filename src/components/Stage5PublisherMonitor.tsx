@@ -66,7 +66,7 @@ interface Stage5PublisherMonitorProps {
   onApplyFeedbackAction: (actionId: string) => void;
   onApplyAllFeedback: () => void;
   onRecordReceipts: (receipts: PublishReceipt[]) => void;
-  onOpenPublishingAdmin: () => void;
+  onOpenPublishingAdmin?: () => void;
   canMarkPublished: boolean;
   onMarkPublished: () => void;
 }
@@ -490,14 +490,16 @@ export function Stage5PublisherMonitor({
               <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
                 5A. Multi-Platform Publishing Package &amp; One-Click Upload
               </h2>
-              <button
-                type="button"
-                onClick={onOpenPublishingAdmin}
-                className="btn btn-outline btn-sm"
-              >
-                <Settings2 className="size-3.5" />
-                Configure platform accounts
-              </button>
+              {onOpenPublishingAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenPublishingAdmin}
+                  className="btn btn-outline btn-sm"
+                >
+                  <Settings2 className="size-3.5" />
+                  Configure platform accounts
+                </button>
+              )}
             </div>
 
             {/* One-Click Multi-Platform Distribution Bar */}
