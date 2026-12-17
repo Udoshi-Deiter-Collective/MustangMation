@@ -122,8 +122,10 @@ export async function resolveSessionToken(sql: Db, token: string | null): Promis
     join studio.users u on u.id = s.user_id
     where s.token_hash = ${hashToken(token)}`;
   if (!row) return { ok: false, reason: 'unknown' };
-  if (row.revoked_at) return { ok: false, reason: 'revoked' };
+  // Disabling revokes every session, so the status is checked first: only the cookie holder sees it, and the UI can
+  // then say "account disabled" instead of "session ended" (WR-C08).
   if (row.u_status === 'disabled') return { ok: false, reason: 'disabled' };
+  if (row.revoked_at) return { ok: false, reason: 'revoked' };
   if (row.u_status !== 'active') return { ok: false, reason: 'revoked' };
 
   const { idleMs, absoluteMs } = sessionLifetimes();

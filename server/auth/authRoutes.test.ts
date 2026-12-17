@@ -265,7 +265,11 @@ test('disabling a user takes effect on the next request', async () => {
   await disableUser(sql, user.id);
   const res = await call('/api/probe/editor', { cookie });
   assert.equal(res.status, 401);
-  assert.ok(['ACCOUNT_DISABLED', 'SESSION_ENDED'].includes(res.body.code as string));
+  // WR-C08: disabling also revokes the session, yet the holder learns the account is disabled, not just "ended".
+  assert.equal(res.body.code, 'ACCOUNT_DISABLED');
+  assert.equal(res.body.error, 'This account is disabled. Ask a studio admin to re-enable it.');
+  const state = await call('/api/auth/session', { cookie });
+  assert.equal(state.body.endedReason, 'ACCOUNT_DISABLED');
 });
 
 test('a disabled-account session answers ACCOUNT_DISABLED when its row is not revoked', async () => {

@@ -52,6 +52,9 @@ test('revoked, disabled, invited, role change', async () => {
   await sql`update studio.users set status = 'active' where id = ${uid}`;
   assert.equal(await revokeSession(sql, session.id, 'user'), true);
   assert.deepEqual(await resolveSessionToken(sql, token), { ok: false, reason: 'revoked' });
+  // Disabled wins over revoked (WR-C08): disabling revokes every session, and the holder should learn why.
+  await sql`update studio.users set status = 'disabled' where id = ${uid}`;
+  assert.deepEqual(await resolveSessionToken(sql, token), { ok: false, reason: 'disabled' });
 });
 
 test('idle and absolute expiry', async () => {
