@@ -18,6 +18,7 @@ import {
   type UserListFilter,
 } from '../utils/adminUsersApi';
 import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { emitSessionStale } from '../utils/sessionEvents';
 import { pushToast } from '../utils/toast';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { ErrorReference } from './ErrorReference';
@@ -351,6 +352,8 @@ function ActionDialog({
     },
   }[dialog.kind];
 
+  const self = useSessionUser();
+
   async function confirm() {
     setBusy(true);
     setError(null);
@@ -374,6 +377,8 @@ function ActionDialog({
         case 'role':
           await changeRole(user.id, role);
           pushToast('Role updated.', 'success');
+          // Own role changed: the session's role is fixed at sign-in, so re-read it to drop admin controls now (IN-C07).
+          if (user.id === self.id) emitSessionStale();
           break;
         case 'disable':
           await disableUser(user.id);

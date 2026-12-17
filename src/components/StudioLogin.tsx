@@ -19,7 +19,7 @@ import {
   signOut,
   ssoMessage,
 } from '../utils/authApi';
-import { onForbidden, onSessionEnded, type SessionEndedReason } from '../utils/sessionEvents';
+import { onForbidden, onSessionEnded, onSessionStale, type SessionEndedReason } from '../utils/sessionEvents';
 import { setExpectedUser } from '../utils/studioRequest';
 import { pushToast } from '../utils/toast';
 import type { LinkPurpose, SessionResponse, SessionUser } from '../types/auth';
@@ -102,8 +102,26 @@ export function StudioLogin() {
   }, [linkRoute, signedIn]);
 
   useEffect(() => {
+    // Re-read the session when the role may have changed (own demotion, or a 403 that suggests another admin changed
+    // it). Only a same-user answer is applied; an ended or swapped session is left to the 401 flow (IN-C07).
+    let refreshing = false;
+    const refreshSessionUser = () => {
+      if (refreshing || !sessionRef.current?.authenticated) return;
+      refreshing = true;
+      fetchSession().then((state) => {
+        const current = sessionRef.current;
+        if (!current?.authenticated || !current.user || !state.authenticated || !state.user) return;
+        if (state.user.id !== current.user.id) return;
+        if (JSON.stringify(state.user) === JSON.stringify(current.user)) return;
+        const next: SessionResponse = { ...current, user: state.user };
+        sessionRef.current = next;
+        setSession(next);
+      }).catch(() => {}).finally(() => { refreshing = false; });
+    };
+    const offStale = onSessionStale(refreshSessionUser);
     const offForbidden = onForbidden((correlationId) => {
       pushToast(FORBIDDEN_MESSAGE, 'error', { correlationId });
+      refreshSessionUser();
     });
     const offEnded = onSessionEnded((reason) => {
       const current = sessionRef.current;
@@ -125,6 +143,7 @@ export function StudioLogin() {
       setBanner(bannerFor(reason));
     });
     return () => {
+      offStale();
       offForbidden();
       offEnded();
     };
