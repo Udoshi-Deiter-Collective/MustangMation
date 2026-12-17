@@ -5,3 +5,6 @@ node_modules/
 .env.*
 !.env.example
 .apikeys
+/playwright-report/
+/test-results/
+/blob-report/
