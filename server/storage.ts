@@ -107,7 +107,7 @@ export function resolveArtifactFilePath(
   return resolveConfinedPath(topicDir, safeName);
 }
 
-const WORKSPACE_BACKUP_RE = /^workspace-(\d{4}-\d{2}-\d{2}T[0-9-]+Z)-(\d{4})\.json$/;
+export const WORKSPACE_BACKUP_RE = /^workspace-(\d{4}-\d{2}-\d{2}T[0-9-]+Z)-(\d{4})\.json$/;
 
 function workspaceUnreadableError(): Error {
   return Object.assign(
@@ -137,6 +137,78 @@ function readWorkspaceFile(filePath: string): Partial<PipelineWorkspaceState> | 
     }
     return null;
   }
+}
+
+export type WorkspaceDocumentRead =
+  | { status: 'missing' }
+  | { status: 'unreadable'; reason: string }
+  | { status: 'ok'; raw: unknown; sha256: string; bytes: number };
+
+/** Reads a workspace document without ever modifying it. Reasons never include absolute paths. */
+export function readWorkspaceDocument(filePath: string): WorkspaceDocumentRead {
+  let buffer: Buffer;
+  try {
+    buffer = fs.readFileSync(filePath);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return { status: 'missing' };
+    return { status: 'unreadable', reason: `could not be opened (${code ?? 'unknown'})` };
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(buffer.toString('utf-8'));
+  } catch {
+    return { status: 'unreadable', reason: 'not valid JSON' };
+  }
+  const topics = raw && typeof raw === 'object' ? (raw as { topics?: unknown }).topics : undefined;
+  if (!Array.isArray(topics) || topics.length === 0) return { status: 'unreadable', reason: 'has no topics' };
+  return { status: 'ok', raw, sha256: createHash('sha256').update(buffer).digest('hex'), bytes: buffer.length };
+}
+
+const KNOWN_WORKSPACE_KEYS = new Set<string>([...Object.keys(createSeedWorkspace()), 'activeTopicId', 'activeStage']);
+
+/**
+ * Brings any supported workspace document (current, older sections missing, backup copy) to the validated
+ * current shape. Mirrors loadWorkspaceFromDisk: the seed supplies defaults for absent sections and sample
+ * graphic labels are restored. Unknown top-level keys are returned separately so they survive Export.
+ */
+export function normalizeWorkspaceDocument(raw: unknown):
+  | { ok: true; workspace: PipelineWorkspaceState; extras: Record<string, unknown> }
+  | { ok: false; problems: string[] } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, problems: ['workspace: expected an object'] };
+  const source = raw as Record<string, unknown>;
+  const known: Record<string, unknown> = {};
+  const extras: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (KNOWN_WORKSPACE_KEYS.has(key)) known[key] = value;
+    else extras[key] = value;
+  }
+  const merged = { ...createSeedWorkspace(), ...known } as Record<string, unknown>;
+  const runsIn = merged.runs;
+  if (runsIn && typeof runsIn === 'object' && !Array.isArray(runsIn)) {
+    const objectRuns: Record<number, ProductionRun> = {};
+    const passthrough: Record<string, unknown> = {};
+    for (const [key, run] of Object.entries(runsIn as Record<string, unknown>)) {
+      if (run && typeof run === 'object' && !Array.isArray(run)) objectRuns[Number(key)] = run as ProductionRun;
+      else passthrough[key] = run;
+    }
+    let filled: Record<number, ProductionRun> = objectRuns;
+    try {
+      filled = backfillSampleGraphicLabels(objectRuns);
+    } catch {
+      // A malformed scene list is reported by schema validation below.
+    }
+    const runs: Record<string, unknown> = { ...passthrough };
+    for (const [key, run] of Object.entries(filled)) {
+      const stage4 = run.stage4;
+      runs[key] = stage4 && typeof stage4 === 'object' && 'ttsAudioBase64' in stage4
+        ? { ...run, stage4: Object.fromEntries(Object.entries(stage4).filter(([k]) => k !== 'ttsAudioBase64')) }
+        : run;
+    }
+    merged.runs = runs;
+  }
+  const parsed = parseWorkspacePayload(merged);
+  return parsed.ok ? { ok: true, workspace: parsed.workspace, extras } : { ok: false, problems: parsed.problems };
 }
 
 export function loadWorkspaceFromDisk(dataDir?: string): PipelineWorkspaceState {
