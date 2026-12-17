@@ -12,11 +12,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { after, before } from 'node:test';
 import { CREDENTIALS } from '../src/types/admin';
+import { hashPassword } from './auth/passwords';
+import { createUser } from './auth/users';
 import { createTestDatabase, databaseExists, type TestDatabase } from './db/testDb';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MCP_TOKEN = randomBytes(24).toString('hex');
-const USERNAME = `resilience-${randomBytes(3).toString('hex')}`;
+const EMAIL = `resilience-${randomBytes(3).toString('hex')}@example.test`;
 const PASSWORD = randomBytes(18).toString('base64url');
 
 let db: TestDatabase;
@@ -54,11 +56,17 @@ async function waitForHealth(deadlineMs: number): Promise<void> {
 
 before(async () => {
   db = await createTestDatabase();
+  // Production boot refuses without a usable active admin, so one is seeded before the server starts.
+  await createUser(db.sql, {
+    email: EMAIL, displayName: 'Resilience Admin', role: 'admin', status: 'active', passwordHash: await hashPassword(PASSWORD),
+  });
   workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-resilience-'));
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const credential of Object.values(CREDENTIALS)) env[credential.env] = '';
+  // Production refuses to boot with the retired single-admin variables set, so an ambient value must not leak in.
+  for (const key of Object.keys(env)) if (key.startsWith('STUDIO_ADMIN_')) delete env[key];
   Object.assign(env, {
     NODE_ENV: 'production',
     PORT: String(port),
@@ -67,13 +75,11 @@ before(async () => {
     DATABASE_URL: db.url,
     DATABASE_MIGRATION_URL: '',
     WORKSPACE_BACKUP_INTERVAL_SECONDS: '0',
-    STUDIO_ADMIN_USERNAME: USERNAME,
-    STUDIO_ADMIN_PASSWORD: PASSWORD,
     STUDIO_ORIGIN: '',
     STUDIO_SECURE_COOKIES: 'false',
     STUDIO_DEV_PROXY_AUTH: '',
     STUDIO_TRUST_PROXY: '',
-    STUDIO_SETTINGS_KEY: '',
+    STUDIO_SETTINGS_KEY: randomBytes(32).toString('hex'),
     MCP_API_TOKEN: MCP_TOKEN,
     LOG_LEVEL: 'warn',
   });
@@ -85,10 +91,10 @@ before(async () => {
   const login = await fetch(`${base}/api/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'X-Studio-Request': '1' },
-    body: JSON.stringify({ username: USERNAME, password: PASSWORD }),
+    body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
   });
   assert.equal(login.status, 200);
-  cookie = (login.headers.get('set-cookie') ?? '').split(';')[0];
+  cookie = (login.headers.getSetCookie().find((c) => c.startsWith('mm_session=')) ?? '').split(';')[0];
   assert.ok(cookie.includes('='), 'expected a session cookie');
 });
 
