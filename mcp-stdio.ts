@@ -8,6 +8,7 @@ import { assertSchemaCurrent } from './server/db/migrate';
 import { bootstrapStorage } from './server/db/firstStart';
 import { resolveStdioIdentity } from './server/auth/mcpAuth';
 import { initAdminSettings, stopAdminSettingsRefresh } from './server/adminSettingsStore';
+import { assertSettingsKeyForStartup } from './server/adminSettings';
 
 // stdout is the JSON-RPC transport and must stay clean.
 setLogDestination('stderr');
@@ -19,6 +20,7 @@ try {
   await assertSchemaCurrent(sql);
   await bootstrapStorage(sql);
   await initAdminSettings(sql);
+  assertSettingsKeyForStartup();
   if (process.env.STUDIO_MCP_TOKEN) await resolveStdioIdentity();
 } catch (err) {
   const message = process.env.STUDIO_MCP_TOKEN && err instanceof Error && err.message.startsWith('STUDIO_MCP_TOKEN')
