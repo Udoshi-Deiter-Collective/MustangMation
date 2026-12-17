@@ -11,7 +11,7 @@ import { bootstrapStorage } from './db/firstStart';
 import { setSqlForTests, type Sql } from './db/pool';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { setLogDestination } from './logger';
-import { installApi } from './registerRoutes';
+import { createStudioApp, installApi } from './registerRoutes';
 import { correlationMiddleware } from './requestContext';
 import { createTestUser } from './testSupport/authHarness';
 
@@ -51,7 +51,7 @@ after(async () => {
 });
 
 function buildApp(): Express {
-  const app = express();
+  const app = createStudioApp();
   app.use(correlationMiddleware);
   installApi(app, { dataDir, sql });
   return app;
@@ -140,8 +140,48 @@ test('the real stack enforces the editor/admin matrix', async () => {
     assert.equal((await send('GET', '/api/settings/summary', editor)).status, 200);
     assert.notEqual((await send('POST', '/api/publish/youtube', editor)).status, 403);
     assert.equal((await send('GET', '/api/workspace/export', admin)).status, 200);
+
+    // CR-A01/CR-B01: no spelling of a path (case, doubled or trailing slashes) may reach a handler it could not reach
+    // in canonical form. Anonymous callers never get a 2xx; editors never get past an admin-only route.
+    const adminOnly = [
+      ['GET', '/API/workspace/export'], ['GET', '/Api/Workspace/Export'], ['GET', '/api/Workspace/export'],
+      ['GET', '/api/workspace/EXPORT'], ['POST', '/API/workspace/import'], ['GET', '/API/admin/settings'],
+      ['PUT', '/API/admin/settings'], ['GET', '/api/Admin/settings'], ['PUT', '/api/Admin/settings'],
+      ['POST', '/api/ADMIN/keys/gemini/reveal'], ['POST', '/api/admin/KEYS/gemini/reveal'], ['POST', '/Api/admin/invites'],
+      ['POST', '/api/Admin/invites'], ['GET', '/api//admin/settings'], ['GET', '/api//admin//users'],
+      ['POST', '/api//admin/invites'], ['GET', '/api/admin/settings/'], ['GET', '/api/workspace/export/'],
+      ['GET', '/api/workspace/export//'], ['GET', '//api/workspace/export'], ['DELETE', '/API/media/artifacts/101'],
+      ['DELETE', '/api/Media/artifacts/101'], ['GET', '/api/Admin/unlisted'],
+    ] as const;
+    const editorRoutes = [
+      ['POST', '/API/publish/all'], ['POST', '/Api/Publish/all'], ['POST', '/API/pipeline/script'], ['GET', '/API/workspace'],
+      ['GET', '/api/Account/tokens'], ['GET', '/api//workspace'],
+    ] as const;
+    for (const [method, url] of [...adminOnly, ...editorRoutes]) {
+      const anon = await send(method, url);
+      assert.ok(anon.status === 401 || anon.status === 404, `anonymous ${method} ${url} gave ${anon.status}`);
+    }
+    for (const [method, url] of adminOnly) {
+      const res = await send(method, url, editor);
+      assert.ok(res.status === 403 || res.status === 404, `editor ${method} ${url} gave ${res.status}`);
+      if (res.status === 403) assert.equal(res.code, 'FORBIDDEN', `editor ${method} ${url}`);
+    }
+    // Case variants of editor routes reach no handler for a signed-in editor either: routing is case-sensitive.
+    assert.equal((await send('GET', '/API/workspace', editor)).status, 404);
+    assert.equal((await send('GET', '/api/Workspace', editor)).status, 404);
+    // The canonical admin path with a trailing slash still works for an admin.
+    assert.equal((await send('GET', '/api/workspace/export/', admin)).status, 200);
+    assert.equal((await send('GET', '/api/Workspace/export', admin)).status, 404);
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test('installApi refuses an app without case-sensitive routing', () => {
+  assert.throws(() => installApi(express(), { dataDir, sql }), /case-sensitive routing/);
+  const late = express();
+  late.use(correlationMiddleware); // the router now exists with the default (case-insensitive) setting
+  late.set('case sensitive routing', true);
+  assert.throws(() => installApi(late, { dataDir, sql }), /case-sensitive routing/);
 });

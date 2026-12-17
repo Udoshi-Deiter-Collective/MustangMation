@@ -1,4 +1,4 @@
-import type { Express } from 'express';
+import express, { type Express } from 'express';
 import { registerAdminRoutes, sameOriginMutation } from './adminAuth';
 import { registerAccountRoutes } from './auth/accountRoutes';
 import { registerAdminUserRoutes } from './auth/adminUserRoutes';
@@ -20,6 +20,32 @@ import { installBodyParsers } from './requestLimits';
 import { registerWorkspaceRoutes } from './workspaceRoutes';
 
 /**
+ * The studio's Express application. Case-sensitive routing must be on before the first app.use(): Express creates its
+ * router lazily and captures the setting then. With it off, `/API/workspace/export` reached the lowercase handler
+ * while every `/api` mount and the route policy were bypassed (CR-A01/CR-B01).
+ */
+export function createStudioApp(): Express {
+  const app = express();
+  app.set('case sensitive routing', true);
+  app.disable('x-powered-by');
+  return app;
+}
+
+interface LazyRouter {
+  _router?: { caseSensitive?: boolean };
+}
+
+function assertCaseSensitiveRouting(app: Express): void {
+  const router = (app as unknown as LazyRouter)._router;
+  if (!app.enabled('case sensitive routing') || (router && router.caseSensitive !== true)) {
+    throw new Error('installApi needs an app from createStudioApp(): case-sensitive routing must be on before the first middleware.');
+  }
+}
+
+const CANONICAL_API_PREFIX = /^\/api(?:\/|$)/;
+const ANY_API_PREFIX = /^\/+api(?:\/|$)/i;
+
+/**
  * The complete /api stack in order, shared by server.ts and the route-policy coverage test.
  *
  * Authentication and the route policy run before body parsing so an unauthenticated upload is refused before
@@ -27,6 +53,17 @@ import { registerWorkspaceRoutes } from './workspaceRoutes';
  */
 export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): void {
   const { sql, dataDir } = opts;
+  assertCaseSensitiveRouting(app);
+  // `/API/...`, `/Api/...` or `//api/...` match no /api mount once routing is case-sensitive; answer them as unknown API
+  // routes here instead of letting them fall through to the SPA.
+  app.use((req, res, next) => {
+    if (!CANONICAL_API_PREFIX.test(req.path) && ANY_API_PREFIX.test(req.path)) {
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.status(404).json({ error: 'Unknown API route.' });
+      return;
+    }
+    next();
+  });
   app.use('/api', (_req, res, next) => {
     res.setHeader('Cache-Control', 'private, no-store');
     next();

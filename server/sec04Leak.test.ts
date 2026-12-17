@@ -21,7 +21,7 @@ import { bootstrapStorage } from './db/firstStart';
 import { setSqlForTests, type Sql } from './db/pool';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { setLogDestination } from './logger';
-import { installApi } from './registerRoutes';
+import { createStudioApp, installApi } from './registerRoutes';
 import { correlationMiddleware } from './requestContext';
 import { createTestUser } from './testSupport/authHarness';
 
@@ -81,7 +81,7 @@ before(async () => {
   setLogDestination({ write: (m) => { logLines.push(String(m)); } }, 'debug');
   resetLoginLimits();
 
-  const app = express();
+  const app = createStudioApp();
   app.use(correlationMiddleware);
   installApi(app, { dataDir, sql });
   server = app.listen(0, '127.0.0.1');

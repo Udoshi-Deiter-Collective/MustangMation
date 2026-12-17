@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import express from 'express';
 import type { RequestHandler } from 'express';
 import type { AddressInfo } from 'node:net';
-import { enforceRoutePolicy, policyFor, ROUTE_POLICY } from './routePolicy';
+import { canonicalApiPath, enforceRoutePolicy, policyFor, ROUTE_POLICY } from './routePolicy';
 
 let current: 'editor' | 'admin' | null = null;
 const requireRole = (required: 'editor' | 'admin'): RequestHandler => (_req, res, next) => {
@@ -33,6 +33,16 @@ test('policyFor maps the key routes', () => {
   assert.equal(policyFor('POST', '/api/publish/all'), 'editor');
   assert.equal(policyFor('HEAD', '/api/health'), 'public');
   assert.equal(policyFor('GET', '/api/unlisted'), undefined);
+});
+
+test('policyFor classifies any spelling of a path like its canonical form (CR-A01/CR-B01)', () => {
+  assert.equal(policyFor('GET', '/API/workspace/export'), 'admin');
+  assert.equal(policyFor('GET', '/Api/Workspace/Export'), 'admin');
+  assert.equal(policyFor('POST', '/api/ADMIN/keys/gemini/reveal'), 'admin');
+  assert.equal(policyFor('GET', '/api//admin/settings'), 'admin');
+  assert.equal(policyFor('GET', '/api/workspace/export/'), 'admin');
+  assert.equal(policyFor('POST', '/API/publish/ALL'), 'editor');
+  assert.equal(canonicalApiPath('/API//Admin///Settings/'), '/api/admin/settings');
 });
 
 test('ROUTE_POLICY has no duplicate method+path pair', () => {
@@ -70,6 +80,17 @@ test('enforceRoutePolicy applies role requirements', async () => {
     assert.equal(await status('GET', '/api/admin/unlisted'), 403);
     assert.equal(await status('GET', '/api/unlisted'), 404);
     assert.equal(await status('HEAD', '/api/workspace/export'), 403);
+    // Case, doubled-slash and trailing-slash variants get the canonical verdict (never weaker).
+    assert.equal(await status('GET', '/API/workspace/export'), 403);
+    assert.equal(await status('GET', '/api/Workspace/export'), 403);
+    assert.equal(await status('PUT', '/api/Admin/settings'), 403);
+    assert.equal(await status('POST', '/api/ADMIN/keys/gemini/reveal'), 403);
+    assert.equal(await status('GET', '/api//admin/settings'), 403);
+    assert.equal(await status('GET', '/api/admin/settings/'), 403);
+    assert.equal(await status('GET', '/API/admin/unlisted'), 403);
+    current = null;
+    assert.equal(await status('GET', '/API/workspace'), 401);
+    assert.equal(await status('GET', '/API/workspace/export'), 401);
     current = 'admin';
     assert.equal(await status('GET', '/api/workspace/export'), 404);
     assert.equal(await status('GET', '/api/admin/unlisted'), 404);

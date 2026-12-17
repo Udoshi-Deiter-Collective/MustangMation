@@ -14,7 +14,7 @@ import { StartupRefusal } from './server/db/errors';
 import { initAdminSettings, stopAdminSettingsRefresh } from './server/adminSettingsStore';
 import { assertSettingsKeyForStartup, getCredential } from './server/adminSettings';
 import { startBackupScheduler, startIdempotencySweep } from './server/backupScheduler';
-import { installApi } from './server/registerRoutes';
+import { createStudioApp, installApi } from './server/registerRoutes';
 import { assertProductionAccountStartup, startupWarnings } from './server/auth/startupGuards';
 import { seedDevAdmin } from './server/auth/devSeed';
 import { oidcEnvState } from './server/auth/oidc';
@@ -25,8 +25,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function createApp() {
-  const app = express();
-  app.disable('x-powered-by');
+  const app = createStudioApp();
   const studioOrigin = process.env.STUDIO_ORIGIN ? new URL(process.env.STUDIO_ORIGIN) : undefined;
   const configuredHost = studioOrigin?.host;
   const remoteOrigin = studioOrigin && !['localhost', '127.0.0.1', '[::1]'].includes(studioOrigin.hostname);
