@@ -1,4 +1,4 @@
-import { studioRequest, newIdempotencyKey } from './studioRequest';
+import { notifySessionEvents, studioRequest, studioUserHeaders, newIdempotencyKey } from './studioRequest';
 import { IDEMPOTENCY_HEADER } from '../types/storage';
 import type {
   BatchResponse, ChangeFeed, IdReservation, ImportResponse, ItemWrite, ViewState, WorkspaceSnapshot,
@@ -135,7 +135,7 @@ export function transcodeServerMp4Master(params: {
 
 export async function fetchAllTopicArtifacts(): Promise<Record<string, RenderArtifactInfo[]>> {
   try {
-    const res = await fetch('/api/media/artifacts', { cache: 'no-store' });
+    const res = await fetch('/api/media/artifacts', { cache: 'no-store', headers: studioUserHeaders('/api/media/artifacts') });
     if (!res.ok) return {};
     const data = (await res.json()) as { artifactsByTopic?: Record<string, RenderArtifactInfo[]> };
     return data.artifactsByTopic ?? {};
@@ -146,7 +146,8 @@ export async function fetchAllTopicArtifacts(): Promise<Record<string, RenderArt
 
 export async function fetchTopicArtifacts(topicCode: string): Promise<RenderArtifactInfo[]> {
   try {
-    const res = await fetch(`/api/media/artifacts/${encodeURIComponent(topicCode)}`);
+    const url = `/api/media/artifacts/${encodeURIComponent(topicCode)}`;
+    const res = await fetch(url, { headers: studioUserHeaders(url) });
     if (!res.ok) return [];
     const data = (await res.json()) as { artifacts?: RenderArtifactInfo[] };
     return data.artifacts ?? [];
@@ -220,10 +221,12 @@ export function uploadExternalVideo(params: {
       query.set('sourceTool', params.sourceTool.trim());
     }
 
+    const uploadUrl = `/api/media/upload?${query.toString()}`;
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/media/upload?${query.toString()}`, true);
+    xhr.open('POST', uploadUrl, true);
     xhr.withCredentials = true;
     xhr.setRequestHeader('X-Studio-Request', '1');
+    for (const [name, value] of Object.entries(studioUserHeaders(uploadUrl))) xhr.setRequestHeader(name, value);
     xhr.setRequestHeader(IDEMPOTENCY_HEADER, params.idempotencyKey ?? newIdempotencyKey());
     xhr.setRequestHeader('Content-Type', params.file.type || 'application/octet-stream');
 
@@ -258,6 +261,8 @@ export function uploadExternalVideo(params: {
         resolve(body as { masterRender: MasterRenderResult; detectedFormat: VideoFormat });
         return;
       }
+      const code = body && typeof body === 'object' ? (body as { code?: unknown }).code : undefined;
+      notifySessionEvents(uploadUrl, xhr.status, code, xhr.getResponseHeader('X-Correlation-Id'));
       reject(apiErrorFromResponse(xhr.status, body, xhr.getResponseHeader('X-Correlation-Id'), `Upload failed (HTTP ${xhr.status}).`));
     };
 

@@ -20,6 +20,7 @@ import {
   ssoMessage,
 } from '../utils/authApi';
 import { onForbidden, onSessionEnded, type SessionEndedReason } from '../utils/sessionEvents';
+import { setExpectedUser } from '../utils/studioRequest';
 import { pushToast } from '../utils/toast';
 import type { LinkPurpose, SessionResponse, SessionUser } from '../types/auth';
 
@@ -67,6 +68,8 @@ export function StudioLogin() {
     let alive = true;
     fetchSession().then((state) => {
       if (!alive) return;
+      // Bound before App mounts so its first requests already carry the identity (WR-C01).
+      if (state.authenticated && state.user) setExpectedUser(state.user.id);
       setSession(state);
       if (state.endedReason) setBanner(bannerFor(state.endedReason));
     }).catch(() => {
@@ -101,6 +104,7 @@ export function StudioLogin() {
   }, []);
 
   function enterApp(user: SessionUser) {
+    setExpectedUser(user.id);
     setBanner(null);
     setError(null);
     setSession((current) => ({ ...(current ?? SIGNED_OUT), authenticated: true, user, endedReason: null }));

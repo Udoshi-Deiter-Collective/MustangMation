@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newIdempotencyKey, studioRequest } from './studioRequest';
+import { newIdempotencyKey, setExpectedUser, studioRequest } from './studioRequest';
 import { StudioApiError } from './apiError';
 import { generateStage2Script } from './apiClient';
 import { loadViewState, saveViewState, VIEW_STORAGE_KEY } from './viewState';
@@ -149,4 +149,44 @@ test('403 FORBIDDEN emits forbidden; other statuses emit nothing', async () => {
   offE();
   assert.equal(forbidden, 1);
   assert.equal(ended, 0);
+});
+
+test('X-Studio-User binds every /api request to the expected user, except the identity-establishing auth calls', async () => {
+  const s = scripted([{ status: 200, body: {} }]);
+  await studioRequest('/api/workspace', 'GET', undefined, { fetchImpl: s.fetchImpl, sleep });
+  assert.equal(s.calls[0].headers['X-Studio-User'], undefined, 'no header before identity is known');
+  setExpectedUser('user-a');
+  try {
+    await studioRequest('/api/workspace/batch', 'POST', {}, { idempotencyKey: 'k', fetchImpl: s.fetchImpl, sleep });
+    await studioRequest('/api/account/password', 'POST', {}, { fetchImpl: s.fetchImpl, sleep });
+    for (const url of ['/api/auth/login', '/api/auth/logout', '/api/auth/session', '/api/auth/links/inspect', '/api/auth/links/accept']) {
+      await studioRequest(url, 'POST', {}, { fetchImpl: s.fetchImpl, sleep });
+    }
+    assert.equal(s.calls[1].headers['X-Studio-User'], 'user-a');
+    assert.equal(s.calls[2].headers['X-Studio-User'], 'user-a');
+    for (const call of s.calls.slice(3)) assert.equal(call.headers['X-Studio-User'], undefined, call.url);
+  } finally {
+    setExpectedUser(null);
+  }
+});
+
+test('401 SESSION_USER_CHANGED ends the session (even on credential endpoints) and is never retried', async () => {
+  const { onSessionEnded } = await import('./sessionEvents');
+  const seen: string[] = [];
+  const off = onSessionEnded((r) => seen.push(r));
+  setExpectedUser('user-a');
+  try {
+    for (const url of ['/api/workspace/batch', '/api/account/password']) {
+      const s = scripted([{ status: 401, body: { error: 'x', code: 'SESSION_USER_CHANGED' } }]);
+      await assert.rejects(
+        studioRequest(url, 'POST', {}, { idempotencyKey: 'k', fetchImpl: s.fetchImpl, sleep }),
+        (err: unknown) => err instanceof StudioApiError && err.status === 401 && err.code === 'SESSION_USER_CHANGED',
+      );
+      assert.equal(s.calls.length, 1);
+    }
+  } finally {
+    setExpectedUser(null);
+    off();
+  }
+  assert.deepEqual(seen, ['SESSION_ENDED', 'SESSION_ENDED']);
 });
