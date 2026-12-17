@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 ## Current Position
 
 Phase: 2 (Transactional Storage) — EXECUTING
-Plan: 1 of 15
-Status: Executing Phase 2
-Last activity: 2026-12-17 -- Phase 2 execution started
+Plan: 15 of 15 (02-15 Task 3 prod cutover DEFERRED)
+Status: Phase 2 built; review/verify/security in progress
+Last activity: 2026-12-17 -- all 15 plans merged (92cf8f0); kylo-ren cutover deferred by user until after review + PR merge
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [██████████] 100% plans (cutover pending)
 
 ## Performance Metrics
 
@@ -50,14 +50,14 @@ Progress: [░░░░░░░░░░] 0%
 
 ### Decisions
 
-- Storage target (SQLite vs PostgreSQL) to be decided in Phase 2 planning
+- Storage: PostgreSQL (Phase 2, D-01); prod = host PG on kylo-ren with least-privilege runtime role
 - Phase 6 is the shared-beta exit gate; Phases 7-8 (Milestone C) require explicitly authorized live accounts
 - CI is the merge gate; branch protection out of scope (free plan)
 - Master assembly stays on local templates; cloud clips remain separate assets
 
 ### Pending Todos
 
-None yet.
+- 02-15 Task 3: kylo-ren production cutover (operator; runbook HANDOFF.md §7) — deferred by user 2026-12-17 until Phase 2 review/verify/security pass and the PR merges with green CI
 
 ### Blockers/Concerns
 
@@ -68,5 +68,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-12-17T02:28:46.360Z
-Stopped at: Phase 2 context gathered
-Resume file: .planning/phases/02-transactional-storage/02-CONTEXT.md
+Stopped at: Phase 2 executed; code review gate next
+Resume file: .planning/phases/02-transactional-storage/02-15-SUMMARY.md
