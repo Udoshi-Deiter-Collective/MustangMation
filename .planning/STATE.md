@@ -4,8 +4,8 @@ milestone: v1.0
 milestone_name: milestone
 status: executing
 stopped_at: Phase 3 UI-SPEC approved
-last_updated: "2026-12-17T15:27:07.541Z"
-last_activity: 2026-12-17 -- Phase 3 planning complete
+last_updated: "2026-12-17T15:27:30.705Z"
+last_activity: 2026-12-17 -- Phase 3 execution started
 progress:
   total_phases: 8
   completed_phases: 2
@@ -21,14 +21,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** An editor can take any topic from the queue to a policy-compliant, QA-passing master and a publication record, repeatably and without losing work.
-**Current focus:** Phase 2 — Transactional Storage
+**Current focus:** Phase 3 — Identity, Secrets & Access Control
 
 ## Current Position
 
-Phase: 3
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-12-17 -- Phase 3 planning complete
+Phase: 3 (Identity, Secrets & Access Control) — EXECUTING
+Plan: 1 of 20
+Status: Executing Phase 3
+Last activity: 2026-12-17 -- Phase 3 execution started
 
 Progress: [██████████] 100% (Phase 2 incl. production cutover)
 
