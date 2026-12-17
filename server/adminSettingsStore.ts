@@ -26,6 +26,14 @@ const MIN_CIPHERTEXT = 40;
 /** Test-only seam to prove the migration transaction rolls back as a unit. */
 export const adminMigrationTestHooks: { afterCredentialInsert?: (index: number) => void } = {};
 
+/** Test-only seam: runs after a refresh has read the database and before it may apply the result. */
+export const adminRefreshTestHooks: { afterLoad?: (generation: number) => Promise<void> } = {};
+
+// Every load gets a generation when it starts; a result is applied only if no later-started load was applied first,
+// so a slow periodic tick can never put back the values a mutation's own refresh just replaced.
+let issuedGeneration = 0;
+let appliedGeneration = 0;
+
 export function readAdminSnapshot(): AdminSnapshot {
   return snapshot;
 }
@@ -37,9 +45,11 @@ function refreshMsFromEnv(): number {
 }
 
 async function load(sql: Sql): Promise<AdminSnapshot> {
-  const settingsRows = await sql<{ value: SavedSettings }[]>`select value from studio.admin_settings where id = 1`;
-  const credentialRows = await sql<{ credential_id: string; ciphertext: string }[]>`
-    select credential_id, ciphertext from studio.admin_credentials`;
+  // One snapshot for both tables, so settings and credentials always come from the same moment.
+  const { settingsRows, credentialRows } = await sql.begin('isolation level repeatable read read only', async (tx) => ({
+    settingsRows: await tx<{ value: SavedSettings }[]>`select value from studio.admin_settings where id = 1`,
+    credentialRows: await tx<{ credential_id: string; ciphertext: string }[]>`select credential_id, ciphertext from studio.admin_credentials`,
+  }));
   const credentials: Record<string, string> = {};
   for (const row of credentialRows) credentials[row.credential_id] = row.ciphertext;
   return Object.freeze({
@@ -49,9 +59,20 @@ async function load(sql: Sql): Promise<AdminSnapshot> {
   }) as AdminSnapshot;
 }
 
+async function loadAndApply(sql: Sql): Promise<void> {
+  issuedGeneration += 1;
+  const generation = issuedGeneration;
+  const next = await load(sql);
+  await adminRefreshTestHooks.afterLoad?.(generation);
+  if (generation > appliedGeneration) {
+    appliedGeneration = generation;
+    snapshot = next;
+  }
+}
+
 export async function refreshAdminSettings(sql: Sql = getSql()): Promise<void> {
   try {
-    snapshot = await load(sql);
+    await loadAndApply(sql);
   } catch (err) {
     // Stale settings are safer than none; the next tick retries.
     logSwallowedError(toStorageError(err), 'admin settings refresh failed');
@@ -66,7 +87,7 @@ export function stopAdminSettingsRefresh(): void {
 export async function initAdminSettings(sql: Sql = getSql(), opts: { refreshMs?: number } = {}): Promise<void> {
   stopAdminSettingsRefresh();
   try {
-    snapshot = await load(sql);
+    await loadAndApply(sql);
   } catch (err) {
     throw toStorageError(err);
   }
@@ -123,6 +144,9 @@ export async function writeCredentialCiphertext(id: string, ciphertext: string |
 export function resetAdminSettingsCacheForTests(): void {
   stopAdminSettingsRefresh();
   snapshot = EMPTY;
+  // Loads still in flight from before the reset must not repopulate the cache.
+  appliedGeneration = issuedGeneration;
+  adminRefreshTestHooks.afterLoad = undefined;
 }
 
 const FILE = 'admin-settings.json';

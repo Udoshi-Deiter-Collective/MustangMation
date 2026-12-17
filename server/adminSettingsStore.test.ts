@@ -8,7 +8,7 @@ import { CREDENTIALS } from '../src/types/admin';
 import { StartupRefusal } from './db/errors';
 import { createTestDatabase, createdTestDatabaseNames, databaseExists, databaseUrlFor } from './db/testDb';
 import {
-  adminMigrationTestHooks, initAdminSettings, migrateAdminSettingsFile, mutateAdminSettings, readAdminSnapshot,
+  adminMigrationTestHooks, adminRefreshTestHooks, initAdminSettings, migrateAdminSettingsFile, mutateAdminSettings, readAdminSnapshot,
   refreshAdminSettings, resetAdminSettingsCacheForTests, stopAdminSettingsRefresh, writeCredentialCiphertext,
 } from './adminSettingsStore';
 
@@ -80,6 +80,30 @@ test('every CREDENTIALS id is storable', async () => {
   await withStore(async (db) => {
     for (const id of Object.keys(CREDENTIALS)) await writeCredentialCiphertext(id, CT(3), db.sql);
     assert.equal(Object.keys(readAdminSnapshot().credentials).length, Object.keys(CREDENTIALS).length);
+  });
+});
+
+test('a slow refresh that read old values never overwrites a newer refresh (revoked key stays revoked)', async () => {
+  await withStore(async (db) => {
+    await writeCredentialCiphertext('gemini', CT(1), db.sql);
+    assert.equal(readAdminSnapshot().credentials.gemini, CT(1));
+    let releaseSlow: () => void = () => {};
+    let slowLoaded: () => void = () => {};
+    const loaded = new Promise<void>((resolve) => { slowLoaded = resolve; });
+    let slowGeneration = 0;
+    adminRefreshTestHooks.afterLoad = async (generation) => {
+      if (slowGeneration !== 0) return;
+      slowGeneration = generation;
+      slowLoaded();
+      await new Promise<void>((resolve) => { releaseSlow = resolve; });
+    };
+    const slowTick = refreshAdminSettings(db.sql);
+    await loaded;
+    await writeCredentialCiphertext('gemini', null, db.sql);
+    assert.equal(readAdminSnapshot().credentials.gemini, undefined, 'the mutation applied its own refresh');
+    releaseSlow();
+    await slowTick;
+    assert.equal(readAdminSnapshot().credentials.gemini, undefined, 'the older tick must not restore the revoked key');
   });
 });
 
