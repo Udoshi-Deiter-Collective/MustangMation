@@ -154,7 +154,7 @@ export function Stage4VideoProducer({
   const rafRef = useRef<number | null>(null);
   const lastFrameTsRef = useRef<number | null>(null);
 
-  // Load Mustangmation logo for optional own-brand mark on canvas
+  // Load MustangMation logo for optional own-brand mark on canvas
   useEffect(() => {
     const img = new Image();
     img.src = '/assets/aistudio/mustangmation_0fe0acca.png';
@@ -596,7 +596,7 @@ export function Stage4VideoProducer({
           No Stage 3 storyboard for Topic <span className="ember-data">#{topic.topicCode}</span>
         </h1>
         <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[58ch] mx-auto">
-          Compile and approve a storyboard in Stage 3 to render inside Mustangmation, or upload a finished video produced outside the pipeline directly into this topic.
+          Compile and approve a storyboard in Stage 3 to render inside MustangMation, or upload a finished video produced outside the pipeline directly into this topic.
         </p>
         <button
           type="button"
@@ -916,7 +916,7 @@ export function Stage4VideoProducer({
                   }
                   className="size-[18px]"
                 />
-                Include Mustangmation corner emblem (own brand logo permitted)
+                Include MustangMation corner emblem (own brand logo permitted)
               </label>
 
               <label className="inline-flex items-center gap-2 text-[var(--color-on-surface)] cursor-pointer">

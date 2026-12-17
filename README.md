@@ -1,4 +1,4 @@
-# Mustangmation Studio
+# MustangMation Studio
 
 A local studio for producing short educational videos for TikTok, YouTube Shorts, Instagram Reels and Facebook Reels. It takes a topic through five stages: topic queue, researched script, storyboard with a critic review, rendered 1080×1920 MP4 with measured file QA, and a publishing package with a telemetry feedback loop.
 

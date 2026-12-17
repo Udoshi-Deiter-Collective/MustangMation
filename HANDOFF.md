@@ -1,6 +1,6 @@
-# Mustangmation Studio — Engineering Handoff for Codex / Claude Code
+# MustangMation Studio — Engineering Handoff for Codex / Claude Code
 
-> **Purpose**: This document is a complete technical handoff for an AI coding assistant (Codex, Claude Code, Cursor, etc.) taking over **Mustangmation Studio** locally to complete Phase 2 (real multi-platform OAuth publishing, 48-hour analytics ingestion, fully headless MP4 rendering, database/queue scaling, and outbound MCP client tooling) inside a locally Dockerized environment.
+> **Purpose**: This document is a complete technical handoff for an AI coding assistant (Codex, Claude Code, Cursor, etc.) taking over **MustangMation Studio** locally to complete Phase 2 (real multi-platform OAuth publishing, 48-hour analytics ingestion, fully headless MP4 rendering, database/queue scaling, and outbound MCP client tooling) inside a locally Dockerized environment.
 
 ---
 
@@ -8,7 +8,7 @@
 
 ## 1. System Overview & Current Architecture
 
-**Mustangmation Studio** automates a 5-stage short-form educational video production pipeline (targeting global Gen Z ages 17–27 across TikTok, YouTube Shorts, Instagram Reels, and Facebook Reels):
+**MustangMation Studio** automates a 5-stage short-form educational video production pipeline (targeting global Gen Z ages 17–27 across TikTok, YouTube Shorts, Instagram Reels, and Facebook Reels):
 
 1. **Stage 1 — The List**: 144 pre-loaded topics across 12 content pillars, priority queue, 12×12 visual matrix, and Stage 1 → Stage 2 JSON seed handoff.
 2. **Stage 2 — AI Script Writer**: Gemini Interactions API (`gemini-4-hydrogen`) generating fact-checked stats, learning pearls, payoff-first hooks (3 single-variable variants A/B/C), send triggers, and timed beats for either **62–68s Cross-Post Master** or **30s Rapid Four-Beat** format.
@@ -192,7 +192,7 @@ Implement 3 concrete adapters:
 ---
 
 ### Task P2.5 — Outbound MCP Client Connections (Research, Assets, Calendar)
-**Current limitation**: Mustangmation currently acts as an **MCP Server** (`server/mcpServer.ts`). It does not yet connect outbound as an **MCP Client** to external MCP servers.
+**Current limitation**: MustangMation currently acts as an **MCP Server** (`server/mcpServer.ts`). It does not yet connect outbound as an **MCP Client** to external MCP servers.
 
 **What to build**:
 1. Install `@modelcontextprotocol/sdk` and create `server/mcpClientManager.ts` reading a `mcp-clients.json` config file (stored in `DATA_DIR`).
@@ -207,7 +207,7 @@ Implement 3 concrete adapters:
 These hard specs come directly from the user's attached Playbook & Checklist PDFs and are enforced by `src/utils/qaValidator.ts` and `server/mediaEngine.ts`:
 
 1. **Length**: Cross-post masters MUST be **62.0–68.0s** (never `60.0s` — TikTok Creator Rewards pays only on videos strictly over `1:00`). Rapid template is `27.0–32.0s`.
-2. **Master File Specs**: `1080×1920`, `9:16` full frame, `30 fps`, `H.264 + AAC`, `≥ 5.0 Mbps`, no letterbox/black bars, no watermarks or other-app logos (own Mustangmation logo is allowed).
+2. **Master File Specs**: `1080×1920`, `9:16` full frame, `30 fps`, `H.264 + AAC`, `≥ 5.0 Mbps`, no letterbox/black bars, no watermarks or other-app logos (own MustangMation logo is allowed).
 3. **Safe Zones**: All key visuals/text inside `x 90–990`, `y 270–1250`. Burned captions centered at `y 950–1250`, `≤ 2` lines, `5–7` words/line.
 4. **Audio**: Never silent (`> 0.5s` silence fails QA). Zero licensed/claimable tracks (a YouTube Short >60s with any copyright claim earns `$0`). Speech starts `≤ 0.33s` (frame 1). First proof number/result appears `< 5.0s`.
 5. **Negative Prompts**: Never allow `"hey guys"`, `"welcome back"`, `"follow for more"`, `"link in bio"`, silent intros, end cards, or trademarked consumer brand names in scripts/storyboards.

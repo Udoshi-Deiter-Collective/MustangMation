@@ -1,6 +1,6 @@
 # Application data model and backend
 
-Mustangmation is a React/Vite studio with a TypeScript Express server and a shared MCP tool router. Express serves the production bundle or embeds Vite for local development. The app runs as a single local workspace and uses a file-backed data directory. The Compose stack mounts that directory on a named volume.
+MustangMation is a React/Vite studio with a TypeScript Express server and a shared MCP tool router. Express serves the production bundle or embeds Vite for local development. The app runs as a single local workspace and uses a file-backed data directory. The Compose stack mounts that directory on a named volume.
 
 ## Workspace records
 

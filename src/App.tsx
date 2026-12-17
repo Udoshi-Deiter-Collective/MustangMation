@@ -689,7 +689,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<PipelineWorkspaceState>;
         if (!Array.isArray(parsed.topics) || !parsed.topics.length) {
-          setImportNotice({ message: 'Imported file is not a valid Mustangmation Studio project bundle.' });
+          setImportNotice({ message: 'Imported file is not a valid MustangMation Studio project bundle.' });
           return;
         }
         // Check now with the server's rules, so a bundle the server would refuse is reported here instead of
@@ -772,7 +772,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       youtubeShorts: {
         title,
         description: pearl,
-        relatedVideoLink: 'Playlist: Mustangmation Shorts',
+        relatedVideoLink: 'Playlist: MustangMation Shorts',
       },
       instagramReels: {
         caption: `${title}. ${pearl} Send this to a friend who needs to see it.`,

@@ -224,7 +224,7 @@ test('Anthropic, OpenRouter, and Chinese LLM providers route, resolve models, st
     }
     if (url === 'https://openrouter.ai/api/v1/chat/completions') {
       assert.equal(headers.get('authorization'), 'Bearer sk-or-test-key-1234');
-      assert.equal(headers.get('x-title'), 'Mustangmation Studio');
+      assert.equal(headers.get('x-title'), 'MustangMation Studio');
       assert.equal(body?.model, 'deepseek/deepseek-chat:free');
       return Response.json({ choices: [{ message: { content: '{"title":"OpenRouter Storyboard"}' } }] });
     }

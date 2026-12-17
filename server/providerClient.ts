@@ -148,7 +148,7 @@ export const LLM_API_CONFIG: Record<LlmProviderId, LlmEndpointSpec> = {
     chatUrl: 'https://openrouter.ai/api/v1/chat/completions',
     extraHeaders: {
       'HTTP-Referer': 'https://mustangmation.studio',
-      'X-Title': 'Mustangmation Studio',
+      'X-Title': 'MustangMation Studio',
     },
   },
   deepseek: {

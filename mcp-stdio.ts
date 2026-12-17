@@ -16,7 +16,7 @@ const rl = readline.createInterface({
   crlfDelay: Infinity,
 });
 
-getLogger().info({ transport: 'stdio' }, 'Mustangmation MCP stdio server ready');
+getLogger().info({ transport: 'stdio' }, 'MustangMation MCP stdio server ready');
 
 rl.on('line', async (line) => {
   // handleMcpStdioLine never rejects: parse failures are -32700, everything else -32600/-32603.

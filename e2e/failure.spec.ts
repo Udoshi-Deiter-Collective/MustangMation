@@ -113,7 +113,7 @@ test.describe('failure paths', () => {
 
     // Drop the mocked master so later specs see the same workspace as before: toggling the emblem
     // clears masterRender (and the unlisted flag) by design.
-    const emblem = page.getByRole('checkbox', { name: /Include Mustangmation corner emblem/ });
+    const emblem = page.getByRole('checkbox', { name: /Include MustangMation corner emblem/ });
     await emblem.click();
     await emblem.click();
     await expect(blocked).toContainText('Render a master MP4');
