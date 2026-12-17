@@ -190,7 +190,8 @@ export function StudioLogin() {
     return (
       <>
         <SessionUserProvider user={session.user}>
-          <App onSignOut={handleSignOut} />
+          {/* Keyed by user: another identity always gets a fresh sync engine bound to its own storage namespace. */}
+          <App key={session.user.id} onSignOut={handleSignOut} />
         </SessionUserProvider>
         <ToastRegion />
       </>
