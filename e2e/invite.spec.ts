@@ -47,7 +47,11 @@ test('invite, accept once, reuse refused, disable ends the session', async ({ pa
   }).toPass({ timeout: 15_000 });
   await page.getByRole('menuitem', { name: 'Disable account' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Disable account' }).click();
-  await expect(page.getByText('Disabled', { exact: true }).first()).toBeVisible();
+  // Scoped to the invitee's row: the toolbar's "Disabled" filter is always visible, so an unscoped match can't fail.
+  await expect(page.getByText('E2E Invitee disabled.')).toBeVisible();
+  const inviteeRow = page.getByRole('row').filter({ hasText: email });
+  await expect(inviteeRow.getByText('Disabled', { exact: true })).toBeVisible();
+  await expect(inviteeRow.getByText('Active', { exact: true })).toHaveCount(0);
 
   // The invitee's very next request is refused.
   await invitee.reload();
