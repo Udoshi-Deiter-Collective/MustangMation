@@ -1,9 +1,18 @@
 export type CredentialCategory = 'ai-media' | 'publishing' | 'studio';
 
 export const CREDENTIALS = {
-  // ── AI & Media Providers ─────────────────────────────
+  // ── AI & Media Providers (Global LLMs & Routers) ─────
   gemini: { label: 'Google Gemini', env: 'GEMINI_API_KEY', category: 'ai-media' },
+  anthropic: { label: 'Anthropic (Claude)', env: 'ANTHROPIC_API_KEY', category: 'ai-media' },
   openai: { label: 'OpenAI', env: 'OPENAI_API_KEY', category: 'ai-media' },
+  openrouter: { label: 'OpenRouter', env: 'OPENROUTER_API_KEY', category: 'ai-media' },
+  // ── AI & Media Providers (Top Chinese Model APIs) ────
+  deepseek: { label: 'DeepSeek', env: 'DEEPSEEK_API_KEY', category: 'ai-media' },
+  qwen: { label: 'Alibaba Qwen (DashScope)', env: 'DASHSCOPE_API_KEY', category: 'ai-media' },
+  moonshot: { label: 'Moonshot AI (Kimi)', env: 'MOONSHOT_API_KEY', category: 'ai-media' },
+  zhipu: { label: 'Zhipu AI / Z.AI (GLM)', env: 'ZHIPU_API_KEY', category: 'ai-media' },
+  minimax: { label: 'MiniMax', env: 'MINIMAX_API_KEY', category: 'ai-media' },
+  // ── AI & Media Providers (Voice, Captions & Video) ───
   elevenlabs: { label: 'ElevenLabs', env: 'ELEVENLABS_API_KEY', category: 'ai-media' },
   deepgram: { label: 'Deepgram', env: 'DEEPGRAM_API_KEY', category: 'ai-media' },
   runway: { label: 'Runway', env: 'RUNWAYML_API_SECRET', category: 'ai-media' },
@@ -23,9 +32,22 @@ export const CREDENTIALS = {
 
 export type CredentialId = keyof typeof CREDENTIALS;
 
+export type LlmProviderId =
+  | 'anthropic'
+  | 'openai'
+  | 'openrouter'
+  | 'deepseek'
+  | 'qwen'
+  | 'moonshot'
+  | 'zhipu'
+  | 'minimax';
+
+export type TextProviderId = 'gemini' | 'claude-cli' | LlmProviderId;
+
 export type ServiceCheckId =
   | 'gemini'
-  | 'openai'
+  | 'claude-cli'
+  | LlmProviderId
   | 'elevenlabs'
   | 'deepgram'
   | 'runway'
@@ -65,20 +87,65 @@ export interface ServiceConnectivityResult {
 export const PROVIDERS = {
   studio: { label: 'Mustangmation', key: null },
   gemini: { label: 'Google Gemini', key: 'gemini' },
+  'claude-cli': { label: 'Claude Code CLI (local)', key: null },
+  anthropic: { label: 'Anthropic (Claude)', key: 'anthropic' },
   openai: { label: 'OpenAI', key: 'openai' },
+  openrouter: { label: 'OpenRouter', key: 'openrouter' },
+  deepseek: { label: 'DeepSeek', key: 'deepseek' },
+  qwen: { label: 'Alibaba Qwen (DashScope)', key: 'qwen' },
+  moonshot: { label: 'Moonshot AI (Kimi)', key: 'moonshot' },
+  zhipu: { label: 'Zhipu AI / Z.AI (GLM)', key: 'zhipu' },
+  minimax: { label: 'MiniMax', key: 'minimax' },
   elevenlabs: { label: 'ElevenLabs', key: 'elevenlabs' },
   deepgram: { label: 'Deepgram', key: 'deepgram' },
   runway: { label: 'Runway Gen-4.5', key: 'runway' },
   veo: { label: 'Google Veo 3.1 Fast via Runway', key: 'runway' },
 } as const satisfies Record<string, { label: string; key: CredentialId | null }>;
 
+export const TEXT_PROVIDER_CHOICES = [
+  'gemini',
+  'claude-cli',
+  'anthropic',
+  'openai',
+  'openrouter',
+  'deepseek',
+  'qwen',
+  'moonshot',
+  'zhipu',
+  'minimax',
+] as const;
+
 export const ROUTES = {
-  script: { label: 'Research & script', detail: 'Script, hooks, and research draft', choices: ['gemini', 'openai'] },
-  storyboard: { label: 'Animation direction', detail: 'Storyboard and critic review', choices: ['gemini', 'openai'] },
-  sceneClips: { label: 'Scene clips', detail: 'Optional cloud clips for review and download', choices: ['studio', 'runway', 'veo'] },
-  voiceover: { label: 'Voiceover', detail: 'Narration for Stage 4', choices: ['studio', 'gemini', 'elevenlabs'] },
-  captions: { label: 'Captions', detail: 'Storyboard timing or transcription from narration in the MP4', choices: ['studio', 'deepgram', 'elevenlabs'] },
-  publishing: { label: 'Metadata & feedback', detail: 'Platform copy and telemetry analysis', choices: ['gemini', 'openai'] },
+  script: {
+    label: 'Research & script',
+    detail: 'Script, hooks, and research draft',
+    choices: TEXT_PROVIDER_CHOICES,
+  },
+  storyboard: {
+    label: 'Animation direction',
+    detail: 'Storyboard and critic review',
+    choices: TEXT_PROVIDER_CHOICES,
+  },
+  sceneClips: {
+    label: 'Scene clips',
+    detail: 'Optional cloud clips for review and download',
+    choices: ['studio', 'runway', 'veo'],
+  },
+  voiceover: {
+    label: 'Voiceover',
+    detail: 'Narration for Stage 4',
+    choices: ['studio', 'gemini', 'elevenlabs'],
+  },
+  captions: {
+    label: 'Captions',
+    detail: 'Storyboard timing or transcription from narration in the MP4',
+    choices: ['studio', 'deepgram', 'elevenlabs'],
+  },
+  publishing: {
+    label: 'Metadata & feedback',
+    detail: 'Platform copy and telemetry analysis',
+    choices: TEXT_PROVIDER_CHOICES,
+  },
 } as const;
 
 export type ProductionRoute = keyof typeof ROUTES;
@@ -94,6 +161,119 @@ export type GeminiModelSource = 'saved' | 'environment' | 'default';
 /** Model IDs are passed to the provider as path segments; keep them to a conservative character set. */
 export const GEMINI_MODEL_ID_RE = /^[a-z0-9][a-z0-9._-]{1,79}$/;
 
+/**
+ * Conservative validation for API-based LLM model IDs across Anthropic, OpenAI, OpenRouter,
+ * and Chinese providers (supports vendor prefixes like `anthropic/claude-sonnet-5-5`,
+ * `:free` tags on OpenRouter, and uppercase names like `MiniMax-M4`, while blocking traversal).
+ */
+export const LLM_MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{1,127}$/;
+
+export function isValidLlmModelId(value: string): boolean {
+  return LLM_MODEL_ID_RE.test(value) && !value.includes('..') && !value.includes('//');
+}
+
+export type LlmProviderGroup = 'global' | 'chinese';
+
+export const LLM_PROVIDERS = {
+  anthropic: {
+    label: 'Anthropic (Claude)',
+    group: 'global',
+    env: 'ANTHROPIC_MODEL',
+    fallback: 'claude-sonnet-5-5',
+    suggestions: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
+    role: 'Claude Messages API for high-craft scripts, storyboards, critic reviews, and publishing copy.',
+    endpointNote: 'Verifies credentials & models via api.anthropic.com/v1/models and generates via /v1/messages.',
+  },
+  openai: {
+    label: 'OpenAI',
+    group: 'global',
+    env: 'OPENAI_MODEL',
+    fallback: 'gpt-6.2-sol',
+    suggestions: ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6-luna', 'gpt-4.1-mini'],
+    role: 'OpenAI Chat Completions API for Stage 2 scripts, Stage 3 storyboards, and Stage 5 metadata & feedback.',
+    endpointNote: 'Verifies API key and visible models via api.openai.com/v1/models.',
+  },
+  openrouter: {
+    label: 'OpenRouter',
+    group: 'global',
+    env: 'OPENROUTER_MODEL',
+    fallback: 'anthropic/claude-sonnet-5-5',
+    suggestions: [
+      'anthropic/claude-sonnet-5-5',
+      'openai/gpt-6.2-sol',
+      'deepseek/deepseek-chat',
+      'qwen/qwen-plus',
+      'moonshotai/kimi-k2.5',
+      'z-ai/glm-4.7',
+      'minimax/minimax-m4',
+    ],
+    role: 'Unified multi-provider gateway routing 300+ frontier and open-weight models through one API key.',
+    endpointNote: 'Verifies key status & remaining credits via openrouter.ai/api/v1/key and lists models via /api/v1/models.',
+  },
+  deepseek: {
+    label: 'DeepSeek',
+    group: 'chinese',
+    env: 'DEEPSEEK_MODEL',
+    fallback: 'deepseek-chat',
+    suggestions: ['deepseek-chat', 'deepseek-reasoner'],
+    role: 'DeepSeek V3 / R1 / V4 family — fast, cost-efficient script writing and analytical reasoning.',
+    endpointNote: 'Uses OpenAI-compatible API at api.deepseek.com/v1 (verifies access via /v1/models).',
+  },
+  qwen: {
+    label: 'Alibaba Qwen (DashScope)',
+    group: 'chinese',
+    env: 'QWEN_MODEL',
+    fallback: 'qwen-plus',
+    suggestions: ['qwen-plus', 'qwen-max', 'qwen3.8-max', 'qwen3.7-plus', 'qwen-turbo'],
+    role: 'Alibaba Cloud Model Studio international endpoint for Qwen-Max, Qwen-Plus, and Qwen3 models.',
+    endpointNote: 'Uses international DashScope OpenAI-compatible API at dashscope-intl.aliyuncs.com/compatible-mode/v1.',
+  },
+  moonshot: {
+    label: 'Moonshot AI (Kimi)',
+    group: 'chinese',
+    env: 'MOONSHOT_MODEL',
+    fallback: 'kimi-k2.5',
+    suggestions: ['kimi-k2.5', 'kimi-k2.6', 'kimi-k3'],
+    role: 'Moonshot AI international platform for long-context Kimi K2 / K3 script and storyboard generation.',
+    endpointNote: 'Uses OpenAI-compatible API at api.moonshot.ai/v1 (verifies access via /v1/models).',
+  },
+  zhipu: {
+    label: 'Zhipu AI / Z.AI (GLM)',
+    group: 'chinese',
+    env: 'ZHIPU_MODEL',
+    fallback: 'glm-4.7',
+    suggestions: ['glm-4.7', 'glm-4.5', 'glm-4.5-air'],
+    role: 'Z.AI international API for Zhipu GLM flagship text and reasoning models.',
+    endpointNote: 'Uses OpenAI-compatible API at api.z.ai/api/paas/v4 (verifies access via /models).',
+  },
+  minimax: {
+    label: 'MiniMax',
+    group: 'chinese',
+    env: 'MINIMAX_MODEL',
+    fallback: 'MiniMax-M4',
+    suggestions: ['MiniMax-M4', 'MiniMax-M4-Highspeed', 'MiniMax-M3.1-Flash', 'MiniMax-M3'],
+    role: 'MiniMax international platform for M3 / M4 series high-throughput text generation.',
+    endpointNote: 'Uses OpenAI-compatible API at api.minimax.io/v1 (verifies access via /v1/models).',
+  },
+} as const satisfies Record<
+  LlmProviderId,
+  {
+    label: string;
+    group: LlmProviderGroup;
+    env: string;
+    fallback: string;
+    suggestions: readonly string[];
+    role: string;
+    endpointNote: string;
+  }
+>;
+
+export const LLM_PROVIDER_IDS = Object.keys(LLM_PROVIDERS) as LlmProviderId[];
+
+export function isLlmProviderId(value: string): value is LlmProviderId {
+  return Object.hasOwn(LLM_PROVIDERS, value);
+}
+
 export interface GeminiModelSetting {
   /** Value saved in Admin; empty when none is saved. */
   saved: string;
@@ -102,6 +282,8 @@ export interface GeminiModelSetting {
   source: GeminiModelSource;
 }
 
+export type ProviderModelSetting = GeminiModelSetting;
+
 export interface GeminiModelCheck {
   model: string;
   ok: boolean;
@@ -109,10 +291,22 @@ export interface GeminiModelCheck {
   message: string;
 }
 
+export type ProviderModelCheck = GeminiModelCheck;
+
+export const CLAUDE_CLI_MODEL = {
+  label: 'Claude Code CLI model',
+  detail: 'Alias (sonnet, opus, haiku) or full Claude model ID passed to local `claude -p`',
+  env: 'CLAUDE_CLI_MODEL',
+  fallback: 'sonnet',
+  suggestions: ['sonnet', 'opus', 'haiku', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'] as const,
+} as const;
+
 export interface AdminSettings {
   routing: ProductionRouting;
   elevenLabsVoiceId: string;
   geminiModels: Record<GeminiModelKind, GeminiModelSetting>;
+  providerModels: Record<LlmProviderId, ProviderModelSetting>;
+  claudeCliModel: ProviderModelSetting;
   publishing: PublishingAccountConfig;
   credentials: Record<CredentialId, 'saved' | 'environment' | 'missing'>;
   platformReadiness: Record<PublishPlatformId, boolean>;

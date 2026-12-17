@@ -252,3 +252,342 @@ test('MCP handler rejects null input directly without throwing', async () => {
   assert.equal(response?.error?.code, -32600);
   assert.equal(response?.id, null);
 });
+
+test('MCP zero-API authoring guide and save_script / save_storyboard / save_publish_package / save_feedback_actions persist and validate cleanly', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mustangmation-mcp-save-'));
+  try {
+    // Tools and resources are advertised
+    const toolsRes = await handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 40, method: 'tools/list' },
+      { dataDir: tempDir },
+    );
+    const toolNames = ((toolsRes?.result as { tools: { name: string }[] }).tools).map((t) => t.name);
+    for (const name of ['save_script', 'save_storyboard', 'save_publish_package', 'save_feedback_actions']) {
+      assert.ok(toolNames.includes(name), `missing tool ${name}`);
+    }
+
+    const resourcesRes = await handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 41, method: 'resources/list' },
+      { dataDir: tempDir },
+    );
+    const resourceUris = ((resourcesRes?.result as { resources: { uri: string }[] }).resources).map((r) => r.uri);
+    assert.ok(resourceUris.includes('mustangmation://playbook/authoring-guide'));
+
+    // Read authoring guide resource
+    const guideRes = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 42,
+        method: 'resources/read',
+        params: { uri: 'mustangmation://playbook/authoring-guide' },
+      },
+      { dataDir: tempDir },
+    );
+    const guide = JSON.parse((guideRes?.result as { contents: { text: string }[] }).contents[0].text);
+    assert.ok(Array.isArray(guide.zeroApiWorkflow) && guide.zeroApiWorkflow.length >= 6);
+    assert.ok(typeof guide.visualTemplates === 'string' && guide.visualTemplates.includes('metric-callout'));
+    assert.ok(Array.isArray(guide.banList) && guide.banList.length > 0);
+    assert.ok(Array.isArray(guide.criticGateChecklist) && guide.criticGateChecklist.length >= 5);
+
+    // 1. Save Stage 2 script (zero API calls)
+    const scriptRes = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 43,
+        method: 'tools/call',
+        params: {
+          name: 'save_script',
+          arguments: {
+            topicId: 1,
+            format: 'rapid-30s',
+            script: {
+              topicKeyword: 'high-yield savings',
+              payoffStatement: 'Moving $5,000 from 0.01% to 4.5% earns $225/year automatically.',
+              sendTriggerLine: 'Send this to the friend leaving rent money in a 0.01% account.',
+              hookVariants: [
+                {
+                  id: 'a',
+                  label: 'Claim + Result',
+                  mechanic: 'spoken claim + result on screen',
+                  line: 'Your high-yield savings gap is costing you $225 every single year.',
+                  visualCue: '0.01% vs 4.5% balance counter',
+                },
+                {
+                  id: 'b',
+                  label: 'Question + Face',
+                  mechanic: 'spoken question + face',
+                  line: 'Still keeping $5,000 in a 0.01% bank account?',
+                  visualCue: 'Stacked balance card',
+                },
+                {
+                  id: 'c',
+                  label: 'Result Visual First',
+                  mechanic: 'result visual first + voice',
+                  line: '$0.50 versus $225 — same cash, different high-yield savings rate.',
+                  visualCue: 'Metric callout flip',
+                },
+              ],
+              researchStats: [
+                { value: '0.01%', label: 'Big-bank default savings APY' },
+                { value: '4.5%', label: 'Competitive online HYSA APY' },
+              ],
+              researchBullets: ['FDIC insurance covers up to $250,000 per depositor.'],
+              learningPearls: [{ kind: 'Actionable Rule', text: 'Keep 1 month in checking and sweep excess to HYSA.' }],
+              beats: [
+                {
+                  id: 'b1',
+                  startSec: 0,
+                  endSec: 4.5,
+                  beatLabel: 'Hook + Proof',
+                  voiceover: 'Your high-yield savings gap costs $225 a year on $5,000.',
+                  onScreenHeadline: '0.01% VS 4.5%',
+                  isProofShot: true,
+                },
+                {
+                  id: 'b2',
+                  startSec: 4.5,
+                  endSec: 30,
+                  beatLabel: 'Mechanism + Loop',
+                  voiceover: 'Online banks skip branch overhead and pay 450x more interest while staying FDIC insured, which is why',
+                  onScreenHeadline: '450X MORE INTEREST',
+                  closesLoop: true,
+                },
+              ],
+            },
+          },
+        },
+      },
+      { dataDir: tempDir },
+    );
+    const scriptPayload = JSON.parse((scriptRes?.result as { content: { text: string }[] }).content[0].text);
+    assert.equal(scriptPayload.topicCode, '001');
+    assert.equal(scriptPayload.format, 'rapid-30s');
+    assert.deepEqual(scriptPayload.bannedTermHits, []);
+    assert.ok(scriptPayload.metrics.totalWords > 10);
+
+    // 2. Save Stage 3 storyboard (sanitizing invalid graphicLabel slots & evaluating QA)
+    const scenes = [
+      {
+        sceneNumber: 1,
+        startSec: 0,
+        endSec: 4.8,
+        voiceover: 'Your high-yield savings gap costs $225 a year on $5,000.',
+        visualAction: 'Stacked bar showing 0.01% vs 4.5% APY',
+        kineticText: '$225 FREE PER YEAR',
+        audioSfx: 'Pop chime',
+        visualTemplate: 'metric-callout',
+        hasFace: false,
+        highlightWords: ['$225', 'FREE'],
+        graphicLabels: { label: 'ANNUAL INTEREST', value: '$225', bogusSlot: 'should-drop' },
+        assetPrompt: 'Flat 2.5D mint metric card on dark charcoal',
+      },
+      {
+        sceneNumber: 2,
+        startSec: 4.8,
+        endSec: 12,
+        voiceover: 'Traditional branch accounts pay $0.50 a year on that exact same $5,000.',
+        visualAction: 'Top vs bottom fee/yield comparison',
+        kineticText: '$0.50 VS $225',
+        audioSfx: 'Soft whoosh',
+        visualTemplate: 'split-comparison',
+        hasFace: false,
+        highlightWords: ['$0.50', '$225'],
+        graphicLabels: { label: 'BIG BANK', value: '0.01%', compareLabel: 'HYSA', compareValue: '4.5%' },
+        assetPrompt: 'Stacked comparison card in coral and mint',
+      },
+      {
+        sceneNumber: 3,
+        startSec: 12,
+        endSec: 19,
+        voiceover: 'Online accounts stay FDIC insured up to $250,000 per depositor.',
+        visualAction: 'Shield vault locking balance',
+        kineticText: '$250K FDIC INSURED',
+        audioSfx: 'Vault click',
+        visualTemplate: 'metric-callout',
+        hasFace: false,
+        highlightWords: ['FDIC', '$250K'],
+        graphicLabels: { label: 'INSURANCE CAP', value: '$250K' },
+        assetPrompt: 'Minimalist mint shield icon over balance',
+      },
+      {
+        sceneNumber: 4,
+        startSec: 19,
+        endSec: 25,
+        voiceover: 'Keep one month of bills in checking and automate transfers for the rest.',
+        visualAction: 'Compound curve climbing smoothly',
+        kineticText: 'AUTOMATE THE SWEEP',
+        audioSfx: 'Rising chime',
+        visualTemplate: 'compound-curve',
+        hasFace: false,
+        highlightWords: ['AUTOMATE'],
+        graphicLabels: { label: 'AUTO SWEEP', value: '4.5% APY' },
+        assetPrompt: 'Smooth mint growth curve on dark grid',
+      },
+      {
+        sceneNumber: 5,
+        startSec: 25,
+        endSec: 30,
+        voiceover: 'Send this to the friend leaving rent money idle, because that is why',
+        visualAction: 'Looping arrow back to opening rate card',
+        kineticText: 'STOP LEAVING CASH IDLE',
+        audioSfx: 'Loop swoosh',
+        visualTemplate: 'checkout-loop',
+        hasFace: false,
+        highlightWords: ['CASH', 'IDLE'],
+        graphicLabels: { label: 'CHECK YOUR APY', value: '4.5%' },
+        assetPrompt: 'Clean circular mint loop arrow',
+      },
+    ];
+    const sbRes = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 44,
+        method: 'tools/call',
+        params: {
+          name: 'save_storyboard',
+          arguments: { topicId: 1, verificationStatus: 'approved', scenes },
+        },
+      },
+      { dataDir: tempDir },
+    );
+    const sbPayload = JSON.parse((sbRes?.result as { content: { text: string }[] }).content[0].text);
+    assert.equal(sbPayload.topicCode, '001');
+    assert.equal(sbPayload.storyboard.verificationStatus, 'approved');
+    assert.equal(sbPayload.storyboard.scenes[0].graphicLabels.bogusSlot, undefined, 'invalid graphicLabel slot stripped');
+    assert.equal(sbPayload.storyboard.scenes[0].graphicLabels.value, '$225');
+    // All hard checks except YouTube unlisted pre-check should pass
+    const failedHardIds = sbPayload.qaGate.checks
+      .filter((c: { severity: string; passed: boolean }) => c.severity === 'hard' && !c.passed)
+      .map((c: { id: string }) => c.id);
+    assert.deepEqual(failedHardIds, ['qa-yt-unlisted']);
+
+    // 3. Save Stage 5 publish package
+    const pkgRes = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 45,
+        method: 'tools/call',
+        params: {
+          name: 'save_publish_package',
+          arguments: {
+            topicId: 1,
+            package: {
+              tiktok: { caption: 'Why 0.01% savings costs $225/yr #personalfinance', pinnedComment: 'What APY are you getting?' },
+              youtubeShorts: { title: '0.01% vs 4.5% Savings Math', description: 'FDIC-insured HYSA breakdown.', relatedVideoLink: '' },
+              instagramReels: { caption: 'Stop leaving emergency cash at 0.01%.', coverFrameSpec: '$225/yr bold mint headline' },
+              facebookReels: { caption: 'Quick math on high-yield savings accounts.', fastTrackSlotDay: 1 },
+            },
+          },
+        },
+      },
+      { dataDir: tempDir },
+    );
+    const pkgPayload = JSON.parse((pkgRes?.result as { content: { text: string }[] }).content[0].text);
+    assert.equal(pkgPayload.topicCode, '001');
+    assert.equal(pkgPayload.stage5.package.youtubeShorts.title, '0.01% vs 4.5% Savings Math');
+
+    // 4. Save & immediately apply Stage 5C feedback actions
+    const fbRes = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 46,
+        method: 'tools/call',
+        params: {
+          name: 'save_feedback_actions',
+          arguments: {
+            topicId: 1,
+            applyImmediately: true,
+            feedbackActions: [
+              {
+                id: 'fb-custom-1',
+                title: 'Promote cash-yield follow-up',
+                signalAndResponse: 'High saves on HYSA math -> bump Topic 5 to top of queue.',
+                routedTo: 'Stage 1',
+                bumpTopicIds: [5],
+              },
+              {
+                id: 'fb-custom-2',
+                title: 'Save high-retention HYSA hook formula',
+                signalAndResponse: 'Strong 3s hold -> persist concrete annual dollar-gap hook formula.',
+                routedTo: 'Stage 2',
+                newHookFormula: {
+                  id: 'hook-hysa-gap',
+                  formula: 'Your [account] gap is costing you $[N]/year.',
+                  bestPillars: 'Pillar 1',
+                },
+              },
+            ],
+          },
+        },
+      },
+      { dataDir: tempDir },
+    );
+    const fbPayload = JSON.parse((fbRes?.result as { content: { text: string }[] }).content[0].text);
+    assert.equal(fbPayload.savedCount, 2);
+    assert.equal(fbPayload.appliedCount, 2);
+    assert.equal(fbPayload.nextQueuedTopic.id, 5);
+
+    // Verify disk persistence
+    const savedWs = loadWorkspaceFromDisk(tempDir);
+    assert.equal(savedWs.runs[1].stage2?.topicKeyword, 'high-yield savings');
+    assert.equal(savedWs.runs[1].stage3?.verificationStatus, 'approved');
+    assert.equal(savedWs.runs[1].stage5?.package.tiktok.pinnedComment, 'What APY are you getting?');
+    assert.ok(savedWs.learnedHooks.some((h) => h.id === 'hook-hysa-gap'));
+
+    // Validation rejections do not corrupt disk state
+    const badScript = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 47,
+        method: 'tools/call',
+        params: { name: 'save_script', arguments: { topicId: 2, script: { beats: [] } } },
+      },
+      { dataDir: tempDir },
+    );
+    assert.equal((badScript?.result as { isError?: boolean }).isError, true);
+
+    const badStoryboard = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 48,
+        method: 'tools/call',
+        params: {
+          name: 'save_storyboard',
+          arguments: { topicId: 2, scenes: [{ ...scenes[0], startSec: 10, endSec: 5 }] },
+        },
+      },
+      { dataDir: tempDir },
+    );
+    assert.equal((badStoryboard?.result as { isError?: boolean }).isError, true);
+
+    const badPkg = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 49,
+        method: 'tools/call',
+        params: { name: 'save_publish_package', arguments: { topicId: 2, package: { tiktok: {} } } },
+      },
+      { dataDir: tempDir },
+    );
+    assert.equal((badPkg?.result as { isError?: boolean }).isError, true);
+
+    const missingStage5 = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 50,
+        method: 'tools/call',
+        params: {
+          name: 'save_feedback_actions',
+          arguments: {
+            topicId: 2,
+            feedbackActions: [{ id: 'x', title: 'T', signalAndResponse: 'S', routedTo: 'Stage 1' }],
+          },
+        },
+      },
+      { dataDir: tempDir },
+    );
+    assert.equal((missingStage5?.result as { isError?: boolean }).isError, true);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

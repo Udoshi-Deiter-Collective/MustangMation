@@ -1,11 +1,35 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import type { Express, NextFunction, Request, Response } from 'express';
-import { CREDENTIALS, GEMINI_MODELS, type CredentialId, type GeminiModelKind, type ServiceCheckId } from '../src/types/admin';
-import { getAdminSettings, getCredential, updateCredential, updateProductionSettings, updatePublishingSettings } from './adminSettings';
+import {
+  CREDENTIALS,
+  GEMINI_MODELS,
+  isLlmProviderId,
+  LLM_PROVIDERS,
+  type CredentialId,
+  type GeminiModelKind,
+  type LlmProviderId,
+  type ServiceCheckId,
+} from '../src/types/admin';
+import {
+  getAdminSettings,
+  getCredential,
+  updateClaudeCliModel,
+  updateCredential,
+  updateProductionSettings,
+  updateProviderModel,
+  updatePublishingSettings,
+} from './adminSettings';
 import { checkMultipleServices, checkServiceConnectivity, isServiceCheckId, SERVICE_CHECK_IDS } from './connectivityChecker';
 import { logSwallowedError } from './logger';
-import { checkGeminiModel, isProviderError, listGeminiModels } from './providerClient';
+import {
+  checkClaudeCliModel,
+  checkGeminiModel,
+  checkProviderModel,
+  isProviderError,
+  listGeminiModels,
+  listProviderModels,
+} from './providerClient';
 
 const COOKIE = 'mustangmation_session';
 const MAX_AGE = 8 * 60 * 60 * 1000;
@@ -132,12 +156,12 @@ function settingsAction(res: Response, action: () => void) {
 }
 
 /** Provider errors raised through providerError() carry a safe message and status; anything else stays generic. */
-function providerFailure(res: Response, error: unknown) {
+function providerFailure(res: Response, error: unknown, label = 'Google Gemini') {
   if (isProviderError(error)) {
     res.status(error.statusCode).json({ error: error.message, ...(error.category ? { category: error.category, retryable: error.retryable } : {}) });
     return;
   }
-  res.status(502).json({ error: 'Google Gemini could not be reached. Try again.' });
+  res.status(502).json({ error: `${label} could not be reached. Try again.` });
 }
 
 export function registerAdminRoutes(app: Express) {
@@ -170,8 +194,15 @@ export function registerAdminRoutes(app: Express) {
   app.use('/api/admin', requireSession);
   app.get('/api/admin/settings', (_req, res) => settingsAction(res, () => res.json(getAdminSettings())));
   app.put('/api/admin/settings', (req, res) => settingsAction(res, () => {
-    if (!updateProductionSettings(req.body?.routing, req.body?.elevenLabsVoiceId, req.body?.geminiModels, req.body?.publishing)) {
-      res.status(400).json({ error: 'Choose a supported provider for each task, enter a valid ElevenLabs Voice ID, valid Gemini model IDs, and valid publishing account settings.' });
+    if (!updateProductionSettings(
+      req.body?.routing,
+      req.body?.elevenLabsVoiceId,
+      req.body?.geminiModels,
+      req.body?.publishing,
+      req.body?.providerModels,
+      req.body?.claudeCliModel,
+    )) {
+      res.status(400).json({ error: 'Choose a supported provider for each task, enter a valid ElevenLabs Voice ID, valid model IDs, and valid publishing account settings.' });
       return;
     }
     res.json(getAdminSettings());
@@ -236,6 +267,67 @@ export function registerAdminRoutes(app: Express) {
       res.json(await checkGeminiModel(kind, model));
     } catch (error) {
       providerFailure(res, error);
+    }
+  });
+
+  app.param('provider', (req, res, next, value: string) => {
+    if (!isLlmProviderId(value)) {
+      res.status(404).json({ error: 'Unknown model provider.' });
+      return;
+    }
+    next();
+  });
+
+  app.put('/api/admin/providers/:provider/model', (req, res) => settingsAction(res, () => {
+    const provider = req.params.provider as LlmProviderId;
+    if (!updateProviderModel(provider, req.body?.model ?? '')) {
+      res.status(400).json({ error: `Enter a valid ${LLM_PROVIDERS[provider].label} model ID, or leave blank to use the default.` });
+      return;
+    }
+    res.json(getAdminSettings());
+  }));
+
+  app.get('/api/admin/providers/:provider/models', async (req, res) => {
+    const provider = req.params.provider as LlmProviderId;
+    try {
+      res.json({ models: await listProviderModels(provider) });
+    } catch (error) {
+      providerFailure(res, error, LLM_PROVIDERS[provider].label);
+    }
+  });
+
+  app.post('/api/admin/providers/:provider/check', async (req, res) => {
+    const provider = req.params.provider as LlmProviderId;
+    const model = typeof req.body?.model === 'string' ? req.body.model.trim() : '';
+    if (!model) {
+      res.status(400).json({ error: 'Enter a model ID to check.' });
+      return;
+    }
+    try {
+      res.json(await checkProviderModel(provider, model));
+    } catch (error) {
+      providerFailure(res, error, LLM_PROVIDERS[provider].label);
+    }
+  });
+
+  app.put('/api/admin/claude-cli/model', (req, res) => settingsAction(res, () => {
+    if (!updateClaudeCliModel(req.body?.model ?? '')) {
+      res.status(400).json({ error: 'Enter a valid Claude Code model alias (sonnet, opus, haiku) or model ID, or leave blank to use the default.' });
+      return;
+    }
+    res.json(getAdminSettings());
+  }));
+
+  app.post('/api/admin/claude-cli/check', async (req, res) => {
+    const model = typeof req.body?.model === 'string' ? req.body.model.trim() : '';
+    if (!model) {
+      res.status(400).json({ error: 'Enter a Claude Code model alias or model ID to check.' });
+      return;
+    }
+    try {
+      res.json(await checkClaudeCliModel(model));
+    } catch (error) {
+      providerFailure(res, error, 'Claude Code CLI');
     }
   });
 

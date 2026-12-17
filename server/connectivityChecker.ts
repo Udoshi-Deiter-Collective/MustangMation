@@ -1,12 +1,22 @@
-import type { ServiceCheckId, ServiceConnectivityResult } from '../src/types/admin';
+import { LLM_PROVIDERS, type LlmProviderId, type ServiceCheckId, type ServiceConnectivityResult } from '../src/types/admin';
 import { getCredential, getPublishingConfig } from './adminSettings';
+import { detectClaudeCli } from './claudeCli';
+import { LLM_API_CONFIG } from './providerClient';
 import { resolveTikTokAccessToken } from './publishers/tiktok';
 import { safeJson, type FetchLike } from './publishers/types';
 import { exchangeYouTubeAccessToken } from './publishers/youtube';
 
 export const SERVICE_CHECK_IDS: readonly ServiceCheckId[] = [
   'gemini',
+  'claude-cli',
+  'anthropic',
   'openai',
+  'openrouter',
+  'deepseek',
+  'qwen',
+  'moonshot',
+  'zhipu',
+  'minimax',
   'elevenlabs',
   'deepgram',
   'runway',
@@ -87,6 +97,46 @@ async function probeFetch(
   }
 }
 
+async function probeOpenAiCompatibleModels(
+  service: Exclude<LlmProviderId, 'anthropic' | 'openrouter'>,
+  startedAt: number,
+  fetchFn: FetchLike,
+): Promise<ServiceConnectivityResult> {
+  const label = LLM_PROVIDERS[service].label;
+  const key = getCredential(service);
+  if (!key) {
+    return buildResult(service, startedAt, {
+      ok: false,
+      status: 'missing_credentials',
+      message: `Add a ${label} API key to test connectivity.`,
+    });
+  }
+  const spec = LLM_API_CONFIG[service];
+  const attempt = await probeFetch(fetchFn, spec.modelsUrl, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${key}`, ...(spec.extraHeaders ?? {}) },
+  });
+  if ('unreachable' in attempt) {
+    return buildResult(service, startedAt, {
+      ok: false,
+      status: 'unreachable',
+      message: `Could not reach ${label} API within 10s.`,
+    });
+  }
+  if (!attempt.response.ok) return mapHttpFailure(service, label, startedAt, attempt.response.status);
+  const data = await safeJson<{ data?: Array<{ id?: string }> }>(attempt.response);
+  const count = Array.isArray(data?.data) ? data.data.length : 0;
+  return buildResult(service, startedAt, {
+    ok: true,
+    status: 'connected',
+    accountLabel: count > 0 ? `${count} models visible` : 'Key verified',
+    message:
+      count > 0
+        ? `Connected to ${label} (${count} models available).`
+        : `Connected to ${label}.`,
+  });
+}
+
 export async function checkServiceConnectivity(
   service: ServiceCheckId,
   fetchFn: FetchLike = fetch,
@@ -126,36 +176,122 @@ export async function checkServiceConnectivity(
       });
     }
 
-    case 'openai': {
-      const key = getCredential('openai');
+    case 'claude-cli': {
+      const detected = await detectClaudeCli();
+      if (!detected.localAllowed) {
+        return buildResult(service, startedAt, {
+          ok: false,
+          status: 'error',
+          message:
+            'Claude Code CLI is restricted to local single-operator studio runs (non-local STUDIO_ORIGIN detected).',
+        });
+      }
+      if (!detected.available) {
+        return buildResult(service, startedAt, {
+          ok: false,
+          status: 'missing_credentials',
+          message:
+            'Claude Code CLI (`claude`) was not found on PATH. Install Claude Code on this machine and run `claude` to sign in.',
+        });
+      }
+      const version = detected.version || 'Claude Code';
+      return buildResult(service, startedAt, {
+        ok: true,
+        status: 'connected',
+        accountLabel: version,
+        message: `Detected local ${version} on PATH. Use "Test model" to verify your Pro login and quota.`,
+      });
+    }
+
+    case 'anthropic': {
+      const key = getCredential('anthropic');
       if (!key) {
         return buildResult(service, startedAt, {
           ok: false,
           status: 'missing_credentials',
-          message: 'Add an OpenAI API key to test connectivity.',
+          message: 'Add an Anthropic API key to test connectivity.',
         });
       }
-      const attempt = await probeFetch(fetchFn, 'https://api.openai.com/v1/models', {
+      const attempt = await probeFetch(fetchFn, LLM_API_CONFIG.anthropic.modelsUrl, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${key}` },
+        headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
       });
       if ('unreachable' in attempt) {
         return buildResult(service, startedAt, {
           ok: false,
           status: 'unreachable',
-          message: 'Could not reach OpenAI API within 10s.',
+          message: 'Could not reach Anthropic API within 10s.',
         });
       }
-      if (!attempt.response.ok) return mapHttpFailure(service, 'OpenAI', startedAt, attempt.response.status);
+      if (!attempt.response.ok) return mapHttpFailure(service, 'Anthropic', startedAt, attempt.response.status);
       const data = await safeJson<{ data?: Array<{ id?: string }> }>(attempt.response);
       const count = Array.isArray(data?.data) ? data.data.length : 0;
       return buildResult(service, startedAt, {
         ok: true,
         status: 'connected',
         accountLabel: `${count} models visible`,
-        message: `Connected to OpenAI (${count} models available).`,
+        message: `Connected to Anthropic (${count} Claude models available).`,
       });
     }
+
+    case 'openrouter': {
+      const key = getCredential('openrouter');
+      if (!key) {
+        return buildResult(service, startedAt, {
+          ok: false,
+          status: 'missing_credentials',
+          message: 'Add an OpenRouter API key to test connectivity.',
+        });
+      }
+      const attempt = await probeFetch(fetchFn, 'https://openrouter.ai/api/v1/key', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${key}`,
+          ...(LLM_API_CONFIG.openrouter.extraHeaders ?? {}),
+        },
+      });
+      if ('unreachable' in attempt) {
+        return buildResult(service, startedAt, {
+          ok: false,
+          status: 'unreachable',
+          message: 'Could not reach OpenRouter API within 10s.',
+        });
+      }
+      if (!attempt.response.ok) return mapHttpFailure(service, 'OpenRouter', startedAt, attempt.response.status);
+      const payload = await safeJson<{
+        data?: { label?: string; limit_remaining?: number | null; is_free_tier?: boolean };
+      }>(attempt.response);
+      const remaining = payload?.data?.limit_remaining;
+      const keyLabel = payload?.data?.label?.trim();
+      if (typeof remaining === 'number' && remaining <= 0) {
+        return buildResult(service, startedAt, {
+          ok: false,
+          status: 'no_quota',
+          accountLabel: '$0.00 remaining',
+          message: 'OpenRouter key is valid, but remaining credit limit is $0.00.',
+        });
+      }
+      const creditNote =
+        typeof remaining === 'number'
+          ? `$${remaining.toFixed(2)} remaining`
+          : payload?.data?.is_free_tier
+            ? 'Free tier'
+            : 'Key active';
+      return buildResult(service, startedAt, {
+        ok: true,
+        status: 'connected',
+        accountLabel: keyLabel ? `${keyLabel} · ${creditNote}` : creditNote,
+        message: `Connected to OpenRouter (${creditNote}).`,
+      });
+    }
+
+    case 'openai':
+    case 'deepseek':
+    case 'qwen':
+    case 'moonshot':
+    case 'zhipu':
+    case 'minimax':
+      return probeOpenAiCompatibleModels(service, startedAt, fetchFn);
 
     case 'elevenlabs': {
       const key = getCredential('elevenlabs');

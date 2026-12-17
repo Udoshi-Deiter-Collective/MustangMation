@@ -15,28 +15,40 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  Terminal,
   Wifi,
   WifiOff,
   XCircle,
 } from 'lucide-react';
 import {
+  CLAUDE_CLI_MODEL,
   CREDENTIALS,
   GEMINI_MODELS,
+  isLlmProviderId,
+  LLM_PROVIDER_IDS,
+  LLM_PROVIDERS,
   PROVIDERS,
   ROUTES,
   type AdminSettings,
   type CredentialId,
   type GeminiModelCheck,
   type GeminiModelKind,
+  type LlmProviderId,
   type ProductionRoute,
+  type ProviderModelCheck,
   type PublishPlatformId,
   type PublishingAccountConfig,
   type ServiceCheckId,
   type ServiceConnectivityResult,
 } from '../types/admin';
 import {
+  checkClaudeCliModelApi,
+  checkProviderModelApi,
   checkServiceConnectivity,
   checkServicesConnectivity,
+  fetchProviderModels,
+  saveClaudeCliModel,
+  saveProviderModel,
   savePublishingConfig,
 } from '../utils/apiClient';
 import { studioRequest } from '../utils/studioRequest';
@@ -69,30 +81,57 @@ const MODEL_SOURCE_LABELS = {
 
 const MODEL_KINDS = Object.keys(GEMINI_MODELS) as GeminiModelKind[];
 
-const AI_MEDIA_SERVICES: Array<{
+type AiServiceGroup = 'global-llm' | 'chinese-llm' | 'media';
+
+interface AiMediaServiceEntry {
   service: ServiceCheckId;
   credentialId: CredentialId;
+  group: AiServiceGroup;
+  llmProviderId?: LlmProviderId;
+  badgeLabel: string;
   name: string;
   role: string;
   endpointNote: string;
-}> = [
+}
+
+const AI_MEDIA_SERVICES: AiMediaServiceEntry[] = [
+  // ── Global LLMs & Multi-Model Routers ──────────────────
   {
     service: 'gemini',
     credentialId: 'gemini',
+    group: 'global-llm',
+    badgeLabel: 'Global LLM · TTS',
     name: 'Google Gemini',
     role: 'Primary AI script writer, storyboard director, critic gate, metadata generator, and optional voiceover.',
     endpointNote: 'Verifies live access via generativelanguage.googleapis.com/v1beta/models.',
   },
-  {
-    service: 'openai',
-    credentialId: 'openai',
-    name: 'OpenAI',
-    role: 'Alternate LLM route for Stage 2 scripts, Stage 3 storyboards, and Stage 5 metadata & feedback.',
-    endpointNote: 'Verifies API key and model visibility via api.openai.com/v1/models.',
-  },
+  ...LLM_PROVIDER_IDS.filter((id) => LLM_PROVIDERS[id].group === 'global').map((id): AiMediaServiceEntry => ({
+    service: id,
+    credentialId: id,
+    group: 'global-llm',
+    llmProviderId: id,
+    badgeLabel: id === 'openrouter' ? 'Multi-Model Router' : 'Global LLM',
+    name: LLM_PROVIDERS[id].label,
+    role: LLM_PROVIDERS[id].role,
+    endpointNote: LLM_PROVIDERS[id].endpointNote,
+  })),
+  // ── Top Chinese Model Providers (Direct APIs) ──────────
+  ...LLM_PROVIDER_IDS.filter((id) => LLM_PROVIDERS[id].group === 'chinese').map((id): AiMediaServiceEntry => ({
+    service: id,
+    credentialId: id,
+    group: 'chinese-llm',
+    llmProviderId: id,
+    badgeLabel: 'Chinese LLM',
+    name: LLM_PROVIDERS[id].label,
+    role: LLM_PROVIDERS[id].role,
+    endpointNote: LLM_PROVIDERS[id].endpointNote,
+  })),
+  // ── Voice, Captions & Video Media ──────────────────────
   {
     service: 'elevenlabs',
     credentialId: 'elevenlabs',
+    group: 'media',
+    badgeLabel: 'Voice & Captions',
     name: 'ElevenLabs',
     role: 'Studio neural voiceover (Stage 4) and Scribe v2 word-level caption transcription.',
     endpointNote: 'Verifies subscription tier and remaining character quota via /v1/user/subscription.',
@@ -100,6 +139,8 @@ const AI_MEDIA_SERVICES: Array<{
   {
     service: 'deepgram',
     credentialId: 'deepgram',
+    group: 'media',
+    badgeLabel: 'Captions',
     name: 'Deepgram',
     role: 'Nova-3 word-level speech-to-text alignment for frame-accurate burned-in captions.',
     endpointNote: 'Verifies token and accessible projects via api.deepgram.com/v1/projects.',
@@ -107,11 +148,62 @@ const AI_MEDIA_SERVICES: Array<{
   {
     service: 'runway',
     credentialId: 'runway',
+    group: 'media',
+    badgeLabel: 'Video Clips',
     name: 'Runway (Gen-4.5 & Veo 3.1 Fast)',
     role: 'Optional cloud video clip generation per storyboard scene in Stage 3.',
     endpointNote: 'Verifies organization access and checks live credit balance via api.dev.runwayml.com/v1/organization.',
   },
 ];
+
+const AI_SERVICE_GROUP_META: Array<{ id: AiServiceGroup; title: string; subtitle: string }> = [
+  {
+    id: 'global-llm',
+    title: 'Global LLM & Router Providers',
+    subtitle: 'Google Gemini, Anthropic (Claude), OpenAI, and OpenRouter multi-model gateway.',
+  },
+  {
+    id: 'chinese-llm',
+    title: 'Top Chinese Model Providers',
+    subtitle: 'Direct international OpenAI-compatible APIs for DeepSeek, Alibaba Qwen, Moonshot Kimi, Zhipu GLM, and MiniMax.',
+  },
+  {
+    id: 'media',
+    title: 'Voice, Captions & Video Media',
+    subtitle: 'Neural narration, word-level caption alignment, and optional cloud scene clip generation.',
+  },
+];
+
+const ALL_CONNECTIVITY_SERVICES: ServiceCheckId[] = [
+  ...AI_MEDIA_SERVICES.map((item) => item.service),
+  'claude-cli',
+  'youtube',
+  'tiktok',
+  'instagram',
+  'facebook',
+  'mcp',
+];
+
+const SERVICE_DISPLAY_NAMES: Record<ServiceCheckId, string> = {
+  gemini: 'Google Gemini',
+  'claude-cli': 'Claude Code CLI (local)',
+  anthropic: 'Anthropic (Claude)',
+  openai: 'OpenAI',
+  openrouter: 'OpenRouter',
+  deepseek: 'DeepSeek',
+  qwen: 'Alibaba Qwen (DashScope)',
+  moonshot: 'Moonshot AI (Kimi)',
+  zhipu: 'Zhipu AI / Z.AI (GLM)',
+  minimax: 'MiniMax',
+  elevenlabs: 'ElevenLabs',
+  deepgram: 'Deepgram',
+  runway: 'Runway',
+  youtube: 'YouTube Shorts',
+  tiktok: 'TikTok',
+  instagram: 'Instagram Reels',
+  facebook: 'Facebook Reels',
+  mcp: 'MCP Server',
+};
 
 const PUBLISHING_PLATFORMS: Array<{
   id: PublishPlatformId;
@@ -242,6 +334,25 @@ export function AdminPanel({
   const [checkingModel, setCheckingModel] = useState<Partial<Record<GeminiModelKind, boolean>>>({});
   const [modelChecks, setModelChecks] = useState<Partial<Record<GeminiModelKind, GeminiModelCheck | { error: string; correlationId?: string }>>>({});
 
+  // API LLM providers: filter, live model discovery, save, and per-model probe state
+  const [aiGroupFilter, setAiGroupFilter] = useState<'all' | AiServiceGroup>('all');
+  const [providerCatalogs, setProviderCatalogs] = useState<Partial<Record<LlmProviderId, string[]>>>({});
+  const [providerCatalogState, setProviderCatalogState] = useState<
+    Partial<Record<LlmProviderId, { loading: boolean; message: string; error: boolean; correlationId?: string }>>
+  >({});
+  const [checkingProviderModel, setCheckingProviderModel] = useState<Partial<Record<LlmProviderId, boolean>>>({});
+  const [savingProviderModel, setSavingProviderModel] = useState<Partial<Record<LlmProviderId, boolean>>>({});
+  const [providerModelChecks, setProviderModelChecks] = useState<
+    Partial<Record<LlmProviderId, ProviderModelCheck | { error: string; correlationId?: string }>>
+  >({});
+
+  // Local Claude Code CLI model save & check state
+  const [checkingClaudeCli, setCheckingClaudeCli] = useState(false);
+  const [savingClaudeCli, setSavingClaudeCli] = useState(false);
+  const [claudeCliCheck, setClaudeCliCheck] = useState<
+    ProviderModelCheck | { error: string; correlationId?: string } | null
+  >(null);
+
   // Live service connectivity results
   const [connectivity, setConnectivity] = useState<Partial<Record<ServiceCheckId, ServiceConnectivityResult>>>({});
   const [testingServices, setTestingServices] = useState<Partial<Record<ServiceCheckId, boolean>>>({});
@@ -302,6 +413,10 @@ export function AdminPanel({
         routing: settings.routing,
         elevenLabsVoiceId: settings.elevenLabsVoiceId,
         geminiModels: Object.fromEntries(MODEL_KINDS.map((kind) => [kind, settings.geminiModels[kind].saved.trim()])),
+        providerModels: Object.fromEntries(
+          LLM_PROVIDER_IDS.map((provider) => [provider, settings.providerModels[provider].saved.trim()]),
+        ),
+        claudeCliModel: settings.claudeCliModel.saved.trim(),
       });
       applySettings(saved);
       setRoutingStatus({ message: 'Production providers saved.', error: false });
@@ -436,6 +551,119 @@ export function AdminPanel({
     });
   }
 
+  function updateProviderModelDraft(provider: LlmProviderId, value: string) {
+    if (!settings) return;
+    setSettings({
+      ...settings,
+      providerModels: {
+        ...settings.providerModels,
+        [provider]: { ...settings.providerModels[provider], saved: value },
+      },
+    });
+  }
+
+  async function handleSaveProviderModel(provider: LlmProviderId) {
+    if (!settings) return;
+    const raw = settings.providerModels[provider].saved.trim();
+    setSavingProviderModel((prev) => ({ ...prev, [provider]: true }));
+    try {
+      const saved = await saveProviderModel(provider, raw);
+      applySettings(saved);
+      pushToast(
+        raw
+          ? `Saved ${LLM_PROVIDERS[provider].label} model (${raw}).`
+          : `Reset ${LLM_PROVIDERS[provider].label} model to ${saved.providerModels[provider].effective}.`,
+        'success',
+      );
+    } catch (error) {
+      pushErrorToast(error, `Could not save ${LLM_PROVIDERS[provider].label} model.`);
+    } finally {
+      setSavingProviderModel((prev) => ({ ...prev, [provider]: false }));
+    }
+  }
+
+  async function loadProviderModels(provider: LlmProviderId) {
+    setProviderCatalogState((prev) => ({
+      ...prev,
+      [provider]: { loading: true, message: '', error: false },
+    }));
+    try {
+      const { models } = await fetchProviderModels(provider);
+      setProviderCatalogs((prev) => ({ ...prev, [provider]: models }));
+      setProviderCatalogState((prev) => ({
+        ...prev,
+        [provider]: {
+          loading: false,
+          message: `${models.length} models visible to this key. Select from the dropdown or type any ID, then click Test model.`,
+          error: false,
+        },
+      }));
+    } catch (error) {
+      const notice = toErrorNotice(error, `Could not load ${LLM_PROVIDERS[provider].label} models.`);
+      setProviderCatalogState((prev) => ({
+        ...prev,
+        [provider]: { loading: false, message: notice.message, error: true, correlationId: notice.correlationId },
+      }));
+    }
+  }
+
+  async function checkLlmProviderModel(provider: LlmProviderId, model: string) {
+    setCheckingProviderModel((prev) => ({ ...prev, [provider]: true }));
+    try {
+      const result = await checkProviderModelApi(provider, model);
+      setProviderModelChecks((prev) => ({ ...prev, [provider]: result }));
+    } catch (error) {
+      const notice = toErrorNotice(error, `${LLM_PROVIDERS[provider].label} model check failed.`);
+      setProviderModelChecks((prev) => ({
+        ...prev,
+        [provider]: { error: notice.message, correlationId: notice.correlationId },
+      }));
+    } finally {
+      setCheckingProviderModel((prev) => ({ ...prev, [provider]: false }));
+    }
+  }
+
+  function updateClaudeCliModelDraft(value: string) {
+    if (!settings) return;
+    setSettings({
+      ...settings,
+      claudeCliModel: { ...settings.claudeCliModel, saved: value },
+    });
+  }
+
+  async function handleSaveClaudeCliModel() {
+    if (!settings) return;
+    const raw = settings.claudeCliModel.saved.trim();
+    setSavingClaudeCli(true);
+    try {
+      const saved = await saveClaudeCliModel(raw);
+      applySettings(saved);
+      pushToast(
+        raw
+          ? `Saved Claude Code CLI model (${raw}).`
+          : `Reset Claude Code CLI model to ${saved.claudeCliModel.effective}.`,
+        'success',
+      );
+    } catch (error) {
+      pushErrorToast(error, 'Could not save Claude Code CLI model.');
+    } finally {
+      setSavingClaudeCli(false);
+    }
+  }
+
+  async function handleCheckClaudeCliModel(model: string) {
+    setCheckingClaudeCli(true);
+    try {
+      const result = await checkClaudeCliModelApi(model);
+      setClaudeCliCheck(result);
+    } catch (error) {
+      const notice = toErrorNotice(error, 'Claude Code CLI model check failed.');
+      setClaudeCliCheck({ error: notice.message, correlationId: notice.correlationId });
+    } finally {
+      setCheckingClaudeCli(false);
+    }
+  }
+
   const aiConfiguredCount = settings
     ? AI_MEDIA_SERVICES.filter((item) => settings.credentials[item.credentialId] !== 'missing').length
     : 0;
@@ -451,6 +679,20 @@ export function AdminPanel({
   const archivedItemsCount =
     workspace.pillars.length - activePillarsCount + (workspace.topics.length - activeTopicsCount);
 
+  const routedLlmProviders: LlmProviderId[] = settings
+    ? Array.from(
+        new Set(
+          (['script', 'storyboard', 'publishing'] as const)
+            .map((route) => settings.routing[route])
+            .filter((choice): choice is LlmProviderId => isLlmProviderId(choice)),
+        ),
+      )
+    : [];
+  const claudeCliRouted = settings
+    ? (['script', 'storyboard', 'publishing'] as const).some((route) => settings.routing[route] === 'claude-cli')
+    : false;
+  const configurableCredentialServiceCount = AI_MEDIA_SERVICES.length + PUBLISHING_PLATFORMS.length + 1;
+
   const navItems: Array<{
     id: AdminSectionId;
     label: string;
@@ -464,7 +706,7 @@ export function AdminPanel({
       label: 'Overview & Routing',
       subtitle: 'Provider routing & models',
       icon: Settings2,
-      badge: `${aiConfiguredCount + platformsReadyCount + (mcpConfigured ? 1 : 0)}/10`,
+      badge: `${aiConfiguredCount + platformsReadyCount + (mcpConfigured ? 1 : 0)}/${configurableCredentialServiceCount}`,
       badgeTone: 'ember-badge-neutral',
     },
     {
@@ -478,9 +720,9 @@ export function AdminPanel({
     {
       id: 'ai-media',
       label: 'AI & Media Services',
-      subtitle: 'Gemini, OpenAI, voice & video',
+      subtitle: 'LLMs, routers, Chinese models & media',
       icon: Sparkles,
-      badge: `${aiConfiguredCount}/5`,
+      badge: `${aiConfiguredCount}/${AI_MEDIA_SERVICES.length}`,
       badgeTone: aiConfiguredCount > 0 ? 'ember-badge-info' : 'ember-badge-warning',
     },
     {
@@ -665,10 +907,7 @@ export function AdminPanel({
                         disabled={batchTesting}
                         aria-busy={batchTesting}
                         onClick={() =>
-                          void runBatchConnectivityTest(
-                            ['gemini', 'openai', 'elevenlabs', 'deepgram', 'runway', 'youtube', 'tiktok', 'instagram', 'facebook', 'mcp'],
-                            'services',
-                          )
+                          void runBatchConnectivityTest(ALL_CONNECTIVITY_SERVICES, 'services')
                         }
                         className="btn btn-outline shrink-0"
                       >
@@ -711,10 +950,13 @@ export function AdminPanel({
                           <Sparkles className="size-4 text-[var(--color-primary-strong)]" />
                         </div>
                         <p className="mt-2 text-2xl font-bold ember-data text-[var(--color-on-surface)]">
-                          {aiConfiguredCount} <span className="text-sm font-normal text-[var(--color-on-surface-variant)]">/ 5 keys</span>
+                          {aiConfiguredCount}{' '}
+                          <span className="text-sm font-normal text-[var(--color-on-surface-variant)]">
+                            / {AI_MEDIA_SERVICES.length} keys
+                          </span>
                         </p>
                         <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
-                          Manage Gemini, OpenAI, ElevenLabs, Deepgram & Runway
+                          Gemini, Anthropic, OpenAI, OpenRouter, Chinese LLMs &amp; media
                         </p>
                       </button>
 
@@ -759,9 +1001,7 @@ export function AdminPanel({
                           Latest connectivity checks
                         </h2>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          {(
-                            ['gemini', 'openai', 'elevenlabs', 'deepgram', 'runway', 'youtube', 'tiktok', 'instagram', 'facebook', 'mcp'] as ServiceCheckId[]
-                          )
+                          {ALL_CONNECTIVITY_SERVICES
                             .filter((id) => Boolean(connectivity[id]))
                             .map((id) => {
                               const r = connectivity[id]!;
@@ -771,8 +1011,8 @@ export function AdminPanel({
                                   className="rounded-[10px] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] px-3 py-2.5 flex items-start justify-between gap-2"
                                 >
                                   <div className="min-w-0">
-                                    <p className="text-xs font-semibold capitalize text-[var(--color-on-surface)]">
-                                      {id === 'mcp' ? 'MCP Server' : id}
+                                    <p className="text-xs font-semibold text-[var(--color-on-surface)]">
+                                      {SERVICE_DISPLAY_NAMES[id]}
                                     </p>
                                     <p className="text-[11px] text-[var(--color-on-surface-variant)] mt-0.5 line-clamp-2">
                                       {r.message}
@@ -796,7 +1036,19 @@ export function AdminPanel({
                       <div className="mt-4 divide-y divide-[var(--color-outline-variant)]">
                         {(Object.keys(ROUTES) as ProductionRoute[]).map((task) => {
                           const route = ROUTES[task];
-                          const credential = PROVIDERS[settings.routing[task]].key;
+                          const selected = settings.routing[task];
+                          const credential = PROVIDERS[selected].key;
+                          const isTextRoute = task === 'script' || task === 'storyboard' || task === 'publishing';
+                          const activeModelLabel =
+                            selected === 'gemini'
+                              ? task === 'voiceover'
+                                ? settings.geminiModels.tts.effective
+                                : settings.geminiModels.text.effective
+                              : selected === 'claude-cli'
+                                ? settings.claudeCliModel.saved.trim() || settings.claudeCliModel.effective
+                                : isLlmProviderId(selected)
+                                  ? settings.providerModels[selected].saved.trim() || settings.providerModels[selected].effective
+                                  : null;
                           return (
                             <div key={task} className="grid gap-3 py-4 sm:grid-cols-[1fr_1fr] sm:items-center">
                               <div>
@@ -810,7 +1062,7 @@ export function AdminPanel({
                                   id={`route-${task}`}
                                   disabled={busy}
                                   className="field-select"
-                                  value={settings.routing[task]}
+                                  value={selected}
                                   onChange={(event) =>
                                     setSettings({
                                       ...settings,
@@ -818,22 +1070,63 @@ export function AdminPanel({
                                     })
                                   }
                                 >
-                                  {route.choices.map((id) => (
-                                    <option key={id} value={id}>
-                                      {PROVIDERS[id].label}
-                                      {id === 'studio' ? ' (local)' : ''}
-                                    </option>
-                                  ))}
+                                  {isTextRoute ? (
+                                    <>
+                                      <optgroup label="Local Subscription CLI (This Machine Only)">
+                                        <option value="claude-cli">{PROVIDERS['claude-cli'].label}</option>
+                                      </optgroup>
+                                      <optgroup label="Global LLM & Router Providers">
+                                        {(['gemini', 'anthropic', 'openai', 'openrouter'] as const).map((id) => (
+                                          <option key={id} value={id}>
+                                            {PROVIDERS[id].label}
+                                          </option>
+                                        ))}
+                                      </optgroup>
+                                      <optgroup label="Top Chinese Model Providers">
+                                        {(['deepseek', 'qwen', 'moonshot', 'zhipu', 'minimax'] as const).map((id) => (
+                                          <option key={id} value={id}>
+                                            {PROVIDERS[id].label}
+                                          </option>
+                                        ))}
+                                      </optgroup>
+                                    </>
+                                  ) : (
+                                    route.choices.map((id) => (
+                                      <option key={id} value={id}>
+                                        {PROVIDERS[id].label}
+                                        {id === 'studio' ? ' (local)' : ''}
+                                      </option>
+                                    ))
+                                  )}
                                 </select>
-                                {credential && settings.credentials[credential] === 'missing' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setSection('ai-media')}
-                                    className="ember-badge ember-badge-warning mt-2 cursor-pointer"
-                                  >
-                                    API key needed · Configure
-                                  </button>
-                                )}
+                                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                                  {activeModelLabel && (
+                                    <span className="field-helper">
+                                      Model:{' '}
+                                      <code className="font-mono text-[var(--color-on-surface)]">
+                                        {activeModelLabel}
+                                      </code>
+                                    </span>
+                                  )}
+                                  {selected === 'claude-cli' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setSection('ai-media')}
+                                      className="ember-badge ember-badge-info cursor-pointer"
+                                    >
+                                      Local Pro CLI · No API key
+                                    </button>
+                                  )}
+                                  {credential && settings.credentials[credential] === 'missing' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setSection('ai-media')}
+                                      className="ember-badge ember-badge-warning cursor-pointer"
+                                    >
+                                      API key needed · Configure
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           );
@@ -883,7 +1176,7 @@ export function AdminPanel({
                           </div>
 
                           {settings.credentials.gemini === 'missing' && (
-                            <span className="ember-badge ember-badge-warning mt-3">
+                            <span className="ember-badge ember-badge-warning mt-3 whitespace-normal max-w-full leading-4">
                               Add a Google Gemini key in AI &amp; Media Services to list and test models
                             </span>
                           )}
@@ -970,6 +1263,150 @@ export function AdminPanel({
                             );
                           })}
                         </div>
+
+                        {(routedLlmProviders.length > 0 || claudeCliRouted) && (
+                          <div className="py-4 space-y-4">
+                            <div>
+                              <p className="text-sm font-semibold text-[var(--color-on-surface)]">
+                                Routed text provider models
+                              </p>
+                              <p className="field-helper mt-0.5">
+                                Override the model ID for any routed provider below, or configure all providers in AI &amp; Media Services.
+                              </p>
+                            </div>
+                            {claudeCliRouted && (
+                              <div>
+                                <label htmlFor="overview-model-claude-cli" className="field-label">
+                                  Claude Code CLI (local) model
+                                </label>
+                                <div className="mt-1.5 flex gap-2">
+                                  <input
+                                    id="overview-model-claude-cli"
+                                    list="overview-model-claude-cli-options"
+                                    autoComplete="off"
+                                    spellCheck={false}
+                                    disabled={busy}
+                                    className="field-input font-mono text-xs"
+                                    value={settings.claudeCliModel.saved}
+                                    placeholder={CLAUDE_CLI_MODEL.fallback}
+                                    onChange={(event) => updateClaudeCliModelDraft(event.target.value)}
+                                  />
+                                  <button
+                                    type="button"
+                                    aria-label="Test Claude Code CLI model"
+                                    aria-busy={checkingClaudeCli}
+                                    className="btn btn-outline shrink-0"
+                                    disabled={checkingClaudeCli}
+                                    onClick={() =>
+                                      void handleCheckClaudeCliModel(
+                                        settings.claudeCliModel.saved.trim() || settings.claudeCliModel.effective,
+                                      )
+                                    }
+                                  >
+                                    {checkingClaudeCli ? 'Testing…' : 'Test'}
+                                  </button>
+                                </div>
+                                <datalist id="overview-model-claude-cli-options">
+                                  {CLAUDE_CLI_MODEL.suggestions.map((id) => (
+                                    <option key={id} value={id} />
+                                  ))}
+                                </datalist>
+                                <p className="field-helper mt-1.5">
+                                  In use:{' '}
+                                  <code className="font-mono text-[var(--color-on-surface)]">
+                                    {settings.claudeCliModel.effective}
+                                  </code>{' '}
+                                  ({MODEL_SOURCE_LABELS[settings.claudeCliModel.source]}) · Uses local Claude Pro login (no API key)
+                                </p>
+                                {claudeCliCheck &&
+                                  ('error' in claudeCliCheck ? (
+                                    <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--color-error)]">
+                                      {claudeCliCheck.error}{' '}
+                                      <ErrorReference correlationId={claudeCliCheck.correlationId} />
+                                    </p>
+                                  ) : (
+                                    <p
+                                      role="status"
+                                      className={`mt-1.5 text-xs font-medium ${
+                                        claudeCliCheck.ok ? 'text-[var(--color-success)]' : 'text-[var(--color-error)]'
+                                      }`}
+                                    >
+                                      <code className="font-mono">{claudeCliCheck.model}</code>:{' '}
+                                      {claudeCliCheck.ok
+                                        ? `responded in ${(claudeCliCheck.latencyMs / 1000).toFixed(1)} s.`
+                                        : claudeCliCheck.message}
+                                    </p>
+                                  ))}
+                              </div>
+                            )}
+                            {routedLlmProviders.map((provider) => {
+                              const meta = LLM_PROVIDERS[provider];
+                              const setting = settings.providerModels[provider];
+                              const candidate = setting.saved.trim() || setting.effective;
+                              const check = providerModelChecks[provider];
+                              const liveOptions = providerCatalogs[provider] ?? [];
+                              const datalistOptions = Array.from(new Set([...meta.suggestions, ...liveOptions]));
+                              return (
+                                <div key={provider}>
+                                  <label htmlFor={`overview-model-${provider}`} className="field-label">
+                                    {meta.label} model
+                                  </label>
+                                  <div className="mt-1.5 flex gap-2">
+                                    <input
+                                      id={`overview-model-${provider}`}
+                                      list={`overview-model-${provider}-options`}
+                                      autoComplete="off"
+                                      spellCheck={false}
+                                      disabled={busy}
+                                      className="field-input font-mono text-xs"
+                                      value={setting.saved}
+                                      placeholder={meta.fallback}
+                                      onChange={(event) => updateProviderModelDraft(provider, event.target.value)}
+                                    />
+                                    <button
+                                      type="button"
+                                      aria-label={`Test ${meta.label} model`}
+                                      aria-busy={Boolean(checkingProviderModel[provider])}
+                                      className="btn btn-outline shrink-0"
+                                      disabled={checkingProviderModel[provider] || settings.credentials[provider] === 'missing'}
+                                      onClick={() => void checkLlmProviderModel(provider, candidate)}
+                                    >
+                                      {checkingProviderModel[provider] ? 'Testing…' : 'Test'}
+                                    </button>
+                                  </div>
+                                  <datalist id={`overview-model-${provider}-options`}>
+                                    {datalistOptions.map((id) => (
+                                      <option key={id} value={id} />
+                                    ))}
+                                  </datalist>
+                                  <p className="field-helper mt-1.5">
+                                    In use:{' '}
+                                    <code className="font-mono text-[var(--color-on-surface)]">{setting.effective}</code> (
+                                    {MODEL_SOURCE_LABELS[setting.source]})
+                                  </p>
+                                  {check &&
+                                    ('error' in check ? (
+                                      <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--color-error)]">
+                                        {check.error} <ErrorReference correlationId={check.correlationId} />
+                                      </p>
+                                    ) : (
+                                      <p
+                                        role="status"
+                                        className={`mt-1.5 text-xs font-medium ${
+                                          check.ok ? 'text-[var(--color-success)]' : 'text-[var(--color-error)]'
+                                        }`}
+                                      >
+                                        <code className="font-mono">{check.model}</code>:{' '}
+                                        {check.ok
+                                          ? `responded in ${(check.latencyMs / 1000).toFixed(1)} s.`
+                                          : check.message}
+                                      </p>
+                                    ))}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
 
                       <button type="submit" disabled={busy} aria-busy={busy} className="btn btn-primary mt-4">
@@ -1006,7 +1443,7 @@ export function AdminPanel({
                           Generation, voice &amp; caption keys
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
-                          Enter API keys for each creative engine and confirm live connectivity, permissions, and remaining quota directly from the studio.
+                          Configure API keys and model IDs for Google Gemini, Anthropic, OpenAI, OpenRouter, and top Chinese model providers alongside voice, caption, and video engines.
                         </p>
                       </div>
                       <button
@@ -1015,7 +1452,7 @@ export function AdminPanel({
                         aria-busy={batchTesting}
                         onClick={() =>
                           void runBatchConnectivityTest(
-                            ['gemini', 'openai', 'elevenlabs', 'deepgram', 'runway'],
+                            [...AI_MEDIA_SERVICES.map((item) => item.service), 'claude-cli'],
                             'AI & media services',
                           )
                         }
@@ -1026,63 +1463,381 @@ export function AdminPanel({
                       </button>
                     </div>
 
-                    <div className="space-y-4">
-                      {AI_MEDIA_SERVICES.map((item) => {
-                        const probe = connectivity[item.service];
-                        const isTesting = Boolean(testingServices[item.service]);
+                    {/* Provider Group Filter */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div role="group" aria-label="Filter AI and media providers" className="ember-segmented">
+                        {(
+                          [
+                            { id: 'all', label: `All (${AI_MEDIA_SERVICES.length + 1})` },
+                            {
+                              id: 'global-llm',
+                              label: `Global LLMs (${AI_MEDIA_SERVICES.filter((s) => s.group === 'global-llm').length + 1})`,
+                            },
+                            {
+                              id: 'chinese-llm',
+                              label: `Chinese Models (${AI_MEDIA_SERVICES.filter((s) => s.group === 'chinese-llm').length})`,
+                            },
+                            {
+                              id: 'media',
+                              label: `Voice & Video (${AI_MEDIA_SERVICES.filter((s) => s.group === 'media').length})`,
+                            },
+                          ] as const
+                        ).map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            aria-pressed={aiGroupFilter === tab.id}
+                            onClick={() => setAiGroupFilter(tab.id)}
+                            className={`ember-segmented-btn ${
+                              aiGroupFilter === tab.id ? 'ember-segmented-btn-active' : ''
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-xs text-[var(--color-on-surface-variant)] ember-data">
+                        {aiConfiguredCount} of {AI_MEDIA_SERVICES.length} API keys configured · + local Claude CLI
+                      </p>
+                    </div>
+
+                    <div className="space-y-7">
+                      {AI_SERVICE_GROUP_META.filter(
+                        (group) => aiGroupFilter === 'all' || aiGroupFilter === group.id,
+                      ).map((group) => {
+                        const groupItems = AI_MEDIA_SERVICES.filter((item) => item.group === group.id);
                         return (
-                          <section key={item.service} className="ember-card p-5 space-y-3.5">
-                            <div className="flex flex-wrap items-start justify-between gap-3">
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <h2 className="text-base font-semibold text-[var(--color-on-surface)]">
-                                    {item.name}
-                                  </h2>
-                                  <ConnectivityPill result={probe} testing={isTesting} />
-                                </div>
-                                <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">{item.role}</p>
+                          <div key={group.id} className="space-y-3.5">
+                            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                              <div>
+                                <h2 className="text-sm font-semibold text-[var(--color-on-surface)]">
+                                  {group.title}
+                                </h2>
+                                <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
+                                  {group.subtitle}
+                                </p>
                               </div>
-                              <button
-                                type="button"
-                                disabled={isTesting || batchTesting}
-                                aria-busy={isTesting}
-                                onClick={() => void runSingleConnectivityTest(item.service)}
-                                className="btn btn-outline btn-sm shrink-0"
-                              >
-                                {isTesting ? (
-                                  <Loader2 className="size-3.5 animate-spin" />
-                                ) : (
-                                  <RefreshCw className="size-3.5" />
-                                )}
-                                Test connection
-                              </button>
                             </div>
 
-                            {probe && (
-                              <div
-                                role={probe.ok ? 'status' : 'alert'}
-                                className={`rounded-[10px] px-3 py-2 text-xs font-medium ${
-                                  probe.ok
-                                    ? 'bg-[var(--color-success-container)] text-[var(--color-on-success-container)]'
-                                    : probe.status === 'missing_credentials' || probe.status === 'no_quota' || probe.status === 'rate_limited'
-                                      ? 'bg-[var(--color-warning-container)] text-[var(--color-on-warning-container)]'
-                                      : 'bg-[var(--color-error-container)] text-[var(--color-on-error-container)]'
-                                }`}
-                              >
-                                {probe.message}
-                              </div>
-                            )}
+                            <div className="space-y-4">
+                              {group.id === 'global-llm' && (
+                                <section className="ember-card p-5 space-y-3.5">
+                                  <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div className="min-w-0">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <h3 className="text-base font-semibold text-[var(--color-on-surface)] flex items-center gap-1.5">
+                                          <Terminal className="size-4 text-[var(--color-primary-strong)] shrink-0" />
+                                          Claude Code CLI (local)
+                                        </h3>
+                                        <span className="ember-badge ember-badge-info">Local Pro CLI · No API Key</span>
+                                        <ConnectivityPill
+                                          result={connectivity['claude-cli']}
+                                          testing={Boolean(testingServices['claude-cli'])}
+                                        />
+                                      </div>
+                                      <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
+                                        Offloads Stage 2 scripts, Stage 3 storyboards, Critic Gate, and Stage 5 publishing packages to your local{' '}
+                                        <code className="font-mono">claude -p</code> Pro subscription login on this machine without an Anthropic API key.
+                                      </p>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(testingServices['claude-cli']) || batchTesting}
+                                      aria-busy={Boolean(testingServices['claude-cli'])}
+                                      onClick={() => void runSingleConnectivityTest('claude-cli')}
+                                      className="btn btn-outline btn-sm shrink-0"
+                                    >
+                                      {testingServices['claude-cli'] ? (
+                                        <Loader2 className="size-3.5 animate-spin" />
+                                      ) : (
+                                        <RefreshCw className="size-3.5" />
+                                      )}
+                                      Detect CLI
+                                    </button>
+                                  </div>
 
-                            <AdminCredentialRow
-                              credentialId={item.credentialId}
-                              state={settings.credentials[item.credentialId]}
-                              busy={busy}
-                              onSave={handleSaveCredential}
-                              onReveal={handleRevealCredential}
-                            />
+                                  {connectivity['claude-cli'] && (
+                                    <div
+                                      role={connectivity['claude-cli'].ok ? 'status' : 'alert'}
+                                      className={`rounded-[10px] px-3 py-2 text-xs font-medium ${
+                                        connectivity['claude-cli'].ok
+                                          ? 'bg-[var(--color-success-container)] text-[var(--color-on-success-container)]'
+                                          : connectivity['claude-cli'].status === 'missing_credentials'
+                                            ? 'bg-[var(--color-warning-container)] text-[var(--color-on-warning-container)]'
+                                            : 'bg-[var(--color-error-container)] text-[var(--color-on-error-container)]'
+                                      }`}
+                                    >
+                                      {connectivity['claude-cli'].message}
+                                    </div>
+                                  )}
 
-                            <p className="text-xs text-[var(--color-on-surface-variant)]">{item.endpointNote}</p>
-                          </section>
+                                  <form
+                                    onSubmit={(event) => {
+                                      event.preventDefault();
+                                      void handleSaveClaudeCliModel();
+                                    }}
+                                    className="rounded-[12px] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-3.5 space-y-2.5"
+                                  >
+                                    <label htmlFor="claude-cli-model" className="field-label text-xs">
+                                      Claude Code model alias or ID
+                                    </label>
+                                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                                      <input
+                                        id="claude-cli-model"
+                                        list="claude-cli-model-options"
+                                        autoComplete="off"
+                                        spellCheck={false}
+                                        disabled={busy || savingClaudeCli}
+                                        value={settings.claudeCliModel.saved}
+                                        placeholder={CLAUDE_CLI_MODEL.fallback}
+                                        onChange={(event) => updateClaudeCliModelDraft(event.target.value)}
+                                        className="field-input font-mono text-xs flex-1 min-w-[200px]"
+                                      />
+                                      <datalist id="claude-cli-model-options">
+                                        {CLAUDE_CLI_MODEL.suggestions.map((id) => (
+                                          <option key={id} value={id} />
+                                        ))}
+                                      </datalist>
+                                      <button
+                                        type="button"
+                                        disabled={checkingClaudeCli}
+                                        aria-busy={checkingClaudeCli}
+                                        onClick={() =>
+                                          void handleCheckClaudeCliModel(
+                                            settings.claudeCliModel.saved.trim() || settings.claudeCliModel.effective,
+                                          )
+                                        }
+                                        className="btn btn-outline btn-sm shrink-0"
+                                      >
+                                        {checkingClaudeCli ? 'Testing…' : 'Test model'}
+                                      </button>
+                                      <button
+                                        type="submit"
+                                        disabled={busy || savingClaudeCli}
+                                        aria-busy={savingClaudeCli}
+                                        className="btn btn-secondary btn-sm shrink-0"
+                                      >
+                                        {savingClaudeCli ? 'Saving…' : 'Save model'}
+                                      </button>
+                                    </div>
+
+                                    <p className="field-helper">
+                                      In use:{' '}
+                                      <code className="font-mono text-[var(--color-on-surface)]">
+                                        {settings.claudeCliModel.effective}
+                                      </code>{' '}
+                                      ({MODEL_SOURCE_LABELS[settings.claudeCliModel.source]}) · Env:{' '}
+                                      <code className="font-mono">{CLAUDE_CLI_MODEL.env}</code>
+                                    </p>
+
+                                    {claudeCliCheck &&
+                                      ('error' in claudeCliCheck ? (
+                                        <p role="alert" className="text-xs font-medium text-[var(--color-error)]">
+                                          {claudeCliCheck.error}{' '}
+                                          <ErrorReference correlationId={claudeCliCheck.correlationId} />
+                                        </p>
+                                      ) : (
+                                        <p
+                                          role="status"
+                                          className={`text-xs font-medium ${
+                                            claudeCliCheck.ok ? 'text-[var(--color-success)]' : 'text-[var(--color-error)]'
+                                          }`}
+                                        >
+                                          <code className="font-mono">{claudeCliCheck.model}</code>:{' '}
+                                          {claudeCliCheck.ok
+                                            ? `responded in ${(claudeCliCheck.latencyMs / 1000).toFixed(1)} s.`
+                                            : claudeCliCheck.message}
+                                        </p>
+                                      ))}
+                                  </form>
+
+                                  <p className="text-xs text-[var(--color-on-surface-variant)]">
+                                    Strips <code className="font-mono">ANTHROPIC_API_KEY</code> from the CLI child process so Claude Code uses your local Pro login. Automatically blocked if <code className="font-mono">STUDIO_ORIGIN</code> points to a remote host.
+                                  </p>
+                                </section>
+                              )}
+                              {groupItems.map((item) => {
+                                const probe = connectivity[item.service];
+                                const isTesting = Boolean(testingServices[item.service]);
+                                const llmId = item.llmProviderId;
+                                const llmMeta = llmId ? LLM_PROVIDERS[llmId] : null;
+                                const llmSetting = llmId ? settings.providerModels[llmId] : null;
+                                const llmCatalog = llmId ? providerCatalogs[llmId] ?? [] : [];
+                                const llmCatalogStatus = llmId ? providerCatalogState[llmId] : undefined;
+                                const llmCheck = llmId ? providerModelChecks[llmId] : undefined;
+                                const hasKey = settings.credentials[item.credentialId] !== 'missing';
+
+                                return (
+                                  <section key={item.service} className="ember-card p-5 space-y-3.5">
+                                    <div className="flex flex-wrap items-start justify-between gap-3">
+                                      <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <h3 className="text-base font-semibold text-[var(--color-on-surface)]">
+                                            {item.name}
+                                          </h3>
+                                          <span className="ember-badge ember-badge-neutral">{item.badgeLabel}</span>
+                                          <ConnectivityPill result={probe} testing={isTesting} />
+                                        </div>
+                                        <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">{item.role}</p>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        disabled={isTesting || batchTesting}
+                                        aria-busy={isTesting}
+                                        onClick={() => void runSingleConnectivityTest(item.service)}
+                                        className="btn btn-outline btn-sm shrink-0"
+                                      >
+                                        {isTesting ? (
+                                          <Loader2 className="size-3.5 animate-spin" />
+                                        ) : (
+                                          <RefreshCw className="size-3.5" />
+                                        )}
+                                        Test connection
+                                      </button>
+                                    </div>
+
+                                    {probe && (
+                                      <div
+                                        role={probe.ok ? 'status' : 'alert'}
+                                        className={`rounded-[10px] px-3 py-2 text-xs font-medium ${
+                                          probe.ok
+                                            ? 'bg-[var(--color-success-container)] text-[var(--color-on-success-container)]'
+                                            : probe.status === 'missing_credentials' || probe.status === 'no_quota' || probe.status === 'rate_limited'
+                                              ? 'bg-[var(--color-warning-container)] text-[var(--color-on-warning-container)]'
+                                              : 'bg-[var(--color-error-container)] text-[var(--color-on-error-container)]'
+                                        }`}
+                                      >
+                                        {probe.message}
+                                      </div>
+                                    )}
+
+                                    <AdminCredentialRow
+                                      credentialId={item.credentialId}
+                                      state={settings.credentials[item.credentialId]}
+                                      busy={busy}
+                                      onSave={handleSaveCredential}
+                                      onReveal={handleRevealCredential}
+                                    />
+
+                                    {llmId && llmMeta && llmSetting && (
+                                      <form
+                                        onSubmit={(event) => {
+                                          event.preventDefault();
+                                          void handleSaveProviderModel(llmId);
+                                        }}
+                                        className="rounded-[12px] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-3.5 space-y-2.5"
+                                      >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                          <label htmlFor={`provider-model-${llmId}`} className="field-label text-xs">
+                                            Model ID
+                                          </label>
+                                          <button
+                                            type="button"
+                                            className="btn btn-outline btn-sm"
+                                            disabled={Boolean(llmCatalogStatus?.loading) || !hasKey}
+                                            aria-busy={Boolean(llmCatalogStatus?.loading)}
+                                            onClick={() => void loadProviderModels(llmId)}
+                                          >
+                                            {llmCatalogStatus?.loading ? 'Loading models…' : 'Load available models'}
+                                          </button>
+                                        </div>
+
+                                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                                          <input
+                                            id={`provider-model-${llmId}`}
+                                            list={`provider-model-${llmId}-options`}
+                                            autoComplete="off"
+                                            spellCheck={false}
+                                            disabled={busy || Boolean(savingProviderModel[llmId])}
+                                            value={llmSetting.saved}
+                                            placeholder={llmMeta.fallback}
+                                            onChange={(event) => updateProviderModelDraft(llmId, event.target.value)}
+                                            className="field-input font-mono text-xs flex-1 min-w-[200px]"
+                                          />
+                                          <datalist id={`provider-model-${llmId}-options`}>
+                                            {Array.from(new Set([...llmMeta.suggestions, ...llmCatalog])).map((id) => (
+                                              <option key={id} value={id} />
+                                            ))}
+                                          </datalist>
+                                          <button
+                                            type="button"
+                                            disabled={Boolean(checkingProviderModel[llmId]) || !hasKey}
+                                            aria-busy={Boolean(checkingProviderModel[llmId])}
+                                            onClick={() =>
+                                              void checkLlmProviderModel(
+                                                llmId,
+                                                llmSetting.saved.trim() || llmSetting.effective,
+                                              )
+                                            }
+                                            className="btn btn-outline btn-sm shrink-0"
+                                          >
+                                            {checkingProviderModel[llmId] ? 'Testing…' : 'Test model'}
+                                          </button>
+                                          <button
+                                            type="submit"
+                                            disabled={busy || Boolean(savingProviderModel[llmId])}
+                                            aria-busy={Boolean(savingProviderModel[llmId])}
+                                            className="btn btn-secondary btn-sm shrink-0"
+                                          >
+                                            {savingProviderModel[llmId] ? 'Saving…' : 'Save model'}
+                                          </button>
+                                        </div>
+
+                                        <p className="field-helper">
+                                          In use:{' '}
+                                          <code className="font-mono text-[var(--color-on-surface)]">
+                                            {llmSetting.effective}
+                                          </code>{' '}
+                                          ({MODEL_SOURCE_LABELS[llmSetting.source]}) · Env:{' '}
+                                          <code className="font-mono">{llmMeta.env}</code>
+                                        </p>
+
+                                        {llmCatalogStatus?.message && (
+                                          <div
+                                            role={llmCatalogStatus.error ? 'alert' : 'status'}
+                                            className={`ember-alert py-2.5 text-xs ${
+                                              llmCatalogStatus.error ? 'ember-alert-error' : 'ember-alert-info'
+                                            }`}
+                                          >
+                                            <div>
+                                              <p>{llmCatalogStatus.message}</p>
+                                              {llmCatalogStatus.error && (
+                                                <ErrorReference
+                                                  correlationId={llmCatalogStatus.correlationId}
+                                                  className="mt-1"
+                                                />
+                                              )}
+                                            </div>
+                                          </div>
+                                        )}
+
+                                        {llmCheck &&
+                                          ('error' in llmCheck ? (
+                                            <p role="alert" className="text-xs font-medium text-[var(--color-error)]">
+                                              {llmCheck.error} <ErrorReference correlationId={llmCheck.correlationId} />
+                                            </p>
+                                          ) : (
+                                            <p
+                                              role="status"
+                                              className={`text-xs font-medium ${
+                                                llmCheck.ok ? 'text-[var(--color-success)]' : 'text-[var(--color-error)]'
+                                              }`}
+                                            >
+                                              <code className="font-mono">{llmCheck.model}</code>:{' '}
+                                              {llmCheck.ok
+                                                ? `responded in ${(llmCheck.latencyMs / 1000).toFixed(1)} s.`
+                                                : llmCheck.message}
+                                            </p>
+                                          ))}
+                                      </form>
+                                    )}
+
+                                    <p className="text-xs text-[var(--color-on-surface-variant)]">{item.endpointNote}</p>
+                                  </section>
+                                );
+                              })}
+                            </div>
+                          </div>
                         );
                       })}
                     </div>

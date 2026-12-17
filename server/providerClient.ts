@@ -1,7 +1,18 @@
 import { GoogleGenAI } from '@google/genai';
-import { GEMINI_MODEL_ID_RE, type CredentialId, type GeminiModelCheck, type GeminiModelKind } from '../src/types/admin';
+import {
+  GEMINI_MODEL_ID_RE,
+  isValidLlmModelId,
+  LLM_PROVIDERS,
+  PROVIDERS,
+  type CredentialId,
+  type GeminiModelCheck,
+  type GeminiModelKind,
+  type LlmProviderId,
+  type ProviderModelCheck,
+} from '../src/types/admin';
 import type { CaptionWord } from '../src/types/media';
-import { getCredential, getProductionSettings } from './adminSettings';
+import { getCredential, getProductionSettings, resolveClaudeCliModel, resolveProviderModel } from './adminSettings';
+import { checkClaudeCliModel as runCheckClaudeCliModel, runClaudeCliPrompt, type ClaudeCliExecutor } from './claudeCli';
 import { classifyGeminiFailure, geminiRequestOptions, geminiRetryAttempts, type GeminiFailureCategory } from './geminiPolicy';
 import { logProviderCall, trackProviderCall } from './providerLog';
 
@@ -102,6 +113,208 @@ export async function checkGeminiModel(kind: GeminiModelKind, model: string): Pr
   }
 }
 
+export interface LlmEndpointSpec {
+  protocol: 'anthropic' | 'openai-compatible';
+  baseUrl: string;
+  modelsUrl: string;
+  chatUrl: string;
+  supportsStoreFalse?: boolean;
+  supportsJsonObject?: boolean;
+  extraHeaders?: Record<string, string>;
+}
+
+const ANTHROPIC_VERSION = '2023-06-01';
+
+export const LLM_API_CONFIG: Record<LlmProviderId, LlmEndpointSpec> = {
+  anthropic: {
+    protocol: 'anthropic',
+    baseUrl: 'https://api.anthropic.com/v1',
+    modelsUrl: 'https://api.anthropic.com/v1/models',
+    chatUrl: 'https://api.anthropic.com/v1/messages',
+    extraHeaders: { 'anthropic-version': ANTHROPIC_VERSION },
+  },
+  openai: {
+    protocol: 'openai-compatible',
+    baseUrl: 'https://api.openai.com/v1',
+    modelsUrl: 'https://api.openai.com/v1/models',
+    chatUrl: 'https://api.openai.com/v1/chat/completions',
+    supportsStoreFalse: true,
+    supportsJsonObject: true,
+  },
+  openrouter: {
+    protocol: 'openai-compatible',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    modelsUrl: 'https://openrouter.ai/api/v1/models',
+    chatUrl: 'https://openrouter.ai/api/v1/chat/completions',
+    extraHeaders: {
+      'HTTP-Referer': 'https://mustangmation.studio',
+      'X-Title': 'Mustangmation Studio',
+    },
+  },
+  deepseek: {
+    protocol: 'openai-compatible',
+    baseUrl: 'https://api.deepseek.com/v1',
+    modelsUrl: 'https://api.deepseek.com/v1/models',
+    chatUrl: 'https://api.deepseek.com/v1/chat/completions',
+    supportsJsonObject: true,
+  },
+  qwen: {
+    protocol: 'openai-compatible',
+    baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
+    modelsUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models',
+    chatUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions',
+    supportsJsonObject: true,
+  },
+  moonshot: {
+    protocol: 'openai-compatible',
+    baseUrl: 'https://api.moonshot.ai/v1',
+    modelsUrl: 'https://api.moonshot.ai/v1/models',
+    chatUrl: 'https://api.moonshot.ai/v1/chat/completions',
+    supportsJsonObject: true,
+  },
+  zhipu: {
+    protocol: 'openai-compatible',
+    baseUrl: 'https://api.z.ai/api/paas/v4',
+    modelsUrl: 'https://api.z.ai/api/paas/v4/models',
+    chatUrl: 'https://api.z.ai/api/paas/v4/chat/completions',
+    supportsJsonObject: true,
+  },
+  minimax: {
+    protocol: 'openai-compatible',
+    baseUrl: 'https://api.minimax.io/v1',
+    modelsUrl: 'https://api.minimax.io/v1/models',
+    chatUrl: 'https://api.minimax.io/v1/chat/completions',
+  },
+};
+
+function llmAuthHeaders(provider: LlmProviderId, key: string): Record<string, string> {
+  const spec = LLM_API_CONFIG[provider];
+  if (spec.protocol === 'anthropic') {
+    return {
+      'x-api-key': key,
+      ...(spec.extraHeaders ?? {}),
+    };
+  }
+  return {
+    Authorization: `Bearer ${key}`,
+    ...(spec.extraHeaders ?? {}),
+  };
+}
+
+/** Lists visible models for an API-based LLM provider. Listing does not guarantee account quota. */
+export async function listProviderModels(provider: LlmProviderId): Promise<string[]> {
+  const label = LLM_PROVIDERS[provider].label;
+  const spec = LLM_API_CONFIG[provider];
+  const key = requireCredential(provider, label);
+  const payload = await trackProviderCall({ provider, operation: 'models.list' }, async () => {
+    const response = await providerFetch(label, spec.modelsUrl, {
+      method: 'GET',
+      headers: llmAuthHeaders(provider, key),
+    });
+    return await response.json() as { data?: Array<{ id?: string }> };
+  });
+  const ids = new Set<string>();
+  for (const entry of Array.isArray(payload.data) ? payload.data : []) {
+    const id = typeof entry?.id === 'string' ? entry.id.trim() : '';
+    if (id && isValidLlmModelId(id)) ids.add(id);
+  }
+  return Array.from(ids).sort((a, b) => a.localeCompare(b)).slice(0, 500);
+}
+
+function extractChatContent(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => (part && typeof part === 'object' && 'text' in part && typeof part.text === 'string' ? part.text : ''))
+      .join('');
+  }
+  return '';
+}
+
+/** Strips optional reasoning tags (`<think>...</think>`) and markdown JSON fences before parsing. */
+function cleanModelJsonText(raw: string | undefined): string {
+  const stripped = (raw ?? '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```$/i, '')
+    .trim();
+  return stripped;
+}
+
+/**
+ * Sends a minimal one-word prompt to verify a configured model on any API-based LLM provider.
+ * Makes a single request and never leaks raw provider error text.
+ */
+export async function checkProviderModel(provider: LlmProviderId, model: string): Promise<ProviderModelCheck> {
+  const label = LLM_PROVIDERS[provider].label;
+  if (!isValidLlmModelId(model)) {
+    throw providerError(400, `Enter a valid ${label} model ID.`);
+  }
+  const key = requireCredential(provider, label);
+  const spec = LLM_API_CONFIG[provider];
+  const started = Date.now();
+  const logCheck = (category: Parameters<typeof logProviderCall>[0]['category']) =>
+    logProviderCall({ provider, operation: 'model_check', model, category, latencyMs: Date.now() - started });
+
+  try {
+    let text = '';
+    if (spec.protocol === 'anthropic') {
+      const response = await providerFetch(label, spec.chatUrl, {
+        method: 'POST',
+        headers: { ...llmAuthHeaders(provider, key), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          max_tokens: 16,
+          messages: [{ role: 'user', content: 'Reply with the single word OK.' }],
+        }),
+      });
+      const data = await response.json() as { content?: Array<{ type?: string; text?: string }> };
+      text = (data.content ?? [])
+        .filter((block) => block.type === 'text' && typeof block.text === 'string')
+        .map((block) => block.text)
+        .join('')
+        .trim();
+    } else {
+      const body: Record<string, unknown> = {
+        model,
+        max_tokens: 16,
+        messages: [{ role: 'user', content: 'Reply with the single word OK.' }],
+      };
+      if (spec.supportsStoreFalse) body.store = false;
+      const response = await providerFetch(label, spec.chatUrl, {
+        method: 'POST',
+        headers: { ...llmAuthHeaders(provider, key), 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
+      text = extractChatContent(data.choices?.[0]?.message?.content).trim();
+    }
+
+    if (!text) {
+      logCheck('failed');
+      return { model, ok: false, latencyMs: Date.now() - started, message: 'Responded without text. Choose a text chat model.' };
+    }
+    logCheck('ok');
+    return { model, ok: true, latencyMs: Date.now() - started, message: 'Responded.' };
+  } catch (error) {
+    const status = isProviderError(error) ? error.statusCode : 502;
+    const category = status === 429 ? 'rate_limited' : status === 402 ? 'no_quota' : 'failed';
+    logCheck(category);
+  return {
+    model,
+    ok: false,
+    latencyMs: Date.now() - started,
+    message: isProviderError(error) ? error.message : `${label} could not be reached. Try again.`,
+  };
+  }
+}
+
+/** Verifies the local Claude Code CLI (`claude -p`) with a minimal prompt and safe error mapping. */
+export function checkClaudeCliModel(model: string, executor?: ClaudeCliExecutor): Promise<ProviderModelCheck> {
+  return runCheckClaudeCliModel(model, providerError, executor);
+}
+
 export async function providerFetch(label: string, url: string, options: RequestInit) {
   let response: Response;
   try {
@@ -146,14 +359,18 @@ function matchesSchema(value: unknown, schema: Schema): boolean {
   }
 }
 
-export async function createTextInteraction(task: 'script' | 'storyboard' | 'publishing', request: {
-  model: string;
-  input: string;
-  system_instruction: string;
-  store: boolean;
-  generation_config: { thinking_level: 'low' };
-  response_format: { type: 'text'; mime_type: string; schema: Schema };
-}) {
+export async function createTextInteraction(
+  task: 'script' | 'storyboard' | 'publishing',
+  request: {
+    model: string;
+    input: string;
+    system_instruction: string;
+    store: boolean;
+    generation_config: { thinking_level: 'low' };
+    response_format: { type: 'text'; mime_type: string; schema: Schema };
+  },
+  options?: { claudeCliExecutor?: ClaudeCliExecutor },
+) {
   const choice = getProductionSettings().routing[task];
   let output: string | undefined;
   if (choice === 'gemini') {
@@ -167,32 +384,75 @@ export async function createTextInteraction(task: 'script' | 'storyboard' | 'pub
       if (isProviderError(error)) throw error;
       throw geminiError(error, request.model);
     }
+  } else if (choice === 'claude-cli') {
+    const model = resolveClaudeCliModel().effective;
+    const systemPrompt = `${request.system_instruction}\nReturn only valid JSON matching the requested schema (no markdown fences or commentary).`;
+    const answer = await trackProviderCall({ provider: 'claude-cli', operation: `cli:${task}`, model }, () =>
+      runClaudeCliPrompt({
+        model,
+        systemPrompt,
+        prompt: request.input,
+        jsonSchema: request.response_format.schema,
+        executor: options?.claudeCliExecutor,
+        makeError: providerError,
+      }),
+    );
+    output = answer.text;
   } else {
-    const answer = await trackProviderCall({ provider: 'openai', operation: 'chat.completions', model: 'gpt-4.1-mini' }, async () => {
-      const response = await providerFetch('OpenAI', 'https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${requireCredential('openai', 'OpenAI')}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'gpt-4.1-mini',
-          store: false,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: `${request.system_instruction}\nReturn only JSON matching this schema: ${JSON.stringify(request.response_format.schema)}` },
-            { role: 'user', content: request.input },
-          ],
-        }),
+    const spec = LLM_API_CONFIG[choice];
+    const label = LLM_PROVIDERS[choice].label;
+    const model = resolveProviderModel(choice).effective;
+    const key = requireCredential(choice, label);
+    const systemPrompt = `${request.system_instruction}\nReturn only valid JSON matching this schema (no markdown fences or commentary): ${JSON.stringify(request.response_format.schema)}`;
+
+    if (spec.protocol === 'anthropic') {
+      const answer = await trackProviderCall({ provider: choice, operation: `messages:${task}`, model }, async () => {
+        const response = await providerFetch(label, spec.chatUrl, {
+          method: 'POST',
+          headers: { ...llmAuthHeaders(choice, key), 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            max_tokens: 8192,
+            system: systemPrompt,
+            messages: [{ role: 'user', content: request.input }],
+          }),
+        });
+        return await response.json() as { content?: Array<{ type?: string; text?: string }> };
       });
-      return await response.json() as { choices?: Array<{ message?: { content?: string } }> };
-    });
-    output = answer.choices?.[0]?.message?.content;
+      output = (answer.content ?? [])
+        .filter((block) => block.type === 'text' && typeof block.text === 'string')
+        .map((block) => block.text)
+        .join('');
+    } else {
+      const payload: Record<string, unknown> = {
+        model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: request.input },
+        ],
+      };
+      if (spec.supportsStoreFalse) payload.store = false;
+      if (spec.supportsJsonObject && !/reasoner/i.test(model)) {
+        payload.response_format = { type: 'json_object' };
+      }
+      const answer = await trackProviderCall({ provider: choice, operation: `chat.completions:${task}`, model }, async () => {
+        const response = await providerFetch(label, spec.chatUrl, {
+          method: 'POST',
+          headers: { ...llmAuthHeaders(choice, key), 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        return await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
+      });
+      output = extractChatContent(answer.choices?.[0]?.message?.content);
+    }
   }
 
   try {
-    const cleaned = output?.trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim() ?? '';
+    const cleaned = cleanModelJsonText(output);
     if (!matchesSchema(JSON.parse(cleaned), request.response_format.schema)) throw new Error('Invalid schema');
     return { output_text: cleaned };
   } catch {
-    throw providerError(502, `${choice === 'gemini' ? 'Google Gemini' : 'OpenAI'} returned an incomplete production response. Try again.`);
+    throw providerError(502, `${PROVIDERS[choice].label} returned an incomplete production response. Try again.`);
   }
 }
 
