@@ -44,9 +44,14 @@ export interface TestDatabase {
   drop(): Promise<void>;
 }
 
-export async function createTestDatabase(prefix: 'test' | 'e2e' = 'test', opts: { migrate?: boolean } = {}): Promise<TestDatabase> {
+export function newTestDatabaseName(prefix: 'test' | 'e2e'): string {
   const name = `mustangmation_${prefix}_${Math.floor(Date.now() / 1000)}_${randomBytes(4).toString('hex')}`;
   if (!TEST_DB_NAME_RE.test(name)) throw new Error(`Generated database name "${name}" is not a valid test name.`);
+  return name;
+}
+
+async function createDatabase(name: string): Promise<void> {
+  if (!TEST_DB_NAME_RE.test(name)) throw new Error(`Refusing to create "${name}": not a studio test database.`);
   const admin = adminConnection();
   try {
     // The name is regex-validated above, so interpolating the identifier is safe.
@@ -55,6 +60,25 @@ export async function createTestDatabase(prefix: 'test' | 'e2e' = 'test', opts: 
   } finally {
     await admin.end({ timeout: 5 });
   }
+}
+
+export async function createDatabaseNamed(name: string, opts: { migrate?: boolean } = {}): Promise<void> {
+  await createDatabase(name);
+  if (opts.migrate === false) return;
+  const sql = postgres(databaseUrlFor(name), { max: 1, onnotice: () => {} });
+  try {
+    await runMigrations(sql);
+  } catch (err) {
+    await sql.end({ timeout: 5 });
+    await dropTestDatabase(name);
+    throw err;
+  }
+  await sql.end({ timeout: 5 });
+}
+
+export async function createTestDatabase(prefix: 'test' | 'e2e' = 'test', opts: { migrate?: boolean } = {}): Promise<TestDatabase> {
+  const name = newTestDatabaseName(prefix);
+  await createDatabase(name);
   const url = databaseUrlFor(name);
   const sql = postgres(url, { max: 5, onnotice: () => {} });
   const db: TestDatabase = {

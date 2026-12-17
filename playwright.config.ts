@@ -3,6 +3,7 @@ import { readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { databaseUrlFor, newTestDatabaseName } from './server/db/testDb';
 import { CLAUDE_CLI_MODEL, CREDENTIALS, LLM_PROVIDERS } from './src/types/admin';
 
 const E2E_DIR_PREFIX = 'mustangmation-e2e-';
@@ -38,6 +39,8 @@ if (!process.env.E2E_DATA_DIR) {
   // leaves nothing behind. globalTeardown removes it after a run.
   process.env.E2E_DATA_DIR = path.join(tmpdir(), `${E2E_DIR_PREFIX}${randomBytes(6).toString('hex')}`);
 }
+// One freshly migrated database per run; globalTeardown drops it, e2e-db.ts prepare sweeps stale ones.
+process.env.E2E_DATABASE_NAME ??= newTestDatabaseName('e2e');
 process.env.E2E_ADMIN_USERNAME ??= `e2e-${randomBytes(4).toString('hex')}`;
 process.env.E2E_ADMIN_PASSWORD ??= randomBytes(18).toString('base64url');
 
@@ -84,10 +87,11 @@ export default defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
   ],
   webServer: {
-    command:
+    command: `npx tsx scripts/e2e-db.ts prepare ${process.env.E2E_DATABASE_NAME} && ${
       process.env.E2E_SKIP_BUILD === '1'
         ? 'node --import tsx server.ts'
-        : 'npm run build && node --import tsx server.ts',
+        : 'npm run build && node --import tsx server.ts'
+    }`,
     url: `${baseURL}/api/health`,
     reuseExistingServer: false,
     timeout: 180_000,
@@ -99,6 +103,9 @@ export default defineConfig({
       PORT: port,
       STUDIO_BIND_HOST: '127.0.0.1',
       DATA_DIR: process.env.E2E_DATA_DIR,
+      DATABASE_URL: databaseUrlFor(process.env.E2E_DATABASE_NAME),
+      DATABASE_MIGRATION_URL: '',
+      WORKSPACE_BACKUP_INTERVAL_SECONDS: '0',
       STUDIO_ADMIN_USERNAME: process.env.E2E_ADMIN_USERNAME,
       STUDIO_ADMIN_PASSWORD: process.env.E2E_ADMIN_PASSWORD,
       LOG_LEVEL: process.env.LOG_LEVEL ?? 'info',
