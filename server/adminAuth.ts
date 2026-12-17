@@ -1,5 +1,3 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { isIP } from 'node:net';
 import type { Express, NextFunction, Request, Response } from 'express';
 import {
   CREDENTIALS,
@@ -11,6 +9,7 @@ import {
   type LlmProviderId,
   type ServiceCheckId,
 } from '../src/types/admin';
+import type { SettingsSummary } from '../src/types/auth';
 import {
   getAdminSettings,
   getCredential,
@@ -20,7 +19,17 @@ import {
   updateProviderModel,
   updatePublishingSettings,
 } from './adminSettings';
+import { recordAudit, recordAuditBestEffort, principalToActor } from './auth/audit';
+import { limiterClientKey } from './auth/clientKey';
+import { requireUserPrincipal } from './auth/context';
+import { ACCOUNT_MESSAGES, AccountError } from './auth/errors';
+import { resetAuthLimitsForTests } from './auth/authRoutes';
+import { createLoginLimiter } from './auth/loginLimiter';
+import { verifyPassword } from './auth/passwords';
+import { consumeReauth } from './auth/sessions';
+import { findUserById } from './auth/users';
 import { checkMultipleServices, checkServiceConnectivity, isServiceCheckId, SERVICE_CHECK_IDS } from './connectivityChecker';
+import { getSql } from './db/pool';
 import { toStorageError } from './db/errors';
 import { logSwallowedError } from './logger';
 import { getCorrelationId } from './requestContext';
@@ -33,66 +42,15 @@ import {
   listProviderModels,
 } from './providerClient';
 
-const COOKIE = 'mustangmation_session';
-const MAX_AGE = 8 * 60 * 60 * 1000;
-const sessions = new Map<string, number>();
-const failures = new Map<string, { count: number; expires: number }>();
-const WINDOW = 15 * 60 * 1000;
-/** Failed attempts allowed per client address, and per account across all addresses, in each window. */
-const PER_CLIENT_LIMIT = 8;
-const PER_ACCOUNT_LIMIT = 20;
+export { limiterClientKey };
 
-/** Bounds the limiter's memory; the oldest entries go first once it is full. */
-const MAX_TRACKED = 10_000;
+/** Reveal attempts are limited like sign-in: per client address and per account. */
+const revealLimiter = createLoginLimiter({ perClient: 8, perAccount: 20 });
 
-/**
- * The address the per-client limit counts. IPv6 clients are grouped by /64, the usual allocation for one
- * site, so rotating addresses inside it does not reset the limit; IPv4-mapped IPv6 counts as IPv4.
- */
-export function limiterClientKey(ip: string | undefined): string {
-  if (!ip) return 'unknown';
-  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
-  if (mapped) return mapped[1];
-  if (isIP(ip) !== 6) return ip;
-  const [head, tail = ''] = ip.split('::');
-  const left = head ? head.split(':') : [];
-  const right = tail ? tail.split(':') : [];
-  const groups = ip.includes('::') ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right] : left;
-  return `${groups.slice(0, 4).map((group) => Number.parseInt(group || '0', 16).toString(16)).join(':')}::/64`;
-}
-
-/** Clears login limits. For tests, which share this module's state. */
+/** Clears login and reveal limits. For tests, which share this module's state. */
 export function resetLoginLimits() {
-  failures.clear();
-}
-const cookieOptions = { httpOnly: true, sameSite: 'strict' as const, secure: process.env.STUDIO_SECURE_COOKIES === 'true', path: '/' };
-const digest = (value: string) => createHash('sha256').update(value).digest();
-
-function sessionId(req: Request) {
-  const cookie = req.get('cookie')?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${COOKIE}=`));
-  const token = cookie?.slice(COOKIE.length + 1);
-  return token && /^[a-f0-9]{64}$/.test(token) ? digest(token).toString('hex') : '';
-}
-
-export function isSignedIn(req: Request) {
-  const id = sessionId(req);
-  const expires = sessions.get(id) ?? 0;
-  if (expires > Date.now()) return true;
-  sessions.delete(id);
-  return false;
-}
-
-/** The configured single session user (named accounts arrive in a later phase). */
-export function sessionUser(req: Request): string | null {
-  return isSignedIn(req) ? (process.env.STUDIO_ADMIN_USERNAME || 'admin') : null;
-}
-
-export function requireSession(req: Request, res: Response, next: NextFunction) {
-  if (!isSignedIn(req)) {
-    res.status(401).json({ error: 'Sign in to continue.' });
-    return;
-  }
-  next();
+  resetAuthLimitsForTests();
+  revealLimiter.reset();
 }
 
 export function sameOriginMutation(req: Request, res: Response, next: NextFunction) {
@@ -104,47 +62,6 @@ export function sameOriginMutation(req: Request, res: Response, next: NextFuncti
     return;
   }
   next();
-}
-
-function attempt(req: Request, res: Response, username: unknown, password: unknown, scope: string) {
-  const now = Date.now();
-  for (const [key, entry] of failures) if (entry.expires <= now) failures.delete(key);
-  const configuredUser = process.env.STUDIO_ADMIN_USERNAME || 'admin';
-  const configuredPassword = process.env.STUDIO_ADMIN_PASSWORD || 'admin';
-  const validUser = typeof username === 'string' && timingSafeEqual(digest(username), digest(configuredUser));
-  // req.ip is the client only when 'trust proxy' matches the deployment (STUDIO_TRUST_PROXY).
-  const limits = [{ key: `${scope}:ip:${limiterClientKey(req.ip)}`, limit: PER_CLIENT_LIMIT }];
-  // Only attempts on the real account count against it, so made-up usernames cannot fill this map or lock it.
-  if (validUser) limits.push({ key: `${scope}:account`, limit: PER_ACCOUNT_LIMIT });
-  const blocked = limits
-    .map(({ key, limit }) => ({ entry: failures.get(key), limit }))
-    .find(({ entry, limit }) => entry && entry.count >= limit);
-  if (blocked?.entry) {
-    res.setHeader('Retry-After', String(Math.ceil((blocked.entry.expires - now) / 1000)));
-    res.status(429).json({ error: 'Too many attempts. Try again later.' });
-    return false;
-  }
-  const validPassword = typeof password === 'string' && timingSafeEqual(digest(password), digest(configuredPassword));
-  if (!validUser || !validPassword) {
-    for (const { key } of limits) {
-      const current = failures.get(key);
-      if (!current && failures.size >= MAX_TRACKED) {
-        // Evict the oldest client entry, never an account counter, so a flood of addresses cannot reset it.
-        for (const candidate of failures.keys()) {
-          if (!candidate.endsWith(':account')) {
-            failures.delete(candidate);
-            break;
-          }
-        }
-      }
-      failures.set(key, { count: (current?.count ?? 0) + 1, expires: current?.expires ?? now + WINDOW });
-    }
-    res.status(401).json({ error: 'Check your username and password.' });
-    return false;
-  }
-  // A success clears this client's count; the account count expires on its own so one success cannot reset it.
-  failures.delete(limits[0].key);
-  return true;
 }
 
 async function settingsAction(res: Response, action: () => void | Promise<void>) {
@@ -173,33 +90,19 @@ function providerFailure(res: Response, error: unknown, label = 'Google Gemini')
 }
 
 export function registerAdminRoutes(app: Express) {
-  app.use(['/api/auth', '/api/admin'], (_req, res, next) => {
+  // CSRF (sameOriginMutation) and authorization are applied centrally in registerRoutes.ts.
+  app.use('/api/admin', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
-  }, sameOriginMutation);
-
-  app.get('/api/auth/session', (req, res) => {
-    res.json({ authenticated: isSignedIn(req), usesDefaultLogin: !process.env.STUDIO_ADMIN_USERNAME && !process.env.STUDIO_ADMIN_PASSWORD });
   });
 
-  app.post('/api/auth/login', (req, res) => {
-    if (!attempt(req, res, req.body?.username, req.body?.password, 'login')) return;
-    const now = Date.now();
-    for (const [id, expires] of sessions) if (expires <= now) sessions.delete(id);
-    const token = randomBytes(32).toString('hex');
-    sessions.delete(sessionId(req));
-    sessions.set(digest(token).toString('hex'), now + MAX_AGE);
-    res.cookie(COOKIE, token, { ...cookieOptions, maxAge: MAX_AGE });
-    res.json({ authenticated: true });
-  });
+  // Editor-safe projection: routing and readiness, never credential status.
+  app.get('/api/settings/summary', (_req, res) => settingsAction(res, () => {
+    const { routing, platformReadiness } = getAdminSettings();
+    const summary: SettingsSummary = { routing, platformReadiness };
+    res.json(summary);
+  }));
 
-  app.post('/api/auth/logout', (req, res) => {
-    sessions.delete(sessionId(req));
-    res.clearCookie(COOKIE, cookieOptions);
-    res.status(204).end();
-  });
-
-  app.use('/api/admin', requireSession);
   app.get('/api/admin/settings', (_req, res) => settingsAction(res, () => { res.json(getAdminSettings()); }));
   app.put('/api/admin/settings', (req, res) => settingsAction(res, async () => {
     if (!(await updateProductionSettings(
@@ -353,17 +256,82 @@ export function registerAdminRoutes(app: Express) {
       res.status(400).json({ error: 'Enter a valid key, or use Remove to clear the saved value.' });
       return;
     }
-    await updateCredential(req.params.credential as CredentialId, value === null ? null : value.trim());
+    const principal = requireUserPrincipal(res);
+    const id = req.params.credential as CredentialId;
+    // The audit row commits in the same transaction as the credential write: if it fails, nothing changes.
+    await updateCredential(id, value === null ? null : value.trim(), {
+      onCommit: (tx) => recordAudit(tx, {
+        action: value === null ? 'credential.removed' : 'credential.saved',
+        outcome: 'success',
+        actor: principalToActor(principal),
+        method: 'session',
+        target: { type: 'credential', id, label: CREDENTIALS[id].label },
+        clientAddress: limiterClientKey(req.ip),
+        correlationId: getCorrelationId() ?? null,
+      }),
+    });
     res.json(getAdminSettings());
   }));
 
-  app.post('/api/admin/keys/:credential/reveal', (req, res) => settingsAction(res, () => {
-    if (!attempt(req, res, process.env.STUDIO_ADMIN_USERNAME || 'admin', req.body?.password, 'reveal')) return;
-    const value = getCredential(req.params.credential as CredentialId);
-    if (!value) {
-      res.status(404).json({ error: 'No key is configured.' });
-      return;
+  app.post('/api/admin/keys/:credential/reveal', async (req, res, next) => {
+    try {
+      await reveal(req, res);
+    } catch (err) {
+      if (err instanceof AccountError) {
+        next(err);
+        return;
+      }
+      await settingsAction(res, () => { throw err; });
     }
-    res.json({ value });
-  }));
+  });
+}
+
+async function reveal(req: Request, res: Response): Promise<void> {
+  const principal = requireUserPrincipal(res);
+  const id = req.params.credential as CredentialId;
+  const sql = getSql();
+  const clientKey = limiterClientKey(req.ip);
+  const verdict = revealLimiter.check(clientKey, principal.userId);
+  if (verdict.blocked) {
+    res.setHeader('Retry-After', String(verdict.retryAfterSeconds));
+    throw Object.assign(
+      new AccountError(429, 'RATE_LIMITED', `Too many attempts. Wait ${Math.max(1, Math.ceil(verdict.retryAfterSeconds / 60))} minutes and try again.`),
+      { details: { retryAfterSeconds: verdict.retryAfterSeconds } },
+    );
+  }
+  const target = { type: 'credential', id, label: CREDENTIALS[id].label };
+  const failure = (): Promise<void> => recordAuditBestEffort({
+    action: 'credential.revealed', outcome: 'failure', actor: principalToActor(principal), method: 'session', target, clientAddress: clientKey,
+  });
+
+  if (req.body?.reauth === true) {
+    // Single-use marker set by a fresh Authentik round trip within the last 60 seconds (D-19).
+    if (!principal.sessionId || !(await consumeReauth(sql, principal.sessionId))) {
+      await failure();
+      throw new AccountError(401, 'REAUTH_REQUIRED', ACCOUNT_MESSAGES.REAUTH_FAILED);
+    }
+  } else {
+    const user = await findUserById(sql, principal.userId);
+    if (!user?.passwordHash) {
+      throw new AccountError(400, 'REAUTH_REQUIRED', 'Your account signs in with Authentik. Re-authenticate with Authentik to reveal.');
+    }
+    const password = typeof req.body?.password === 'string' ? req.body.password.slice(0, 1024) : '';
+    if (!(await verifyPassword(password, user.passwordHash))) {
+      revealLimiter.recordFailure(clientKey, principal.userId);
+      await failure();
+      throw new AccountError(401, 'INVALID_CREDENTIALS', ACCOUNT_MESSAGES.REVEAL_WRONG_PASSWORD);
+    }
+  }
+
+  const value = getCredential(id);
+  if (!value) {
+    res.status(404).json({ error: 'No key is configured.' });
+    return;
+  }
+  // Fail closed: the value leaves only after the audit row is stored.
+  await recordAudit(sql, {
+    action: 'credential.revealed', outcome: 'success', actor: principalToActor(principal), method: 'session', target, clientAddress: clientKey,
+  });
+  revealLimiter.recordSuccess(clientKey);
+  res.json({ value });
 }
