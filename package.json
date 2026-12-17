@@ -14,7 +14,8 @@
     "lint": "tsc --noEmit",
     "test:render": "tsx --test server/headlessRenderer.integration.ts server/headlessAudio.integration.ts",
     "test:e2e": "playwright test",
-    "db:migrate": "tsx scripts/db-migrate.ts"
+    "db:migrate": "tsx scripts/db-migrate.ts",
+    "db:import": "tsx scripts/db-import.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
