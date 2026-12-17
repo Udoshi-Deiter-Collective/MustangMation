@@ -10,6 +10,7 @@ import {
   updateClaudeCliModel,
   updateProductionSettings,
 } from './adminSettings';
+import { useAdminSettingsTestDatabase } from './testSupport/adminSettingsDb';
 import {
   buildClaudeCliArgs,
   buildClaudeCliEnv,
@@ -211,6 +212,7 @@ test('claude-cli routes in Admin settings, checks models, runs createTextInterac
   for (const k of envKeys) delete process.env[k];
   process.env.DATA_DIR = directory;
   process.env.ANTHROPIC_API_KEY = 'sk-ant-must-not-pass-to-cli';
+  const { db } = await useAdminSettingsTestDatabase(context);
 
   context.after(() => {
     for (const k of envKeys) {
@@ -224,15 +226,21 @@ test('claude-cli routes in Admin settings, checks models, runs createTextInterac
   assert.deepEqual(resolveClaudeCliModel(), { saved: '', effective: 'sonnet', source: 'default' });
   process.env.CLAUDE_CLI_MODEL = 'opus';
   assert.deepEqual(resolveClaudeCliModel(), { saved: '', effective: 'opus', source: 'environment' });
-  assert.equal(updateClaudeCliModel('../bad'), false);
-  assert.equal(updateClaudeCliModel('haiku'), true);
+  assert.equal(await updateClaudeCliModel('../bad'), false);
+  assert.equal(await updateClaudeCliModel('haiku'), true);
   assert.deepEqual(resolveClaudeCliModel(), { saved: 'haiku', effective: 'haiku', source: 'saved' });
   assert.equal(getAdminSettings().claudeCliModel.effective, 'haiku');
+  // Clearing removes the key (falls back to env), not a stored empty value.
+  assert.equal(await updateClaudeCliModel(''), true);
+  assert.deepEqual(resolveClaudeCliModel(), { saved: '', effective: 'opus', source: 'environment' });
+  const [cleared] = await db.sql<{ has: boolean }[]>`select value ? 'claudeCliModel' as has from studio.admin_settings`;
+  assert.equal(cleared.has, false);
+  assert.equal(await updateClaudeCliModel('haiku'), true);
 
   // Route script stage to claude-cli via updateProductionSettings (updating model to sonnet at same time)
   const base = getProductionSettings();
   assert.equal(
-    updateProductionSettings(
+    await updateProductionSettings(
       { ...base.routing, script: 'claude-cli' },
       base.elevenLabsVoiceId,
       undefined,

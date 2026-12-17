@@ -7,6 +7,7 @@ import {
   type LlmProviderId, type ProductionRouting, type ProviderModelSetting,
   type PublishPlatformId, type PublishingAccountConfig,
 } from '../src/types/admin';
+import { mutateAdminSettings, readAdminSnapshot, writeCredentialCiphertext } from './adminSettingsStore';
 import { ensureDirSync, getDataDir } from './storage';
 
 const DEFAULT_ROUTING: ProductionRouting = {
@@ -36,6 +37,10 @@ interface StoredSettings {
 }
 
 function readSettings(): StoredSettings {
+  return readSettingsFrom(readAdminSnapshot().settings, readAdminSnapshot().credentials);
+}
+
+function readSettingsFrom(savedRaw: Record<string, unknown>, credentials: Record<string, string> = {}): StoredSettings {
   const defaults: StoredSettings = {
     routing: { ...DEFAULT_ROUTING, voiceover: environmentCredential('gemini') ? 'gemini' as const : 'studio' as const },
     elevenLabsVoiceId: DEFAULT_VOICE,
@@ -48,38 +53,21 @@ function readSettings(): StoredSettings {
     },
     encryptedKeys: {},
   };
-  try {
-    const saved = JSON.parse(fs.readFileSync(path.join(getDataDir(), 'admin-settings.json'), 'utf8')) as Partial<StoredSettings>;
-    return {
-      ...defaults,
-      ...saved,
-      routing: { ...defaults.routing, ...saved.routing },
-      geminiModels: { ...saved.geminiModels },
-      providerModels: { ...saved.providerModels },
-      publishing: {
-        ...defaults.publishing,
-        ...saved.publishing,
-        instagramUserId: saved.publishing?.instagramUserId?.trim() || defaults.publishing.instagramUserId,
-        facebookPageId: saved.publishing?.facebookPageId?.trim() || defaults.publishing.facebookPageId,
-      },
-      encryptedKeys: { ...saved.encryptedKeys },
-    };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return defaults;
-    throw new Error('Admin settings could not be loaded.');
-  }
-}
-
-function saveSettings(settings: StoredSettings) {
-  const dir = getDataDir();
-  ensureDirSync(dir);
-  const temporary = path.join(dir, `.admin-${randomUUID()}.tmp`);
-  try {
-    fs.writeFileSync(temporary, JSON.stringify(settings, null, 2), { mode: 0o600, flag: 'wx' });
-    fs.renameSync(temporary, path.join(dir, 'admin-settings.json'));
-  } finally {
-    fs.rmSync(temporary, { force: true });
-  }
+  const saved = savedRaw as Partial<StoredSettings>;
+  return {
+    ...defaults,
+    ...saved,
+    routing: { ...defaults.routing, ...saved.routing },
+    geminiModels: { ...saved.geminiModels },
+    providerModels: { ...saved.providerModels },
+    publishing: {
+      ...defaults.publishing,
+      ...saved.publishing,
+      instagramUserId: saved.publishing?.instagramUserId?.trim() || defaults.publishing.instagramUserId,
+      facebookPageId: saved.publishing?.facebookPageId?.trim() || defaults.publishing.facebookPageId,
+    },
+    encryptedKeys: { ...credentials } as StoredSettings['encryptedKeys'],
+  };
 }
 
 function masterKey(create: boolean) {
@@ -132,18 +120,16 @@ export function getCredential(id: CredentialId): string | undefined {
   }
 }
 
-export function updateCredential(id: CredentialId, value: string | null) {
-  const settings = readSettings();
+export async function updateCredential(id: CredentialId, value: string | null): Promise<void> {
   if (value === null) {
-    delete settings.encryptedKeys[id];
-  } else {
-    const nonce = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', masterKey(true), nonce);
-    cipher.setAAD(Buffer.from(id));
-    const data = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
-    settings.encryptedKeys[id] = Buffer.concat([nonce, cipher.getAuthTag(), data]).toString('base64');
+    await writeCredentialCiphertext(id, null);
+    return;
   }
-  saveSettings(settings);
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', masterKey(true), nonce);
+  cipher.setAAD(Buffer.from(id));
+  const data = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+  await writeCredentialCiphertext(id, Buffer.concat([nonce, cipher.getAuthTag(), data]).toString('base64'));
 }
 
 export function getProductionSettings() {
@@ -319,76 +305,89 @@ function parsePublishingConfig(input: unknown, current: PublishingAccountConfig)
   };
 }
 
-export function updateProductionSettings(
+/** The persisted shape: StoredSettings view with defaults applied, minus encryptedKeys. */
+function persistable(settings: StoredSettings): Record<string, unknown> {
+  const { encryptedKeys: _omit, ...rest } = settings;
+  return rest;
+}
+
+/** Runs `edit` against the current merged settings inside the serialized write; null from edit rejects. */
+function mutateStored(edit: (settings: StoredSettings) => boolean): Promise<boolean> {
+  return mutateAdminSettings((current) => {
+    const base = readSettingsFrom(current);
+    return edit(base) ? persistable(base) : null;
+  });
+}
+
+export async function updateProductionSettings(
   routing: unknown,
   voiceId: unknown,
   geminiModels?: unknown,
   publishing?: unknown,
   providerModels?: unknown,
   claudeCliModel?: unknown,
-) {
+): Promise<boolean> {
   if (!routing || typeof routing !== 'object' || typeof voiceId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(voiceId)) {
     return false;
   }
   const models = geminiModels === undefined ? undefined : parseGeminiModels(geminiModels);
   if (models === null) return false;
-  const settings = readSettings();
-  const nextProviderModels =
-    providerModels === undefined ? undefined : parseProviderModels(providerModels, settings.providerModels);
-  if (nextProviderModels === null) return false;
-  let nextClaudeCliModel: string | undefined | null = undefined;
+  let cliModel: string | null | undefined = undefined;
   if (claudeCliModel !== undefined) {
     if (typeof claudeCliModel !== 'string') return false;
     const cleaned = claudeCliModel.trim();
     if (cleaned && !isValidLlmModelId(cleaned)) return false;
-    nextClaudeCliModel = cleaned || null;
+    cliModel = cleaned || null;
   }
-  const nextPublishing = publishing === undefined ? settings.publishing : parsePublishingConfig(publishing, settings.publishing);
-  if (nextPublishing === null) return false;
-
   const values = routing as Record<string, unknown>;
   const keys = Object.keys(ROUTES) as (keyof typeof ROUTES)[];
   if (keys.some((name) => !(ROUTES[name].choices as readonly unknown[]).includes(values[name]))) return false;
-  settings.routing = Object.fromEntries(keys.map((name) => [name, values[name]])) as ProductionRouting;
-  settings.elevenLabsVoiceId = voiceId;
-  if (models) settings.geminiModels = models;
-  if (nextProviderModels) settings.providerModels = nextProviderModels;
-  if (nextClaudeCliModel !== undefined) {
-    if (nextClaudeCliModel === null) delete settings.claudeCliModel;
-    else settings.claudeCliModel = nextClaudeCliModel;
-  }
-  settings.publishing = nextPublishing;
-  saveSettings(settings);
-  return true;
+  return mutateStored((settings) => {
+    const nextProviderModels =
+      providerModels === undefined ? undefined : parseProviderModels(providerModels, settings.providerModels);
+    if (nextProviderModels === null) return false;
+    const nextPublishing = publishing === undefined ? settings.publishing : parsePublishingConfig(publishing, settings.publishing);
+    if (nextPublishing === null) return false;
+    settings.routing = Object.fromEntries(keys.map((name) => [name, values[name]])) as ProductionRouting;
+    settings.elevenLabsVoiceId = voiceId;
+    if (models) settings.geminiModels = models;
+    if (nextProviderModels) settings.providerModels = nextProviderModels;
+    if (cliModel !== undefined) {
+      if (cliModel === null) delete settings.claudeCliModel;
+      else settings.claudeCliModel = cliModel;
+    }
+    settings.publishing = nextPublishing;
+    return true;
+  });
 }
 
-export function updateClaudeCliModel(model: unknown): boolean {
+export async function updateClaudeCliModel(model: unknown): Promise<boolean> {
   if (typeof model !== 'string') return false;
   const cleaned = model.trim();
   if (cleaned && !isValidLlmModelId(cleaned)) return false;
-  const settings = readSettings();
-  if (cleaned) settings.claudeCliModel = cleaned;
-  else delete settings.claudeCliModel;
-  saveSettings(settings);
-  return true;
+  return mutateStored((settings) => {
+    if (cleaned) settings.claudeCliModel = cleaned;
+    else delete settings.claudeCliModel;
+    return true;
+  });
 }
 
-export function updateProviderModel(provider: LlmProviderId, model: unknown): boolean {
+export async function updateProviderModel(provider: LlmProviderId, model: unknown): Promise<boolean> {
   if (typeof model !== 'string') return false;
   const cleaned = model.trim();
   if (cleaned && !isValidLlmModelId(cleaned)) return false;
-  const settings = readSettings();
-  if (cleaned) settings.providerModels[provider] = cleaned;
-  else delete settings.providerModels[provider];
-  saveSettings(settings);
-  return true;
+  return mutateStored((settings) => {
+    if (cleaned) settings.providerModels[provider] = cleaned;
+    else delete settings.providerModels[provider];
+    return true;
+  });
 }
 
-export function updatePublishingSettings(publishing: unknown): boolean {
-  const settings = readSettings();
-  const parsed = parsePublishingConfig(publishing, settings.publishing);
-  if (!parsed) return false;
-  settings.publishing = parsed;
-  saveSettings(settings);
-  return true;
+export async function updatePublishingSettings(publishing: unknown): Promise<boolean> {
+  return mutateStored((settings) => {
+    const parsed = parsePublishingConfig(publishing, settings.publishing);
+    if (!parsed) return false;
+    settings.publishing = parsed;
+    return true;
+  });
 }

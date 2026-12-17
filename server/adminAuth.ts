@@ -21,7 +21,9 @@ import {
   updatePublishingSettings,
 } from './adminSettings';
 import { checkMultipleServices, checkServiceConnectivity, isServiceCheckId, SERVICE_CHECK_IDS } from './connectivityChecker';
+import { toStorageError } from './db/errors';
 import { logSwallowedError } from './logger';
+import { getCorrelationId } from './requestContext';
 import {
   checkClaudeCliModel,
   checkGeminiModel,
@@ -145,12 +147,18 @@ function attempt(req: Request, res: Response, username: unknown, password: unkno
   return true;
 }
 
-function settingsAction(res: Response, action: () => void) {
+async function settingsAction(res: Response, action: () => void | Promise<void>) {
   try {
-    action();
+    await action();
   } catch (err) {
-    logSwallowedError(err, 'admin settings action failed');
+    const failure = toStorageError(err);
+    logSwallowedError(failure, 'admin settings action failed');
     if (res.headersSent) return;
+    const status = (failure as { statusCode?: number }).statusCode;
+    if (status === 503 || status === 500) {
+      res.status(status).json({ error: failure.message, correlationId: getCorrelationId() });
+      return;
+    }
     res.status(500).json({ error: 'Could not access admin settings. Check storage permissions and the settings key.' });
   }
 }
@@ -192,24 +200,24 @@ export function registerAdminRoutes(app: Express) {
   });
 
   app.use('/api/admin', requireSession);
-  app.get('/api/admin/settings', (_req, res) => settingsAction(res, () => res.json(getAdminSettings())));
-  app.put('/api/admin/settings', (req, res) => settingsAction(res, () => {
-    if (!updateProductionSettings(
+  app.get('/api/admin/settings', (_req, res) => settingsAction(res, () => { res.json(getAdminSettings()); }));
+  app.put('/api/admin/settings', (req, res) => settingsAction(res, async () => {
+    if (!(await updateProductionSettings(
       req.body?.routing,
       req.body?.elevenLabsVoiceId,
       req.body?.geminiModels,
       req.body?.publishing,
       req.body?.providerModels,
       req.body?.claudeCliModel,
-    )) {
+    ))) {
       res.status(400).json({ error: 'Choose a supported provider for each task, enter a valid ElevenLabs Voice ID, valid model IDs, and valid publishing account settings.' });
       return;
     }
     res.json(getAdminSettings());
   }));
 
-  app.put('/api/admin/publishing', (req, res) => settingsAction(res, () => {
-    if (!updatePublishingSettings(req.body)) {
+  app.put('/api/admin/publishing', (req, res) => settingsAction(res, async () => {
+    if (!(await updatePublishingSettings(req.body))) {
       res.status(400).json({ error: 'Enter numeric Instagram/Facebook IDs (or leave blank), a valid Meta Graph API version (e.g. v21.0), and valid default upload modes.' });
       return;
     }
@@ -278,9 +286,9 @@ export function registerAdminRoutes(app: Express) {
     next();
   });
 
-  app.put('/api/admin/providers/:provider/model', (req, res) => settingsAction(res, () => {
+  app.put('/api/admin/providers/:provider/model', (req, res) => settingsAction(res, async () => {
     const provider = req.params.provider as LlmProviderId;
-    if (!updateProviderModel(provider, req.body?.model ?? '')) {
+    if (!(await updateProviderModel(provider, req.body?.model ?? ''))) {
       res.status(400).json({ error: `Enter a valid ${LLM_PROVIDERS[provider].label} model ID, or leave blank to use the default.` });
       return;
     }
@@ -310,8 +318,8 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.put('/api/admin/claude-cli/model', (req, res) => settingsAction(res, () => {
-    if (!updateClaudeCliModel(req.body?.model ?? '')) {
+  app.put('/api/admin/claude-cli/model', (req, res) => settingsAction(res, async () => {
+    if (!(await updateClaudeCliModel(req.body?.model ?? ''))) {
       res.status(400).json({ error: 'Enter a valid Claude Code model alias (sonnet, opus, haiku) or model ID, or leave blank to use the default.' });
       return;
     }
@@ -339,13 +347,13 @@ export function registerAdminRoutes(app: Express) {
     next();
   });
 
-  app.put('/api/admin/keys/:credential', (req, res) => settingsAction(res, () => {
+  app.put('/api/admin/keys/:credential', (req, res) => settingsAction(res, async () => {
     const value = req.body?.value;
     if (value !== null && (typeof value !== 'string' || !/^[!-~]{8,4096}$/.test(value.trim()))) {
       res.status(400).json({ error: 'Enter a valid key, or use Remove to clear the saved value.' });
       return;
     }
-    updateCredential(req.params.credential as CredentialId, value === null ? null : value.trim());
+    await updateCredential(req.params.credential as CredentialId, value === null ? null : value.trim());
     res.json(getAdminSettings());
   }));
 
