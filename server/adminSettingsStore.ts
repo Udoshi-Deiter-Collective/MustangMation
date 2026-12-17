@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { canonicalJson } from '../src/utils/itemFields';
 import { FIRST_START_LOCK } from './db/locks';
-import { getSql, type Sql } from './db/pool';
+import { getSql, type Sql, type TxSql } from './db/pool';
 import { StartupRefusal, StorageUnavailableError, toStorageError } from './db/errors';
 import { getLogger, logSwallowedError } from './logger';
 import { resolveConfinedPath } from './storage';
@@ -125,20 +125,66 @@ export async function mutateAdminSettings(
   return changed;
 }
 
-export async function writeCredentialCiphertext(id: string, ciphertext: string | null, sql: Sql = getSql()): Promise<void> {
+export async function writeCredentialCiphertext(
+  id: string, ciphertext: string | null, sql: Sql = getSql(), opts: { onCommit?: (tx: TxSql) => Promise<void> } = {},
+): Promise<void> {
   assertInitialized();
   try {
-    if (ciphertext === null) {
-      await sql`delete from studio.admin_credentials where credential_id = ${id}`;
-    } else {
-      await sql`
-        insert into studio.admin_credentials (credential_id, ciphertext) values (${id}, ${ciphertext})
-        on conflict (credential_id) do update set ciphertext = excluded.ciphertext, updated_at = now()`;
-    }
+    // One transaction so an audit write that fails leaves the credential untouched.
+    await sql.begin(async (tx) => {
+      if (ciphertext === null) {
+        await tx`delete from studio.admin_credentials where credential_id = ${id}`;
+      } else {
+        await tx`
+          insert into studio.admin_credentials (credential_id, ciphertext) values (${id}, ${ciphertext})
+          on conflict (credential_id) do update set ciphertext = excluded.ciphertext, updated_at = now()`;
+      }
+      await opts.onCommit?.(tx);
+    });
   } catch (err) {
     throw toStorageError(err);
   }
   await refreshAdminSettings(sql);
+}
+
+/** Re-encrypts every stored credential from oldKey to newKey in one transaction; any failure changes nothing. */
+export async function rotateStoredCredentials(sql: Sql, params: {
+  oldKey: Buffer; newKey: Buffer;
+  decrypt: (id: string, ciphertext: string, key: Buffer) => string;
+  encrypt: (id: string, value: string, key: Buffer) => string;
+  onCommit?: (tx: TxSql, count: number) => Promise<void>;
+}): Promise<number> {
+  const { oldKey, newKey, decrypt, encrypt, onCommit } = params;
+  const count = await sql.begin(async (tx) => {
+    const rows = await tx<{ credential_id: string; ciphertext: string }[]>`
+      select credential_id, ciphertext from studio.admin_credentials order by credential_id for update`;
+    const next: { id: string; ciphertext: string; value: string }[] = [];
+    for (const row of rows) {
+      let value: string;
+      try {
+        value = decrypt(row.credential_id, row.ciphertext, oldKey);
+      } catch {
+        throw new Error(`Credential "${row.credential_id}" cannot be decrypted with the current key. Nothing was changed.`);
+      }
+      next.push({ id: row.credential_id, value, ciphertext: encrypt(row.credential_id, value, newKey) });
+    }
+    for (const item of next) {
+      await tx`update studio.admin_credentials set ciphertext = ${item.ciphertext}, updated_at = now() where credential_id = ${item.id}`;
+    }
+    const check = await tx<{ credential_id: string; ciphertext: string }[]>`
+      select credential_id, ciphertext from studio.admin_credentials order by credential_id`;
+    for (const row of check) {
+      const original = next.find((n) => n.id === row.credential_id);
+      let ok = false;
+      try {
+        ok = original !== undefined && decrypt(row.credential_id, row.ciphertext, newKey) === original.value;
+      } catch { ok = false; }
+      if (!ok) throw new Error(`Credential "${row.credential_id}" failed verification with the new key. Nothing was changed.`);
+    }
+    await onCommit?.(tx, check.length);
+    return check.length;
+  });
+  return count as number;
 }
 
 export function resetAdminSettingsCacheForTests(): void {
