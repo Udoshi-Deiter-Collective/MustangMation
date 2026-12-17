@@ -1,3 +1,5 @@
+import { getLogger } from './logger';
+import { getCorrelationId, newCorrelationId } from './requestContext';
 import { getCredential, getProductionSettings, resolveGeminiModel } from './adminSettings';
 import { synthesizeLocalSpeech } from './headlessAudio';
 import { geminiRequestOptions, type GeminiFailureCategory } from './geminiPolicy';
@@ -47,6 +49,8 @@ export interface ApiErrorBody {
   /** Present for provider failures, so callers can tell a retryable outage from a settings problem. */
   category?: GeminiFailureCategory;
   retryable?: boolean;
+  /** Server-generated ID matching the X-Correlation-Id header; quote it to find the full error in the logs. */
+  correlationId: string;
 }
 
 /** True for errors raised by the Gemini SDK, which carry provider status codes and raw provider messages. */
@@ -57,20 +61,34 @@ function isGeminiSdkError(err: unknown) {
 }
 
 export function formatApiError(err: unknown): { status: number } & ApiErrorBody {
+  const correlationId = getCorrelationId() ?? newCorrelationId();
+  const log = getLogger();
   const safe = isProviderError(err) ? err : isGeminiSdkError(err) ? geminiError(err) : null;
   if (safe) {
+    // Raw provider text stays server-side; never log the whole SDK error (httpMeta can carry request headers).
+    const providerMessage = isProviderError(err) ? err.message : String((err as Error).message ?? '').slice(0, 2000);
+    log.warn({ correlationId, status: safe.statusCode, category: safe.category, retryable: safe.retryable, providerMessage }, 'provider error returned to caller');
     return {
       status: safe.statusCode,
       error: safe.message,
       ...(safe.category ? { category: safe.category, retryable: safe.retryable } : {}),
+      correlationId,
     };
   }
   const customStatus = (err as { statusCode?: number })?.statusCode;
   // Storage and render errors set statusCode with messages written for the editor.
-  if (customStatus && err instanceof Error) return { status: customStatus, error: err.message };
+  if (customStatus && err instanceof Error) {
+    if (customStatus >= 500) log.error({ correlationId, status: customStatus, err }, 'request failed');
+    else log.warn({ correlationId, status: customStatus, err }, 'request failed');
+    return { status: customStatus, error: err.message, correlationId };
+  }
   // Anything else (fs, network, FFmpeg, parser errors) can carry paths or model text: log it here, return a fixed message.
-  console.error('Unhandled studio error:', err);
-  return { status: 500, error: 'The server could not complete this request. Details are in the server log.' };
+  log.error({ correlationId, err }, 'Unhandled studio error');
+  return {
+    status: 500,
+    error: `The server could not complete this request. Details are in the server log. Reference ${correlationId}.`,
+    correlationId,
+  };
 }
 
 export async function runStage2ScriptGeneration(params: {

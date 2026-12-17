@@ -55,6 +55,11 @@ export function isSignedIn(req: Request) {
   return false;
 }
 
+/** The configured single session user (named accounts arrive in a later phase). */
+export function sessionUser(req: Request): string | null {
+  return isSignedIn(req) ? (process.env.STUDIO_ADMIN_USERNAME || 'admin') : null;
+}
+
 export function requireSession(req: Request, res: Response, next: NextFunction) {
   if (!isSignedIn(req)) {
     res.status(401).json({ error: 'Sign in to continue.' });
