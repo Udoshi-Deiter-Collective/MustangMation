@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { getLogger } from './logger';
+import { getCorrelationId } from './requestContext';
 import { parseGraphicLabels } from '../src/data/visualTemplates';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { MasterRenderResult } from '../src/types/media';
@@ -81,6 +83,8 @@ async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputP
     '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', outputPath,
   ], { stdio: ['pipe', 'ignore', 'pipe'] });
 
+  // Child-process callbacks may run outside the request's async context, so capture the ID now.
+  const correlationId = getCorrelationId();
   let errors = '';
   ffmpeg.stderr.setEncoding('utf8').on('data', (text: string) => {
     errors = (errors + text).slice(-4096);
@@ -91,7 +95,7 @@ async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputP
       if (code === 0) resolve();
       else {
         // stderr names temp paths and codec internals: keep it in the server log, not the response.
-        console.error(`FFmpeg render failed (${code ?? 'terminated'}):`, errors.trim());
+        getLogger().error({ correlationId, ffmpegExitCode: code ?? 'terminated', ffmpegStderr: errors.trim() }, 'FFmpeg render failed');
         reject(renderError(500, 'The render failed in FFmpeg. Details are in the server log.'));
       }
     });

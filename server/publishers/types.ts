@@ -19,6 +19,7 @@ export interface PublishAllOutcome {
   ok: boolean;
   receipt?: PublishReceipt;
   error?: string;
+  correlationId?: string;
 }
 
 export function publishError(statusCode: number, message: string): Error & { statusCode: number } {

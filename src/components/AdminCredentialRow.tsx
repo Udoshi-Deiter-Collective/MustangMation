@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Eye, EyeOff, KeyRound, Trash2 } from 'lucide-react';
 import { CREDENTIALS, type CredentialId } from '../types/admin';
+import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { ErrorReference } from './ErrorReference';
 
 const STATUS_META = {
   saved: { label: 'Saved in studio', badge: 'ember-badge-success' },
@@ -31,7 +33,7 @@ export function AdminCredentialRow({
   const [password, setPassword] = useState('');
   const [visibleValue, setVisibleValue] = useState('');
   const [rowBusy, setRowBusy] = useState(false);
-  const [rowError, setRowError] = useState('');
+  const [rowError, setRowError] = useState<ErrorNotice | null>(null);
 
   useEffect(() => {
     if (!visibleValue) return;
@@ -52,14 +54,14 @@ export function AdminCredentialRow({
     event.preventDefault();
     if (!draft.trim()) return;
     setRowBusy(true);
-    setRowError('');
+    setRowError(null);
     try {
       await onSave(credentialId, draft.trim());
       setDraft('');
       setVisibleValue('');
       setRevealing(false);
     } catch (err) {
-      setRowError(err instanceof Error ? err.message : 'Could not save credential.');
+      setRowError(toErrorNotice(err, 'Could not save credential.'));
     } finally {
       setRowBusy(false);
     }
@@ -67,13 +69,13 @@ export function AdminCredentialRow({
 
   async function handleRemove() {
     setRowBusy(true);
-    setRowError('');
+    setRowError(null);
     try {
       await onSave(credentialId, null);
       setVisibleValue('');
       setRevealing(false);
     } catch (err) {
-      setRowError(err instanceof Error ? err.message : 'Could not remove credential.');
+      setRowError(toErrorNotice(err, 'Could not remove credential.'));
     } finally {
       setRowBusy(false);
     }
@@ -82,13 +84,13 @@ export function AdminCredentialRow({
   async function handleReveal(event: FormEvent) {
     event.preventDefault();
     setRowBusy(true);
-    setRowError('');
+    setRowError(null);
     try {
       const value = await onReveal(credentialId, password);
       setVisibleValue(value);
       setRevealing(false);
     } catch (err) {
-      setRowError(err instanceof Error ? err.message : 'Could not reveal credential.');
+      setRowError(toErrorNotice(err, 'Could not reveal credential.'));
     } finally {
       setPassword('');
       setRowBusy(false);
@@ -133,7 +135,7 @@ export function AdminCredentialRow({
             type="button"
             disabled={disabled}
             onClick={() => {
-              setRowError('');
+              setRowError(null);
               if (visibleValue || revealing) {
                 setVisibleValue('');
                 setPassword('');
@@ -201,7 +203,8 @@ export function AdminCredentialRow({
 
       {rowError && (
         <p role="alert" className="mt-2 text-xs font-medium text-[var(--color-error)]">
-          {rowError}
+          {rowError.message}{' '}
+          <ErrorReference correlationId={rowError.correlationId} />
         </p>
       )}
     </div>

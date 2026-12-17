@@ -9,6 +9,8 @@ import type {
   VideoFormat,
 } from '../types/pipeline';
 import { estimateScriptMetrics, findBannedTerms } from '../utils/qaValidator';
+import type { ErrorNotice } from '../utils/apiError';
+import { ErrorReference } from './ErrorReference';
 
 interface Stage2ScriptWriterProps {
   topic: TopicItem;
@@ -19,7 +21,7 @@ interface Stage2ScriptWriterProps {
   learnedHooks: LearnedHookFormula[];
   banList: string[];
   isGenerating: boolean;
-  error: string | null;
+  error: ErrorNotice | null;
   onGenerateScript: () => void;
   onUpdateScript: (script: Stage2ScriptOutput) => void;
   onProceedToStage3: () => void;
@@ -147,11 +149,12 @@ export function Stage2ScriptWriter({
       </div>
 
       {error && (
-        <div role="alert" className="ember-alert ember-alert-error">
+        <div role="alert" data-testid="stage-error" className="ember-alert ember-alert-error">
           <AlertTriangle className="size-4 shrink-0 mt-0.5" />
           <div>
             <p className="font-semibold">Script generation failed</p>
-            <p className="text-xs mt-0.5">{error}</p>
+            <p className="text-xs mt-0.5">{error.message}</p>
+            <ErrorReference correlationId={error.correlationId} className="mt-1" />
           </div>
         </div>
       )}

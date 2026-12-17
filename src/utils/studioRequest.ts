@@ -1,3 +1,5 @@
+import { apiErrorFromResponse } from './apiError';
+
 export async function studioRequest<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(url, {
     method,
@@ -8,7 +10,7 @@ export async function studioRequest<T>(url: string, method = 'GET', body?: unkno
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => ({})) as { error?: string } & T;
   if (!response.ok) {
-    throw Object.assign(new Error(data.error || `Request failed (${response.status}).`), { status: response.status });
+    throw apiErrorFromResponse(response.status, data, response.headers.get('X-Correlation-Id'), `Request failed (${response.status}).`);
   }
   return data;
 }

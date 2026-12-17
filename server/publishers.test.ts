@@ -6,6 +6,8 @@ import test from 'node:test';
 import type { PublishingPackage } from '../src/types/pipeline';
 import { getAdminSettings, updateCredential, updatePublishingSettings } from './adminSettings';
 import { checkMultipleServices, checkServiceConnectivity } from './connectivityChecker';
+import { setLogDestination } from './logger';
+import { runWithContext } from './requestContext';
 import { publishEpisodeToAll, publishEpisodeToPlatform, type FetchLike } from './publishers';
 
 const SAMPLE_PACKAGE: PublishingPackage = {
@@ -371,5 +373,55 @@ test('publishers reject untrusted upload redirect hosts to prevent SSRF', async 
       ),
       /unexpected upload host/i,
     );
+  });
+});
+
+test('failed publish outcomes carry the request correlationId', async () => {
+  await withIsolatedAdminEnv(async (_dir, mp4Path) => {
+    updateCredential('youtubeClientId', 'yt-cid-12345678');
+    updateCredential('youtubeClientSecret', 'yt-sec-12345678');
+    updateCredential('youtubeRefreshToken', 'yt-ref-12345678');
+    const CID = '44444444-4444-4444-8444-444444444444';
+    const failingFetch: FetchLike = async () => { throw new Error('network down'); };
+    const outcomes = await runWithContext({ correlationId: CID, user: 'tester' }, () =>
+      publishEpisodeToAll(
+        { topicCode: '013', filename: 'VID_013_master.mp4', filePath: mp4Path, pkg: SAMPLE_PACKAGE, platforms: ['youtube'] },
+        failingFetch,
+      ));
+    assert.equal(outcomes[0].ok, false);
+    assert.equal(outcomes[0].correlationId, CID);
+  });
+});
+
+test('a generic publish failure is logged at error level under the outcome correlationId', async (context) => {
+  const lines: string[] = [];
+  setLogDestination({ write: (m: string) => { lines.push(m); } }, 'debug');
+  context.after(() => setLogDestination('stdout'));
+  await withIsolatedAdminEnv(async (_dir, mp4Path) => {
+    updateCredential('youtubeClientId', 'yt-cid-12345678');
+    updateCredential('youtubeClientSecret', 'yt-sec-12345678');
+    updateCredential('youtubeRefreshToken', 'yt-ref-12345678');
+    const CID = '55555555-5555-4555-8555-555555555555';
+    // Network errors become publishError (statusCode) in the adapters. A malformed upload-init
+    // response (no headers object) raises a raw TypeError instead: the generic branch the editor
+    // only sees as "Could not publish" plus a Reference.
+    const failingFetch: FetchLike = async (input) => {
+      if (String(input) === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 'yt-live-token' });
+      return { status: 200, ok: true, headers: null } as unknown as Response;
+    };
+    const outcomes = await runWithContext({ correlationId: CID, user: 'tester' }, () =>
+      publishEpisodeToAll(
+        { topicCode: '013', filename: 'VID_013_master.mp4', filePath: mp4Path, pkg: SAMPLE_PACKAGE, platforms: ['youtube'] },
+        failingFetch,
+      ));
+    assert.equal(outcomes[0].correlationId, CID);
+    assert.equal(outcomes[0].error, 'Could not publish to youtube.');
+    const errorLines = lines.map((l) => JSON.parse(l) as Record<string, unknown>)
+      .filter((l) => l.level === 'error' && l.correlationId === CID && l.msg === 'publish failed');
+    assert.equal(errorLines.length, 1, lines.join(''));
+    assert.equal(errorLines[0].platformId, 'youtube');
+    assert.equal((errorLines[0].err as { type?: string }).type, 'TypeError');
+    const all = lines.join('');
+    for (const secret of ['yt-sec-12345678', 'yt-ref-12345678', 'yt-live-token']) assert.ok(!all.includes(secret), `${secret} leaked`);
   });
 });

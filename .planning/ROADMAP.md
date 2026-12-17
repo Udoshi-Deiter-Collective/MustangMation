@@ -1,0 +1,144 @@
+# Roadmap: Mustangmation Studio
+
+## Overview
+
+Mustangmation is a working single-operator prototype. This roadmap takes it to an invited multi-editor shared beta (Phases 1-6, Milestone B, exit gate = live episode acceptance), then to production publishing and analytics (Phases 7-8, Milestone C). Order follows the source docs: cheap verification foundations first (observability, Playwright), then transactional storage before anything that needs durable state (accounts, jobs, provenance), then editorial/QA integrity, then the live-episode beta exit gate, then publishing and analytics on authorized live accounts. GitHub Actions CI stays the merge gate; branch protection is out of scope.
+
+## Phases
+
+- [x] **Phase 1: Observability, Acceptance Harness & Housekeeping** - Correlation IDs, structured logs, Playwright acceptance in CI, request limits, single lockfile, doc drift fixed (completed 2026-12-17)
+- [ ] **Phase 2: Transactional Storage** - Relational database replaces whole-workspace JSON writes, with lossless migration and concurrency safety
+- [ ] **Phase 3: Identity, Secrets & Access Control** - Named accounts, persisted sessions, roles, audit trail, external key, rotation, backup/restore
+- [ ] **Phase 4: Durable Jobs & Artifact Provenance** - Renders, clips and TTS as durable cancellable jobs; stale narration and approvals invalidated by upstream edits
+- [ ] **Phase 5: Editorial Integrity & Measured File QA** - Cited research, claims review and sign-off; QA measured on the actual master; word-level captions; brand font parity
+- [ ] **Phase 6: Shared Beta Exit - Live Episodes & Accessibility** - Live-provider episodes, fresh-clone and bind-mount verification, keyboard/screen-reader pass, usability run
+- [ ] **Phase 7: Live Publishing** - In-app OAuth, YouTube unlisted-first with claim check, approval-gated publishing, adapters live-verified
+- [ ] **Phase 8: Analytics, Feedback Loop & Production Runtime** - Per-post collectors, T+48h snapshots, reviewable feedback, compiled runtime image, asset cleanup
+
+## Phase Details
+
+### Phase 1: Observability, Acceptance Harness & Housekeeping
+**Goal**: Editors and operators can trace any failure to its server-side cause, and every pull request is gated by an automated end-to-end acceptance run.
+**Depends on**: Nothing (first phase)
+**Requirements**: OBS-01, OBS-02, OBS-03, OBS-04, TEST-01, TEST-02, TEST-03, OPS-02, OPS-03, OPS-05
+**Success Criteria** (what must be TRUE):
+  1. When any API or MCP call fails, the editor sees a correlation ID in the UI and an operator can search the logs for that ID and find the full error detail
+  2. Server logs are structured JSON with timestamp, level, correlation ID, route/tool, user and duration, and contain no credentials or tokens
+  3. Provider calls log provider, model, task ID, category and latency
+  4. The Playwright test signs in, renders Topic 013, reloads and sees six passing file checks, and a failing input shows a clear UI failure message; both run on every pull request in CI
+  5. Oversized request bodies and uploads are rejected with documented limits, the repo has one npm lockfile, and HANDOFF/DEVELOPMENT_CHECKLIST/APPLICATION_ARCHITECTURE reflect commit 29c2bb0
+**Plans**: 8 plans
+**UI hint**: yes
+
+Plans:
+- [x] 01-01-PLAN.md — Server logging + correlation core: pino logger with redaction, AsyncLocalStorage context, X-Correlation-Id, formatApiError references, request log lines (wave 1)
+- [x] 01-02-PLAN.md — MCP correlation (HTTP + stdio) and provider-call logging at every provider seam (wave 2)
+- [x] 01-03-PLAN.md — Request/upload limits module with JSON 413s and real-listener tests (wave 2)
+- [x] 01-04-PLAN.md — Client StudioApiError, consolidated error parsing, ErrorReference chip and toast support (wave 1)
+- [x] 01-05-PLAN.md — Pipeline-stage error references, render/publish blocker explanations, Stage 4 test selectors (wave 2)
+- [x] 01-06-PLAN.md — Admin, catalogue, clips, sign-in and upload error references (wave 2)
+- [x] 01-07-PLAN.md — Playwright harness: config, acceptance, failure-path and migrated visual specs (wave 3)
+- [x] 01-08-PLAN.md — CI e2e job, single-lockfile guard, bun.lock removal, targeted doc fixes (wave 4)
+
+### Phase 2: Transactional Storage
+**Goal**: Studio data lives in a relational database where concurrent editors and MCP clients never lose each other's updates.
+**Depends on**: Phase 1
+**Requirements**: DATA-01, DATA-02, DATA-03, DATA-04, DATA-05, DATA-06
+**Success Criteria** (what must be TRUE):
+  1. On first start with an existing `workspace.json` (current or older format, or a backup), all topics, runs, artifacts and receipts appear in the database with no loss and the original file preserved
+  2. Two editors and an MCP client writing simultaneously all keep their changes (concurrency tests pass)
+  3. Retrying a write with the same idempotency key creates no duplicate records
+  4. Workspace export then import round-trips losslessly against the database
+  5. Stored credentials and OAuth tokens are AES-256-GCM encrypted at rest
+**Plans**: TBD
+
+### Phase 3: Identity, Secrets & Access Control
+**Goal**: Only invited, named users can use the studio, with roles enforced on the server and secrets protected, rotatable and recoverable.
+**Depends on**: Phase 2
+**Requirements**: AUTH-01, AUTH-02, AUTH-03, AUTH-04, AUTH-05, AUTH-06, AUTH-07, SEC-01, SEC-02, SEC-03, SEC-04
+**Success Criteria** (what must be TRUE):
+  1. Admin creates named editor and admin accounts; the deployment refuses to start with `admin/admin` outside local development
+  2. A signed-in user stays signed in across a server restart until idle or absolute expiry, and an admin revoking sessions or disabling an account takes effect on the next request
+  3. An editor cannot reach Admin settings, credential reveal or publishing configuration, and every credential save, removal and reveal appears in an append-only audit trail without the value
+  4. Production refuses to start without an external `STUDIO_SETTINGS_KEY`; the key can be rotated without losing credentials; a documented backup restored into a clean volume reproduces workspace and credentials
+  5. A locked-out admin can recover via the documented local CLI, and tests confirm no path returns a credential value or another user's private data
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 4: Durable Jobs & Artifact Provenance
+**Goal**: Long-running work survives restarts and never double-spends, and stale artifacts can never reach a master.
+**Depends on**: Phase 2
+**Requirements**: JOB-01, JOB-02, JOB-03, JOB-04, JOB-05, JOB-06, JOB-07, PROV-01, PROV-02, PROV-03
+**Success Criteria** (what must be TRUE):
+  1. Renders, scene clips and TTS show an ID, status and progress in the UI and via MCP, and the editor can cancel a job, discarding the partial artifact
+  2. After a server restart, in-flight jobs resume or fail cleanly with no orphaned locks, and a duplicate submission returns the existing job with no second paid provider call
+  3. Retryable failures back off and retry within bounds; non-retryable ones stop with an actionable message; a load test of concurrent and timed-out renders does not crash the server
+  4. Editing scene voiceover text invalidates the saved voiceover and the renderer refuses stale narration
+  5. Each master records the storyboard, voiceover and caption revisions behind it, and an upstream edit invalidates only dependent approvals, with the UI showing what needs re-approval; expired drafts and failed artifacts are purged on schedule
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 5: Editorial Integrity & Measured File QA
+**Goal**: A master cannot be published on unverified claims, and QA verdicts come from measuring the actual file.
+**Depends on**: Phase 4
+**Requirements**: EDIT-01, EDIT-02, EDIT-03, QA-01, QA-02, QA-03, QA-04, QA-05
+**Success Criteria** (what must be TRUE):
+  1. Stage 2 research shows source citations for each stat, and the critic flags absolute or over-precise claims before publishing
+  2. The publish action stays disabled until an editor signs off on research and claims
+  3. File QA reports measured loudness against −14 LUFS, first spoken word at or before 0.33 s, first proof figure before 5.0 s, and safe-zone compliance, all from the rendered file
+  4. Captions align at word level and the editor can correct word timings
+  5. Headless masters and the browser preview both use the bundled JetBrains Mono, Bricolage Grotesque and DM Sans
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 6: Shared Beta Exit - Live Episodes & Accessibility
+**Goal**: The shared beta is proven by real episodes with live providers on a clean machine, and critical paths are usable by every editor.
+**Depends on**: Phase 3, Phase 4, Phase 5
+**Requirements**: EPIS-01, EPIS-02, EPIS-03, EPIS-04, EPIS-05, A11Y-01, A11Y-02, A11Y-03
+**Success Criteria** (what must be TRUE):
+  1. A newly created topic and workspace import/export complete end to end with a live Gemini key, with voiceover verified by browser playback, the saved WAV and the rendered master
+  2. One new rapid and one new cross-post episode from blank topics pass cited research, editorial sign-off, caption review and measured QA with live providers
+  3. A second machine passes the acceptance run from a fresh clone using only the README/runbook, and a custom host bind mount works with the target UID
+  4. Every enabled provider adapter has been exercised through one failure and a successful retry
+  5. Sign-in through publish is completable by keyboard alone and passes a screen-reader review, and a 3-5 editor usability run is recorded with completion rate and time per task
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 7: Live Publishing
+**Goal**: Approved masters can be published to YouTube, TikTok, Instagram and Facebook on authorized accounts, safely and with receipts.
+**Depends on**: Phase 6
+**Requirements**: PUB-01, PUB-02, PUB-03, PUB-04, PUB-05, PUB-06
+**Success Criteria** (what must be TRUE):
+  1. An admin connects YouTube, TikTok and Meta accounts via an in-app OAuth flow with minimal scopes, without pasting refresh tokens
+  2. YouTube uploads go unlisted first and cannot be flipped public until the claim status is checked through official interfaces
+  3. No platform publish occurs without an explicit per-operation approval, recorded with the receipt
+  4. TikTok supports draft/inbox and audited direct publish and enforces >60.0 s for Creator Rewards posts; Instagram and Facebook Reels show processing status until finished or failed
+  5. Each publishing adapter is live-verified on an authorized test account with draft and publication receipts captured
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 8: Analytics, Feedback Loop & Production Runtime
+**Goal**: Published posts feed measured results back into the studio under human control, and the deployment runs a lean production image.
+**Depends on**: Phase 7
+**Requirements**: ANLY-01, ANLY-02, ANLY-03, ANLY-04, ANLY-05, OPS-01, OPS-04
+**Success Criteria** (what must be TRUE):
+  1. Per-post metrics from YouTube Analytics, TikTok and Meta Insights are collected with reach and views stored independently
+  2. A T+48h snapshot is scheduled automatically from each publish receipt and retries on failure
+  3. Feedback analysis is reviewable before applying, keeps history and applies idempotently; automatic application is off by default (`AUTO_APPLY_FEEDBACK=false`)
+  4. The UI clearly distinguishes real telemetry from example/seeded telemetry
+  5. The runtime image runs a compiled server bundle on plain `node` with production dependencies only, and the served logo is downscaled with source-resolution media out of regular git history
+**Plans**: TBD
+**UI hint**: yes
+
+## Progress
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 1. Observability, Acceptance Harness & Housekeeping | 8/8 | Complete    | 2026-12-17 |
+| 2. Transactional Storage | 0/TBD | Not started | - |
+| 3. Identity, Secrets & Access Control | 0/TBD | Not started | - |
+| 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
+| 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |
+| 6. Shared Beta Exit - Live Episodes & Accessibility | 0/TBD | Not started | - |
+| 7. Live Publishing | 0/TBD | Not started | - |
+| 8. Analytics, Feedback Loop & Production Runtime | 0/TBD | Not started | - |

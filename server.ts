@@ -7,7 +7,12 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import type { PublishingPackage, VideoFormat } from './src/types/pipeline';
 import type { PublishPlatformId } from './src/types/admin';
-import { registerAdminRoutes, requireSession, sameOriginMutation } from './server/adminAuth';
+import { registerAdminRoutes, requireSession, sameOriginMutation, sessionUser } from './server/adminAuth';
+import { installBodyParsers } from './server/requestLimits';
+import { handleMediaUpload } from './server/mediaUpload';
+import { apiErrorHandler } from './server/errorHandler';
+import { getLogger } from './server/logger';
+import { correlationMiddleware, setContextUser } from './server/requestContext';
 import { isPublishPlatformId, publishEpisodeToAll, publishEpisodeToPlatform, type PublishMode } from './server/publishers';
 import { resolveTrustProxy } from './server/trustProxy';
 import { getCredential } from './server/adminSettings';
@@ -15,20 +20,15 @@ import {
   assertSafeFilename,
   assertSafeTopicCode,
   deleteTopicArtifacts,
-  getTopicRenderDir,
   getWorkspaceRevision,
   listAllTopicArtifacts,
   listTopicArtifacts,
   loadWorkspaceFromDisk,
   resolveArtifactFilePath,
-  resolveConfinedPath,
   saveWorkspaceFromClient,
 } from './server/storage';
 import {
-  assertAllowedUploadExtension,
   detectMediaBinaries,
-  getMaxVideoUploadBytes,
-  ingestExternalVideo,
   probeMediaFile,
   transcodeMasterMp4,
 } from './server/mediaEngine';
@@ -82,6 +82,11 @@ async function createApp() {
     throw new Error('A non-local studio origin requires STUDIO_TRUST_PROXY (usually 1) so sign-in limits apply per client.');
   }
   app.set('trust proxy', resolveTrustProxy(process.env.STUDIO_TRUST_PROXY));
+  app.use(correlationMiddleware);
+  app.use((req, _res, next) => {
+    setContextUser(sessionUser(req));
+    next();
+  });
   app.use((req, res, next) => {
     const host = req.get('host');
     if (host !== configuredHost && (!host || !/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host))) {
@@ -101,21 +106,7 @@ async function createApp() {
     next();
   }, requireSession, sameOriginMutation);
 
-  const standardJson = express.json({ limit: '10mb' });
-  const mediaJson = express.json({ limit: '50mb' });
-
-  const accountJson = express.json({ limit: '16kb' });
-  app.use((req, res, next) => {
-    if (req.path === '/api/media/upload') {
-      next();
-    } else if (/^\/api\/(auth|admin)(?:\/|$)/.test(req.path)) {
-      accountJson(req, res, next);
-    } else if (req.path === '/api/media/transcode') {
-      mediaJson(req, res, next);
-    } else {
-      standardJson(req, res, next);
-    }
-  });
+  installBodyParsers(app);
 
   registerAdminRoutes(app);
   // Health & runtime capability probe (used by Docker HEALTHCHECK and Studio UI)
@@ -248,113 +239,7 @@ async function createApp() {
   });
 
   // STAGE 4B: Server-Side FFmpeg Master MP4 Transcode + FFprobe QA Audit
-  app.post('/api/media/upload', async (req, res) => {
-    let workDir: string | null = null;
-    try {
-      const rawTopicCode = typeof req.query.topicCode === 'string' ? req.query.topicCode : '';
-      const rawFilename = typeof req.query.filename === 'string' ? req.query.filename : '';
-      const rawFormat = typeof req.query.format === 'string' ? req.query.format : 'auto';
-      const normalize = req.query.normalize === 'true';
-      const sourceTool = typeof req.query.sourceTool === 'string' ? req.query.sourceTool : undefined;
-
-      if (!rawTopicCode || !rawFilename) {
-        res.status(400).json({ error: 'topicCode and filename query parameters are required.' });
-        return;
-      }
-
-      let safeCode: string;
-      try {
-        safeCode = assertSafeTopicCode(rawTopicCode);
-      } catch (err) {
-        res.status(400).json({ error: (err as Error).message });
-        return;
-      }
-      const ext = assertAllowedUploadExtension(rawFilename);
-      const maxBytes = getMaxVideoUploadBytes();
-      const maxMb = Math.round(maxBytes / (1024 * 1024));
-
-      const declaredLength = Number(req.headers['content-length']);
-      if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-        res.status(413).json({ error: `Video exceeds the ${maxMb} MB upload limit.` });
-        return;
-      }
-
-      const topicDir = getTopicRenderDir(safeCode);
-      workDir = fs.mkdtempSync(resolveConfinedPath(topicDir, '.upload-'));
-      const tempFilePath = resolveConfinedPath(workDir, `source${ext}`);
-
-      const bytesWritten = await new Promise<number>((resolve, reject) => {
-        const out = fs.createWriteStream(tempFilePath);
-        let total = 0;
-        let settled = false;
-
-        const fail = (err: Error) => {
-          if (settled) return;
-          settled = true;
-          out.destroy();
-          reject(err);
-        };
-
-        req.on('data', (chunk: Buffer) => {
-          total += chunk.length;
-          if (total > maxBytes) {
-            req.pause();
-            fail(
-              Object.assign(new Error(`Video exceeds the ${maxMb} MB upload limit.`), {
-                statusCode: 413,
-              }),
-            );
-            return;
-          }
-          if (!out.write(chunk)) {
-            req.pause();
-            out.once('drain', () => req.resume());
-          }
-        });
-
-        req.on('end', () => {
-          if (!settled) out.end();
-        });
-        req.on('aborted', () => fail(Object.assign(new Error('Upload was cancelled.'), { statusCode: 499 })));
-        req.on('error', (err) => fail(err));
-        out.on('error', (err) => fail(err));
-        out.on('finish', () => {
-          if (!settled) {
-            settled = true;
-            resolve(total);
-          }
-        });
-      });
-
-      if (bytesWritten === 0) {
-        res.status(400).json({ error: 'Uploaded video file is empty.' });
-        return;
-      }
-
-      const formatParam: VideoFormat | 'auto' =
-        rawFormat === 'crosspost-65s' || rawFormat === 'rapid-30s' ? rawFormat : 'auto';
-
-      const result = await ingestExternalVideo({
-        tempFilePath,
-        topicCode: safeCode,
-        originalFilename: rawFilename,
-        format: formatParam,
-        normalize,
-        sourceTool,
-      });
-
-      res.json(result);
-    } catch (err) {
-      if (!res.headersSent) {
-        const { status, ...body } = formatApiError(err);
-        res.status(status).json(body);
-      }
-    } finally {
-      if (workDir) {
-        fs.rmSync(workDir, { force: true, recursive: true });
-      }
-    }
-  });
+  app.post('/api/media/upload', handleMediaUpload);
 
   app.post('/api/media/transcode', async (req, res) => {
     try {
@@ -645,8 +530,16 @@ async function createApp() {
       return;
     }
 
+    setContextUser('mcp-bearer');
     const body = req.body as JsonRpcRequest;
-    const response = await handleMcpJsonRpc(body);
+    let response: Awaited<ReturnType<typeof handleMcpJsonRpc>>;
+    try {
+      response = await handleMcpJsonRpc(body);
+    } catch (err) {
+      const { status, ...errBody } = formatApiError(err);
+      res.status(status).json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: errBody.error } });
+      return;
+    }
     if (response === null) {
       res.status(204).end();
       return;
@@ -655,6 +548,7 @@ async function createApp() {
   });
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown API route.' }));
+  app.use(apiErrorHandler);
   const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV !== 'production') {
@@ -679,11 +573,11 @@ async function createApp() {
   const port = Number(process.env.PORT) || 3000;
   const bindHost = process.env.STUDIO_BIND_HOST || '127.0.0.1';
   httpServer.listen(port, bindHost, () => {
-    console.log(`Mustangmation Studio server listening on port ${port} (${bindHost})`);
+    getLogger().info({ port, bindHost }, 'Mustangmation Studio server listening');
   });
 }
 
 createApp().catch((err) => {
-  console.error('Failed to start Mustangmation Studio server:', err);
+  getLogger().fatal({ err }, 'Failed to start Mustangmation Studio server');
   process.exit(1);
 });

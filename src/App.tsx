@@ -46,6 +46,8 @@ import type { AdminSettings } from './types/admin';
 import { addTopic as addTaxonomyTopic } from './utils/taxonomy';
 import { studioRequest } from './utils/studioRequest';
 import { pushToast } from './utils/toast';
+import { toErrorNotice, type ErrorNotice } from './utils/apiError';
+import { ErrorReference } from './components/ErrorReference';
 import { AdminPanel, type AdminSectionId } from './components/AdminPanel';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
@@ -124,13 +126,14 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
 
   const [isAutopilotRunning, setIsAutopilotRunning] = useState(false);
   const [autopilotLabel, setAutopilotLabel] = useState('');
-  const [stageError, setStageError] = useState<string | null>(null);
+  const [stageError, setStageError] = useState<ErrorNotice | null>(null);
   const [selectedFormat, setSelectedFormat] = useState<VideoFormat>('crosspost-65s');
 
   const [serverHydrated, setServerHydrated] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   // Import results show on every stage; stage errors only render inside stages 2–5.
-  const [importNotice, setImportNotice] = useState<string | null>(null);
+  const [importNotice, setImportNotice] = useState<ErrorNotice | null>(null);
+  const [syncReference, setSyncReference] = useState<string | undefined>();
   const workspaceRevision = useRef<string | null>(null);
   const lastServerSnapshot = useRef('');
   const saveQueue = useRef(Promise.resolve());
@@ -144,8 +147,11 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       lastServerSnapshot.current = JSON.stringify(initialWorkspace);
       setWorkspace(initialWorkspace);
     }).catch((error: unknown) => {
-      const reason = error instanceof Error ? error.message : 'The server workspace is unavailable.';
-      if (active) setSyncNotice(`${reason} Changes are saved in this browser.`);
+      const notice = toErrorNotice(error, 'The server workspace is unavailable.');
+      if (active) {
+        setSyncNotice(`${notice.message} Changes are saved in this browser.`);
+        setSyncReference(notice.correlationId);
+      }
     }).finally(() => {
       if (active) setServerHydrated(true);
     });
@@ -179,15 +185,18 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           const saved = await saveWorkspaceToServer(sanitizedWorkspace, revision);
           if (saved.conflict) {
             workspaceRevision.current = null;
+            setSyncReference(undefined);
             setSyncNotice('The server workspace changed. Export this workspace to keep your edits, then reload to open the server version.');
             return;
           }
           workspaceRevision.current = saved.revision;
           lastServerSnapshot.current = snapshot;
           setSyncNotice(null);
+          setSyncReference(undefined);
         } catch (error) {
-          const reason = error instanceof Error ? error.message : 'The server could not save the workspace.';
-          setSyncNotice(`Server save failed: ${reason} Changes are saved in this browser. Export the workspace to keep a separate copy.`);
+          const notice = toErrorNotice(error, 'The server could not save the workspace.');
+          setSyncNotice(`Server save failed: ${notice.message} Changes are saved in this browser. Export the workspace to keep a separate copy.`);
+          setSyncReference(notice.correlationId);
         }
       });
     }, 500);
@@ -341,8 +350,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       setTopicStatus(targetTopic.id, 'scripting');
       return script;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Stage 2 generation failed.';
-      setStageError(msg);
+      setStageError(toErrorNotice(err, 'Stage 2 generation failed.'));
       throw err;
     } finally {
       setIsGeneratingScript(false);
@@ -377,8 +385,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       setTopicStatus(targetTopic.id, 'storyboard');
       return storyboard;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Stage 3 storyboard generation failed.';
-      setStageError(msg);
+      setStageError(toErrorNotice(err, 'Stage 3 storyboard generation failed.'));
       throw err;
     } finally {
       setIsGeneratingStoryboard(false);
@@ -421,8 +428,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       }));
       return updatedStoryboard;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Critic Gate failed.';
-      setStageError(msg);
+      setStageError(toErrorNotice(err, 'Critic Gate failed.'));
       throw err;
     } finally {
       setIsRunningCritic(false);
@@ -483,8 +489,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       });
       setTopicStatus(targetTopic.id, 'producing');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Voiceover synthesis failed.';
-      setStageError(msg);
+      setStageError(toErrorNotice(err, 'Voiceover synthesis failed.'));
       throw err;
     } finally {
       setIsGeneratingTts(false);
@@ -574,8 +579,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       }));
       return res.package;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Publishing package generation failed.';
-      setStageError(msg);
+      setStageError(toErrorNotice(err, 'Publishing package generation failed.'));
       throw err;
     } finally {
       setIsGeneratingPackage(false);
@@ -612,7 +616,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
         };
       });
     } catch (err) {
-      setStageError(err instanceof Error ? err.message : 'Telemetry analysis failed.');
+      setStageError(toErrorNotice(err, 'Telemetry analysis failed.'));
     } finally {
       setIsGeneratingFeedback(false);
     }
@@ -685,7 +689,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<PipelineWorkspaceState>;
         if (!Array.isArray(parsed.topics) || !parsed.topics.length) {
-          setImportNotice('Imported file is not a valid Mustangmation Studio project bundle.');
+          setImportNotice({ message: 'Imported file is not a valid Mustangmation Studio project bundle.' });
           return;
         }
         // Check now with the server's rules, so a bundle the server would refuse is reported here instead of
@@ -694,14 +698,14 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
         const { parseWorkspacePayload } = await import('./utils/workspaceSchema');
         const checked = parseWorkspacePayload({ ...createDefaultWorkspace(), ...parsed });
         if (!checked.ok) {
-          setImportNotice(`This bundle was not imported because it does not match the studio format. ${checked.problems.join('; ')}`);
+          setImportNotice({ message: `This bundle was not imported because it does not match the studio format. ${checked.problems.join('; ')}` });
           return;
         }
         setWorkspace(checked.workspace);
         setImportNotice(null);
         pushToast('Imported studio workspace bundle.', 'success');
       } catch {
-        setImportNotice('Could not import this file. Check that it is a JSON bundle exported from the studio.');
+        setImportNotice({ message: 'Could not import this file. Check that it is a JSON bundle exported from the studio.' });
       }
     };
     reader.readAsText(file);
@@ -965,7 +969,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             try {
               await onSignOut();
             } catch (error) {
-              setImportNotice(error instanceof Error ? error.message : 'Sign out failed. Try again.');
+              setImportNotice(toErrorNotice(error, 'Sign out failed. Try again.'));
             }
           }}
         />
@@ -974,14 +978,20 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           {syncNotice && (
             <div role="status" className="ember-alert ember-alert-warning mb-6">
               <Info className="size-4 shrink-0 mt-0.5" />
-              <p className="min-w-0 break-words">{syncNotice}</p>
+              <div className="min-w-0">
+                <p className="break-words">{syncNotice}</p>
+                <ErrorReference correlationId={syncReference} className="mt-1" />
+              </div>
             </div>
           )}
           {importNotice && (
             <div role="alert" className="ember-alert ember-alert-error mb-6 justify-between">
               <div className="flex items-start gap-3 min-w-0">
                 <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-                <p className="min-w-0 break-words">{importNotice}</p>
+                <div className="min-w-0">
+                  <p className="break-words">{importNotice.message}</p>
+                  <ErrorReference correlationId={importNotice.correlationId} className="mt-1" />
+                </div>
               </div>
               <button
                 type="button"

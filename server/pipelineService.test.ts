@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { getAdminSettings, getProductionSettings, updateProductionSettings } from './adminSettings';
 import { formatApiError, geminiTextModel, geminiTtsModel, sanitizeScenes } from './pipelineService';
+import { setLogDestination } from './logger';
+import { providerError } from './providerClient';
+import { runWithContext } from './requestContext';
 import { SAMPLE_RUN_TOPIC_13 } from '../src/data/sampleRun';
 
 const ENV_NAMES = ['DATA_DIR', 'GEMINI_TEXT_MODEL', 'GEMINI_TTS_MODEL'] as const;
@@ -84,14 +87,46 @@ test('critic scenes keep audited labels when the critic omits them, and drop onl
   assert.deepEqual(result[1].graphicLabels, rest);
 });
 
-test('unclassified errors return a fixed message and keep paths and model text in the server log', (context) => {
-  const logged = context.mock.method(console, 'error', () => undefined);
-  const leaky = new Error("ENOENT: no such file or directory, open '/srv/studio/data/renders/topic_001/tmp-91/frame.raw'");
-  const body = formatApiError(leaky);
-  assert.equal(body.status, 500);
-  assert.ok(!body.error.includes('/srv/studio'), body.error);
-  assert.equal(logged.mock.callCount(), 1);
+test('unclassified errors return a fixed message with a reference and log the full error under the same ID', () => {
+  const lines: string[] = [];
+  setLogDestination({ write: (m) => { lines.push(m); } }, 'debug');
+  try {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const leaky = new Error("ENOENT: no such file or directory, open '/srv/studio/data/renders/topic_001/tmp-91/frame.raw'");
+    const body = runWithContext({ correlationId: id, user: null }, () => formatApiError(leaky));
+    assert.equal(body.status, 500);
+    assert.equal(body.correlationId, id);
+    assert.equal(body.error, `The server could not complete this request. Details are in the server log. Reference ${id}.`);
+    assert.ok(!body.error.includes('/srv/studio'), body.error);
+    assert.equal(lines.length, 1);
+    const entry = JSON.parse(lines[0]);
+    assert.equal(entry.level, 'error');
+    assert.equal(entry.correlationId, id);
+    assert.ok(String(entry.err.stack).includes('ENOENT'));
 
-  const editorSafe = Object.assign(new Error('Approve a storyboard before rendering a master.'), { statusCode: 400 });
-  assert.deepEqual(formatApiError(editorSafe), { status: 400, error: 'Approve a storyboard before rendering a master.' });
+    lines.length = 0;
+    const editorSafe = Object.assign(new Error('Approve a storyboard before rendering a master.'), { statusCode: 400 });
+    assert.deepEqual(runWithContext({ correlationId: id, user: null }, () => formatApiError(editorSafe)), {
+      status: 400,
+      error: 'Approve a storyboard before rendering a master.',
+      correlationId: id,
+    });
+    assert.equal(JSON.parse(lines[0]).level, 'warn');
+    assert.equal(JSON.parse(lines[0]).status, 400);
+
+    lines.length = 0;
+    const outside = formatApiError(leaky);
+    assert.match(outside.correlationId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    assert.equal(JSON.parse(lines[0]).correlationId, outside.correlationId);
+
+    lines.length = 0;
+    const provider = runWithContext({ correlationId: id, user: null }, () =>
+      formatApiError(providerError(503, 'msg', { category: 'overloaded', retryable: true })));
+    assert.equal(provider.category, 'overloaded');
+    assert.equal(provider.retryable, true);
+    assert.equal(provider.correlationId, id);
+  } finally {
+    setLogDestination('stdout');
+  }
 });
+

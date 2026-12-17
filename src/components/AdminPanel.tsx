@@ -43,7 +43,9 @@ import { studioRequest } from '../utils/studioRequest';
 import type { PipelineWorkspaceState } from '../types/pipeline';
 import { getActivePillars, getActiveTopics } from '../utils/taxonomy';
 import { useTheme } from '../utils/theme';
-import { pushToast } from '../utils/toast';
+import { pushErrorToast, pushToast } from '../utils/toast';
+import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { ErrorReference } from './ErrorReference';
 import { AdminCredentialRow } from './AdminCredentialRow';
 import { AdminPillarsTopicsPanel } from './AdminPillarsTopicsPanel';
 
@@ -226,19 +228,19 @@ export function AdminPanel({
   const [publishingDraft, setPublishingDraft] = useState<PublishingAccountConfig | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [busy, setBusy] = useState(false);
-  const [loadError, setLoadError] = useState('');
-  const [routingStatus, setRoutingStatus] = useState<{ message: string; error: boolean }>({ message: '', error: false });
-  const [publishingStatus, setPublishingStatus] = useState<{ message: string; error: boolean }>({ message: '', error: false });
+  const [loadError, setLoadError] = useState<ErrorNotice | null>(null);
+  const [routingStatus, setRoutingStatus] = useState<{ message: string; error: boolean; correlationId?: string }>({ message: '', error: false });
+  const [publishingStatus, setPublishingStatus] = useState<{ message: string; error: boolean; correlationId?: string }>({ message: '', error: false });
 
   // Gemini model discovery & probe state
   const [availableModels, setAvailableModels] = useState<{ id: string; kind: GeminiModelKind }[]>([]);
-  const [modelsState, setModelsState] = useState<{ loading: boolean; message: string; error: boolean }>({
+  const [modelsState, setModelsState] = useState<{ loading: boolean; message: string; error: boolean; correlationId?: string }>({
     loading: false,
     message: '',
     error: false,
   });
   const [checkingModel, setCheckingModel] = useState<Partial<Record<GeminiModelKind, boolean>>>({});
-  const [modelChecks, setModelChecks] = useState<Partial<Record<GeminiModelKind, GeminiModelCheck | { error: string }>>>({});
+  const [modelChecks, setModelChecks] = useState<Partial<Record<GeminiModelKind, GeminiModelCheck | { error: string; correlationId?: string }>>>({});
 
   // Live service connectivity results
   const [connectivity, setConnectivity] = useState<Partial<Record<ServiceCheckId, ServiceConnectivityResult>>>({});
@@ -253,7 +255,7 @@ export function AdminPanel({
 
   async function loadInitialData() {
     setBusy(true);
-    setLoadError('');
+    setLoadError(null);
     try {
       const [loadedSettings, loadedHealth] = await Promise.all([
         studioRequest<AdminSettings>('/api/admin/settings'),
@@ -264,7 +266,7 @@ export function AdminPanel({
       applySettings(loadedSettings);
       if (loadedHealth) setHealth(loadedHealth);
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : 'Could not load admin settings.');
+      setLoadError(toErrorNotice(error, 'Could not load admin settings.'));
     } finally {
       setBusy(false);
     }
@@ -305,9 +307,9 @@ export function AdminPanel({
       setRoutingStatus({ message: 'Production providers saved.', error: false });
       pushToast('Production providers saved.', 'success');
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Could not save production providers.';
-      setRoutingStatus({ message: msg, error: true });
-      pushToast(msg, 'error');
+      const notice = toErrorNotice(error, 'Could not save production providers.');
+      setRoutingStatus({ message: notice.message, error: true, correlationId: notice.correlationId });
+      pushErrorToast(error, 'Could not save production providers.');
     } finally {
       setBusy(false);
     }
@@ -324,9 +326,9 @@ export function AdminPanel({
       setPublishingStatus({ message: 'Publishing account configuration saved.', error: false });
       pushToast('Publishing account configuration saved.', 'success');
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Could not save publishing account configuration.';
-      setPublishingStatus({ message: msg, error: true });
-      pushToast(msg, 'error');
+      const notice = toErrorNotice(error, 'Could not save publishing account configuration.');
+      setPublishingStatus({ message: notice.message, error: true, correlationId: notice.correlationId });
+      pushErrorToast(error, 'Could not save publishing account configuration.');
     } finally {
       setBusy(false);
     }
@@ -343,7 +345,7 @@ export function AdminPanel({
         pushToast(result.message, 'default');
       }
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Connectivity test failed.';
+      const msg = toErrorNotice(error, 'Connectivity test failed.').message;
       setConnectivity((prev) => ({
         ...prev,
         [service]: {
@@ -355,7 +357,7 @@ export function AdminPanel({
           checkedAt: new Date().toISOString(),
         },
       }));
-      pushToast(msg, 'error');
+      pushErrorToast(error, 'Connectivity test failed.');
     } finally {
       setTestingServices((prev) => ({ ...prev, [service]: false }));
     }
@@ -378,7 +380,7 @@ export function AdminPanel({
         pushToast(`${passed} of ${results.length} ${groupLabel} connected. Review cards below for details.`, 'default');
       }
     } catch (error) {
-      pushToast(error instanceof Error ? error.message : 'Connectivity test batch failed.', 'error');
+      pushErrorToast(error, 'Connectivity test batch failed.');
     } finally {
       const cleared: Partial<Record<ServiceCheckId, boolean>> = {};
       for (const s of services) cleared[s] = false;
@@ -400,11 +402,8 @@ export function AdminPanel({
         error: false,
       });
     } catch (error) {
-      setModelsState({
-        loading: false,
-        message: error instanceof Error ? error.message : 'Could not load Gemini models.',
-        error: true,
-      });
+      const notice = toErrorNotice(error, 'Could not load Gemini models.');
+      setModelsState({ loading: false, message: notice.message, error: true, correlationId: notice.correlationId });
     }
   }
 
@@ -416,7 +415,10 @@ export function AdminPanel({
     } catch (error) {
       setModelChecks((current) => ({
         ...current,
-        [kind]: { error: error instanceof Error ? error.message : 'Model check failed.' },
+        [kind]: (() => {
+          const notice = toErrorNotice(error, 'Model check failed.');
+          return { error: notice.message, correlationId: notice.correlationId };
+        })(),
       }));
     } finally {
       setCheckingModel((current) => ({ ...current, [kind]: false }));
@@ -617,7 +619,8 @@ export function AdminPanel({
               <div role="alert" className="ember-alert ember-alert-error mb-6">
                 <AlertTriangle className="size-4 shrink-0 mt-0.5" />
                 <div className="flex-1">
-                  <p className="text-sm font-medium">{loadError}</p>
+                  <p className="text-sm font-medium">{loadError.message}</p>
+                  <ErrorReference correlationId={loadError.correlationId} className="mt-1" />
                   <button
                     type="button"
                     className="btn btn-outline btn-sm mt-2"
@@ -892,7 +895,10 @@ export function AdminPanel({
                                 modelsState.error ? 'ember-alert-error' : 'ember-alert-info'
                               }`}
                             >
-                              <p>{modelsState.message}</p>
+                              <div>
+                                <p>{modelsState.message}</p>
+                                {modelsState.error && <ErrorReference correlationId={modelsState.correlationId} className="mt-1" />}
+                              </div>
                             </div>
                           )}
 
@@ -944,7 +950,8 @@ export function AdminPanel({
                                 {check &&
                                   ('error' in check ? (
                                     <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--color-error)]">
-                                      {check.error}
+                                      {check.error}{' '}
+                                      <ErrorReference correlationId={check.correlationId} />
                                     </p>
                                   ) : (
                                     <p
@@ -979,7 +986,10 @@ export function AdminPanel({
                           ) : (
                             <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
                           )}
-                          <p className="text-sm">{routingStatus.message}</p>
+                          <div>
+                            <p className="text-sm">{routingStatus.message}</p>
+                            {routingStatus.error && <ErrorReference correlationId={routingStatus.correlationId} className="mt-1" />}
+                          </div>
                         </div>
                       )}
                     </form>
@@ -1119,7 +1129,10 @@ export function AdminPanel({
                         ) : (
                           <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
                         )}
-                        <p className="text-sm">{publishingStatus.message}</p>
+                        <div>
+                          <p className="text-sm">{publishingStatus.message}</p>
+                          {publishingStatus.error && <ErrorReference correlationId={publishingStatus.correlationId} className="mt-1" />}
+                        </div>
                       </div>
                     )}
 

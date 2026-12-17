@@ -4,6 +4,7 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import { CREDENTIALS, GEMINI_MODELS, type CredentialId, type GeminiModelKind, type ServiceCheckId } from '../src/types/admin';
 import { getAdminSettings, getCredential, updateCredential, updateProductionSettings, updatePublishingSettings } from './adminSettings';
 import { checkMultipleServices, checkServiceConnectivity, isServiceCheckId, SERVICE_CHECK_IDS } from './connectivityChecker';
+import { logSwallowedError } from './logger';
 import { checkGeminiModel, isProviderError, listGeminiModels } from './providerClient';
 
 const COOKIE = 'mustangmation_session';
@@ -53,6 +54,11 @@ export function isSignedIn(req: Request) {
   if (expires > Date.now()) return true;
   sessions.delete(id);
   return false;
+}
+
+/** The configured single session user (named accounts arrive in a later phase). */
+export function sessionUser(req: Request): string | null {
+  return isSignedIn(req) ? (process.env.STUDIO_ADMIN_USERNAME || 'admin') : null;
 }
 
 export function requireSession(req: Request, res: Response, next: NextFunction) {
@@ -118,7 +124,9 @@ function attempt(req: Request, res: Response, username: unknown, password: unkno
 function settingsAction(res: Response, action: () => void) {
   try {
     action();
-  } catch {
+  } catch (err) {
+    logSwallowedError(err, 'admin settings action failed');
+    if (res.headersSent) return;
     res.status(500).json({ error: 'Could not access admin settings. Check storage permissions and the settings key.' });
   }
 }
@@ -188,7 +196,8 @@ export function registerAdminRoutes(app: Express) {
       }
       const results = await checkMultipleServices(requested);
       res.json({ results });
-    } catch {
+    } catch (err) {
+      logSwallowedError(err, 'admin connectivity checks failed');
       res.status(500).json({ error: 'Could not run service connectivity checks.' });
     }
   });
@@ -202,7 +211,8 @@ export function registerAdminRoutes(app: Express) {
     try {
       const result = await checkServiceConnectivity(service);
       res.json(result);
-    } catch {
+    } catch (err) {
+      logSwallowedError(err, 'admin connectivity check failed', { service });
       res.status(500).json({ error: 'Could not check service connectivity.' });
     }
   });

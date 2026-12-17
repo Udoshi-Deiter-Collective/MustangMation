@@ -4,6 +4,8 @@ import App from '../App';
 import { studioRequest } from '../utils/studioRequest';
 import { useTheme } from '../utils/theme';
 import { ToastRegion } from './ToastRegion';
+import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { ErrorReference } from './ErrorReference';
 
 interface Session {
   authenticated: boolean;
@@ -15,7 +17,7 @@ export function StudioLogin() {
   const [session, setSession] = useState<Session | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorNotice | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -25,7 +27,7 @@ export function StudioLogin() {
     }).catch(() => {
       if (alive) {
         setSession({ authenticated: false, usesDefaultLogin: false });
-        setError('The studio server is unavailable. Try again when it is running.');
+        setError({ message: 'The studio server is unavailable. Try again when it is running.' });
       }
     });
     return () => { alive = false; };
@@ -34,12 +36,12 @@ export function StudioLogin() {
   async function signIn(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await studioRequest('/api/auth/login', 'POST', { username, password });
       setSession((current) => ({ authenticated: true, usesDefaultLogin: current?.usesDefaultLogin ?? false }));
     } catch (failure) {
-      setError((failure as Error).message);
+      setError(toErrorNotice(failure, 'Sign-in failed. Try again.'));
     } finally {
       setBusy(false);
       setPassword('');
@@ -138,7 +140,10 @@ export function StudioLogin() {
           {error && (
             <div role="alert" className="ember-alert ember-alert-error mt-4">
               <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-              <p className="text-sm">{error}</p>
+              <div>
+                <p className="text-sm">{error.message}</p>
+                <ErrorReference correlationId={error.correlationId} className="mt-1" />
+              </div>
             </div>
           )}
 

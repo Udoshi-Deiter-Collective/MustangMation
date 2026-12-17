@@ -5,6 +5,8 @@ import type { ContentPillar, TopicItem, VideoFormat } from '../types/pipeline';
 import { uploadExternalVideo } from '../utils/apiClient';
 import { formatTopicCode, getNextTopicId } from '../utils/taxonomy';
 import { useFocusTrap } from '../utils/useFocusTrap';
+import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { ErrorReference } from './ErrorReference';
 
 export interface ExternalUploadCompletion {
   mode: 'new' | 'existing';
@@ -92,7 +94,7 @@ export function UploadVideoModal({
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadPct, setUploadPct] = useState(0);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorNotice | null>(null);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
@@ -121,7 +123,7 @@ export function UploadVideoModal({
     setInitTelemetry(true);
     setFile(null);
     setUploadPct(0);
-    setError('');
+    setError(null);
   }, [open, defaultMode, defaultTopicId, sortedTopics, selectablePillars, pillarId]);
 
   const handleClose = () => {
@@ -142,12 +144,12 @@ export function UploadVideoModal({
   if (!open) return null;
 
   const acceptFile = (picked: File | null) => {
-    setError('');
+    setError(null);
     if (!picked) return;
     const lower = picked.name.toLowerCase();
     const okExt = ACCEPTED_EXTS.some((ext) => lower.endsWith(ext));
     if (!okExt) {
-      setError('Unsupported file format. Please choose an MP4, MOV, WebM, MKV, or M4V video.');
+      setError({ message: 'Unsupported file format. Please choose an MP4, MOV, WebM, MKV, or M4V video.' });
       return;
     }
     setFile(picked);
@@ -170,21 +172,21 @@ export function UploadVideoModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    setError('');
+    setError(null);
 
     if (!file) {
-      setError('Choose a video file to upload.');
+      setError({ message: 'Choose a video file to upload.' });
       return;
     }
 
     if (mode === 'new' && !title.trim()) {
-      setError('Enter a title for this video.');
+      setError({ message: 'Enter a title for this video.' });
       return;
     }
 
     const existingTopic = sortedTopics.find((t) => t.id === selectedTopicId);
     if (mode === 'existing' && !existingTopic) {
-      setError('Choose a topic to attach this video to.');
+      setError({ message: 'Choose a topic to attach this video to.' });
       return;
     }
 
@@ -230,7 +232,7 @@ export function UploadVideoModal({
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Video upload failed.');
+      setError(toErrorNotice(err, 'Video upload failed.'));
     } finally {
       abortRef.current = null;
       setUploading(false);
@@ -577,7 +579,10 @@ export function UploadVideoModal({
           {error && (
             <div role="alert" className="ember-alert ember-alert-error py-3 text-xs">
               <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-              <p>{error}</p>
+              <div>
+                <p>{error.message}</p>
+                <ErrorReference correlationId={error.correlationId} className="mt-1" />
+              </div>
             </div>
           )}
 
