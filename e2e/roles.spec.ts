@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signIn } from './support/studio';
+import { openStage, selectTopic013, signIn } from './support/studio';
 
 const STUDIO = { 'X-Studio-Request': '1' };
 
@@ -26,6 +26,13 @@ test.describe('roles', () => {
     const summary = await page.request.get('/api/settings/summary');
     expect(summary.status()).toBe(200);
     expect(Object.keys((await summary.json()) as Record<string, unknown>)).not.toContain('credentials');
+  });
+
+  test('an editor keeps the production publishing controls (D-13)', async ({ page }) => {
+    await signIn(page, 'editor');
+    await selectTopic013(page);
+    await openStage(page, 'Publisher & Monitor');
+    await expect(page.getByRole('button', { name: /^Publish to all connected/ })).toBeVisible();
   });
 
   test('an admin sees the admin surfaces and both seeded accounts', async ({ page }) => {

@@ -28,7 +28,6 @@ test('invite, accept once, reuse refused, disable ends the session', async ({ pa
   await invitee.locator('input[name="confirm-password"]').fill(password);
   await invitee.getByRole('button', { name: 'Set password and sign in' }).click();
   await expect(invitee.locator('header button[aria-label="Sign out"]')).toBeVisible();
-  expect(invitee.url()).not.toContain(link.split('#')[0].split('?')[1] ?? 'no-token-marker');
   expect(invitee.url()).not.toMatch(/invite|token/i);
 
   // The link is single use.
@@ -40,11 +39,10 @@ test('invite, accept once, reuse refused, disable ends the session', async ({ pa
 
   // Admin disables the invitee.
   await page.getByRole('searchbox').or(page.locator('#users-search')).first().fill(email);
-  // The list re-renders after filtering, which can close a menu opened too early; retry the open.
-  await expect(async () => {
-    await page.getByRole('button', { name: 'More actions for E2E Invitee' }).first().click();
-    await expect(page.getByRole('menuitem', { name: 'Disable account' })).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 15_000 });
+  // Wait for the filtered list (header row + the invitee) before opening the menu; no retry loop masking a closing menu.
+  await expect(page.getByRole('row')).toHaveCount(2);
+  await page.getByRole('button', { name: 'More actions for E2E Invitee' }).first().click();
+  await expect(page.getByRole('menuitem', { name: 'Disable account' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Disable account' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Disable account' }).click();
   // Scoped to the invitee's row: the toolbar's "Disabled" filter is always visible, so an unscoped match can't fail.

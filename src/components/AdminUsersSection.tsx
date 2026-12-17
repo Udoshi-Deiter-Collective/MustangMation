@@ -444,13 +444,21 @@ function MoreMenu({ user, items }: { user: UserSummary; items: MenuItem[] }) {
 
   useEffect(() => {
     if (!open) return;
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (rect) setPos({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
+    const place = () => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (rect) setPos({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
+    };
+    place();
     menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
     const onDown = (e: MouseEvent) => {
       if (!menuRef.current?.contains(e.target as Node) && !triggerRef.current?.contains(e.target as Node)) close(false);
     };
-    const onScroll = () => close(false);
+    // Follow the trigger instead of closing: the browser's own scroll clamp (when a filtered list shrinks) fires a
+    // scroll event the user never made, which used to snap the menu shut under them.
+    const onScroll = () => {
+      if (!triggerRef.current?.isConnected) close(false);
+      else place();
+    };
     document.addEventListener('mousedown', onDown);
     window.addEventListener('scroll', onScroll, true);
     return () => {
