@@ -27,7 +27,7 @@ Self-service `/api/account/*` (profile, password change that revokes other sessi
 
 ## Commits
 - 7887f16: accountRoutes + tests
-- (task 2 commit): adminUserRoutes + tests
+- 0295349: adminUserRoutes + tests
 
 ## Deviations from Plan
 - The plan's "target's next request resolves 'disabled'" does not hold for a session that disableUser has already revoked: resolveSessionToken checks revoked_at before status and returns 'revoked'. The test asserts the session no longer resolves (ok: false). Behavior is from 03-04/03-05, unchanged.
