@@ -53,7 +53,7 @@ export default defineConfig({
       DATA_DIR: process.env.E2E_DATA_DIR,
       STUDIO_ADMIN_USERNAME: process.env.E2E_ADMIN_USERNAME,
       STUDIO_ADMIN_PASSWORD: process.env.E2E_ADMIN_PASSWORD,
-      LOG_LEVEL: 'info',
+      LOG_LEVEL: process.env.LOG_LEVEL ?? 'info',
       STUDIO_ORIGIN: '',
       STUDIO_SECURE_COOKIES: 'false',
       STUDIO_DEV_PROXY_AUTH: '',
