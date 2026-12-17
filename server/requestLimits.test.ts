@@ -152,7 +152,11 @@ test('resolveRequestLimits applies defaults, overrides and clamps', () => {
   assert.equal(resolveRequestLimits({ STUDIO_JSON_LIMIT_MB: 'abc' }).standardJsonMb, 10);
   assert.equal(resolveRequestLimits({ STUDIO_JSON_LIMIT_MB: '0' }).standardJsonMb, 1);
   assert.equal(resolveRequestLimits({ STUDIO_JSON_LIMIT_MB: '5000' }).standardJsonMb, 200);
-  assert.equal(resolveRequestLimits({ STUDIO_MEDIA_JSON_LIMIT_MB: '5000' }).mediaJsonMb, 1024);
+  assert.equal(resolveRequestLimits({ STUDIO_MEDIA_JSON_LIMIT_MB: '5000' }).mediaJsonMb, 256);
+  assert.equal(resolveRequestLimits({ STUDIO_MEDIA_JSON_LIMIT_MB: '1024' }).mediaJsonMb, 256);
+  assert.equal(resolveRequestLimits({ STUDIO_MEDIA_JSON_LIMIT_MB: '257' }).mediaJsonMb, 256);
+  assert.equal(resolveRequestLimits({ STUDIO_MEDIA_JSON_LIMIT_MB: '256' }).mediaJsonMb, 256);
+  assert.equal(resolveRequestLimits({ STUDIO_MEDIA_JSON_LIMIT_MB: '255' }).mediaJsonMb, 255);
 });
 
 test('standard JSON over 10 MB returns JSON 413 with correlationId', async () => {

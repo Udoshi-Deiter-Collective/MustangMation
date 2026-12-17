@@ -38,7 +38,7 @@ Saved credential entries override their matching environment variables. Gemini m
 | Route | Limit | Variable | Over the limit |
 | --- | --- | --- | --- |
 | `POST /api/auth/*`, `/api/admin/*` | 16 KB JSON | fixed | 413 JSON `{error, correlationId}` |
-| `POST /api/media/transcode` | 50 MB JSON | `STUDIO_MEDIA_JSON_LIMIT_MB` (1–1024) | 413 JSON |
+| `POST /api/media/transcode` | 50 MB JSON | `STUDIO_MEDIA_JSON_LIMIT_MB` (1–256; higher values clamp to 256 to stay under V8's string limit) | 413 JSON |
 | `POST /api/media/upload` | 250 MB streamed video | `MAX_VIDEO_UPLOAD_MB` (10–1024) | 413 JSON (declared Content-Length or streamed overflow) |
 | `POST /api/mcp` | 10 MB JSON | `STUDIO_JSON_LIMIT_MB` | 413 JSON (JSON-RPC errors carry `error.data.correlationId`) |
 | All other `/api/*` JSON routes | 10 MB JSON | `STUDIO_JSON_LIMIT_MB` (1–200) | 413 JSON |

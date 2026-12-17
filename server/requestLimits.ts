@@ -36,10 +36,15 @@ function clampedInt(raw: string | undefined, min: number, max: number, fallback:
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
+// express.json decodes the body into one string; V8 caps strings near 512 MiB and raw-body
+// throws that RangeError inside a stream listener (process crash). 256 MB keeps the string plus
+// the parsed object well inside the heap. Larger masters belong on the streaming upload route.
+export const MEDIA_JSON_LIMIT_MAX_MB = 256;
+
 export function resolveRequestLimits(env: NodeJS.ProcessEnv = process.env): RequestLimits {
   return {
     standardJsonMb: clampedInt(env.STUDIO_JSON_LIMIT_MB, 1, 200, 10),
-    mediaJsonMb: clampedInt(env.STUDIO_MEDIA_JSON_LIMIT_MB, 1, 1024, 50),
+    mediaJsonMb: clampedInt(env.STUDIO_MEDIA_JSON_LIMIT_MB, 1, MEDIA_JSON_LIMIT_MAX_MB, 50),
     accountJsonKb: ACCOUNT_JSON_LIMIT_KB,
     videoUploadMb: Math.round(getMaxVideoUploadBytes() / (1024 * 1024)),
   };
