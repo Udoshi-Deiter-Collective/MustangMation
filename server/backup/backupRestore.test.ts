@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import postgres from 'postgres';
+import { stripView } from '../../src/utils/workspaceDiff';
+import { encryptCredential, settingsKeyFingerprint } from '../adminSettings';
+import { replaceWorkspaceData } from '../db/replaceWorkspace';
+import { createTestDatabase, databaseUrlFor, testAdminUrl, type TestDatabase } from '../db/testDb';
+import { readSnapshot } from '../db/workspaceRepository';
+import { createSeedWorkspace } from '../storage';
+import { createBackup, restoreBackup, verifyBackupManifest } from './backupArchive';
+import { assertPgToolVersion, pgEnvFromUrl, pgToolHooks, resolvePgTool } from './pgTools';
+
+function pgToolsAvailable(): boolean {
+  try {
+    execFileSync(resolvePgTool('pg_dump'), ['--version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    assert.notEqual(process.env.CI, 'true', 'pg_dump must be installed in CI');
+    return false;
+  }
+}
+
+const HAVE_TOOLS = pgToolsAvailable();
+const skip = HAVE_TOOLS ? false : 'pg_dump is not available on this machine';
+
+test('pgEnvFromUrl maps a URL to libpq variables and never echoes the password on error', () => {
+  assert.deepEqual(pgEnvFromUrl('postgres://u:p%40ss@db.example:5433/studio?sslmode=require'), {
+    PGHOST: 'db.example', PGPORT: '5433', PGUSER: 'u', PGPASSWORD: 'p@ss', PGDATABASE: 'studio', PGSSLMODE: 'require',
+  });
+  assert.throws(() => pgEnvFromUrl('mysql://u:hunter2secret@h/db'), (err: Error) => !err.message.includes('hunter2secret'));
+});
+
+test('assertPgToolVersion refuses a client older than the server', { skip }, async () => {
+  const major = Number(/(\d+)/.exec(execFileSync(resolvePgTool('pg_dump'), ['--version']).toString().replace(/^[^\d]*/, ''))?.[1]);
+  await assertPgToolVersion(resolvePgTool('pg_dump'), major * 10000);
+  await assert.rejects(
+    () => assertPgToolVersion(resolvePgTool('pg_dump'), (major + 1) * 10000),
+    new RegExp(`pg_dump ${major} is older than the PostgreSQL ${major + 1} server\\. Install postgresql-client-${major + 1} or set PG_DUMP_PATH\\.`),
+  );
+});
+
+function tmpDir(label: string): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), `mm-bk-${label}-`));
+}
+
+function seedDataDir(dir: string): void {
+  fs.mkdirSync(path.join(dir, 'renders', 'topic_T001'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'renders', 'topic_T001', 'master.mp4'), randomBytes(2048));
+  fs.mkdirSync(path.join(dir, 'uploads'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'uploads', 'broll.png'), randomBytes(512));
+  fs.mkdirSync(path.join(dir, 'scene-clips'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'scene-clips', 'clip1.mp4'), randomBytes(1024));
+  fs.writeFileSync(path.join(dir, 'admin-settings.key'), randomBytes(32));
+  fs.writeFileSync(path.join(dir, '.admin-key-x.tmp'), 'tmp-key-material');
+  fs.mkdirSync(path.join(dir, 'backups'));
+  fs.writeFileSync(path.join(dir, 'backups', 'workspace-2026-01-01T00-00-00Z-0001.json'), '{}');
+}
+
+function listFiles(root: string, dir = root, out: string[] = []): string[] {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) listFiles(root, path.join(dir, e.name), out);
+    else out.push(path.relative(root, path.join(dir, e.name)));
+  }
+  return out.sort();
+}
+
+async function seedSource(db: TestDatabase, key: Buffer): Promise<void> {
+  await db.sql.begin((tx) => replaceWorkspaceData(tx, stripView(createSeedWorkspace())));
+  const [admin] = await db.sql<{ id: string }[]>`
+    insert into studio.users (email, display_name, role, status) values ('admin@example.test', 'Admin', 'admin', 'active') returning id`;
+  await db.sql`insert into studio.users (email, display_name, role, status) values ('ed@example.test', 'Editor', 'editor', 'active')`;
+  await db.sql`insert into studio.audit_events (actor_user_id, actor_label, action, outcome) values (${admin.id}, 'Admin', 'auth.sign_in', 'success')`;
+  await db.sql`insert into studio.audit_events (actor_label, action, outcome) values ('system', 'settings.updated', 'info')`;
+  await db.sql`insert into studio.sessions (user_id, token_hash, method) values (${admin.id}, ${'a'.repeat(64)}, 'password')`;
+  await db.sql`insert into studio.idempotency_keys (scope, key, request_hash, state, locked_until, expires_at)
+    values ('s', 'key-12345678', ${'b'.repeat(64)}, 'completed', now(), now() + interval '1 day')`;
+  const ct = encryptCredential('geminiApiKey', 'super-secret-value', key);
+  await db.sql`insert into studio.admin_credentials (credential_id, ciphertext) values ('geminiApiKey', ${ct})`;
+}
+
+test('backup then restore into a clean database and empty directory reproduces the studio', { skip }, async () => {
+  const key = randomBytes(32);
+  const source = await createTestDatabase();
+  const target = await createTestDatabase('test', { migrate: false });
+  const role = `mm_rehearse_${Math.floor(Date.now() / 1000)}_${randomBytes(4).toString('hex')}_app`;
+  const base = tmpDir('rt');
+  const srcData = path.join(base, 'src-data');
+  const outDir = path.join(base, 'backup');
+  const dstData = path.join(base, 'dst-data');
+  const spawns: string[] = [];
+  pgToolHooks.onSpawn = (bin, args) => spawns.push([bin, ...args].join(' '));
+  let roleSql: postgres.Sql | undefined;
+  const admin = postgres(testAdminUrl(), { max: 1, onnotice: () => {} });
+  try {
+    seedDataDir(srcData);
+    await seedSource(source, key);
+
+    const manifest = await createBackup({ databaseUrl: source.url, dataDir: srcData, outDir, settingsKey: key });
+    assert.equal(manifest.keyFingerprint, settingsKeyFingerprint(key));
+    assert.deepEqual(listFiles(path.join(outDir, 'data')), [
+      path.join('renders', 'topic_T001', 'master.mp4'), path.join('scene-clips', 'clip1.mp4'), path.join('uploads', 'broll.png'),
+    ]);
+    const manifestText = fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8');
+    assert.ok(!manifestText.includes(key.toString('hex')) && !manifestText.includes(key.toString('base64')));
+    assert.ok(!fs.readFileSync(path.join(outDir, 'database.dump')).includes('super-secret-value'));
+    assert.equal(fs.statSync(outDir).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(path.join(outDir, 'manifest.json')).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(path.join(outDir, 'database.dump')).mode & 0o777, 0o600);
+
+    // Refusals on create.
+    await assert.rejects(() => createBackup({ databaseUrl: source.url, dataDir: srcData, outDir, settingsKey: key }), /already exists/);
+    await assert.rejects(() => createBackup({ databaseUrl: source.url, dataDir: srcData, outDir: path.join(srcData, 'inside'), settingsKey: key }), /outside DATA_DIR/);
+
+    // A freshly provisioned database: schema present and empty; the app role gets DML by default privileges.
+    await target.sql`create schema studio`;
+    await admin.unsafe(`create role "${role}" login password '${randomBytes(12).toString('hex')}'`);
+    await target.sql.unsafe(`grant usage on schema studio to "${role}"`);
+    await target.sql.unsafe(`alter default privileges in schema studio grant select, insert, update, delete, truncate on tables to "${role}"`);
+
+    // Tampering is caught before anything is touched.
+    const victim = path.join(outDir, 'data', 'uploads', 'broll.png');
+    const original = fs.readFileSync(victim);
+    const flipped = Buffer.from(original);
+    flipped[0] ^= 0xff;
+    fs.writeFileSync(victim, flipped);
+    await assert.rejects(() => restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: dstData, settingsKey: key }), /Checksum mismatch/);
+    assert.throws(() => verifyBackupManifest(outDir), /Checksum mismatch/);
+    assert.equal((await target.sql`select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'studio'`).length, 0);
+    fs.writeFileSync(victim, original);
+
+    // Non-empty data directory is refused.
+    fs.mkdirSync(dstData);
+    fs.writeFileSync(path.join(dstData, 'stray.txt'), 'x');
+    await assert.rejects(() => restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: dstData, settingsKey: key }), /not empty/);
+    fs.rmSync(dstData, { recursive: true });
+
+    const result = await restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: dstData, settingsKey: key });
+    assert.equal(result.credentials, 1);
+    assert.equal(result.fingerprintMatches, true);
+
+    const a = await readSnapshot(source.sql);
+    const b = await readSnapshot(target.sql);
+    assert.deepEqual(b, a);
+    for (const query of [
+      (s: postgres.Sql) => s`select id, email, display_name, role, status from studio.users order by email`,
+      (s: postgres.Sql) => s`select id, actor_user_id, actor_label, action, outcome, occurred_at from studio.audit_events order by id`,
+    ]) {
+      assert.deepEqual(await query(target.sql), await query(source.sql));
+    }
+    for (const table of ['sessions', 'oidc_handshakes', 'idempotency_keys']) {
+      const [{ n }] = await target.sql.unsafe<{ n: number }[]>(`select count(*)::int as n from studio.${table}`);
+      assert.equal(n, 0, `${table} should be empty after restore`);
+    }
+    assert.deepEqual(listFiles(dstData), listFiles(path.join(outDir, 'data')));
+    for (const rel of listFiles(dstData)) {
+      assert.ok(fs.readFileSync(path.join(dstData, rel)).equals(fs.readFileSync(path.join(srcData, rel))));
+    }
+
+    // Audit restriction re-applied for the DML-only role.
+    const url = new URL(databaseUrlFor(target.name));
+    const pw = randomBytes(12).toString('hex');
+    await admin.unsafe(`alter role "${role}" password '${pw}'`);
+    url.username = role;
+    url.password = pw;
+    roleSql = postgres(url.toString(), { max: 1, onnotice: () => {} });
+    await roleSql`insert into studio.audit_events (actor_label, action, outcome) values ('t', 'auth.sign_in', 'success')`;
+    await assert.rejects(() => roleSql!`update studio.audit_events set actor_label = 'x'`, (e: unknown) => (e as { code?: string }).code === '42501');
+    await assert.rejects(() => roleSql!`insert into studio.schema_migrations (version, name, checksum) values ('9999', 'x', ${'c'.repeat(64)})`, (e: unknown) => (e as { code?: string }).code === '42501');
+
+    // Restore into a database that already has studio tables is refused.
+    await assert.rejects(() => restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: path.join(base, 'other'), settingsKey: key }), /already has tables/);
+
+    // No spawn carried a password on its command line.
+    const urlPassword = new URL(testAdminUrl()).password;
+    assert.ok(spawns.length >= 3);
+    for (const line of spawns) {
+      assert.ok(!/PGPASSWORD/.test(line));
+      if (urlPassword) assert.ok(!line.includes(urlPassword));
+    }
+  } finally {
+    pgToolHooks.onSpawn = undefined;
+    await roleSql?.end({ timeout: 5 }).catch(() => undefined);
+    await source.drop();
+    await target.drop();
+    await admin.unsafe(`drop role if exists "${role}"`);
+    await admin.end({ timeout: 5 });
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('restore with the wrong settings key fails loudly naming the credential; a different fingerprint with a decrypting key only warns', { skip }, async () => {
+  const key = randomBytes(32);
+  const source = await createTestDatabase();
+  const target = await createTestDatabase('test', { migrate: false });
+  const base = tmpDir('key');
+  const outDir = path.join(base, 'backup');
+  try {
+    await seedSource(source, key);
+    await createBackup({ databaseUrl: source.url, dataDir: path.join(base, 'no-data'), outDir, settingsKey: key });
+    await assert.rejects(
+      () => restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: path.join(base, 'dst'), settingsKey: randomBytes(32) }),
+      /Credential "geminiApiKey" does not decrypt with the supplied key/,
+    );
+
+    // Same key, manifest fingerprint rewritten (checksums cover files, not the manifest fields): warning only.
+    const target2 = await createTestDatabase('test', { migrate: false });
+    try {
+      const mp = path.join(outDir, 'manifest.json');
+      const m = JSON.parse(fs.readFileSync(mp, 'utf8')) as { keyFingerprint: string };
+      m.keyFingerprint = '0000000000000000';
+      fs.writeFileSync(mp, JSON.stringify(m));
+      const result = await restoreBackup({ databaseUrl: target2.url, fromDir: outDir, dataDir: path.join(base, 'dst2'), settingsKey: key });
+      assert.equal(result.fingerprintMatches, false);
+      assert.equal(result.warnings.length, 1);
+    } finally {
+      await target2.drop();
+    }
+  } finally {
+    await source.drop();
+    await target.drop();
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
