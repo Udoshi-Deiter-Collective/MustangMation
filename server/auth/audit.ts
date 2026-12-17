@@ -102,7 +102,16 @@ export interface AuditFilter {
 const badRequest = (message: string) => Object.assign(new Error(message), { statusCode: 400 });
 const CURSOR_RE = /^\d{1,19}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const UUID_RE = /^[0-9a-f-]{36}$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const BIGINT_MAX = 9223372036854775807n;
+
+// Malformed filters must be a 400, never a cast error from PostgreSQL that surfaces as a 500 (IN-A02).
+const validCursor = (v: string): boolean => CURSOR_RE.test(v) && BigInt(v) <= BIGINT_MAX;
+function validDate(v: string): boolean {
+  if (!DATE_RE.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
 
 interface AuditDbRow {
   id_text: string;
@@ -141,14 +150,14 @@ function mapEvent(r: AuditDbRow): AuditEvent {
 export async function listAudit(sql: Sql | TxSql, filter: AuditFilter = {}): Promise<AuditPage> {
   const q = sql as Sql;
   const limit = Math.min(100, Math.max(1, Math.floor(filter.limit ?? 50)));
-  if (filter.before !== undefined && !CURSOR_RE.test(filter.before)) throw badRequest('Invalid cursor.');
-  if (filter.after !== undefined && !CURSOR_RE.test(filter.after)) throw badRequest('Invalid cursor.');
-  if (filter.from !== undefined && !DATE_RE.test(filter.from)) throw badRequest('Invalid date.');
-  if (filter.to !== undefined && !DATE_RE.test(filter.to)) throw badRequest('Invalid date.');
+  if (filter.before !== undefined && !validCursor(filter.before)) throw badRequest('Invalid cursor.');
+  if (filter.after !== undefined && !validCursor(filter.after)) throw badRequest('Invalid cursor.');
+  if (filter.from !== undefined && !validDate(filter.from)) throw badRequest('Invalid date.');
+  if (filter.to !== undefined && !validDate(filter.to)) throw badRequest('Invalid date.');
   if (filter.userId !== undefined && !(UUID_RE.test(filter.userId) || filter.userId === 'operator' || filter.userId === 'service')) {
     throw badRequest('Invalid user filter.');
   }
-  const group = filter.group === undefined ? null : AUDIT_ACTION_GROUPS[filter.group];
+  const group = filter.group === undefined || !Object.hasOwn(AUDIT_ACTION_GROUPS, filter.group) ? null : AUDIT_ACTION_GROUPS[filter.group];
   if (filter.group !== undefined && !group) throw badRequest('Invalid group filter.');
   if (filter.outcome !== undefined && filter.outcome !== 'success' && filter.outcome !== 'failure') throw badRequest('Invalid outcome filter.');
 

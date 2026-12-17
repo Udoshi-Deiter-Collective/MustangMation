@@ -26,6 +26,8 @@ before(async () => {
   setSqlForTests(sql);
   setLogDestination({ write: (m) => { lines.push(m); } }, 'debug');
   const app = express();
+  // Lets a test choose its client address with X-Forwarded-For; requests without the header keep 127.0.0.1.
+  app.set('trust proxy', 'loopback');
   app.use(correlationMiddleware);
   app.use(express.json());
   app.use(rebindRequestContext);
@@ -63,12 +65,14 @@ interface Reply {
   headers: Headers;
 }
 
-async function call(path: string, opts: { method?: string; body?: unknown; cookie?: string | null; studio?: boolean } = {}): Promise<Reply> {
+async function call(path: string, opts: { method?: string; body?: unknown; cookie?: string | null; studio?: boolean; from?: string; expectUser?: string } = {}): Promise<Reply> {
   const method = opts.method ?? (opts.body === undefined ? 'GET' : 'POST');
   const res = await fetch(`${base}${path}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
+      ...(opts.expectUser !== undefined ? { 'X-Studio-User': opts.expectUser } : {}),
+      ...(opts.from ? { 'X-Forwarded-For': opts.from } : {}),
       ...(opts.studio === false ? {} : { 'X-Studio-Request': '1' }),
       ...(opts.cookie ? { Cookie: opts.cookie } : {}),
     },
@@ -175,6 +179,33 @@ test('9th failure from one client is rate limited with Retry-After', async () =>
   assert.ok(Number(res.headers.get('retry-after')) > 0);
 });
 
+test('a tripped account counter answers like a wrong password, for known and unknown emails alike (WR-A02)', async () => {
+  const { user } = await createTestUser(sql, { password: STRONG });
+  const unknown = `nobody-${Date.now()}@example.test`;
+  const attempt = (email: string, password: string, from: string) => call('/api/auth/login', { body: { email, password }, from });
+  // 21 failures spread over three addresses stay under the per-client limit (8) but trip the account limit (20).
+  for (const [n, email] of [user.email, unknown].entries()) {
+    for (let i = 0; i < 21; i += 1) {
+      const res = await attempt(email, 'wrong password here', `198.51.10${n}.${Math.floor(i / 7) + 1}`);
+      assert.equal(res.status, 401, `${email} attempt ${i}`);
+    }
+  }
+  for (const email of [user.email, unknown]) {
+    const res = await attempt(email, 'wrong password here', '203.0.113.50');
+    assert.equal(res.status, 401, `${email} after the account limit`);
+    assert.equal(res.body.code, 'INVALID_CREDENTIALS');
+    assert.equal(res.headers.get('retry-after'), null);
+  }
+  // The right password from an address that has been guessing is refused like a wrong one...
+  const guesser = await attempt(user.email, STRONG, '198.51.100.2');
+  assert.equal(guesser.status, 401);
+  assert.equal(guesser.body.code, 'INVALID_CREDENTIALS');
+  // ...but the owner, on an address with no recent failures, still gets in: the account cannot be locked out remotely.
+  const owner = await attempt(user.email, STRONG, '203.0.113.99');
+  assert.equal(owner.status, 200);
+  assert.ok(owner.cookie);
+});
+
 test('login without X-Studio-Request is refused', async () => {
   const res = await call('/api/auth/login', { body: { email: 'a@b.test', password: 'x' }, studio: false });
   assert.equal(res.status, 403);
@@ -209,6 +240,8 @@ test('logout revokes the session, clears the cookie, audits, and later requests 
   assert.equal(row.revoked_reason, 'sign_out');
   const [audit] = await sql<{ n: string }[]>`select count(*)::text as n from studio.audit_events where action = 'auth.sign_out' and actor_user_id = ${user.id}`;
   assert.equal(audit.n, '1');
+  const [outRow] = await sql<{ method: string }[]>`select method from studio.audit_events where action = 'auth.sign_out' and actor_user_id = ${user.id}`;
+  assert.equal(outRow.method, 'session');
   const after = await call('/api/probe/editor', { cookie });
   assert.equal(after.status, 401);
   assert.equal(after.body.code, 'SESSION_ENDED');
@@ -218,6 +251,32 @@ test('logout revokes the session, clears the cookie, audits, and later requests 
   assert.ok(state.setCookies.some((c) => /^mm_session=;/.test(c)));
   // Idempotent without a session.
   assert.equal((await call('/api/auth/logout', { method: 'POST', body: {} })).status, 204);
+});
+
+test('X-Studio-User: a tab expecting another user is refused and the session is left alone (WR-C01)', async () => {
+  const a = await signedIn();
+  const b = await signedIn();
+  // The browser's cookie now belongs to B; a tab still showing A sends A's id.
+  assert.equal((await call('/api/probe/editor', { cookie: b.cookie, expectUser: b.user.id })).status, 200);
+  const stale = await call('/api/probe/editor', { cookie: b.cookie, expectUser: a.user.id });
+  assert.equal(stale.status, 401);
+  assert.equal(stale.body.code, 'SESSION_USER_CHANGED');
+  assert.equal(typeof stale.body.error, 'string');
+  assert.equal(typeof stale.body.correlationId, 'string');
+  assert.equal(stale.setCookies.some((c) => /^mm_session=/.test(c)), false, 'the cookie is not cleared');
+  // Mutations and the session probe are refused the same way, without signing B out.
+  const out = await call('/api/auth/logout', { method: 'POST', body: {}, cookie: b.cookie, expectUser: a.user.id });
+  assert.equal(out.status, 401);
+  assert.equal(out.body.code, 'SESSION_USER_CHANGED');
+  assert.equal((await call('/api/auth/session', { cookie: b.cookie, expectUser: a.user.id })).body.code, 'SESSION_USER_CHANGED');
+  // B's session is untouched, and an absent header keeps today's behaviour.
+  assert.equal((await call('/api/probe/editor', { cookie: b.cookie })).status, 200);
+  const [row] = await sql<{ revoked: boolean }[]>`select revoked_at is not null as revoked from studio.sessions where user_id = ${b.user.id}`;
+  assert.equal(row.revoked, false);
+  // Without a session there is nothing to compare: the usual sign-in-required answer.
+  assert.equal((await call('/api/probe/editor', { expectUser: a.user.id })).body.code, 'SIGN_IN_REQUIRED');
+  // Signing in establishes a new identity, so a stale header does not block it.
+  assert.equal((await call('/api/auth/login', { body: { email: a.user.email, password: a.password }, cookie: b.cookie, expectUser: 'someone-else' })).status, 200);
 });
 
 test('no cookie on a protected route is SIGN_IN_REQUIRED', async () => {
@@ -235,7 +294,11 @@ test('disabling a user takes effect on the next request', async () => {
   await disableUser(sql, user.id);
   const res = await call('/api/probe/editor', { cookie });
   assert.equal(res.status, 401);
-  assert.ok(['ACCOUNT_DISABLED', 'SESSION_ENDED'].includes(res.body.code as string));
+  // WR-C08: disabling also revokes the session, yet the holder learns the account is disabled, not just "ended".
+  assert.equal(res.body.code, 'ACCOUNT_DISABLED');
+  assert.equal(res.body.error, 'This account is disabled. Ask a studio admin to re-enable it.');
+  const state = await call('/api/auth/session', { cookie });
+  assert.equal(state.body.endedReason, 'ACCOUNT_DISABLED');
 });
 
 test('a disabled-account session answers ACCOUNT_DISABLED when its row is not revoked', async () => {

@@ -25,7 +25,8 @@ export async function assertProductionAccountStartup(sql: Sql, opts: { oidcState
       select email from studio.users where dev_seeded and status = 'active' order by created_at limit 1`;
     const email = rows[0]?.email ?? 'admin@localhost';
     throw new StartupRefusal(
-      `A local development account (${email}) is active. Disable it with npm run user:disable -- ${email} before running in production.`,
+      `A local development account (${email}) is active. Before running in production, create the real admin first with ` +
+        `${CREATE_HINT}, then disable the development account with npm run user:disable -- ${email}.`,
     );
   }
 
@@ -39,6 +40,26 @@ export async function assertProductionAccountStartup(sql: Sql, opts: { oidcState
     }
     throw new StartupRefusal(`No admin account exists. Create the first admin with: ${CREATE_HINT}`);
   }
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '::1', '[::1]', '::ffff:127.0.0.1']);
+
+export function isLoopbackBindHost(host: string): boolean {
+  const h = host.trim().toLowerCase();
+  return LOOPBACK_HOSTS.has(h) || /^127(?:\.\d{1,3}){3}$/.test(h);
+}
+
+/**
+ * Outside production the local dev admin (admin@localhost / admin) is a convenience for a loopback-only studio. A
+ * non-loopback bind would expose it to the network, and the Host allow-list does not help because any non-browser
+ * client can send `Host: localhost` (AUTH-02, WR-B06).
+ */
+export function assertDevLoginNotExposed(opts: { bindHost: string; usesDefaultLogin: boolean }): void {
+  if (process.env.NODE_ENV === 'production' || !opts.usesDefaultLogin || isLoopbackBindHost(opts.bindHost)) return;
+  throw new StartupRefusal(
+    `The local dev admin still signs in with the default password and STUDIO_BIND_HOST (${opts.bindHost}) is not loopback. `
+    + 'Bind to 127.0.0.1, or sign in locally and change the dev admin password first.',
+  );
 }
 
 export function startupWarnings(opts: { legacyMcpTokenConfigured: boolean }): string[] {

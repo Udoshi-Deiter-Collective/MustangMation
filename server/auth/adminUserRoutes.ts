@@ -7,6 +7,7 @@ import { limiterClientKey } from './clientKey';
 import { requireUserPrincipal } from './context';
 import { normalizeEmail } from './email';
 import { ACCOUNT_MESSAGES, AccountError } from './errors';
+import { revokeUserMcpTokens } from './mcpTokens';
 import { buildLinkUrl, issueLink, revokePendingLinks } from './oneTimeLinks';
 import { revokeUserSessions, sessionLifetimes } from './sessions';
 import {
@@ -46,6 +47,8 @@ const inviteBody = z
   .object({ displayName: z.string().trim().min(1).max(80), email: z.string().max(320), role: z.enum(ROLES) })
   .strict();
 const roleBody = z.object({ role: z.enum(ROLES) }).strict();
+// IN-A09: a reset after a suspected compromise can also end the person's personal MCP tokens.
+const resetBody = z.object({ revokeMcpTokens: z.boolean().optional() }).strict();
 
 async function summaryFor(sql: Sql | TxSql, user: UserRow): Promise<UserSummary> {
   const rows = await listUsers(sql, { query: user.email, filter: 'all', ...sessionLifetimes() });
@@ -221,11 +224,21 @@ export function registerAdminUserRoutes(app: Express): void {
     '/api/admin/users/:userId/reset',
     wrap(async (req, res) => {
       const { principal, common } = auditBase(req, res);
+      const body = resetBody.safeParse(req.body ?? {});
+      if (!body.success) throw badRequest('Invalid reset options.');
       const target = await loadTarget(req);
+      // consumeLink refuses disabled accounts, so a link issued now could never work (IN-A10).
+      if (target.status === 'disabled') {
+        throw Object.assign(new Error('This account is disabled. Re-enable it first, then reset the password.'), { statusCode: 409 });
+      }
       const issued = await getSql().begin(async (tx) => {
         await revokeUserSessions(tx, target.id, 'reset');
+        const mcpRevoked = body.data.revokeMcpTokens === true ? await revokeUserMcpTokens(tx, target.id, 'admin') : 0;
         const link = await issueLink(tx, { userId: target.id, purpose: 'reset', createdBy: principal.userId });
-        await recordAudit(tx, { ...common, action: 'user.reset_issued', target: targetOf(target) });
+        await recordAudit(tx, {
+          ...common, action: 'user.reset_issued', target: targetOf(target),
+          ...(body.data.revokeMcpTokens === true ? { details: { mcpRevoked } } : {}),
+        });
         return link;
       });
       sendLink(res, 201, linkResponse(req, 'reset', issued, await summaryFor(getSql(), target)));

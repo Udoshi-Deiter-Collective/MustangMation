@@ -158,7 +158,14 @@ test('failures against the account are limited across addresses', async () => {
   await withStudio('1', async (base) => {
     const login = (pw: string, forwardedFor: string) => call(base, 'POST', '/api/auth/login', { body: { email, password: pw }, forwardedFor });
     for (let i = 0; i < 20; i += 1) assert.equal((await login('wrong-password', `203.0.113.${i % 4 === 0 ? 50 + i : i}`)).status, 401);
-    assert.equal((await login(password, '198.51.100.99')).status, 429, 'a distributed guess at the admin password is limited');
+    // WR-A02: the account limit answers like a wrong password (a 429 would reveal that the email has an account)...
+    const fresh = await login('another-wrong-password', '198.51.100.98');
+    assert.equal(fresh.status, 401, 'a distributed guess is still refused once the account limit trips');
+    assert.equal(fresh.headers.get('retry-after'), null);
+    // ...the right password from an address that has been guessing is refused too...
+    assert.equal((await login(password, '203.0.113.1')).status, 401, 'a guessing address cannot land the right password');
+    // ...and only a clean address with the right password gets in, so the owner cannot be locked out remotely.
+    assert.equal((await login(password, '198.51.100.99')).status, 200);
   });
 });
 
@@ -340,4 +347,30 @@ test('a failed admin settings action logs the error under the response correlati
       process.env.STUDIO_SETTINGS_KEY = 'a'.repeat(64);
     }
   });
+});
+
+test('credential handlers answer 401, not 500, when they find no signed-in user (IN-B01)', async () => {
+  // Defence in depth below the route policy: mount the handlers with no policy and no principal.
+  const app = express();
+  app.use(correlationMiddleware);
+  app.use(express.json());
+  app.use(rebindRequestContext);
+  registerAdminRoutes(app);
+  app.use(apiErrorHandler);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  try {
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    for (const [method, url, body] of [
+      ['PUT', '/api/admin/keys/gemini', { value: 'abcdefgh-12345678' }],
+      ['POST', '/api/admin/keys/gemini/reveal', { password: 'whatever-password' }],
+    ] as const) {
+      const res = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      assert.equal(res.status, 401, `${method} ${url}`);
+      assert.equal(((await res.json()) as { code?: string }).code, 'SIGN_IN_REQUIRED', `${method} ${url}`);
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

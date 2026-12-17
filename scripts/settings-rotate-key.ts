@@ -5,7 +5,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import postgres from 'postgres';
 import { decryptCredential, encryptCredential, parseSettingsKeyFile, settingsKeyFingerprint } from '../server/adminSettings';
-import { rotateStoredCredentials } from '../server/adminSettingsStore';
+import { rotateStoredCredentials, rotationCommitted } from '../server/adminSettingsStore';
 import { recordAudit } from '../server/auth/audit';
 import { assertSchemaCurrent } from '../server/db/migrate';
 import { getDataDir } from '../server/storage';
@@ -89,9 +89,42 @@ const outPath = dryRun ? null : resolveOutputPath();
 const url = process.env.DATABASE_MIGRATION_URL?.trim() || process.env.DATABASE_URL?.trim();
 if (!url) fail(2, 'Set DATABASE_MIGRATION_URL (or DATABASE_URL).');
 
-const sql = postgres(url, { max: 1, onnotice: () => {}, connection: { application_name: 'mustangmation-operator' } });
+const openSql = () => postgres(url as string, { max: 1, onnotice: () => {}, connection: { application_name: 'mustangmation-operator' } });
+const sql = openSql();
 let exitCode = 0;
 let keyFileWritten = false;
+let newKeyId: string | null = null;
+let newKeyForCheck: Buffer | null = null;
+
+/** Writes the key and fsyncs the file and its directory, so it survives a crash once the database commits. */
+function writeKeyDurably(target: string, key: Buffer): void {
+  const fd = fs.openSync(target, 'wx', 0o600);
+  try {
+    fs.writeSync(fd, `STUDIO_SETTINGS_KEY=${key.toString('hex')}\n`);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  const dirFd = fs.openSync(path.dirname(target), 'r');
+  try {
+    fs.fsyncSync(dirFd);
+  } finally {
+    fs.closeSync(dirFd);
+  }
+}
+
+/** Only a database proven to still be on the old key lets us delete the new key file. Anything else keeps it. */
+async function safeToDeleteNewKey(): Promise<boolean> {
+  if (!newKeyForCheck || !newKeyId) return false;
+  const check = openSql();
+  try {
+    return !(await rotationCommitted(check, { newKey: newKeyForCheck, newKeyId, decrypt: decryptCredential }));
+  } catch {
+    return false;
+  } finally {
+    await check.end({ timeout: 5 }).catch(() => undefined);
+  }
+}
 try {
   await assertSchemaCurrent(sql);
   const [{ n }] = await sql<{ n: number }[]>`
@@ -114,8 +147,10 @@ try {
     const newKey = randomBytes(32);
     const oldFp = settingsKeyFingerprint(oldKey);
     const newFp = settingsKeyFingerprint(newKey);
+    newKeyId = newFp;
+    newKeyForCheck = newKey;
     // The new key must be durable before the database commits, or a crash could strand the re-encrypted credentials.
-    fs.writeFileSync(outPath, `STUDIO_SETTINGS_KEY=${newKey.toString('hex')}\n`, { mode: 0o600, flag: 'wx' });
+    writeKeyDurably(outPath, newKey);
     keyFileWritten = true;
     const count = await rotateStoredCredentials(sql, {
       oldKey, newKey, decrypt: decryptCredential, encrypt: encryptCredential,
@@ -134,8 +169,17 @@ Next steps:
 Until the restart, a running server still holds the old key and cannot read the re-encrypted credentials.`);
   }
 } catch (err) {
-  if (keyFileWritten && outPath) fs.rmSync(outPath, { force: true });
   console.error(err instanceof Error ? err.message : 'Key rotation failed.');
+  if (keyFileWritten && outPath) {
+    // A lost connection during COMMIT leaves the outcome unknown; deleting the only copy of a key the database already
+    // uses would strand every stored credential (WR-A05).
+    if (await safeToDeleteNewKey()) {
+      fs.rmSync(outPath, { force: true });
+    } else {
+      console.error(`Kept ${outPath}: the database may already use the new key (id ${newKeyId}). ` +
+        `Check with --dry-run --current-key-file ${outPath} before deleting it or retrying.`);
+    }
+  }
   exitCode = 1;
 } finally {
   await sql.end({ timeout: 5 });

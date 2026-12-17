@@ -4,7 +4,8 @@ import { createTestDatabase, type TestDatabase } from '../db/testDb';
 import { createTestUser } from '../testSupport/authHarness';
 import { buildLinkUrl, consumeLink, inspectLink, issueLink, linkTtlHours } from './oneTimeLinks';
 import { hashToken } from './tokens';
-import { disableUser } from './users';
+import { hashPassword } from './passwords';
+import { disableUser, linkOidcIdentity, setUserPassword } from './users';
 
 async function withDb(fn: (db: TestDatabase) => Promise<void>): Promise<void> {
   const db = await createTestDatabase();
@@ -17,9 +18,11 @@ async function withDb(fn: (db: TestDatabase) => Promise<void>): Promise<void> {
 const issue = (db: TestDatabase, userId: string, purpose: 'invite' | 'reset' = 'invite') =>
   db.sql.begin((tx) => issueLink(tx, { userId, purpose, createdBy: null }));
 
+const invitedUser = async (db: TestDatabase) => (await createTestUser(db.sql, { status: 'invited', password: null })).user;
+
 test('issueLink stores only the hash and re-issuing revokes the previous link', () =>
   withDb(async (db) => {
-    const { user } = await createTestUser(db.sql);
+    const user = await invitedUser(db);
     const first = await issue(db, user.id);
     assert.equal(first.token.length, 43);
     const rows = await db.sql<{ token_hash: string }[]>`select token_hash from studio.one_time_links`;
@@ -40,17 +43,17 @@ test('inspectLink states', () =>
     assert.equal(ok.state === 'valid' && ok.purpose, 'reset');
     await db.sql`update studio.one_time_links set expires_at = now() - interval '1 minute'`;
     assert.deepEqual(await inspectLink(db.sql, l.token), { state: 'expired' });
-    const l2 = await issue(db, user.id);
+    const l2 = await issue(db, user.id, 'reset');
     await db.sql.begin((tx) => consumeLink(tx, l2.token));
     assert.deepEqual(await inspectLink(db.sql, l2.token), { state: 'used' });
-    const l3 = await issue(db, user.id);
+    const l3 = await issue(db, user.id, 'reset');
     await disableUser(db.sql, user.id);
     assert.deepEqual(await inspectLink(db.sql, l3.token), { state: 'invalid' });
   }));
 
 test('consumeLink is single-use and enforces expiry', () =>
   withDb(async (db) => {
-    const { user } = await createTestUser(db.sql);
+    const user = await invitedUser(db);
     const l = await issue(db, user.id);
     const out = await db.sql.begin((tx) => consumeLink(tx, l.token));
     assert.equal(out.user.id, user.id);
@@ -59,6 +62,30 @@ test('consumeLink is single-use and enforces expiry', () =>
     await db.sql`update studio.one_time_links set expires_at = now() - interval '1 minute' where used_at is null`;
     await assert.rejects(db.sql.begin((tx) => consumeLink(tx, l2.token)), (e: { statusCode: number; code: string }) => e.statusCode === 410 && e.code === 'LINK_EXPIRED');
     await assert.rejects(db.sql.begin((tx) => consumeLink(tx, 'B'.repeat(43))), (e: { statusCode: number; code: string }) => e.statusCode === 404 && e.code === 'LINK_INVALID');
+  }));
+
+test('an invite link stops working once its account is active (WR-A01)', () =>
+  withDb(async (db) => {
+    const user = await invitedUser(db);
+    const invite = await issue(db, user.id);
+    assert.equal((await inspectLink(db.sql, invite.token)).state, 'valid');
+    await setUserPassword(db.sql, user.id, await hashPassword('a-long-enough-passphrase'));
+    assert.deepEqual(await inspectLink(db.sql, invite.token), { state: 'invalid' });
+    await assert.rejects(db.sql.begin((tx) => consumeLink(tx, invite.token)), (e: { statusCode: number; code: string }) => e.statusCode === 404 && e.code === 'LINK_INVALID');
+    // A reset link for the same, now active, account still works.
+    const reset = await issue(db, user.id, 'reset');
+    assert.equal((await inspectLink(db.sql, reset.token)).state, 'valid');
+  }));
+
+test('linking an SSO identity revokes the pending invite link (WR-A01)', () =>
+  withDb(async (db) => {
+    const user = await invitedUser(db);
+    const invite = await issue(db, user.id);
+    const linked = await linkOidcIdentity(db.sql, user.id, 'https://idp.example.test', 'sub-1');
+    assert.equal(linked?.status, 'active');
+    assert.deepEqual(await inspectLink(db.sql, invite.token), { state: 'invalid' });
+    const [row] = await db.sql<{ revoked: boolean }[]>`select revoked_at is not null as revoked from studio.one_time_links where user_id = ${user.id}`;
+    assert.equal(row.revoked, true);
   }));
 
 test('linkTtlHours defaults and clamps; buildLinkUrl', () => {

@@ -25,7 +25,19 @@ test('D-20: a role with table DML keeps only INSERT and SELECT on studio.audit_e
     url.password = password;
     roleSql = postgres(url.toString(), { max: 1, onnotice: () => {} });
     const sql = roleSql;
-    const denied = (err: unknown) => (err as { code?: string }).code === '42501';
+    // The trigger raises 42501 too, so the SQLSTATE alone cannot tell a revoked privilege from the trigger. Assert the
+    // privileges themselves, and that the refusal is PostgreSQL's permission check rather than the trigger (WR-A06).
+    const [privileges] = await db.sql<{ u: boolean; d: boolean; t: boolean; i: boolean; s: boolean }[]>`
+      select has_table_privilege(${role}, 'studio.audit_events', 'UPDATE') as u,
+             has_table_privilege(${role}, 'studio.audit_events', 'DELETE') as d,
+             has_table_privilege(${role}, 'studio.audit_events', 'TRUNCATE') as t,
+             has_table_privilege(${role}, 'studio.audit_events', 'INSERT') as i,
+             has_table_privilege(${role}, 'studio.audit_events', 'SELECT') as s`;
+    assert.deepEqual({ ...privileges }, { u: false, d: false, t: false, i: true, s: true });
+    const denied = (err: unknown) => {
+      const e = err as { code?: string; message?: string };
+      return e.code === '42501' && /permission denied/i.test(e.message ?? '') && !/append-only/.test(e.message ?? '');
+    };
 
     await sql`insert into studio.audit_events (actor_label, action, outcome) values ('t', 'auth.sign_in', 'success')`;
     const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from studio.audit_events`;

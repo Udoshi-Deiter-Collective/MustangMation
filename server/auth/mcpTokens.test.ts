@@ -47,13 +47,28 @@ test('duplicate names, blank names, reuse after revoke, cap', async () => {
   await assert.rejects(() => createMcpToken(sql, uid, 'laptop'), (e: unknown) => {
     return code('DUPLICATE_TOKEN_NAME', 409)(e) && (e as Error).message === 'You already have a token with that name.';
   });
-  await assert.rejects(() => createMcpToken(sql, uid, '   '), (e: unknown) => {
-    return (e as AccountError).statusCode === 400 && (e as Error).message === 'Give the token a name.';
-  });
+  // WR-C06: an invalid name has its own code, so the client never shows the duplicate-name message for it.
+  for (const bad of ['   ', '', 'x'.repeat(61), 42]) {
+    await assert.rejects(() => createMcpToken(sql, uid, bad), (e: unknown) => {
+      return code('INVALID_TOKEN_NAME', 400)(e) && (e as Error).message === 'Give the token a name of 1 to 60 characters.';
+    });
+  }
+  assert.equal((await createMcpToken(sql, uid, 'y'.repeat(60))).token.name.length, 60);
   assert.equal(await revokeMcpToken(sql, uid, token.id, 'user'), true);
   await createMcpToken(sql, uid, 'Laptop');
-  for (let i = 0; i < 19; i += 1) await createMcpToken(sql, uid, `t${i}`);
+  for (let i = 0; i < 18; i += 1) await createMcpToken(sql, uid, `t${i}`);
   await assert.rejects(() => createMcpToken(sql, uid, 'one-too-many'), code('TOO_MANY_TOKENS', 409));
+});
+
+test('the 20-token cap holds under concurrent creates (IN-A06)', async () => {
+  const uid = await user();
+  for (let i = 0; i < 15; i += 1) await createMcpToken(sql, uid, `seed${i}`);
+  const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => createMcpToken(sql, uid, `race${i}`)));
+  const created = results.filter((r) => r.status === 'fulfilled').length;
+  assert.equal(created, 5);
+  for (const r of results) if (r.status === 'rejected') assert.ok(code('TOO_MANY_TOKENS', 409)(r.reason));
+  const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from studio.mcp_tokens where user_id = ${uid} and revoked_at is null`;
+  assert.equal(n, 20);
 });
 
 test('IDOR: another user cannot revoke; resolve works only while active', async () => {

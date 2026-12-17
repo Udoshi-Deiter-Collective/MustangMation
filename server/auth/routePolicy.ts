@@ -1,4 +1,5 @@
 import type { RequestHandler } from 'express';
+import { normalizeRoutePath } from '../requestLimits';
 
 /**
  * Central authorization table for every /api route (D-12..D-14). Adding a route without an entry here
@@ -119,14 +120,33 @@ const COMPILED: readonly Compiled[] = (() => {
   return [...compiled.filter((c) => c.literal), ...compiled.filter((c) => !c.literal)];
 })();
 
-/** Looks up the access level for a method and an Express path or a concrete request path. */
+/**
+ * The form the policy classifies on: lower-case, duplicate slashes collapsed, trailing slash stripped. Express 4
+ * tolerates a trailing slash, and before case-sensitive routing was enabled it also matched any letter case
+ * (CR-A01/CR-B01), so the policy must never depend on the exact spelling of a request path.
+ */
+export function canonicalApiPath(rawPath: string): string {
+  return normalizeRoutePath(rawPath.replace(/\/{2,}/g, '/'));
+}
+
+/** Looks up the access level for a method and an Express path or a concrete request path (any case). */
 export function policyFor(method: string, expressPath: string): RouteAccess | undefined {
   const m = method.toUpperCase() === 'HEAD' ? 'GET' : method.toUpperCase();
+  const path = canonicalApiPath(expressPath);
   for (const c of COMPILED) {
-    if (c.method === m && c.re.test(expressPath)) return c.access;
+    if (c.method === m && c.re.test(path)) return c.access;
   }
   // An Express pattern ("/api/media/artifacts/:topicCode") also matches its own entry via [^/]+.
   return undefined;
+}
+
+const isApiPath = (p: string): boolean => p === '/api' || p.startsWith('/api/');
+const isAdminPath = (p: string): boolean => p === '/api/admin' || p.startsWith('/api/admin/');
+const RANK: Record<RouteAccess, number> = { public: 0, editor: 1, admin: 2 };
+
+/** Unlisted paths are never public: /api/admin/* needs admin, anything else under /api a signed-in editor. */
+function effectiveAccess(method: string, path: string): RouteAccess {
+  return policyFor(method, path) ?? (isAdminPath(path) ? 'admin' : 'editor');
 }
 
 export function enforceRoutePolicy(deps: {
@@ -135,16 +155,22 @@ export function enforceRoutePolicy(deps: {
   const editor = deps.requireRole('editor');
   const admin = deps.requireRole('admin');
   return (req, res, next) => {
-    if (!req.path.startsWith('/api/') || req.method === 'OPTIONS') {
+    // Classify both the lightly normalised path (case, trailing slash) and the slash-collapsed one, and apply the
+    // stricter verdict, so no spelling of a path can be "public" or "editor" while another spelling is "admin".
+    const light = normalizeRoutePath(req.path);
+    const canonical = canonicalApiPath(req.path);
+    if (req.method === 'OPTIONS' || (!isApiPath(light) && !isApiPath(canonical))) {
       next();
       return;
     }
-    const access = policyFor(req.method, req.path);
+    const a = effectiveAccess(req.method, light);
+    const b = effectiveAccess(req.method, canonical);
+    const access = RANK[a] >= RANK[b] ? a : b;
     if (access === 'public') {
       next();
       return;
     }
-    if (access === 'admin' || (access === undefined && req.path.startsWith('/api/admin/'))) {
+    if (access === 'admin') {
       admin(req, res, next);
       return;
     }

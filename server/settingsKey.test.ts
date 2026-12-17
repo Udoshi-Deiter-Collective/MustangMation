@@ -10,9 +10,9 @@ import postgres from 'postgres';
 import {
   assertSettingsKeyForStartup, decryptCredential, encryptCredential, parseSettingsKeyFile, settingsKeyFingerprint, updateCredential,
 } from './adminSettings';
-import { readAdminSnapshot } from './adminSettingsStore';
+import { readAdminSnapshot, rotateStoredCredentials, rotationCommitted } from './adminSettingsStore';
 import { StartupRefusal } from './db/errors';
-import { createTestDatabase, createdTestDatabaseNames, databaseExists } from './db/testDb';
+import { createTestDatabase, createdTestDatabaseNames, databaseExists, databaseUrlFor } from './db/testDb';
 import { useAdminSettingsTestDatabase } from './testSupport/adminSettingsDb';
 
 const run = promisify(execFile);
@@ -52,6 +52,22 @@ test('production startup refuses a missing, malformed, or file-shadowed key', (t
   assert.throws(() => assertSettingsKeyForStartup(), (e: Error) => /admin-settings\.key/.test(e.message) && /--current-key-file/.test(e.message));
   process.env.NODE_ENV = 'development';
   assert.doesNotThrow(() => assertSettingsKeyForStartup());
+});
+
+test('production startup refuses a key that cannot decrypt a stored credential (WR-B05)', async (t) => {
+  isolateEnv(t);
+  await useAdminSettingsTestDatabase(t);
+  process.env.NODE_ENV = 'development';
+  process.env.STUDIO_SETTINGS_KEY = HEX;
+  await updateCredential('gemini', 'g-secret-value');
+  process.env.NODE_ENV = 'production';
+  assert.doesNotThrow(() => assertSettingsKeyForStartup());
+  process.env.STUDIO_SETTINGS_KEY = 'cd'.repeat(32);
+  assert.throws(
+    () => assertSettingsKeyForStartup(),
+    (e: Error) => e instanceof StartupRefusal && /"gemini"/.test(e.message) && /settings:rotate-key/.test(e.message)
+      && !e.message.includes('g-secret-value') && !e.message.includes(HEX) && !e.message.includes('cd'.repeat(32)),
+  );
 });
 
 test('production never creates the key file; development still does', async (t) => {
@@ -200,6 +216,26 @@ test('CLI rolls back and removes the new key file when a credential is corrupt',
   assert.deepEqual(after.map((x) => x.ciphertext), before.map((x) => x.ciphertext));
   const [{ n }] = await f.db.sql<{ n: number }[]>`select count(*)::int as n from studio.audit_events where action = 'settings.key_rotated'`;
   assert.equal(n, 0);
+});
+
+test('rotationCommitted tells a committed rotation from one that never landed (WR-A05)', async (t) => {
+  const f = await cliFixture(t);
+  const newKey = randomBytes(32);
+  const newKeyId = settingsKeyFingerprint(newKey);
+  const check = () => rotationCommitted(f.db.sql, { newKey, newKeyId, decrypt: decryptCredential });
+  assert.equal(await check(), false, 'nothing rotated yet: the new key file may be deleted');
+  await rotateStoredCredentials(f.db.sql, { oldKey: f.oldKey, newKey, decrypt: decryptCredential, encrypt: encryptCredential });
+  assert.equal(await check(), true, 'credentials now decrypt with the new key: the file must be kept');
+  // A zero-credential rotation is recognised by its audit row.
+  const empty = await cliFixture(t, {});
+  const r = await cli(['--new-key-out', empty.out], empty.env);
+  assert.equal(r.code, 0, r.stderr);
+  const emptyKey = parseSettingsKeyFile(fs.readFileSync(empty.out));
+  assert.equal(await rotationCommitted(empty.db.sql, { newKey: emptyKey, newKeyId: settingsKeyFingerprint(emptyKey), decrypt: decryptCredential }), true);
+  // An unreadable database is not proof of anything: the caller keeps the file.
+  const dead = postgres(databaseUrlFor('mustangmation_test_0_deadbeef'), { max: 1, onnotice: () => {}, connect_timeout: 5 });
+  await assert.rejects(rotationCommitted(dead, { newKey, newKeyId, decrypt: decryptCredential }));
+  await dead.end({ timeout: 1 });
 });
 
 test('CLI validates the output path', async (t) => {

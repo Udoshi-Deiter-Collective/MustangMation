@@ -86,7 +86,7 @@ test('an unmigrated database reports pending and assertSchemaCurrent points at d
   try {
     const status = await getSchemaStatus(db.sql);
     assert.equal(status.initialized, false);
-    assert.deepEqual(status.pending, ['0001', '0002', '0003']);
+    assert.deepEqual(status.pending, ['0001', '0002', '0003', '0004']);
     await assert.rejects(assertSchemaCurrent(db.sql), /npm run db:migrate/);
   } finally {
     await db.drop();
@@ -106,6 +106,11 @@ test('0003 is applied and the audit trigger rejects updates even for the owner',
     await assert.rejects(
       () => db.sql`update studio.audit_events set actor_label = 'x'`,
       (err: unknown) => (err as { code?: string }).code === '42501',
+    );
+    // 0004 (IN-A01): row triggers do not fire on TRUNCATE, so a statement trigger refuses it, even for the owner.
+    await assert.rejects(
+      () => db.sql`truncate studio.audit_events`,
+      (err: unknown) => (err as { code?: string; message?: string }).code === '42501' && /append-only/.test((err as Error).message),
     );
     const rows = await db.sql<{ actor_label: string }[]>`select actor_label from studio.audit_events`;
     assert.deepEqual(rows.map((r) => r.actor_label), ['test']);

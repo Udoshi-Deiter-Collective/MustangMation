@@ -11,6 +11,7 @@ import { correlationMiddleware, rebindRequestContext } from '../requestContext';
 import { createTestUser, principalFor, withPrincipal } from '../testSupport/authHarness';
 import { registerAdminUserRoutes } from './adminUserRoutes';
 import { SERVICE_PRINCIPAL, type Principal } from './context';
+import { createMcpToken } from './mcpTokens';
 import { inspectLink } from './oneTimeLinks';
 import { createSession, resolveSessionToken } from './sessions';
 
@@ -188,6 +189,9 @@ test('disable: revokes sessions and tokens, guards self and last admin; enable r
   assert.equal(await auditCount('user.enabled'), 1);
 });
 
+const tokenRevoked = async (id: string) =>
+  (await db.sql<{ r: boolean }[]>`select revoked_at is not null as r from studio.mcp_tokens where id = ${id}`)[0].r;
+
 test('revoke sessions and reset', async () => {
   const target = await createTestUser(db.sql);
   const s1 = await createSession(db.sql, { userId: target.user.id, method: 'password' });
@@ -209,9 +213,24 @@ test('revoke sessions and reset', async () => {
   assert.equal((await inspectLink(db.sql, tokenOf(out.link.url))).state, 'valid');
   assert.equal(await auditCount('user.reset_issued'), 1);
 
+  // IN-A09: the admin can also end the person's personal MCP tokens; without the option they stay.
+  const tok = await createMcpToken(db.sql, target.user.id, 'laptop');
+  assert.equal((await call('POST', `/api/admin/users/${target.user.id}/reset`, {})).status, 201);
+  assert.equal(await tokenRevoked(tok.token.id), false);
+  assert.equal((await call('POST', `/api/admin/users/${target.user.id}/reset`, { revokeMcpTokens: true })).status, 201);
+  assert.equal(await tokenRevoked(tok.token.id), true);
+  assert.equal((await call('POST', `/api/admin/users/${target.user.id}/reset`, { revokeMcpTokens: 'yes' })).status, 400);
+
   await call('POST', `/api/admin/users/${target.user.id}/disable`);
-  const dis = await json<UserLinkResponse>(await call('POST', `/api/admin/users/${target.user.id}/reset`));
-  assert.equal((await inspectLink(db.sql, tokenOf(dis.link.url))).state, 'invalid');
+  const before = await auditCount('user.reset_issued');
+  const dis = await call('POST', `/api/admin/users/${target.user.id}/reset`);
+  // IN-A10: no dead link for a disabled account, and nothing audited as issued.
+  assert.equal(dis.status, 409);
+  assert.match(((await dis.json()) as { error: string }).error, /Re-enable it first/);
+  assert.equal(await auditCount('user.reset_issued'), before);
+  const [{ n }] = await db.sql<{ n: number }[]>`
+    select count(*)::int as n from studio.one_time_links where user_id = ${target.user.id} and used_at is null and revoked_at is null`;
+  assert.equal(n, 0);
 });
 
 test('unknown and malformed ids are 404', async () => {

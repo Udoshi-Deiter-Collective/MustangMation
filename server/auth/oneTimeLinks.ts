@@ -66,13 +66,19 @@ async function load(sql: Sql, token: unknown, lock: boolean): Promise<LinkRow | 
   return rows[0] ?? null;
 }
 
+/** Disabled accounts take no link; an invite only ever activates an account that is still invited (WR-A01). */
+function usableFor(purpose: LinkPurpose, user: UserRow | null): user is UserRow {
+  if (!user || user.status === 'disabled') return false;
+  return purpose !== 'invite' || user.status === 'invited';
+}
+
 export async function inspectLink(sql: Sql | TxSql, token: unknown): Promise<LinkInspection> {
   const link = await load(sql as Sql, token, false);
   if (!link || link.revoked_at) return { state: 'invalid' };
   if (link.used_at) return { state: 'used' };
   if (link.expired) return { state: 'expired' };
   const user = await findUserById(sql, link.user_id);
-  if (!user || user.status === 'disabled') return { state: 'invalid' };
+  if (!usableFor(link.purpose, user)) return { state: 'invalid' };
   return { state: 'valid', linkId: link.id, purpose: link.purpose, user };
 }
 
@@ -83,7 +89,7 @@ export async function consumeLink(tx: TxSql, token: unknown): Promise<{ linkId: 
   if (link.used_at) throw new AccountError(409, 'LINK_USED', ACCOUNT_MESSAGES.LINK_USED);
   if (link.expired) throw new AccountError(410, 'LINK_EXPIRED', ACCOUNT_MESSAGES.LINK_EXPIRED);
   const user = await findUserById(tx, link.user_id);
-  if (!user || user.status === 'disabled') throw new AccountError(404, 'LINK_INVALID', ACCOUNT_MESSAGES.LINK_INVALID);
+  if (!usableFor(link.purpose, user)) throw new AccountError(404, 'LINK_INVALID', ACCOUNT_MESSAGES.LINK_INVALID);
   await tx`update studio.one_time_links set used_at = now() where id = ${link.id}`;
   return { linkId: link.id, purpose: link.purpose, user };
 }

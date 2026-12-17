@@ -122,8 +122,10 @@ export async function resolveSessionToken(sql: Db, token: string | null): Promis
     join studio.users u on u.id = s.user_id
     where s.token_hash = ${hashToken(token)}`;
   if (!row) return { ok: false, reason: 'unknown' };
-  if (row.revoked_at) return { ok: false, reason: 'revoked' };
+  // Disabling revokes every session, so the status is checked first: only the cookie holder sees it, and the UI can
+  // then say "account disabled" instead of "session ended" (WR-C08).
   if (row.u_status === 'disabled') return { ok: false, reason: 'disabled' };
+  if (row.revoked_at) return { ok: false, reason: 'revoked' };
   if (row.u_status !== 'active') return { ok: false, reason: 'revoked' };
 
   const { idleMs, absoluteMs } = sessionLifetimes();
@@ -230,11 +232,19 @@ export async function consumeReauth(sql: Db, sessionId: string, withinMs = REAUT
   return rows.length > 0;
 }
 
-export async function purgeEndedSessions(sql: Db, olderThanDays = 30): Promise<number> {
+/**
+ * Deletes sessions that ended more than retainDays ago: revoked ones by revoked_at, unrevoked ones once they are past
+ * the configured idle or absolute lifetime (WR-A03). A live session is never deleted, whatever SESSION_IDLE_DAYS is.
+ */
+export async function purgeEndedSessions(sql: Db, retainDays = 30): Promise<number> {
+  const { idleMs, absoluteMs } = sessionLifetimes();
+  const retainSecs = retainDays * (DAY_MS / 1000);
   const rows = await sql`
     delete from studio.sessions s
-    where (s.revoked_at < now() - make_interval(days => ${olderThanDays})
-        or s.last_seen_at < now() - make_interval(days => ${olderThanDays}))
+    where (s.revoked_at < now() - make_interval(secs => ${retainSecs})
+        or (s.revoked_at is null and (
+              s.last_seen_at < now() - make_interval(secs => ${idleMs / 1000 + retainSecs})
+           or s.created_at < now() - make_interval(secs => ${absoluteMs / 1000 + retainSecs}))))
       and not exists (select 1 from studio.oidc_handshakes h where h.session_id = s.id)
     returning s.id`;
   return rows.length;

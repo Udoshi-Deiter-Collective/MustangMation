@@ -1,6 +1,7 @@
 import type { Response } from 'express';
 import type { AuditMethod, Role } from '../../src/types/auth';
 import { setContextPrincipal } from '../requestContext';
+import { AccountError } from './errors';
 
 export type Principal =
   | { kind: 'user'; userId: string; email: string; displayName: string; role: Role; sessionId: string | null; method: AuditMethod }
@@ -38,8 +39,6 @@ export function getPrincipal(res: Response): Principal | null {
 /** Throws a 401 SIGN_IN_REQUIRED error for handlers that need a signed-in user. */
 export function requireUserPrincipal(res: Response): Extract<Principal, { kind: 'user' }> {
   const p = getPrincipal(res);
-  if (!p || p.kind !== 'user') {
-    throw Object.assign(new Error('Sign in to continue.'), { statusCode: 401, code: 'SIGN_IN_REQUIRED' });
-  }
+  if (!p || p.kind !== 'user') throw new AccountError(401, 'SIGN_IN_REQUIRED', 'Sign in to continue.');
   return p;
 }

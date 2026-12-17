@@ -13,7 +13,8 @@ import { createTestUser } from '../testSupport/authHarness';
 import {
   buildAuthorizationUrl, newPkcePair, oidcEnvState, oidcPublicInfo, resetOidcCacheForTests, verifyIdToken,
 } from './oidc';
-import { registerOidcRoutes } from './oidcRoutes';
+import { OIDC_STARTS_PER_CLIENT, registerOidcRoutes, resetOidcLimitsForTests } from './oidcRoutes';
+import { inspectLink, issueLink } from './oneTimeLinks';
 import { createSession, SESSION_COOKIE } from './sessions';
 
 const CLIENT_ID = 'mm-test-client';
@@ -66,6 +67,7 @@ function enable(): void {
   process.env.OIDC_REDIRECT_URI = `${base}/api/auth/oidc/callback`;
   delete process.env.OIDC_LABEL;
   resetOidcCacheForTests();
+  resetOidcLimitsForTests();
 }
 beforeEach(enable);
 
@@ -159,10 +161,14 @@ test('start sets the Lax state cookie and one hashed handshake', async () => {
 
 test('invited user with verified email is linked, activated and signed in; later email change still matches by sub', async () => {
   const u = await invited();
+  const invite = await db.sql.begin((tx) => issueLink(tx, { userId: u.id, purpose: 'invite', createdBy: null }));
+  assert.equal((await inspectLink(db.sql, invite.token)).state, 'valid');
   const sub = `sub-${seq}`;
   const s = (await start('signin')).started as Started;
   const res = await callback(s, { sub, email: u.email, email_verified: true, name: 'Ada' });
   assert.equal(loc(res), '/');
+  // WR-A01: the copied invite URL must not be able to set a password on the account SSO now owns.
+  assert.equal((await inspectLink(db.sql, invite.token)).state, 'invalid');
   assert.match(res.headers.get('set-cookie') ?? '', new RegExp(`${SESSION_COOKIE}=`));
   const [row] = await db.sql`select status, oidc_subject, oidc_issuer from studio.users where id = ${u.id}`;
   assert.equal(row.status, 'active');
@@ -171,6 +177,10 @@ test('invited user with verified email is linked, activated and signed in; later
   const actions = (await db.sql<{ action: string; method: string | null }[]>`
     select action, method from studio.audit_events where actor_user_id = ${u.id} order by id`).map((a) => a.action);
   assert.ok(actions.includes('user.oidc_linked') && actions.includes('auth.sign_in'));
+  // IN-A08: SSO audit rows carry the client address like every other sign-in row.
+  const addresses = await db.sql<{ client_address: string | null }[]>`
+    select client_address from studio.audit_events where actor_user_id = ${u.id} and action in ('user.oidc_linked', 'auth.sign_in')`;
+  assert.ok(addresses.length >= 2 && addresses.every((a) => a.client_address === '127.0.0.1'));
   const [sess] = await db.sql`select method from studio.sessions where user_id = ${u.id}`;
   assert.equal(sess.method, 'oidc');
 
@@ -308,4 +318,14 @@ test('no token, state, nonce or verifier reaches logs or audit rows', async () =
     assert.ok(!audit.includes(secret), 'secret in audit');
     assert.ok(!logs.includes(secret), 'secret in logs');
   }
+});
+
+test('oidc/start is limited per client, so anonymous callers cannot flood handshake rows (IN-A04)', async () => {
+  const [{ n: before }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.oidc_handshakes`;
+  for (let i = 0; i < OIDC_STARTS_PER_CLIENT; i += 1) assert.ok((await start('signin')).started, `start ${i}`);
+  const refused = await fetch(`${base}/api/auth/oidc/start?purpose=signin`, { redirect: 'manual' });
+  assert.equal(refused.status, 302);
+  assert.equal(refused.headers.get('location'), '/?sso=failed');
+  const [{ n: after }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.oidc_handshakes`;
+  assert.ok(after - before <= OIDC_STARTS_PER_CLIENT, 'no handshake row for the refused start');
 });

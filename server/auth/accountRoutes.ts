@@ -6,11 +6,12 @@ import { limiterClientKey } from './clientKey';
 import { requireUserPrincipal } from './context';
 import { ACCOUNT_MESSAGES, AccountError } from './errors';
 import { createMcpToken, listMcpTokens, revokeMcpToken } from './mcpTokens';
+import { revokePendingLinks } from './oneTimeLinks';
 import { checkPasswordPolicy, hashPassword, PASSWORD_POLICY_MESSAGES, verifyPassword } from './passwords';
 import { listUserSessions, revokeSession, revokeUserSessions, clearSessionCookie } from './sessions';
 import { findUserById, getPreferences, setPreferences, setUserPassword, toSessionUser } from './users';
 
-const UUID_RE = /^[0-9a-f-]{36}$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const WRONG_PASSWORD_LIMIT = 8;
 const WRONG_PASSWORD_WINDOW_MS = 15 * 60 * 1000;
 const MAX_LIMITER_ENTRIES = 10_000;
@@ -97,6 +98,8 @@ export function registerAccountRoutes(app: Express): void {
       const hash = await hashPassword(body.data.newPassword);
       const revokedSessions = await sql.begin(async (tx) => {
         await setUserPassword(tx, user.id, hash);
+        // An outstanding admin-issued reset link must not undo the password the owner just chose (WR-A01).
+        await revokePendingLinks(tx, user.id);
         const n = await revokeUserSessions(tx, user.id, 'password_change', { exceptSessionId: principal.sessionId ?? undefined });
         await recordAudit(tx, {
           action: 'user.password_changed',
@@ -181,7 +184,7 @@ export function registerAccountRoutes(app: Express): void {
     wrap(async (req, res) => {
       const principal = requireUserPrincipal(res);
       const body = tokenBody.safeParse(req.body);
-      if (!body.success) throw new AccountError(400, 'DUPLICATE_TOKEN_NAME', ACCOUNT_MESSAGES.TOKEN_NAME_REQUIRED);
+      if (!body.success) throw new AccountError(400, 'INVALID_TOKEN_NAME', ACCOUNT_MESSAGES.INVALID_TOKEN_NAME);
       const created = await getSql().begin(async (tx) => {
         const result = await createMcpToken(tx, principal.userId, body.data.name);
         await recordAudit(tx, {

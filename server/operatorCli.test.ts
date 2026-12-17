@@ -3,7 +3,9 @@ import { execFile } from 'node:child_process';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { AccountError } from './auth/errors';
+import { createMcpToken } from './auth/mcpTokens';
 import { createSession } from './auth/sessions';
+import { disableUser, hasUsableAdmin } from './auth/users';
 import { createTestUser } from './testSupport/authHarness';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
 import {
@@ -59,8 +61,13 @@ test('operatorResetUser re-enables, revokes sessions and links, and issues a fre
     const { user } = await createTestUser(db.sql, { email: 'ed@example.test' });
     await createSession(db.sql, { userId: user.id, method: 'password' });
     await createSession(db.sql, { userId: user.id, method: 'password' });
+    const minted = await createMcpToken(db.sql, user.id, 'possibly attacker-minted');
     await db.sql`update studio.users set status = 'disabled', disabled_at = now() where id = ${user.id}`;
     const first = await operatorResetUser(db.sql, { email: 'ED@example.test', origin: ORIGIN });
+    // IN-A09: recovery also ends personal MCP tokens by default.
+    assert.equal(first.mcpTokensRevoked, 1);
+    const [tok] = await db.sql<{ reason: string | null }[]>`select revoked_reason as reason from studio.mcp_tokens where id = ${minted.token.id}`;
+    assert.equal(tok.reason, 'operator');
     assert.equal(first.purpose, 'reset');
     assert.equal(first.user.status, 'active');
     assert.match(first.link.url, /\/reset\//);
@@ -72,7 +79,12 @@ test('operatorResetUser re-enables, revokes sessions and links, and issues a fre
     assert.equal(pending.length, 1);
     const [rec] = await db.sql<{ details: Record<string, unknown> }[]>`
       select details from studio.audit_events where action = 'operator.recovery' order by id limit 1`;
-    assert.deepEqual(rec.details, { command: 'reset', promoted: false });
+    assert.deepEqual(rec.details, { command: 'reset', promoted: false, mcpRevoked: 1 });
+    const kept = await createMcpToken(db.sql, user.id, 'keep me');
+    const third = await operatorResetUser(db.sql, { email: 'ed@example.test', origin: ORIGIN, keepMcpTokens: true });
+    assert.equal(third.mcpTokensRevoked, 0);
+    const [k] = await db.sql<{ revoked: boolean }[]>`select revoked_at is not null as revoked from studio.mcp_tokens where id = ${kept.token.id}`;
+    assert.equal(k.revoked, false);
   }));
 
 test('operatorResetUser on a never-activated user issues an invite; --promote-admin promotes', () =>
@@ -99,6 +111,30 @@ test('operatorDisableUser protects the last admin and audits other disables', ()
     assert.deepEqual(rows.map((r) => ({ ...r })), [{ actor_role: "operator" }]);
   }));
 
+test('a sole dev-seeded admin can be retired once a real admin has been invited (WR-A04)', () =>
+  withDb(async (db) => {
+    const { user: dev } = await createTestUser(db.sql, { role: 'admin', email: 'admin@localhost' });
+    await db.sql`update studio.users set dev_seeded = true where id = ${dev.id}`;
+    // No replacement yet: the operator is still refused, so the studio never ends up with no way in.
+    await assert.rejects(operatorDisableUser(db.sql, dev.email), (err: unknown) => err instanceof AccountError && err.code === 'LAST_ADMIN');
+    // The sequence the boot refusal prints: invite the real admin, then disable the development account.
+    await operatorCreateUser(db.sql, { email: 'real@example.test', name: 'Real Admin', role: 'admin', origin: ORIGIN });
+    const disabled = await operatorDisableUser(db.sql, dev.email);
+    assert.equal(disabled.status, 'disabled');
+    assert.equal(await hasUsableAdmin(db.sql), true, 'the invited admin keeps the studio bootable');
+    // An expired invite does not count as a replacement.
+    const { user: dev2 } = await createTestUser(db.sql, { role: 'admin', email: 'dev2@localhost' });
+    await db.sql`update studio.one_time_links set expires_at = now() - interval '1 minute'`;
+    await assert.rejects(operatorDisableUser(db.sql, dev2.email), (err: unknown) => err instanceof AccountError && err.code === 'LAST_ADMIN');
+  }));
+
+test('the admin UI rule is unchanged: an invited admin does not replace the last active admin', () =>
+  withDb(async (db) => {
+    const { user: admin } = await createTestUser(db.sql, { role: 'admin', email: 'only@example.test' });
+    await operatorCreateUser(db.sql, { email: 'pending@example.test', name: 'Pending', role: 'admin', origin: ORIGIN });
+    await assert.rejects(disableUser(db.sql, admin.id), (err: unknown) => err instanceof AccountError && err.code === 'LAST_ADMIN');
+  }));
+
 test('operatorListUsers exposes no hashes or identity subjects', () =>
   withDb(async (db) => {
     await createTestUser(db.sql, { role: 'admin' });
@@ -121,6 +157,16 @@ test('resolveLinkOrigin precedence and validation', () => {
     assert.throws(() => resolveLinkOrigin('ftp://x.example.net'));
     assert.throws(() => resolveLinkOrigin('https://x.example.net/path'));
     assert.throws(() => resolveLinkOrigin('not a url'));
+    // IN-A07: production never silently prints a localhost link.
+    delete process.env.STUDIO_ORIGIN;
+    const savedEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      assert.throws(() => resolveLinkOrigin(), /--origin/);
+      assert.equal(resolveLinkOrigin('https://flag.example.net'), 'https://flag.example.net');
+    } finally {
+      if (savedEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = savedEnv;
+    }
   } finally {
     if (saved.o === undefined) delete process.env.STUDIO_ORIGIN; else process.env.STUDIO_ORIGIN = saved.o;
     if (saved.p === undefined) delete process.env.PORT; else process.env.PORT = saved.p;
@@ -131,6 +177,10 @@ test('CLI create/reset/disable/list end to end against a scratch database', () =
   withDb(async (db) => {
     const created = await cli(db, ['create', '--admin', 'owner@example.test', '--name', 'Owner', '--origin', ORIGIN]);
     assert.equal(created.code, 0, created.stderr);
+    // IN-A07: the target database is named (never the password) before anything changes.
+    const target = new URL(db.url);
+    assert.ok(created.stderr.includes(`Target: ${target.hostname}:${target.port || '5432'}/${db.name} as ${target.username} (from DATABASE_URL)`), created.stderr);
+    if (target.password) assert.equal(created.stderr.includes(target.password), false);
     const lines = created.stdout.trim().split('\n');
     assert.match(lines[0], /^One-time setup link \(expires \d{4}-.*\):$/);
     assert.match(lines[1], /^https:\/\/studio\.example\.net\/invite\/[A-Za-z0-9_-]{43}$/);

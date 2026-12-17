@@ -21,7 +21,7 @@ import { bootstrapStorage } from './db/firstStart';
 import { setSqlForTests, type Sql } from './db/pool';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { setLogDestination } from './logger';
-import { installApi } from './registerRoutes';
+import { createStudioApp, installApi } from './registerRoutes';
 import { correlationMiddleware } from './requestContext';
 import { createTestUser } from './testSupport/authHarness';
 
@@ -68,6 +68,17 @@ async function call(method: string, url: string, opts: { cookie?: string; body?:
   return { status: res.status, text: await res.text(), headers: JSON.stringify([...res.headers.entries()]) };
 }
 
+async function callWithHeaders(
+  method: string, url: string, opts: { cookie?: string; body?: unknown; headers?: Record<string, string> },
+): Promise<{ status: number; text: string }> {
+  const res = await fetch(`${base}${url}`, {
+    method,
+    headers: { 'X-Studio-Request': '1', 'content-type': 'application/json', ...(opts.cookie ? { cookie: opts.cookie } : {}), ...opts.headers },
+    body: JSON.stringify(opts.body), signal: AbortSignal.timeout(30_000),
+  });
+  return { status: res.status, text: await res.text() };
+}
+
 before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-sec04-'));
   process.env.DATA_DIR = dataDir;
@@ -81,7 +92,7 @@ before(async () => {
   setLogDestination({ write: (m) => { logLines.push(String(m)); } }, 'debug');
   resetLoginLimits();
 
-  const app = express();
+  const app = createStudioApp();
   app.use(correlationMiddleware);
   installApi(app, { dataDir, sql });
   server = app.listen(0, '127.0.0.1');
@@ -121,7 +132,7 @@ function fill(routePath: string, userId: string): string {
 }
 
 test('no GET route returns the credential value to an admin or an editor', async () => {
-  const gets = ROUTE_POLICY.filter((r) => r.method === 'GET' && !r.optional && r.path !== '/api/health' || r.path === '/api/health');
+  const gets = ROUTE_POLICY.filter((r) => r.method === 'GET' && !r.optional);
   assert.ok(gets.length > 15);
   for (const route of gets) {
     for (const [who, cookie] of [['admin', admin.cookie], ['editor', editor.cookie]] as const) {
@@ -129,6 +140,35 @@ test('no GET route returns the credential value to an admin or an editor', async
       assertNoCanary(`GET ${route.path} as ${who} (${res.status}) body`, res.text);
       assertNoCanary(`GET ${route.path} as ${who} headers`, res.headers);
     }
+  }
+});
+
+// IN-B04 / CR-A01: the same sweep with other spellings of each path (case, doubled and trailing slashes), for an
+// anonymous caller and an editor. None may reach a handler that returns the value, and anonymous callers get no 2xx.
+function variantsOf(url: string): string[] {
+  const upperPrefix = url.replace(/^\/api\//, '/API/');
+  const mixed = url.replace(/\/([a-z])/g, (_m, c: string) => `/${c.toUpperCase()}`);
+  return [upperPrefix, mixed, url.toUpperCase(), url.replace(/^\/api\//, '/api//'), `${url}/`];
+}
+
+test('no spelling variant of a GET route leaks the credential or admits an anonymous caller', async () => {
+  const gets = ROUTE_POLICY.filter((r) => r.method === 'GET' && !r.optional && r.access !== 'public');
+  for (const route of gets) {
+    for (const url of variantsOf(fill(route.path, editor.id))) {
+      const anon = await call('GET', url);
+      assert.ok(anon.status === 401 || anon.status === 404, `anonymous GET ${url} gave ${anon.status}`);
+      assertNoCanary(`anonymous GET ${url} body`, anon.text);
+      const asEditor = await call('GET', url, { cookie: editor.cookie });
+      assertNoCanary(`editor GET ${url} (${asEditor.status}) body`, asEditor.text);
+      assertNoCanary(`editor GET ${url} headers`, asEditor.headers);
+      if (route.access === 'admin') assert.ok(asEditor.status === 403 || asEditor.status === 404, `editor GET ${url} gave ${asEditor.status}`);
+    }
+  }
+  // The explicit reveal under other spellings is refused for an editor even with the editor's own password.
+  for (const url of ['/api/ADMIN/keys/gemini/reveal', '/api/Admin/keys/gemini/reveal', '/API/admin/keys/gemini/reveal', '/api//admin/keys/gemini/reveal']) {
+    const res = await call('POST', url, { cookie: editor.cookie, body: { password: 'irrelevant-password' } });
+    assert.ok(res.status === 403 || res.status === 404, `editor POST ${url} gave ${res.status}`);
+    assertNoCanary(`editor POST ${url}`, res.text);
   }
 });
 
@@ -183,8 +223,16 @@ test('the explicit reveal returns the value and its audit row does not', async (
 });
 
 test('logs, audit, idempotency, sessions and settings tables never hold the credential in plaintext', async () => {
-  // A request that records an idempotency row carrying the canary in its body.
-  await call('POST', '/api/workspace/batch', { cookie: editor.cookie, body: { note: CANARY, operations: [] } });
+  // A valid, idempotent batch whose request body carries the canary: it must record an idempotency row (so the check
+  // below exercises something), and that row must hold only the request hash and the response, never the body (IN-B04).
+  const batch = await callWithHeaders('POST', '/api/workspace/batch', {
+    cookie: editor.cookie,
+    headers: { 'Idempotency-Key': 'sec04-batch-key-0001' },
+    body: { writes: [{ op: 'update', kind: 'topic', id: 999_999, baseVersion: 0, changes: [], expect: [{ field: 'title', base: CANARY }] }] },
+  });
+  assert.equal(batch.status, 200, batch.text);
+  const [idem] = await sql<{ n: number }[]>`select count(*)::int as n from studio.idempotency_keys where scope like '%workspace.batch%' and state = 'completed'`;
+  assert.ok(idem.n >= 1, 'the batch should have stored an idempotency row');
   for (const line of logLines) assertNoCanary(`captured log line: ${line.slice(0, 600)}`, line);
   assert.ok(logLines.length > 0, 'expected captured log lines');
   for (const table of ['audit_events', 'idempotency_keys', 'sessions', 'admin_settings', 'users', 'one_time_links']) {
