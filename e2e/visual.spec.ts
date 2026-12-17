@@ -35,6 +35,8 @@ const adminSections = [
   { label: 'Pillars and Topics', heading: 'Pillars and Topics' },
   { label: 'AI & Media Services', heading: 'Generation, voice & caption keys' },
   { label: 'Publishing Platforms', heading: 'One-click official social accounts' },
+  { label: 'Users & access', heading: 'People who can use this studio' },
+  { label: 'Audit trail', heading: 'Who did what, and when' },
   { label: 'Studio & Automation', heading: 'MCP access & local media engine' },
 ] as const;
 
@@ -59,7 +61,7 @@ test.describe('visual and accessibility regression', () => {
 
   test('sign-in screen layout and theme toggle', async ({ page }) => {
     await page.goto('/');
-    await page.locator('input[name="username"]').waitFor();
+    await page.locator('input[name="email"]').waitFor();
     await assertNoHorizontalOverflow(page, 'Sign-In desktop');
     await assertAtMostOnePrimaryButton(page, 'Sign-In');
 
@@ -145,6 +147,6 @@ test.describe('visual and accessibility regression', () => {
     const signOut = page.locator('header button[aria-label="Sign out"]');
     await expect(signOut).toBeVisible();
     await signOut.click();
-    await expect(page.locator('input[name="username"]')).toBeVisible();
+    await expect(page.locator('input[name="email"]')).toBeVisible();
   });
 });

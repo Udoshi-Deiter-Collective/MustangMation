@@ -1,4 +1,7 @@
-import { createDatabaseNamed, dropTestDatabase, sweepStaleTestDatabases, TEST_DB_NAME_RE } from '../server/db/testDb';
+import postgres from 'postgres';
+import { hashPassword } from '../server/auth/passwords';
+import { createUser } from '../server/auth/users';
+import { createDatabaseNamed, databaseUrlFor, dropTestDatabase, sweepStaleTestDatabases, TEST_DB_NAME_RE } from '../server/db/testDb';
 
 const [command, name] = process.argv.slice(2);
 const match = name ? TEST_DB_NAME_RE.exec(name) : null;
@@ -7,10 +10,36 @@ if ((command !== 'prepare' && command !== 'drop') || !match || match[1] !== 'e2e
   process.exit(64);
 }
 
+async function seedAccounts(dbName: string): Promise<void> {
+  const accounts = [
+    { email: process.env.E2E_ADMIN_EMAIL, password: process.env.E2E_ADMIN_PASSWORD, displayName: 'E2E Admin', role: 'admin' as const },
+    { email: process.env.E2E_EDITOR_EMAIL, password: process.env.E2E_EDITOR_PASSWORD, displayName: 'E2E Editor', role: 'editor' as const },
+  ];
+  if (accounts.some((a) => !a.email || !a.password)) {
+    process.stderr.write('e2e-db prepare: E2E_ADMIN_EMAIL/PASSWORD and E2E_EDITOR_EMAIL/PASSWORD are required.\n');
+    process.exit(64);
+  }
+  const sql = postgres(databaseUrlFor(dbName), { max: 1, onnotice: () => {} });
+  try {
+    for (const a of accounts) {
+      await createUser(sql, {
+        email: a.email as string,
+        displayName: a.displayName,
+        role: a.role,
+        status: 'active',
+        passwordHash: await hashPassword(a.password as string),
+      });
+    }
+  } finally {
+    await sql.end();
+  }
+}
+
 try {
   if (command === 'prepare') {
     await sweepStaleTestDatabases('e2e');
     await createDatabaseNamed(name, { migrate: true });
+    await seedAccounts(name);
   } else {
     await dropTestDatabase(name);
   }
