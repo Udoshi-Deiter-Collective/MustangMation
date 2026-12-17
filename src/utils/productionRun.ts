@@ -135,3 +135,32 @@ export function invalidateDownstreamApproval(run: ProductionRun, topicCode: stri
     stage4: buildStage4FromStoryboard(topicCode, storyboard, run.stage4),
   };
 }
+
+export function renderBlocker(run: ProductionRun | undefined): string | null {
+  const status = run?.stage3?.verificationStatus;
+  if (!run?.stage3) return 'Compile and approve a storyboard in Stage 3 before rendering the master MP4.';
+  if (status !== 'approved') {
+    return 'Approve the storyboard in Stage 3 before rendering the master MP4. Resolve or re-approve the critic flags first.';
+  }
+  return null;
+}
+
+export function publicationBlockers(run: ProductionRun | undefined, banList: string[]): string[] {
+  const blockers: string[] = [];
+  const master = run?.stage4?.masterRender;
+  if (isExternalRun(run)) {
+    if (!master?.downloadUrl || !master.report.passedAllHardChecks) {
+      blockers.push('Upload a master that passes all six file checks.');
+    }
+    if (!run?.stage4?.youtubeUnlistedVerified) blockers.push('YouTube Unlisted Copyright Pre-Check');
+    return blockers;
+  }
+  if (run?.stage3?.verificationStatus !== 'approved') blockers.push('Approve the storyboard in Stage 3.');
+  if (!master?.report.passedAllHardChecks) blockers.push('Render a master MP4 that passes all six file checks.');
+  if (run) {
+    for (const check of evaluateQAGate(run, banList).checks) {
+      if (check.severity === 'hard' && !check.passed && !blockers.includes(check.label)) blockers.push(check.label);
+    }
+  }
+  return blockers;
+}
