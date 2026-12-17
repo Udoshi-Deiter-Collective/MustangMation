@@ -6,7 +6,7 @@ Mustangmation is a working single-operator prototype. This roadmap takes it to a
 
 ## Phases
 
-- [ ] **Phase 1: Observability, Acceptance Harness & Housekeeping** - Correlation IDs, structured logs, Playwright acceptance in CI, request limits, single lockfile, doc drift fixed
+- [x] **Phase 1: Observability, Acceptance Harness & Housekeeping** - Correlation IDs, structured logs, Playwright acceptance in CI, request limits, single lockfile, doc drift fixed (completed 2026-12-17)
 - [ ] **Phase 2: Transactional Storage** - Relational database replaces whole-workspace JSON writes, with lossless migration and concurrency safety
 - [ ] **Phase 3: Identity, Secrets & Access Control** - Named accounts, persisted sessions, roles, audit trail, external key, rotation, backup/restore
 - [ ] **Phase 4: Durable Jobs & Artifact Provenance** - Renders, clips and TTS as durable cancellable jobs; stale narration and approvals invalidated by upstream edits
@@ -38,7 +38,7 @@ Plans:
 - [x] 01-05-PLAN.md — Pipeline-stage error references, render/publish blocker explanations, Stage 4 test selectors (wave 2)
 - [x] 01-06-PLAN.md — Admin, catalogue, clips, sign-in and upload error references (wave 2)
 - [x] 01-07-PLAN.md — Playwright harness: config, acceptance, failure-path and migrated visual specs (wave 3)
-- [ ] 01-08-PLAN.md — CI e2e job, single-lockfile guard, bun.lock removal, targeted doc fixes (wave 4)
+- [x] 01-08-PLAN.md — CI e2e job, single-lockfile guard, bun.lock removal, targeted doc fixes (wave 4)
 
 ### Phase 2: Transactional Storage
 **Goal**: Studio data lives in a relational database where concurrent editors and MCP clients never lose each other's updates.
@@ -134,7 +134,7 @@ Plans:
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Observability, Acceptance Harness & Housekeeping | 7/8 | In Progress|  |
+| 1. Observability, Acceptance Harness & Housekeeping | 8/8 | Complete   | 2026-12-17 |
 | 2. Transactional Storage | 0/TBD | Not started | - |
 | 3. Identity, Secrets & Access Control | 0/TBD | Not started | - |
 | 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
