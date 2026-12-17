@@ -9,6 +9,9 @@ import { useSessionUser } from './SessionUserContext';
 
 type Dialog = 'none' | 'create' | 'secret';
 
+/** Matches the server limit on trimmed token names (server/auth/mcpTokens.ts). */
+const TOKEN_NAME_MAX_LENGTH = 60;
+
 export function AccountTokensSection() {
   const user = useSessionUser();
   const [tokens, setTokens] = useState<McpTokenSummary[] | null>(null);
@@ -75,9 +78,10 @@ export function AccountTokensSection() {
       setDialog('secret');
       await refresh();
     } catch (err) {
-      const code = (err as { code?: string }).code;
-      if (code === 'DUPLICATE_TOKEN_NAME') setNameError('You already have a token with that name.');
-      else if (code === 'VALIDATION' || (err as { status?: number }).status === 400) setNameError('Give the token a name.');
+      // Only a 409 is a real duplicate; an invalid name is a 400 (INVALID_TOKEN_NAME, or VALIDATION from the schema).
+      const { code, status } = err as { code?: string; status?: number };
+      if (status === 409 && code === 'DUPLICATE_TOKEN_NAME') setNameError('You already have a token with that name.');
+      else if (status === 400 || code === 'INVALID_TOKEN_NAME' || code === 'VALIDATION') setNameError('Give the token a name.');
       else setNameError(toErrorNotice(err, 'Could not create the token.').message);
     } finally {
       setCreating(false);
@@ -196,7 +200,7 @@ export function AccountTokensSection() {
                 ref={createNameRef}
                 className="field-input mt-1"
                 value={name}
-                maxLength={80}
+                maxLength={TOKEN_NAME_MAX_LENGTH}
                 autoComplete="off"
                 aria-invalid={nameError ? true : undefined}
                 aria-describedby={nameError ? 'token-name-error' : 'token-name-help'}
