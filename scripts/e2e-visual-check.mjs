@@ -177,11 +177,12 @@ async function main() {
     await page.keyboard.press('Escape');
     await page.waitForSelector('[role="dialog"][aria-label="Navigation menu"]', { state: 'detached' });
 
-    // 7. Admin (all 4 categorized side-nav sections) + Back to studio
+    // 7. Admin (all 5 categorized side-nav sections) + Back to studio
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.click('header button[aria-label="Admin"]');
     const adminSections = [
       { label: 'Overview & Routing', heading: 'Service health & provider routing' },
+      { label: 'Pillars and Topics', heading: 'Pillars and Topics' },
       { label: 'AI & Media Services', heading: 'Generation, voice & caption keys' },
       { label: 'Publishing Platforms', heading: 'One-click official social accounts' },
       { label: 'Studio & Automation', heading: 'MCP access & local media engine' },

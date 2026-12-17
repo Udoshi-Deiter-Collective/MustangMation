@@ -65,3 +65,15 @@ test('applyFeedbackActionToWorkspace routes actions cleanly across Stages 1, 2, 
   const afterStage2 = applyFeedbackActionToWorkspace(afterStage3, 13, 'fb-3');
   assert.ok(afterStage2.learnedHooks.some((h) => h.id === 'hook-free-billions-v2'));
 });
+
+test('getNextQueuedTopic and reorderTopicsByBump ignore archived topics', () => {
+  const topics = createInitialTopics().map((t) =>
+    t.id === 1 || t.id === 17 ? { ...t, archived: true, archivedAt: '2026-12-16T20:00:00.000Z' } : t,
+  );
+  assert.equal(getNextQueuedTopic(topics)?.id, 2);
+
+  const reordered = reorderTopicsByBump(topics, [17, 44], 'Telemetry demand');
+  assert.equal(reordered[0].id, 44);
+  assert.equal(getNextQueuedTopic(reordered)?.id, 44);
+  assert.equal(reordered.find((t) => t.id === 17)?.bumpedReason, undefined);
+});

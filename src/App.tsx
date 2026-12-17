@@ -43,6 +43,7 @@ import {
   invalidateDownstreamApproval,
 } from './utils/productionRun';
 import type { AdminSettings } from './types/admin';
+import { addTopic as addTaxonomyTopic } from './utils/taxonomy';
 import { studioRequest } from './utils/studioRequest';
 import { pushToast } from './utils/toast';
 import { AdminPanel, type AdminSectionId } from './components/AdminPanel';
@@ -193,11 +194,17 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     return () => clearTimeout(timer);
   }, [workspace, serverHydrated]);
 
+  const activeTopics = useMemo(
+    () => workspace.topics.filter((t) => !t.archived),
+    [workspace.topics],
+  );
+
   const activeTopic = useMemo(
     () =>
       workspace.topics.find((t) => t.id === workspace.activeTopicId) ??
+      activeTopics[0] ??
       workspace.topics[0],
-    [workspace.topics, workspace.activeTopicId],
+    [workspace.topics, activeTopics, workspace.activeTopicId],
   );
 
   const activePillar = useMemo(
@@ -211,8 +218,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const effectiveFormat: VideoFormat = activeRun?.format ?? selectedFormat;
 
   const publishedCount = useMemo(
-    () => workspace.topics.filter((t) => t.status === 'published').length,
-    [workspace.topics],
+    () => activeTopics.filter((t) => t.status === 'published').length,
+    [activeTopics],
   );
 
   const generatedCount = useMemo(
@@ -277,22 +284,14 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
 
   const handleAddTopic = (input: { pillarId: number; title: string; learningPearl: string }) => {
     setWorkspace((prev) => {
-      const nextId = Math.max(...prev.topics.map((t) => t.id), 144) + 1;
-      const newTopic = {
-        id: nextId,
-        topicCode: String(nextId).padStart(3, '0'),
+      const result = addTaxonomyTopic(prev, {
         pillarId: input.pillarId,
         title: input.title,
         learningPearl: input.learningPearl,
-        status: 'queued' as const,
-        priority: 1,
-      };
-      const shifted = prev.topics.map((t) => ({ ...t, priority: t.priority + 1 }));
-      return {
-        ...prev,
-        topics: [newTopic, ...shifted],
-        activeTopicId: nextId,
-      };
+        placement: 'top',
+        makeActive: true,
+      });
+      return result.ok ? result.workspace : prev;
     });
   };
 
@@ -591,7 +590,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     setIsGeneratingFeedback(true);
     try {
       const candidates = workspace.topics
-        .filter((t) => t.status === 'queued' && t.id !== activeTopic.id)
+        .filter((t) => !t.archived && t.status === 'queued' && t.id !== activeTopic.id)
         .map((t) => ({ id: t.id, title: t.title, learningPearl: t.learningPearl }));
       const res = await generateStage5Feedback({
         topic: activeTopic,
@@ -925,6 +924,9 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
         onClose={() => setAdminOpen(false)}
         onSignOut={onSignOut}
         onSettingsUpdated={setSettings}
+        workspace={workspace}
+        onUpdateWorkspace={setWorkspace}
+        syncNotice={syncNotice}
       />
     );
   }
@@ -940,7 +942,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
         onSelectStage={handleSelectStage}
         activeTopic={activeTopic}
         activeRun={activeRun}
-        totalTopics={workspace.topics.length}
+        totalTopics={activeTopics.length}
         publishedCount={publishedCount}
         generatedCount={generatedCount}
         onExportWorkspace={handleExportWorkspace}
@@ -1000,6 +1002,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               onPromoteTopic={handlePromoteTopic}
               onAddTopic={handleAddTopic}
               onPullNextQueued={handlePullNextQueued}
+              onOpenTaxonomyAdmin={() => openAdmin('pillars-topics')}
             />
           )}
 

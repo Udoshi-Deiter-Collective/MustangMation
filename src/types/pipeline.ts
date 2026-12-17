@@ -22,6 +22,8 @@ export interface ContentPillar {
   name: string;
   topicRange: string;
   weight: number; // 1.0 baseline, bumped by Stage 5 telemetry
+  archived?: boolean;
+  archivedAt?: string;
 }
 
 export interface TopicItem {
@@ -34,6 +36,8 @@ export interface TopicItem {
   priority: number; // Lower number = higher in queue (1 = Next Up)
   isSampleRun?: boolean;
   bumpedReason?: string;
+  archived?: boolean;
+  archivedAt?: string;
 }
 
 export interface ResearchStat {
