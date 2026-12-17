@@ -31,7 +31,7 @@ An editor can take any topic from the queue to a policy-compliant, QA-passing ma
 - ✓ Correlation IDs on every non-2xx API/MCP response + UI "Reference" chip; pino JSON logs with recursive secret scrubbing; provider/publisher call logs — Phase 1
 - ✓ Playwright acceptance + failure-path + visual suite, run in CI (`e2e` job) — Phase 1
 - ✓ Centralized, env-configurable body/upload limits with JSON 413s; single npm lockfile (bun.lock removed, CI guard); docs reconciled with 29c2bb0 — Phase 1
-- ✓ PostgreSQL transactional storage (postgres.js, forward-only migrations, runtime refuses a stale schema): per-item versioned writes with three-way field merge, conflict drafts, change feed + 12 s background refresh; first-start one-way migration from `workspace.json`/admin settings with refusal rules; idempotency keys on paid/irreversible routes and MCP tools (no duplicate paid calls on retry or disconnect); server-side Export/Import with pre-import snapshot; scheduled backups; least-privilege runtime role (provision.sql + rehearsal) — Phase 2 (prod cutover on kylo-ren deferred)
+- ✓ PostgreSQL transactional storage (postgres.js, forward-only migrations, runtime refuses a stale schema): per-item versioned writes with three-way field merge, conflict drafts, change feed + 12 s background refresh; first-start one-way migration from `workspace.json`/admin settings with refusal rules; idempotency keys on paid/irreversible routes and MCP tools (no duplicate paid calls on retry or disconnect); server-side Export/Import with pre-import snapshot; scheduled backups; least-privilege runtime role (provision.sql + rehearsal) — Phase 2 (live on kylo-ren since 2026-12-17)
 
 ### Active
 
@@ -45,7 +45,6 @@ An editor can take any topic from the queue to a policy-compliant, QA-passing ma
 **Shared beta hardening (Milestone B)**
 - [ ] Named editor/admin accounts and roles; `admin/admin` removed; persisted sessions with expiry and revocation; audit trail for secret changes and reveals
 - [ ] `STUDIO_SETTINGS_KEY` held outside the data volume; rotation and backup/restore tested for key + settings
-- [ ] Production cutover of PostgreSQL storage on kylo-ren (runbook HANDOFF.md §Storage operations; deferred by [SU] until Phase 2 PR merges with green CI; needs psql ≥ 15)
 - [ ] Durable job queue for renders, clips, TTS (progress, retry, cancellation, dedup, restart recovery); no duplicate paid calls
 - [ ] Versioned artifact provenance: voiceover and approvals invalidated when upstream storyboard/scene text changes
 - [ ] Editorial claims review: Stage 5 prompt + critic flag absolute/over-precise claims; research returns citations; editorial sign-off before publish

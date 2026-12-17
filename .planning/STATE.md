@@ -27,10 +27,10 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 
 Phase: 3
 Plan: Not started
-Status: Phase 2 complete (review fixed, verified human_needed for prod cutover, security secured 71/71); ready to discuss Phase 3
+Status: Phase 2 complete and live in production (PostgreSQL cutover on kylo-ren 2026-12-17); ready to discuss Phase 3
 Last activity: 2026-12-17
 
-Progress: [██████████] 100% plans (cutover pending)
+Progress: [██████████] 100% (Phase 2 incl. production cutover)
 
 ## Performance Metrics
 
@@ -58,7 +58,8 @@ Progress: [██████████] 100% plans (cutover pending)
 
 ### Pending Todos
 
-- 02-15 Task 3: kylo-ren production cutover (operator; runbook HANDOFF.md §7) — deferred by user 2026-12-17 until Phase 2 review/verify/security pass and the PR merges with green CI
+- Browser spot-check on production after the cutover: sign in, Admin credential statuses unchanged, a small edit in two browsers persists in both ([SU])
+- Optional: daily `pg_dump` of the `mustangmation` database (cluster backup is weekly; studio exports every 5 min)
 
 ### Blockers/Concerns
 
@@ -69,5 +70,5 @@ Progress: [██████████] 100% plans (cutover pending)
 ## Session Continuity
 
 Last session: 2026-12-17T02:28:46.360Z
-Stopped at: Phase 2 executed; code review gate next
-Resume file: .planning/phases/02-transactional-storage/02-15-SUMMARY.md
+Stopped at: Phase 2 complete; production cut over to PostgreSQL 2026-12-17
+Resume file: None — next is /gsd-discuss-phase 3

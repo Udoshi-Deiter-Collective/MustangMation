@@ -1,7 +1,7 @@
 ---
 phase: 02-transactional-storage
 verified: 2026-12-17T05:55:00Z
-status: human_needed
+status: passed
 score: 84/86 must-haves verified (roadmap SC 5/5, plan truths 79/81; 1 partial, 1 deferred human)
 overrides_applied: 0
 head: 279b4f7
@@ -153,3 +153,12 @@ The runbook gap is closed in HANDOFF.md §"Storage operations" → kylo-ren prod
 4. `.env.example` role name corrected to `mustangmation_owner`.
 
 Status is now human_needed: the remaining items are the deferred kylo-ren cutover (02-15 Task 3) and confirming psql ≥ 15 on kylo-ren.
+
+
+## Human verification resolved (2026-12-17)
+
+- psql on kylo-ren: 18.7 (≥ 15).
+- kylo-ren production cutover performed per the fixed runbook; evidence in 02-15-SUMMARY.md "Task 3". Health `database: ok`, migrated file renamed with an unchanged checksum, database export identical to the original file in every section, scheduled backup written, no errors logged.
+- Not exercised on production by the agent (to avoid writing test edits to live data): the two-browser edit and an Admin credential-status look; both are covered in CI by the Playwright two-editor spec and admin tests, and are listed as a browser spot-check for the user in STATE.md.
+
+Status: passed.
