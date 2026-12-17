@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
 import type {
   AudioDirection,
@@ -27,14 +28,13 @@ import {
   reorderTopicsByBump,
 } from './utils/feedbackEngine';
 import {
-  fetchWorkspaceFromServer,
   generateStage2Script,
   generateStage3Storyboard,
   generateStage4Voiceover,
   generateStage5Feedback,
   generateStage5PublishPackage,
+  reserveWorkspaceId,
   runStage3CriticGate,
-  saveWorkspaceToServer,
 } from './utils/apiClient';
 import {
   buildStage4ForExternalUpload,
@@ -59,8 +59,9 @@ import { Stage5PublisherMonitor } from './components/Stage5PublisherMonitor';
 import { VideoCatalogue } from './components/VideoCatalogue';
 import { UploadVideoModal, type ExternalUploadCompletion } from './components/UploadVideoModal';
 import { PlaybookRulesView } from './components/PlaybookRulesView';
-
-const STORAGE_KEY = 'mustangmation_studio_workspace_v1';
+import { useWorkspaceSync } from './hooks/useWorkspaceSync';
+import type { SyncState, WorkspaceSync } from './utils/workspaceSync';
+import type { ViewState } from './types/storage';
 
 function createDefaultWorkspace(): PipelineWorkspaceState {
   return {
@@ -79,24 +80,24 @@ function createDefaultWorkspace(): PipelineWorkspaceState {
   };
 }
 
-function loadWorkspace(): PipelineWorkspaceState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createDefaultWorkspace();
-    const parsed = JSON.parse(raw) as Partial<PipelineWorkspaceState>;
-    if (!Array.isArray(parsed.topics) || parsed.topics.length === 0) {
-      return createDefaultWorkspace();
-    }
-    return {
-      ...createDefaultWorkspace(),
-      ...parsed,
-    };
-  } catch {
-    return createDefaultWorkspace();
-  }
+interface StudioWorkspaceProps {
+  workspace: PipelineWorkspaceState;
+  setWorkspace: Dispatch<SetStateAction<PipelineWorkspaceState>>;
+  syncState: SyncState;
+  sync: WorkspaceSync;
+  setView: (view: Partial<ViewState>) => void;
+  onSignOut: () => Promise<void>;
 }
 
-export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
+function describeSyncNotice(syncState: SyncState): string | null {
+  if (syncState.status === 'offline') {
+    return `Offline: ${syncState.pendingCount} change(s) waiting to save. They are kept in this browser and sent when the server is reachable.`;
+  }
+  if (syncState.lastError) return syncState.lastError.message;
+  return null;
+}
+
+function StudioWorkspace({ workspace, setWorkspace, syncState, sync, onSignOut }: StudioWorkspaceProps) {
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminSection, setAdminSection] = useState<AdminSectionId>('overview');
   const openAdmin = (targetSection: AdminSectionId = 'overview') => {
@@ -112,7 +113,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     }).catch(() => {});
     return () => { alive = false; };
   }, [adminOpen]);
-  const [workspace, setWorkspace] = useState<PipelineWorkspaceState>(loadWorkspace);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [stage4UploadOpen, setStage4UploadOpen] = useState(false);
 
@@ -129,79 +129,10 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [stageError, setStageError] = useState<ErrorNotice | null>(null);
   const [selectedFormat, setSelectedFormat] = useState<VideoFormat>('crosspost-65s');
 
-  const [serverHydrated, setServerHydrated] = useState(false);
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const syncNotice = describeSyncNotice(syncState);
+  const syncReference = syncState.status === 'offline' ? undefined : syncState.lastError?.correlationId;
   // Import results show on every stage; stage errors only render inside stages 2–5.
   const [importNotice, setImportNotice] = useState<ErrorNotice | null>(null);
-  const [syncReference, setSyncReference] = useState<string | undefined>();
-  const workspaceRevision = useRef<string | null>(null);
-  const lastServerSnapshot = useRef('');
-  const saveQueue = useRef(Promise.resolve());
-
-  useEffect(() => {
-    let active = true;
-    void fetchWorkspaceFromServer().then(({ workspace: serverWorkspace, revision }) => {
-      if (!active) return;
-      const initialWorkspace = { ...createDefaultWorkspace(), ...serverWorkspace };
-      workspaceRevision.current = revision;
-      lastServerSnapshot.current = JSON.stringify(initialWorkspace);
-      setWorkspace(initialWorkspace);
-    }).catch((error: unknown) => {
-      const notice = toErrorNotice(error, 'The server workspace is unavailable.');
-      if (active) {
-        setSyncNotice(`${notice.message} Changes are saved in this browser.`);
-        setSyncReference(notice.correlationId);
-      }
-    }).finally(() => {
-      if (active) setServerHydrated(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!serverHydrated) return;
-    const sanitizedRuns: Record<number, ProductionRun> = {};
-    for (const [id, run] of Object.entries(workspace.runs)) {
-      sanitizedRuns[Number(id)] = run.stage4?.ttsAudioBase64
-        ? { ...run, stage4: { ...run.stage4, ttsAudioBase64: undefined } }
-        : run;
-    }
-    const sanitizedWorkspace = { ...workspace, runs: sanitizedRuns };
-    const snapshot = JSON.stringify(sanitizedWorkspace);
-    try {
-      localStorage.setItem(STORAGE_KEY, snapshot);
-    } catch {
-      // The server can still save this workspace if browser storage is full.
-    }
-
-    if (!workspaceRevision.current || snapshot === lastServerSnapshot.current) return;
-    const timer = setTimeout(() => {
-      saveQueue.current = saveQueue.current.then(async () => {
-        const revision = workspaceRevision.current;
-        if (!revision || snapshot === lastServerSnapshot.current) return;
-        try {
-          const saved = await saveWorkspaceToServer(sanitizedWorkspace, revision);
-          if (saved.conflict) {
-            workspaceRevision.current = null;
-            setSyncReference(undefined);
-            setSyncNotice('The server workspace changed. Export this workspace to keep your edits, then reload to open the server version.');
-            return;
-          }
-          workspaceRevision.current = saved.revision;
-          lastServerSnapshot.current = snapshot;
-          setSyncNotice(null);
-          setSyncReference(undefined);
-        } catch (error) {
-          const notice = toErrorNotice(error, 'The server could not save the workspace.');
-          setSyncNotice(`Server save failed: ${notice.message} Changes are saved in this browser. Export the workspace to keep a separate copy.`);
-          setSyncReference(notice.correlationId);
-        }
-      });
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [workspace, serverHydrated]);
 
   const activeTopics = useMemo(
     () => workspace.topics.filter((t) => !t.archived),
@@ -291,17 +222,23 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     }));
   };
 
-  const handleAddTopic = (input: { pillarId: number; title: string; learningPearl: string }) => {
-    setWorkspace((prev) => {
-      const result = addTaxonomyTopic(prev, {
-        pillarId: input.pillarId,
-        title: input.title,
-        learningPearl: input.learningPearl,
-        placement: 'top',
-        makeActive: true,
+  const handleAddTopic = async (input: { pillarId: number; title: string; learningPearl: string }) => {
+    try {
+      const { id } = await reserveWorkspaceId('topic');
+      setWorkspace((prev) => {
+        const result = addTaxonomyTopic(prev, {
+          pillarId: input.pillarId,
+          title: input.title,
+          learningPearl: input.learningPearl,
+          id,
+          placement: 'top',
+          makeActive: true,
+        });
+        return result.ok ? result.workspace : prev;
       });
-      return result.ok ? result.workspace : prev;
-    });
+    } catch (err) {
+      pushToast(toErrorNotice(err, 'Could not add the topic.').message, 'error');
+    }
   };
 
   const handlePullNextQueued = () => {
@@ -902,6 +839,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
         updatedAt: new Date().toISOString(),
       };
     });
+    // The local receipts are optimistic; the server-recorded ones replace them.
+    void sync.refresh();
   };
 
   const hasActiveWork =
@@ -912,14 +851,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     isGeneratingTts ||
     isGeneratingPackage ||
     isGeneratingFeedback;
-
-  if (!serverHydrated) {
-    return (
-      <main className="min-h-screen bg-[var(--color-background)] p-8 text-[var(--color-on-surface)]">
-        Loading workspace…
-      </main>
-    );
-  }
 
   if (adminOpen) {
     return (
@@ -1220,5 +1151,47 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
         onClose={() => setStage4UploadOpen(false)}
       />
     </div>
+  );
+}
+
+export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
+  const { workspace, setWorkspace, syncState, sync, retryLoad, setView } = useWorkspaceSync();
+
+  if (!workspace) {
+    if (syncState.status === 'error') {
+      return (
+        <main className="min-h-screen bg-[var(--color-background)] p-8 text-[var(--color-on-surface)]">
+          <div role="alert" data-testid="workspace-load-error" className="ember-alert ember-alert-error max-w-xl">
+            <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="break-words">{syncState.lastError?.message ?? 'The studio could not load the workspace from the server.'}</p>
+              {syncState.lastError?.correlationId && (
+                <p className="mt-1 text-xs">Correlation id: {syncState.lastError.correlationId}</p>
+              )}
+              <button type="button" className="mt-3 underline" onClick={retryLoad}>Retry</button>
+            </div>
+          </div>
+        </main>
+      );
+    }
+    return (
+      <main
+        data-testid="workspace-loading"
+        className="min-h-screen bg-[var(--color-background)] p-8 text-[var(--color-on-surface)]"
+      >
+        Loading the studio workspace…
+      </main>
+    );
+  }
+
+  return (
+    <StudioWorkspace
+      workspace={workspace}
+      setWorkspace={setWorkspace}
+      syncState={syncState}
+      sync={sync}
+      setView={setView}
+      onSignOut={onSignOut}
+    />
   );
 }

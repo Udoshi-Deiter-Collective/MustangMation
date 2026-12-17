@@ -75,38 +75,6 @@ export function importWorkspaceOnServer(workspace: unknown, idempotencyKey: stri
   return studioRequest<ImportResponse>('/api/workspace/import', 'POST', { confirm: 'replace-all', workspace }, { idempotencyKey });
 }
 
-export async function fetchWorkspaceFromServer() {
-  // Network and timeout failures carry browser-specific messages; keep the notice consistent.
-  const res = await fetch('/api/workspace', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
-    .catch(() => { throw new Error('The server workspace is unavailable.'); });
-  const revision = res.headers.get('ETag');
-  if (!res.ok) {
-    const body: unknown = await res.json().catch(() => null);
-    throw apiErrorFromResponse(res.status, body, res.headers.get('X-Correlation-Id'), 'The server workspace is unavailable.');
-  }
-  if (!revision) throw new Error('The server workspace is unavailable.');
-  const workspace: PipelineWorkspaceState = await res.json();
-  if (!workspace.topics?.length) throw new Error('The server returned an empty workspace.');
-  return { workspace, revision };
-}
-
-export async function saveWorkspaceToServer(workspace: PipelineWorkspaceState, revision: string) {
-  const res = await fetch('/api/workspace', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', 'If-Match': revision, 'X-Studio-Request': '1' },
-    body: JSON.stringify(workspace),
-    signal: AbortSignal.timeout(8000),
-  }).catch(() => { throw new Error('The server could not be reached.'); });
-  if (res.status === 412) return { conflict: true as const };
-  const newRevision = res.headers.get('ETag');
-  if (!res.ok) {
-    const body: unknown = await res.json().catch(() => null);
-    throw apiErrorFromResponse(res.status, body, res.headers.get('X-Correlation-Id'), 'The server could not save the workspace.');
-  }
-  if (!newRevision) throw new Error('The server could not save the workspace.');
-  return { conflict: false as const, revision: newRevision };
-}
-
 export function generateStage2Script(params: {
   topic: TopicItem;
   pillarName: string;
