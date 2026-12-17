@@ -26,7 +26,7 @@ import {
   runStage5PackageGeneration,
 } from './pipelineService';
 import { getLogger } from './logger';
-import { getCorrelationId, getRequestContext, newCorrelationId, setContextTool } from './requestContext';
+import { getCorrelationId, getRequestContext, newCorrelationId, runWithContext, setContextTool } from './requestContext';
 
 export interface JsonRpcRequest {
   jsonrpc: '2.0';
@@ -242,19 +242,32 @@ function textResult(payload: unknown, isError = false) {
   };
 }
 
+function isRequestObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** JSON-RPC ids are strings, numbers or null; anything else is not echoed back. */
+function requestId(value: unknown): string | number | null {
+  if (!isRequestObject(value)) return null;
+  const { id } = value;
+  return typeof id === 'string' || typeof id === 'number' ? id : null;
+}
+
 export async function handleMcpJsonRpc(
-  req: JsonRpcRequest,
+  input: unknown,
   options?: { dataDir?: string },
 ): Promise<JsonRpcResponse | null> {
-  const id = req.id ?? null;
-
-  if (!req || req.jsonrpc !== '2.0' || typeof req.method !== 'string') {
+  // Inputs come straight from JSON.parse (stdio) or the body parser, so `null`, arrays and
+  // primitives must be rejected before any property access.
+  const id = requestId(input);
+  if (!isRequestObject(input) || input.jsonrpc !== '2.0' || typeof input.method !== 'string') {
     return {
       jsonrpc: '2.0',
       id,
-      error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request.' },
+      error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request.', data: { correlationId: getCorrelationId() ?? newCorrelationId() } },
     };
   }
+  const req = input as unknown as JsonRpcRequest;
 
   // Notifications have no id and expect no response body
   if (req.method === 'notifications/initialized' && req.id === undefined) {
@@ -385,6 +398,35 @@ export async function handleMcpJsonRpc(
     const { error, correlationId } = formatApiError(err);
     return { jsonrpc: '2.0', id, error: { code: -32603, message: error, data: { correlationId } } };
   }
+}
+
+/**
+ * One newline-delimited stdio JSON-RPC message, handled in its own correlation context. Malformed
+ * JSON is a -32700 parse error with a fixed message; anything thrown afterwards becomes -32603 via
+ * formatApiError (logged in full), so raw exception text never reaches the client.
+ */
+export async function handleMcpStdioLine(line: string, options?: { dataDir?: string }): Promise<JsonRpcResponse | null> {
+  const trimmed = line.trim();
+  if (!trimmed) return null;
+  return runWithContext({ correlationId: newCorrelationId(), user: 'mcp-stdio' }, async () => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      getLogger().warn({ transport: 'stdio' }, 'mcp stdio parse error');
+      return {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32700, message: 'Parse error: the message is not valid JSON.', data: { correlationId: getCorrelationId() } },
+      };
+    }
+    try {
+      return await handleMcpJsonRpc(parsed, options);
+    } catch (err) {
+      const { error, correlationId } = formatApiError(err);
+      return { jsonrpc: '2.0', id: requestId(parsed), error: { code: -32603, message: error, data: { correlationId } } };
+    }
+  });
 }
 
 async function executeMcpTool(
