@@ -22,7 +22,8 @@ export async function signIn(page: Page): Promise<void> {
   await page.locator('input[name="username"]').fill(username);
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: /Topic Production Queue/ })).toBeVisible();
+  // The workspace restores the last-open stage, so the landing heading is not always Stage 1.
+  await expect(page.locator('header button[aria-label="Sign out"]')).toBeVisible();
 }
 
 export async function openStage(page: Page, name: StageName): Promise<void> {

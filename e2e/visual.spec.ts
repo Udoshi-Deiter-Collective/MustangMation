@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signIn } from './support/studio';
+import { openStage, signIn } from './support/studio';
 
 async function assertNoHorizontalOverflow(page: Page, label: string): Promise<void> {
   const overflow = await page.evaluate(
@@ -72,6 +72,7 @@ test.describe('visual and accessibility regression', () => {
   test('skip link and add-topic modal focus handling', async ({ page }) => {
     await signIn(page);
     await expect(page.locator('a.skip-link[href="#main-content"]')).toHaveCount(1);
+    await openStage(page, 'The List');
 
     await page.getByRole('button', { name: /Add topic/ }).first().click();
     await expect(page.getByRole('dialog').getByRole('heading', { name: 'Add topic to queue' })).toBeVisible();
