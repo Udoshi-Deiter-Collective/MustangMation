@@ -641,7 +641,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     setImportError(null);
     try {
       const response = await importWorkspaceOnServer(pendingImport.parsed);
-      sync.resetFromSnapshot(response.snapshot, { clearDrafts: true });
+      await sync.resetFromSnapshot(response.snapshot, { clearDrafts: true });
       // View state is per browser: only this browser follows the imported bundle's position.
       setView({ activeTopicId: pendingImport.parsed.activeTopicId, activeStage: pendingImport.parsed.activeStage });
       setPendingImport(null);

@@ -556,3 +556,48 @@ test('WR-01: typing more in the same field during a save is not a self-conflict'
   assert.equal(sync.getState().drafts.length, 0);
 });
 
+/** Commits the batch on the server but loses the response, like a proxy timeout after commit. */
+function loseNextResponse(server: FakeServer): void {
+  const realPost = server.postBatch.bind(server);
+  let armed = true;
+  server.postBatch = async (writes, key) => {
+    const res = await realPost(writes, key);
+    if (armed) {
+      armed = false;
+      throw new TypeError('network');
+    }
+    return res;
+  };
+}
+
+test('IN-01: a stale replayed result never resurrects an item deleted meanwhile (same session)', async () => {
+  const { sync, server, timers } = setup();
+  await sync.start();
+  const victim = server.data.topics[server.data.topics.length - 1].id;
+  loseNextResponse(server);
+  editTopic(sync, victim, { title: 'Edited then deleted' });
+  await sync.flush();
+  assert.equal(sync.getState().status, 'offline');
+  server.externalDelete('topic', victim);
+  await sync.refresh();
+  await timers.runAll();
+  assert.equal(topicOf(sync, victim), undefined);
+  await sync.refresh();
+  assert.equal(topicOf(sync, victim), undefined);
+});
+
+test('IN-01: a stale replayed result never resurrects an item deleted meanwhile (after reload)', async () => {
+  const first = setup();
+  await first.sync.start();
+  const victim = first.server.data.topics[first.server.data.topics.length - 1].id;
+  loseNextResponse(first.server);
+  editTopic(first.sync, victim, { title: 'Edited then deleted' });
+  await first.sync.flush();
+  first.sync.stop();
+  first.server.externalDelete('topic', victim);
+  const second = setup({ server: first.server, storage: first.storage });
+  await second.sync.start();
+  await settle();
+  assert.equal(topicOf(second.sync, victim), undefined);
+  assert.equal(second.server.items.get(`topic:${victim}`)!.deleted, true);
+});

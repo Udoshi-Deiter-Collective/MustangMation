@@ -1,10 +1,10 @@
 import { StudioApiError, errorReference } from './apiError';
 import {
-  ITEM_FIELD, applyFieldUpdates, describeField, describeItem, stableEqual,
+  ITEM_FIELD, applyFieldUpdates, describeField, describeItem, diffItem, stableEqual,
 } from './itemFields';
 import { rebaseItem } from './itemMerge';
 import { applyWriteOptimistic, rollbackWrite, sentBase } from './syncReconcile';
-import { applyChanges, diffWorkspace, itemValue, setItemValue } from './workspaceDiff';
+import { applyChanges, diffWorkspace, itemKeyString, itemValue, setItemValue } from './workspaceDiff';
 import type {
   BatchResponse, ChangeFeed, FieldConflict, ItemChange, ItemId, ItemKind, ItemVersions, ItemWrite,
   WorkspaceData, WorkspaceSnapshot,
@@ -52,7 +52,8 @@ export interface SyncState {
 }
 
 interface Baseline { data: WorkspaceData; versions: ItemVersions; cursor: string }
-interface PendingBatch { key: string; writes: ItemWrite[] }
+/** `replayed`: restored from storage after a reload, so its results may predate the snapshot this page loaded. */
+interface PendingBatch { key: string; writes: ItemWrite[]; replayed?: boolean }
 type SendOutcome = 'done' | 'retry' | 'failed';
 
 export interface WorkspaceSyncOptions {
@@ -68,9 +69,9 @@ export interface WorkspaceSyncOptions {
 
 const emptyVersions = (): ItemVersions => ({ topic: {}, pillar: {}, run: {}, section: {} });
 
-function knownVersion(versions: ItemVersions, kind: ItemKind, id: ItemId): number | undefined {
-  if (kind === 'section') return versions.section[id as keyof ItemVersions['section']];
-  return versions[kind][id as number];
+function knownVersion(versions: ItemVersions, tombstones: ReadonlyMap<string, number>, kind: ItemKind, id: ItemId): number | undefined {
+  const live = kind === 'section' ? versions.section[id as keyof ItemVersions['section']] : versions[kind][id as number];
+  return live ?? tombstones.get(itemKeyString(kind, id));
 }
 
 function isRetryable(err: unknown): boolean {
@@ -98,6 +99,9 @@ export class WorkspaceSync {
   private local: WorkspaceData | null = null;
   private drafts: ConflictDraft[] = [];
   private pending: PendingBatch | null = null;
+  /** Versions of items seen deleted, so an older copy (a replayed result, a late feed page) never brings them back. */
+  private tombstones = new Map<string, number>();
+  private needsRefresh = false;
   private chain: Promise<void> = Promise.resolve();
   private inFlight = false;
   private loading = true;
@@ -133,6 +137,7 @@ export class WorkspaceSync {
     try {
       const snapshot = await this.transport.fetchSnapshot();
       this.baseline = { data: snapshot.workspace, versions: snapshot.versions, cursor: snapshot.cursor };
+      this.tombstones = new Map();
       this.local = snapshot.workspace;
       this.loading = false;
       this.lastSyncedAt = this.now().toISOString();
@@ -144,7 +149,8 @@ export class WorkspaceSync {
       this.emit();
       return;
     }
-    this.pending = this.loadPending();
+    const stored = this.loadPending();
+    this.pending = stored ? { ...stored, replayed: true } : null;
     if (this.pending && this.local) {
       let local = this.local;
       for (const write of this.pending.writes) local = applyWriteOptimistic(local, write);
@@ -228,7 +234,7 @@ export class WorkspaceSync {
     let versions = this.baseline.versions;
     let local = this.local;
     for (const change of changes) {
-      const known = knownVersion(versions, change.kind, change.id);
+      const known = knownVersion(versions, this.tombstones, change.kind, change.id);
       if (known !== undefined && change.version <= known) continue;
       const server = change.deleted ? null : change.value;
       const baseItem = itemValue(baseData, change.kind, change.id);
@@ -238,7 +244,7 @@ export class WorkspaceSync {
       for (const conflict of rebased.conflicts) {
         created.push(this.makeDraft(local, change.kind, change.id, conflict, rebased.value === null ? 'deleted' : 'conflict'));
       }
-      const applied = applyChanges(baseData, versions, [change]);
+      const applied = this.advance(baseData, versions, change);
       baseData = applied.data;
       versions = applied.versions;
     }
@@ -249,9 +255,16 @@ export class WorkspaceSync {
     this.emit();
   }
 
-  resetFromSnapshot(snapshot: WorkspaceSnapshot, opts: { clearDrafts?: boolean } = {}): void {
+  /** Runs in the sync queue so an in-flight batch or refresh can never land on top of the imported data. */
+  resetFromSnapshot(snapshot: WorkspaceSnapshot, opts: { clearDrafts?: boolean } = {}): Promise<void> {
+    this.cancelDebounce();
+    return this.enqueue(async () => this.applySnapshot(snapshot, opts));
+  }
+
+  private applySnapshot(snapshot: WorkspaceSnapshot, opts: { clearDrafts?: boolean }): void {
     this.cancelDebounce();
     this.baseline = { data: snapshot.workspace, versions: snapshot.versions, cursor: snapshot.cursor };
+    this.tombstones = new Map();
     this.local = snapshot.workspace;
     this.setPending(null);
     if (opts.clearDrafts) {
@@ -304,6 +317,11 @@ export class WorkspaceSync {
     if (!this.baseline || !this.local || this.stopped) return;
     for (;;) {
       let batch = this.pending;
+      if (!batch && this.needsRefresh) {
+        this.needsRefresh = false;
+        await this.runRefresh();
+        if (!this.baseline || !this.local) return;
+      }
       if (!batch) {
         const writes = diffWorkspace(this.baseline.data, this.local, this.baseline.versions).slice(0, MAX_BATCH_WRITES);
         if (writes.length === 0) break;
@@ -382,12 +400,23 @@ export class WorkspaceSync {
         created.push(...rolled.drafts);
         continue;
       }
-      const known = knownVersion(versions, result.kind, result.id);
+      const known = knownVersion(versions, this.tombstones, result.kind, result.id);
       const server = result.deleted ? null : result.value;
       const baseItem = itemValue(baseData, result.kind, result.id);
       const localItem = itemValue(local, result.kind, result.id);
       // Local edits are rebased on what this client sent, so a field typed into again during the save stays a local edit.
       const agreed = write ? sentBase(write, baseItem, server) : baseItem;
+      if (batch.replayed && known === undefined && baseItem === null && server !== null) {
+        // The snapshot loaded after the reload does not hold this item and keeps no tombstones, so this result may be
+        // a stored replay of an item deleted since. Drop it locally and let the change feed (cursor = that snapshot)
+        // bring it back only if it really was created after the snapshot.
+        if (localItem !== null && diffItem(result.kind, result.id, agreed, localItem).length > 0) {
+          created.push(this.makeDraft(local, result.kind, result.id, { field: ITEM_FIELD, yours: localItem }, 'deleted'));
+        }
+        local = setItemValue(local, result.kind, result.id, null, 'end');
+        this.needsRefresh = true;
+        continue;
+      }
       // A fresher copy already arrived (reload replay, refresh): reconcile against it and never move the baseline backwards.
       const stale = known !== undefined && result.version < known;
       const target = stale ? baseItem : server;
@@ -399,7 +428,7 @@ export class WorkspaceSync {
       }
       if (stale) continue;
       const change: ItemChange = { kind: result.kind, id: result.id, version: result.version, deleted: result.deleted, value: result.value };
-      const applied = applyChanges(baseData, versions, [change]);
+      const applied = this.advance(baseData, versions, change);
       baseData = applied.data;
       versions = applied.versions;
     }
@@ -408,6 +437,14 @@ export class WorkspaceSync {
     this.baseline = { data: baseData, versions, cursor: this.baseline.cursor };
     this.local = local;
     this.addDrafts(created);
+  }
+
+  /** Moves the baseline to a server copy of one item and keeps the deleted item's version as a tombstone. */
+  private advance(data: WorkspaceData, versions: ItemVersions, change: ItemChange): { data: WorkspaceData; versions: ItemVersions } {
+    const key = itemKeyString(change.kind, change.id);
+    if (change.kind !== 'section' && (change.deleted || change.value === null)) this.tombstones.set(key, change.version);
+    else this.tombstones.delete(key);
+    return applyChanges(data, versions, [change]);
   }
 
   /** Rolls back only the fields a refused write carried and drafts exactly those (D-07: nothing dropped silently). */
