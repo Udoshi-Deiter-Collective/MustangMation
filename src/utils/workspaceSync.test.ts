@@ -492,3 +492,67 @@ test('CR-1: a batch never moves the feed cursor past another editor\'s unseen ch
   assert.equal(titleOf(sync, 13), 'My save');
 });
 
+test('CR-3: a rejected write rolls back only its own fields; an in-flight edit to another field survives', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  const original = titleOf(sync, 13);
+  const realPost = server.postBatch.bind(server);
+  // The server refuses (and does not store) any write that carries a title.
+  server.postBatch = async (writes, key) => {
+    const titled = writes.some((w) => w.op === 'update' && w.changes.some((c) => c.field === 'title'));
+    if (!titled) return realPost(writes, key);
+    server.batches.push({ writes: structuredClone(writes), key });
+    if (server.gate) await server.gate;
+    return { cursor: String(server.seq), results: writes.map((w) => ({ status: 'rejected', kind: w.kind, id: w.id, error: 'Title is not allowed.' })) as ItemWriteResult[] };
+  };
+  const open = gate(server);
+  editTopic(sync, 13, { title: 'Bad title' });
+  const flushing = sync.flush();
+  await settle();
+  editTopic(sync, 13, { learningPearl: 'Typed during the flight' });
+  open();
+  await flushing;
+  assert.equal(titleOf(sync, 13), original);
+  assert.equal(topicOf(sync, 13)!.learningPearl, 'Typed during the flight');
+  assert.deepEqual(sync.getState().drafts.map((d) => d.field), ['title']);
+});
+
+test('CR-3: a whole-batch 4xx rolls back only the written fields', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  const original = titleOf(sync, 13);
+  const open = gate(server);
+  server.failures.push(new StudioApiError('Invalid batch.', { status: 400, code: 'INVALID_ITEM' }));
+  editTopic(sync, 13, { title: 'Nope' });
+  const flushing = sync.flush();
+  await settle();
+  editTopic(sync, 13, { learningPearl: 'Pearl during flight' });
+  open();
+  await flushing;
+  await sync.flush();
+  assert.equal(titleOf(sync, 13), original);
+  assert.equal(topicOf(sync, 13)!.learningPearl, 'Pearl during flight');
+  assert.deepEqual(sync.getState().drafts.map((d) => d.field), ['title']);
+  assert.equal((server.items.get('topic:13')!.value as { learningPearl: string }).learningPearl, 'Pearl during flight');
+});
+
+test('WR-01: typing more in the same field during a save is not a self-conflict', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  const open = gate(server);
+  editTopic(sync, 13, { title: 'Hel' });
+  const flushing = sync.flush();
+  await settle();
+  editTopic(sync, 13, { title: 'Hello' });
+  open();
+  await flushing;
+  assert.equal(titleOf(sync, 13), 'Hello');
+  assert.equal(sync.getState().drafts.length, 0);
+  await sync.flush();
+  const last = server.batches[server.batches.length - 1].writes[0];
+  assert.ok(last.op === 'update');
+  assert.deepEqual(last.op === 'update' && last.changes.map((c) => [c.field, c.base, c.next]), [['title', 'Hel', 'Hello']]);
+  assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'Hello');
+  assert.equal(sync.getState().drafts.length, 0);
+});
+

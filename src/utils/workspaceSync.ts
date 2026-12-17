@@ -3,6 +3,7 @@ import {
   ITEM_FIELD, applyFieldUpdates, describeField, describeItem, stableEqual,
 } from './itemFields';
 import { rebaseItem } from './itemMerge';
+import { applyWriteOptimistic, rollbackWrite, sentBase } from './syncReconcile';
 import { applyChanges, diffWorkspace, itemValue, setItemValue } from './workspaceDiff';
 import type {
   BatchResponse, ChangeFeed, FieldConflict, ItemChange, ItemId, ItemKind, ItemVersions, ItemWrite,
@@ -144,6 +145,11 @@ export class WorkspaceSync {
       return;
     }
     this.pending = this.loadPending();
+    if (this.pending && this.local) {
+      let local = this.local;
+      for (const write of this.pending.writes) local = applyWriteOptimistic(local, write);
+      this.local = local;
+    }
     this.emit();
     if (this.pending) await this.flush();
   }
@@ -348,8 +354,13 @@ export class WorkspaceSync {
     this.offline = false;
     this.setPending(null);
     if (this.baseline && this.local) {
-      for (const write of batch.writes) created.push(...this.draftsFromWrite(write, 'rejected', message));
-      this.revertItems(batch.writes.map((write) => ({ kind: write.kind, id: write.id })));
+      let local = this.local;
+      for (const write of batch.writes) {
+        const rolled = this.rollback(local, write, message);
+        local = rolled.local;
+        created.push(...rolled.drafts);
+      }
+      this.local = local;
     }
     this.addDrafts(created);
     this.lastError = { message, correlationId: errorReference(err) };
@@ -363,25 +374,30 @@ export class WorkspaceSync {
     let local = this.local;
     const created: ConflictDraft[] = [];
     for (const result of response.results) {
+      const write = batch.writes.find((w) => w.kind === result.kind && w.id === result.id);
       if (result.status === 'rejected') {
-        const write = batch.writes.find((w) => w.kind === result.kind && w.id === result.id);
-        if (write) created.push(...this.draftsFromWrite(write, 'rejected', result.error));
-        const original = itemValue(baseData, result.kind, result.id);
-        local = setItemValue(local, result.kind, result.id, original, 'end');
+        if (!write) continue;
+        const rolled = this.rollback(local, write, result.error);
+        local = rolled.local;
+        created.push(...rolled.drafts);
         continue;
       }
       const known = knownVersion(versions, result.kind, result.id);
-      // A fresher copy already arrived (reload replay, refresh); never move the baseline backwards.
-      if (known !== undefined && result.version < known) continue;
       const server = result.deleted ? null : result.value;
       const baseItem = itemValue(baseData, result.kind, result.id);
       const localItem = itemValue(local, result.kind, result.id);
-      const rebased = rebaseItem(result.kind, result.id, baseItem, localItem, server);
+      // Local edits are rebased on what this client sent, so a field typed into again during the save stays a local edit.
+      const agreed = write ? sentBase(write, baseItem, server) : baseItem;
+      // A fresher copy already arrived (reload replay, refresh): reconcile against it and never move the baseline backwards.
+      const stale = known !== undefined && result.version < known;
+      const target = stale ? baseItem : server;
+      const rebased = rebaseItem(result.kind, result.id, agreed, localItem, target);
       local = setItemValue(local, result.kind, result.id, rebased.value, 'end');
-      const conflicts = result.status === 'conflict' ? mergeConflicts(rebased.conflicts, result.conflicts) : rebased.conflicts;
+      const conflicts = !stale && result.status === 'conflict' ? mergeConflicts(rebased.conflicts, result.conflicts) : rebased.conflicts;
       for (const conflict of conflicts) {
-        created.push(this.makeDraft(local, result.kind, result.id, conflict, result.deleted ? 'deleted' : 'conflict'));
+        created.push(this.makeDraft(local, result.kind, result.id, conflict, target === null ? 'deleted' : 'conflict'));
       }
+      if (stale) continue;
       const change: ItemChange = { kind: result.kind, id: result.id, version: result.version, deleted: result.deleted, value: result.value };
       const applied = applyChanges(baseData, versions, [change]);
       baseData = applied.data;
@@ -394,23 +410,16 @@ export class WorkspaceSync {
     this.addDrafts(created);
   }
 
-  private revertItems(items: Array<{ kind: ItemKind; id: ItemId }>): void {
-    if (!this.baseline || !this.local) return;
-    let local = this.local;
-    for (const item of items) {
-      local = setItemValue(local, item.kind, item.id, itemValue(this.baseline.data, item.kind, item.id), 'end');
-    }
-    this.local = local;
-  }
-
-  private draftsFromWrite(write: ItemWrite, reason: ConflictDraft['reason'], message: string): ConflictDraft[] {
-    const data = this.local ?? this.baseline?.data;
-    if (write.op === 'update') {
-      return write.changes.map((change) =>
-        this.makeDraft(data, write.kind, write.id, { field: change.field, yours: change.next, base: change.base }, reason, message));
-    }
-    const yours = write.op === 'create' ? write.value : null;
-    return [this.makeDraft(data, write.kind, write.id, { field: ITEM_FIELD, yours }, reason, message)];
+  /** Rolls back only the fields a refused write carried and drafts exactly those (D-07: nothing dropped silently). */
+  private rollback(local: WorkspaceData, write: ItemWrite, message: string): { local: WorkspaceData; drafts: ConflictDraft[] } {
+    const baseItem = this.baseline ? itemValue(this.baseline.data, write.kind, write.id) : null;
+    const rolled = rollbackWrite(write, itemValue(local, write.kind, write.id), baseItem);
+    const labels = local;
+    const next = setItemValue(local, write.kind, write.id, rolled.value, 'end');
+    return {
+      local: next,
+      drafts: rolled.drafted.map((conflict) => this.makeDraft(labels, write.kind, write.id, conflict, 'rejected', message)),
+    };
   }
 
   // ---- refresh -----------------------------------------------------------------------------------------------
