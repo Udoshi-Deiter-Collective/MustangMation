@@ -82,9 +82,9 @@ Plans:
 **Plans**: 20 plans
 
 Plans:
-- [ ] 03-01-PLAN.md — Migration 0003 (users, sessions, links, MCP tokens, OIDC handshakes, append-only audit), provisioning + rehearsal proof (wave 1)
-- [ ] 03-02-PLAN.md — Auth contracts: shared types, principal context, AccountError catalogue, idempotency/request scoping, scripts, env, jose (wave 1)
-- [ ] 03-03-PLAN.md — TDD primitives: scrypt passwords + common-password list, tokens, email normalisation, client keys (wave 1)
+- [x] 03-01-PLAN.md — Migration 0003 (users, sessions, links, MCP tokens, OIDC handshakes, append-only audit), provisioning + rehearsal proof (wave 1)
+- [x] 03-02-PLAN.md — Auth contracts: shared types, principal context, AccountError catalogue, idempotency/request scoping, scripts, env, jose (wave 1)
+- [x] 03-03-PLAN.md — TDD primitives: scrypt passwords + common-password list, tokens, email normalisation, client keys (wave 1)
 - [ ] 03-04-PLAN.md — Users repository, one-time links, audit writer, test harness (wave 2)
 - [ ] 03-05-PLAN.md — PostgreSQL sessions and personal MCP tokens (wave 2)
 - [ ] 03-06-PLAN.md — Client auth layer: session context, events, sign-in rewrite, invite/reset pages (wave 2)
@@ -175,7 +175,7 @@ Plans:
 |-------|----------------|--------|-----------|
 | 1. Observability, Acceptance Harness & Housekeeping | 8/8 | Complete    | 2026-12-17 |
 | 2. Transactional Storage | 15/15 | Complete    | 2026-12-17 |
-| 3. Identity, Secrets & Access Control | 0/TBD | Not started | - |
+| 3. Identity, Secrets & Access Control | 3/20 | In Progress|  |
 | 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
 | 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |
 | 6. Shared Beta Exit - Live Episodes & Accessibility | 0/TBD | Not started | - |
