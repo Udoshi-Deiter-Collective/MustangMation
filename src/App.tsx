@@ -924,6 +924,20 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               </div>
             </div>
           )}
+          {syncState.alerts.map((alert) => (
+            <div key={alert.id} role="alert" data-testid="sync-alert" className="ember-alert ember-alert-error mb-6 justify-between">
+              <div className="flex items-start gap-3 min-w-0">
+                <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="break-words">{alert.message}</p>
+                  <ErrorReference correlationId={alert.correlationId} className="mt-1" />
+                </div>
+              </div>
+              <button type="button" onClick={() => sync.dismissAlert(alert.id)} className="btn btn-outline btn-sm shrink-0">
+                Dismiss
+              </button>
+            </div>
+          ))}
           <ConflictDraftsPanel
             drafts={syncState.drafts}
             onReapply={(id) => sync.reapplyDraft(id)}

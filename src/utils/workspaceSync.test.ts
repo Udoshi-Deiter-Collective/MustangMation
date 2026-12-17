@@ -405,7 +405,7 @@ test('a whole-batch 400 drafts every item, clears pending and reports the correl
   assert.equal(state.drafts[0].yours, 'Nope');
   assert.equal(titleOf(sync, 13), original);
   assert.deepEqual(storedQueue(storage), []);
-  assert.equal(state.lastError?.correlationId, correlationId);
+  assert.equal(state.alerts[0]?.correlationId, correlationId);
 });
 
 test('refresh follows hasMore until the feed is drained', async () => {
@@ -854,4 +854,37 @@ test('IN-04: a refresh that finds the server reachable again sends the waiting b
   assert.equal(sync.getState().status, 'ready');
   assert.equal(timers.tasks.size, 0, 'the backoff timer is cancelled');
   assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'Waiting');
+});
+
+test('WR-05: drafts are never evicted; an overflow notice stays until dismissed', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  const base = sync.getState().data!;
+  const extra = Array.from({ length: 250 }, (_, i) => ({ ...base.topics[0], id: 5000 + i, topicCode: `Y${5000 + i}`, title: `Refused ${i}` }));
+  server.failures.push(new StudioApiError('Too large.', { status: 413 }), new StudioApiError('Too large.', { status: 413 }));
+  sync.edit({ ...base, topics: [...base.topics, ...extra] });
+  await sync.flush();
+  const state = sync.getState();
+  assert.equal(state.drafts.length, 250, 'no draft is dropped, not even the batch\'s own');
+  const overflow = state.alerts.find((a) => a.id === 'drafts-overflow');
+  assert.ok(overflow, 'the overflow is surfaced');
+  sync.dismissAlert('drafts-overflow');
+  assert.equal(sync.getState().alerts.some((a) => a.id === 'drafts-overflow'), false);
+});
+
+test('WR-05: a failed-batch notice survives later successful saves until the editor dismisses it', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  const correlationId = '3f2b8c1e-9a4d-4e2b-8f1a-0c9d7e6b5a43';
+  server.failures.push(new StudioApiError('Invalid batch.', { status: 400, correlationId }));
+  editTopic(sync, 13, { title: 'Refused' });
+  await sync.flush();
+  editTopic(sync, 14, { title: 'Saved later' });
+  await sync.flush();
+  const alerts = sync.getState().alerts;
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0].message, /Invalid batch\./);
+  assert.equal(alerts[0].correlationId, correlationId);
+  sync.dismissAlert(alerts[0].id);
+  assert.deepEqual(sync.getState().alerts, []);
 });

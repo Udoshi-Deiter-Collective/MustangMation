@@ -20,7 +20,7 @@ export interface UseWorkspaceSync {
 }
 
 const INITIAL_STATE: SyncState = {
-  status: 'loading', data: null, drafts: [], pendingCount: 0, lastError: null, lastSyncedAt: null, durable: true,
+  status: 'loading', data: null, drafts: [], pendingCount: 0, lastError: null, lastSyncedAt: null, durable: true, alerts: [],
 };
 
 export function useWorkspaceSync(): UseWorkspaceSync {

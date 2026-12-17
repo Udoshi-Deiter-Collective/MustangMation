@@ -20,7 +20,8 @@ export { LEGACY_DRAFTS_KEY, LEGACY_PENDING_KEY, OUTBOX_HEARTBEAT_MS, OUTBOX_KEY_
 export { REFRESH_INTERVAL_MS, attachBrowserTriggers } from './syncTriggers';
 
 const MAX_BATCH_WRITES = 200;
-const MAX_DRAFTS = 200;
+/** Above this many drafts the editor is told to resolve some; drafts are never dropped automatically. */
+const DRAFTS_NOTICE_AT = 200;
 const RETRY_BACKOFF_MS = [2000, 5000, 15000, 30000, 60000];
 const LOAD_ERROR = 'The studio could not load the workspace from the server.';
 const STORAGE_ERROR = 'Unsaved changes could not be stored in this browser. Keep this tab open until they save.';
@@ -41,6 +42,8 @@ export interface SyncState {
   lastSyncedAt: string | null;
   /** False when this browser refused to store the unsaved changes, so they live only in this tab. */
   durable: boolean;
+  /** Notices that stay until the editor dismisses them (a refused batch, a very long drafts list, storage refused). */
+  alerts: SyncAlert[];
 }
 
 interface Baseline { data: WorkspaceData; versions: ItemVersions; cursor: string }
@@ -205,7 +208,14 @@ export class WorkspaceSync {
       lastError: this.lastError,
       lastSyncedAt: this.lastSyncedAt,
       durable: this.durable,
+      alerts: this.alerts,
     };
+  }
+
+  dismissAlert(id: string): void {
+    if (!this.alerts.some((alert) => alert.id === id)) return;
+    this.alerts = this.alerts.filter((alert) => alert.id !== id);
+    this.emit();
   }
 
   edit(next: WorkspaceData | ((current: WorkspaceData) => WorkspaceData)): void {
@@ -454,7 +464,12 @@ export class WorkspaceSync {
       this.local = local;
     }
     this.addDrafts(created);
-    this.lastError = { message, correlationId: errorReference(err) };
+    // Sticky: a later successful save must not hide that these were refused.
+    this.addAlert({
+      id: `batch:${batch.key}`,
+      message: `The server refused ${batch.writes.length} change(s): ${message} They are listed under "Changes not saved".`,
+      correlationId: errorReference(err),
+    });
     this.emit();
   }
 
@@ -598,12 +613,17 @@ export class WorkspaceSync {
   private addDrafts(created: ConflictDraft[]): void {
     if (created.length === 0) return;
     const replaced = (d: ConflictDraft) => created.some((c) => c.kind === d.kind && c.itemId === d.itemId && c.field === d.field);
-    let next = [...this.drafts.filter((d) => !replaced(d)), ...created];
-    if (next.length > MAX_DRAFTS) {
-      next = next.slice(next.length - MAX_DRAFTS);
-      this.lastError = { message: 'Too many saved conflicts; the oldest ones were dropped.' };
+    this.drafts = [...this.drafts.filter((d) => !replaced(d)), ...created];
+    if (this.drafts.length > DRAFTS_NOTICE_AT) {
+      this.addAlert({
+        id: 'drafts-overflow',
+        message: `${this.drafts.length} changes are waiting under "Changes not saved". All are kept; re-apply or discard the ones you have dealt with.`,
+      });
     }
-    this.drafts = next;
+  }
+
+  private addAlert(alert: SyncAlert): void {
+    this.alerts = [...this.alerts.filter((existing) => existing.id !== alert.id), alert];
   }
 
   // ---- storage -----------------------------------------------------------------------------------------------
@@ -648,7 +668,7 @@ export class WorkspaceSync {
       this.durable = true;
     } catch {
       this.durable = false;
-      if (!this.lastError) this.lastError = { message: STORAGE_ERROR };
+      if (!this.alerts.some((alert) => alert.id === 'storage')) this.addAlert({ id: 'storage', message: STORAGE_ERROR });
     }
   }
 
