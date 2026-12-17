@@ -1,565 +1,1411 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  Activity,
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
-  Eye,
-  EyeOff,
-  KeyRound,
+  Loader2,
   LogOut,
   Moon,
+  RefreshCw,
+  Send,
+  Server,
   Settings2,
+  ShieldCheck,
+  Sparkles,
   Sun,
+  Wifi,
+  WifiOff,
+  XCircle,
 } from 'lucide-react';
 import {
-  CREDENTIALS, GEMINI_MODELS, PROVIDERS, ROUTES,
-  type AdminSettings, type CredentialId, type GeminiModelCheck, type GeminiModelKind, type ProductionRoute,
+  CREDENTIALS,
+  GEMINI_MODELS,
+  PROVIDERS,
+  ROUTES,
+  type AdminSettings,
+  type CredentialId,
+  type GeminiModelCheck,
+  type GeminiModelKind,
+  type ProductionRoute,
+  type PublishPlatformId,
+  type PublishingAccountConfig,
+  type ServiceCheckId,
+  type ServiceConnectivityResult,
 } from '../types/admin';
+import {
+  checkServiceConnectivity,
+  checkServicesConnectivity,
+  savePublishingConfig,
+} from '../utils/apiClient';
 import { studioRequest } from '../utils/studioRequest';
 import { useTheme } from '../utils/theme';
+import { pushToast } from '../utils/toast';
+import { AdminCredentialRow } from './AdminCredentialRow';
 
-const statusMeta = {
-  saved: { label: 'Saved in studio', badge: 'ember-badge-success' },
-  environment: { label: 'From server environment', badge: 'ember-badge-info' },
-  missing: { label: 'No key', badge: 'ember-badge-neutral' },
-};
-const modelSourceLabels = { saved: 'saved in studio', environment: 'server environment', default: 'built-in default' };
-const modelKinds = Object.keys(GEMINI_MODELS) as GeminiModelKind[];
+export type AdminSectionId = 'overview' | 'ai-media' | 'publishing' | 'studio';
 
-export function AdminPanel({ onClose, onSignOut }: { onClose: () => void; onSignOut: () => Promise<void> }) {
+interface HealthStatus {
+  ok: boolean;
+  hasGeminiKey: boolean;
+  ffmpegAvailable: boolean;
+  ffprobeAvailable: boolean;
+  ffmpegVersion?: string;
+  mcpEndpoint?: string;
+  mcpAuthProtected?: boolean;
+}
+
+const MODEL_SOURCE_LABELS = {
+  saved: 'saved in studio',
+  environment: 'server environment',
+  default: 'built-in default',
+} as const;
+
+const MODEL_KINDS = Object.keys(GEMINI_MODELS) as GeminiModelKind[];
+
+const AI_MEDIA_SERVICES: Array<{
+  service: ServiceCheckId;
+  credentialId: CredentialId;
+  name: string;
+  role: string;
+  endpointNote: string;
+}> = [
+  {
+    service: 'gemini',
+    credentialId: 'gemini',
+    name: 'Google Gemini',
+    role: 'Primary AI script writer, storyboard director, critic gate, metadata generator, and optional voiceover.',
+    endpointNote: 'Verifies live access via generativelanguage.googleapis.com/v1beta/models.',
+  },
+  {
+    service: 'openai',
+    credentialId: 'openai',
+    name: 'OpenAI',
+    role: 'Alternate LLM route for Stage 2 scripts, Stage 3 storyboards, and Stage 5 metadata & feedback.',
+    endpointNote: 'Verifies API key and model visibility via api.openai.com/v1/models.',
+  },
+  {
+    service: 'elevenlabs',
+    credentialId: 'elevenlabs',
+    name: 'ElevenLabs',
+    role: 'Studio neural voiceover (Stage 4) and Scribe v2 word-level caption transcription.',
+    endpointNote: 'Verifies subscription tier and remaining character quota via /v1/user/subscription.',
+  },
+  {
+    service: 'deepgram',
+    credentialId: 'deepgram',
+    name: 'Deepgram',
+    role: 'Nova-3 word-level speech-to-text alignment for frame-accurate burned-in captions.',
+    endpointNote: 'Verifies token and accessible projects via api.deepgram.com/v1/projects.',
+  },
+  {
+    service: 'runway',
+    credentialId: 'runway',
+    name: 'Runway (Gen-4.5 & Veo 3.1 Fast)',
+    role: 'Optional cloud video clip generation per storyboard scene in Stage 3.',
+    endpointNote: 'Verifies organization access and checks live credit balance via api.dev.runwayml.com/v1/organization.',
+  },
+];
+
+const PUBLISHING_PLATFORMS: Array<{
+  id: PublishPlatformId;
+  name: string;
+  apiLabel: string;
+  setupHint: string;
+  credentials: CredentialId[];
+}> = [
+  {
+    id: 'youtube',
+    name: 'YouTube Shorts',
+    apiLabel: 'YouTube Data API v3 · OAuth 2.0 Resumable Upload',
+    setupHint:
+      'Create an OAuth 2.0 client in Google Cloud with YouTube Data API v3 enabled and authorize scope https://www.googleapis.com/auth/youtube.upload (plus youtube.readonly for channel checks). Defaulting to Unlisted aligns with our copyright check gate.',
+    credentials: ['youtubeClientId', 'youtubeClientSecret', 'youtubeRefreshToken'],
+  },
+  {
+    id: 'tiktok',
+    name: 'TikTok',
+    apiLabel: 'TikTok Content Posting API v2 · Direct & Inbox Draft',
+    setupHint:
+      'Provide a TikTok Access Token, or Client Key + Client Secret + Refresh Token for automatic token refresh. Unaudited TikTok apps should keep Inbox Draft (scope video.upload); audited apps can Direct Post (scope video.publish).',
+    credentials: ['tiktokAccessToken', 'tiktokClientKey', 'tiktokClientSecret', 'tiktokRefreshToken'],
+  },
+  {
+    id: 'instagram',
+    name: 'Instagram Reels',
+    apiLabel: 'Meta Graph API · Resumable Reels Container Publish',
+    setupHint:
+      'Requires an Instagram Professional (Creator or Business) account linked to a Facebook Page, with instagram_content_publish permission. Enter the numeric IG Business Account ID and long-lived token (or set META_PAGE_ACCESS_TOKEN in server env).',
+    credentials: ['instagramAccessToken'],
+  },
+  {
+    id: 'facebook',
+    name: 'Facebook Reels',
+    apiLabel: 'Meta Graph API · Page Video Reels Upload',
+    setupHint:
+      'Requires a Facebook Page and a Page Access Token with pages_manage_posts & publish_video permissions. Enter the numeric Facebook Page ID and Page Access Token (or set META_PAGE_ACCESS_TOKEN in server env).',
+    credentials: ['facebookPageAccessToken'],
+  },
+];
+
+function ConnectivityPill({
+  result,
+  testing,
+}: {
+  result?: ServiceConnectivityResult;
+  testing?: boolean;
+}) {
+  if (testing) {
+    return (
+      <span className="ember-badge ember-badge-info inline-flex items-center gap-1.5">
+        <Loader2 className="size-3 animate-spin" />
+        Testing…
+      </span>
+    );
+  }
+  if (!result) {
+    return <span className="ember-badge ember-badge-neutral">Not tested yet</span>;
+  }
+  if (result.ok) {
+    return (
+      <span className="ember-badge ember-badge-success inline-flex items-center gap-1">
+        <CheckCircle2 className="size-3" />
+        Connected
+        {result.accountLabel ? ` · ${result.accountLabel}` : ''}
+        <span className="ember-data opacity-80">({result.latencyMs}ms)</span>
+      </span>
+    );
+  }
+  if (result.status === 'missing_credentials') {
+    return <span className="ember-badge ember-badge-warning">Missing credentials</span>;
+  }
+  if (result.status === 'no_quota' || result.status === 'rate_limited') {
+    return (
+      <span className="ember-badge ember-badge-warning inline-flex items-center gap-1">
+        <AlertTriangle className="size-3" />
+        {result.status === 'no_quota' ? 'No quota' : 'Rate limited'}
+      </span>
+    );
+  }
+  return (
+    <span className="ember-badge ember-badge-error inline-flex items-center gap-1">
+      {result.status === 'unreachable' ? <WifiOff className="size-3" /> : <XCircle className="size-3" />}
+      {result.status === 'auth_failed'
+        ? 'Auth failed'
+        : result.status === 'unreachable'
+          ? 'Unreachable'
+          : 'Check failed'}
+    </span>
+  );
+}
+
+export function AdminPanel({
+  onClose,
+  onSignOut,
+  initialSection = 'overview',
+  onSettingsUpdated,
+}: {
+  onClose: () => void;
+  onSignOut: () => Promise<void>;
+  initialSection?: AdminSectionId;
+  onSettingsUpdated?: (settings: AdminSettings) => void;
+}) {
   const { theme, toggleTheme } = useTheme();
+  const [section, setSection] = useState<AdminSectionId>(initialSection);
   const [settings, setSettings] = useState<AdminSettings | null>(null);
-  const [selected, setSelected] = useState<CredentialId>('gemini');
-  const [newKey, setNewKey] = useState('');
-  const [password, setPassword] = useState('');
-  const [revealing, setRevealing] = useState(false);
-  const [visibleKey, setVisibleKey] = useState('');
+  const [publishingDraft, setPublishingDraft] = useState<PublishingAccountConfig | null>(null);
+  const [health, setHealth] = useState<HealthStatus | null>(null);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<{ message: string; error: boolean; scope?: 'keys' | 'routing' }>({ message: '', error: false });
-  const [availableModels, setAvailableModels] = useState<{ id: string; kind: GeminiModelKind }[]>([]);
-  const [modelsState, setModelsState] = useState<{ loading: boolean; message: string; error: boolean }>({ loading: false, message: '', error: false });
-  const [checking, setChecking] = useState<Partial<Record<GeminiModelKind, boolean>>>({});
-  const [checks, setChecks] = useState<Partial<Record<GeminiModelKind, GeminiModelCheck | { error: string }>>>({});
+  const [loadError, setLoadError] = useState('');
+  const [routingStatus, setRoutingStatus] = useState<{ message: string; error: boolean }>({ message: '', error: false });
+  const [publishingStatus, setPublishingStatus] = useState<{ message: string; error: boolean }>({ message: '', error: false });
 
-  async function perform(action: () => Promise<void>, scope?: 'keys' | 'routing') {
+  // Gemini model discovery & probe state
+  const [availableModels, setAvailableModels] = useState<{ id: string; kind: GeminiModelKind }[]>([]);
+  const [modelsState, setModelsState] = useState<{ loading: boolean; message: string; error: boolean }>({
+    loading: false,
+    message: '',
+    error: false,
+  });
+  const [checkingModel, setCheckingModel] = useState<Partial<Record<GeminiModelKind, boolean>>>({});
+  const [modelChecks, setModelChecks] = useState<Partial<Record<GeminiModelKind, GeminiModelCheck | { error: string }>>>({});
+
+  // Live service connectivity results
+  const [connectivity, setConnectivity] = useState<Partial<Record<ServiceCheckId, ServiceConnectivityResult>>>({});
+  const [testingServices, setTestingServices] = useState<Partial<Record<ServiceCheckId, boolean>>>({});
+  const [batchTesting, setBatchTesting] = useState(false);
+
+  function applySettings(next: AdminSettings) {
+    setSettings(next);
+    setPublishingDraft(next.publishing);
+    onSettingsUpdated?.(next);
+  }
+
+  async function loadInitialData() {
     setBusy(true);
-    setStatus({ message: '', error: false });
+    setLoadError('');
     try {
-      await action();
+      const [loadedSettings, loadedHealth] = await Promise.all([
+        studioRequest<AdminSettings>('/api/admin/settings'),
+        fetch('/api/health', { cache: 'no-store' })
+          .then((r) => (r.ok ? (r.json() as Promise<HealthStatus>) : null))
+          .catch(() => null),
+      ]);
+      applySettings(loadedSettings);
+      if (loadedHealth) setHealth(loadedHealth);
     } catch (error) {
-      setStatus({ message: (error as Error).message, error: true, scope });
+      setLoadError(error instanceof Error ? error.message : 'Could not load admin settings.');
     } finally {
       setBusy(false);
     }
   }
 
   useEffect(() => {
-    void perform(async () => setSettings(await studioRequest<AdminSettings>('/api/admin/settings')));
+    void loadInitialData();
   }, []);
 
-  useEffect(() => {
-    if (!visibleKey) return;
-    const timer = setTimeout(() => setVisibleKey(''), 30000);
-    const clearHidden = () => { if (document.hidden) setVisibleKey(''); };
-    document.addEventListener('visibilitychange', clearHidden);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', clearHidden);
-    };
-  }, [visibleKey]);
-
-  function selectKey(id: CredentialId) {
-    setSelected(id);
-    setNewKey('');
-    setPassword('');
-    setRevealing(false);
-    setVisibleKey('');
-    setStatus({ message: '', error: false });
+  async function handleSaveCredential(id: CredentialId, value: string | null) {
+    const saved = await studioRequest<AdminSettings>(`/api/admin/keys/${id}`, 'PUT', { value });
+    applySettings(saved);
+    pushToast(
+      value === null
+        ? `Removed saved ${CREDENTIALS[id].label}.`
+        : `Saved ${CREDENTIALS[id].label}.`,
+      'success',
+    );
   }
 
-  function updateKey(value: string | null) {
-    void perform(async () => {
-      const saved = await studioRequest<AdminSettings>(`/api/admin/keys/${selected}`, 'PUT', { value });
-      setSettings((current) => current && { ...current, credentials: saved.credentials });
-      setNewKey('');
-      setVisibleKey('');
-      setPassword('');
-      setRevealing(false);
-      setStatus({ message: value === null ? 'Saved key removed.' : 'Key saved.', error: false, scope: 'keys' });
-    }, 'keys');
+  async function handleRevealCredential(id: CredentialId, password: string): Promise<string> {
+    const { value } = await studioRequest<{ value: string }>(`/api/admin/keys/${id}/reveal`, 'POST', { password });
+    return value;
   }
 
-  function reveal(event: FormEvent) {
-    event.preventDefault();
-    void perform(async () => {
-      try {
-        const { value } = await studioRequest<{ value: string }>(`/api/admin/keys/${selected}/reveal`, 'POST', { password });
-        setVisibleKey(value);
-        setRevealing(false);
-      } finally {
-        setPassword('');
-      }
-    }, 'keys');
-  }
-
-  function saveRouting(event: FormEvent) {
+  async function handleSaveRouting(event: FormEvent) {
     event.preventDefault();
     if (!settings) return;
-    void perform(async () => {
-      setSettings(await studioRequest<AdminSettings>('/api/admin/settings', 'PUT', {
+    setBusy(true);
+    setRoutingStatus({ message: '', error: false });
+    try {
+      const saved = await studioRequest<AdminSettings>('/api/admin/settings', 'PUT', {
         routing: settings.routing,
         elevenLabsVoiceId: settings.elevenLabsVoiceId,
-        geminiModels: Object.fromEntries(modelKinds.map((kind) => [kind, settings.geminiModels[kind].saved.trim()])),
-      }));
-      setStatus({ message: 'Production providers saved.', error: false, scope: 'routing' });
-    }, 'routing');
+        geminiModels: Object.fromEntries(MODEL_KINDS.map((kind) => [kind, settings.geminiModels[kind].saved.trim()])),
+      });
+      applySettings(saved);
+      setRoutingStatus({ message: 'Production providers saved.', error: false });
+      pushToast('Production providers saved.', 'success');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Could not save production providers.';
+      setRoutingStatus({ message: msg, error: true });
+      pushToast(msg, 'error');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  // Model checks run outside perform() so a slow provider does not lock the rest of the form.
+  async function handleSavePublishingConfig(event?: FormEvent) {
+    event?.preventDefault();
+    if (!publishingDraft) return;
+    setBusy(true);
+    setPublishingStatus({ message: '', error: false });
+    try {
+      const saved = await savePublishingConfig(publishingDraft);
+      applySettings(saved);
+      setPublishingStatus({ message: 'Publishing account configuration saved.', error: false });
+      pushToast('Publishing account configuration saved.', 'success');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Could not save publishing account configuration.';
+      setPublishingStatus({ message: msg, error: true });
+      pushToast(msg, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runSingleConnectivityTest(service: ServiceCheckId) {
+    setTestingServices((prev) => ({ ...prev, [service]: true }));
+    try {
+      const result = await checkServiceConnectivity(service);
+      setConnectivity((prev) => ({ ...prev, [service]: result }));
+      if (result.ok) {
+        pushToast(result.message, 'success');
+      } else {
+        pushToast(result.message, 'default');
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Connectivity test failed.';
+      setConnectivity((prev) => ({
+        ...prev,
+        [service]: {
+          service,
+          ok: false,
+          status: 'error',
+          latencyMs: 0,
+          message: msg,
+          checkedAt: new Date().toISOString(),
+        },
+      }));
+      pushToast(msg, 'error');
+    } finally {
+      setTestingServices((prev) => ({ ...prev, [service]: false }));
+    }
+  }
+
+  async function runBatchConnectivityTest(services: ServiceCheckId[], groupLabel: string) {
+    setBatchTesting(true);
+    const marking: Partial<Record<ServiceCheckId, boolean>> = {};
+    for (const s of services) marking[s] = true;
+    setTestingServices((prev) => ({ ...prev, ...marking }));
+    try {
+      const { results } = await checkServicesConnectivity(services);
+      const nextMap: Partial<Record<ServiceCheckId, ServiceConnectivityResult>> = {};
+      for (const r of results) nextMap[r.service] = r;
+      setConnectivity((prev) => ({ ...prev, ...nextMap }));
+      const passed = results.filter((r) => r.ok).length;
+      if (passed === results.length) {
+        pushToast(`All ${passed} ${groupLabel} connected.`, 'success');
+      } else {
+        pushToast(`${passed} of ${results.length} ${groupLabel} connected. Review cards below for details.`, 'default');
+      }
+    } catch (error) {
+      pushToast(error instanceof Error ? error.message : 'Connectivity test batch failed.', 'error');
+    } finally {
+      const cleared: Partial<Record<ServiceCheckId, boolean>> = {};
+      for (const s of services) cleared[s] = false;
+      setTestingServices((prev) => ({ ...prev, ...cleared }));
+      setBatchTesting(false);
+    }
+  }
+
   async function loadModels() {
     setModelsState({ loading: true, message: '', error: false });
     try {
-      const { models } = await studioRequest<{ models: { id: string; kind: GeminiModelKind }[] }>('/api/admin/gemini-models');
+      const { models } = await studioRequest<{ models: { id: string; kind: GeminiModelKind }[] }>(
+        '/api/admin/gemini-models',
+      );
       setAvailableModels(models);
-      setModelsState({ loading: false, message: `${models.length} Gemini models visible to this key. Listing does not confirm quota; use Test.`, error: false });
+      setModelsState({
+        loading: false,
+        message: `${models.length} Gemini models visible to this key. Listing does not confirm quota; use Test.`,
+        error: false,
+      });
     } catch (error) {
-      setModelsState({ loading: false, message: (error as Error).message, error: true });
+      setModelsState({
+        loading: false,
+        message: error instanceof Error ? error.message : 'Could not load Gemini models.',
+        error: true,
+      });
     }
   }
 
   async function checkModel(kind: GeminiModelKind, model: string) {
-    setChecking((current) => ({ ...current, [kind]: true }));
+    setCheckingModel((current) => ({ ...current, [kind]: true }));
     try {
       const result = await studioRequest<GeminiModelCheck>('/api/admin/gemini-models/check', 'POST', { kind, model });
-      setChecks((current) => ({ ...current, [kind]: result }));
+      setModelChecks((current) => ({ ...current, [kind]: result }));
     } catch (error) {
-      setChecks((current) => ({ ...current, [kind]: { error: (error as Error).message } }));
+      setModelChecks((current) => ({
+        ...current,
+        [kind]: { error: error instanceof Error ? error.message : 'Model check failed.' },
+      }));
     } finally {
-      setChecking((current) => ({ ...current, [kind]: false }));
+      setCheckingModel((current) => ({ ...current, [kind]: false }));
     }
   }
 
   function updateModel(kind: GeminiModelKind, value: string) {
     if (!settings) return;
-    setSettings({ ...settings, geminiModels: { ...settings.geminiModels, [kind]: { ...settings.geminiModels[kind], saved: value } } });
+    setSettings({
+      ...settings,
+      geminiModels: {
+        ...settings.geminiModels,
+        [kind]: { ...settings.geminiModels[kind], saved: value },
+      },
+    });
   }
 
-  function feedback(scope?: 'keys' | 'routing') {
-    if (!status.message || status.scope !== scope) return null;
-    return (
-      <div
-        role={status.error ? 'alert' : 'status'}
-        className={`ember-alert mt-4 ${status.error ? 'ember-alert-error' : 'ember-alert-success'}`}
-      >
-        {status.error ? (
-          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-        ) : (
-          <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
-        )}
-        <p className="text-sm">{status.message}</p>
-      </div>
-    );
-  }
+  const aiConfiguredCount = settings
+    ? AI_MEDIA_SERVICES.filter((item) => settings.credentials[item.credentialId] !== 'missing').length
+    : 0;
+  const platformsReadyCount = settings
+    ? (Object.values(settings.platformReadiness).filter(Boolean).length)
+    : 0;
+  const mcpConfigured = settings ? settings.credentials.mcp !== 'missing' : false;
+  const liveConnectedCount = Object.values(connectivity).filter((r) => r?.ok).length;
+  const liveTestedCount = Object.values(connectivity).filter(Boolean).length;
+
+  const navItems: Array<{
+    id: AdminSectionId;
+    label: string;
+    subtitle: string;
+    icon: typeof Settings2;
+    badge: string;
+    badgeTone: string;
+  }> = [
+    {
+      id: 'overview',
+      label: 'Overview & Routing',
+      subtitle: 'Provider routing & models',
+      icon: Settings2,
+      badge: `${aiConfiguredCount + platformsReadyCount + (mcpConfigured ? 1 : 0)}/10`,
+      badgeTone: 'ember-badge-neutral',
+    },
+    {
+      id: 'ai-media',
+      label: 'AI & Media Services',
+      subtitle: 'Gemini, OpenAI, voice & video',
+      icon: Sparkles,
+      badge: `${aiConfiguredCount}/5`,
+      badgeTone: aiConfiguredCount > 0 ? 'ember-badge-info' : 'ember-badge-warning',
+    },
+    {
+      id: 'publishing',
+      label: 'Publishing Platforms',
+      subtitle: 'YT Shorts, TikTok, IG & FB Reels',
+      icon: Send,
+      badge: `${platformsReadyCount}/4 ready`,
+      badgeTone: platformsReadyCount > 0 ? 'ember-badge-success' : 'ember-badge-neutral',
+    },
+    {
+      id: 'studio',
+      label: 'Studio & Automation',
+      subtitle: 'MCP token & FFmpeg health',
+      icon: Server,
+      badge: mcpConfigured ? 'Active' : 'Unset',
+      badgeTone: mcpConfigured ? 'ember-badge-success' : 'ember-badge-neutral',
+    },
+  ];
 
   return (
-    <div className="min-h-screen bg-[var(--color-background)] text-[var(--color-on-surface)]">
-      <main className="mx-auto max-w-[1280px] px-4 py-8 sm:px-6 lg:px-8">
-        <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
-          <button type="button" className="btn btn-outline" onClick={onClose}>
+    <div className="min-h-screen bg-[var(--color-background)] text-[var(--color-on-surface)] flex flex-col">
+      {/* Sticky Admin Header */}
+      <header className="h-14 sticky top-0 z-20 bg-[var(--color-surface)]/95 backdrop-blur-md border-b border-[var(--color-outline-variant)] px-4 sm:px-6 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <button type="button" className="btn btn-outline btn-sm" onClick={onClose}>
             <ArrowLeft className="size-4" />
             Back to studio
           </button>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              className="btn-icon border border-[var(--color-outline-variant)] bg-[var(--color-surface)]"
-            >
-              {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
-            </button>
-            <button
-              type="button"
-              className="btn btn-outline"
-              disabled={busy}
-              onClick={() => void perform(onSignOut)}
-            >
-              <LogOut className="size-4" />
-              Sign out
-            </button>
+          <div className="h-5 w-px bg-[var(--color-outline-variant)] hidden sm:block" />
+          <div className="hidden sm:flex items-center gap-2 min-w-0">
+            <ShieldCheck className="size-4 text-[var(--color-primary-strong)] shrink-0" />
+            <span className="text-sm font-semibold text-[var(--color-on-surface)] truncate">
+              Studio Administration
+            </span>
           </div>
         </div>
 
-        <div className="pb-6 border-b border-[var(--color-outline-variant)]">
-          <p className="ember-overline text-[var(--color-primary-strong)]">Studio administration</p>
-          <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
-            Admin
-          </h1>
-          <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Manage API access and choose which services receive production prompts, narration text, or audio.
-          </p>
-          <a href="#api-keys" className="ember-link mt-3 inline-block text-sm font-semibold xl:hidden">
-            Jump to API keys
-          </a>
-        </div>
-
-        {feedback()}
-
-        {settings ? (
-          <div className="mt-6 grid items-start gap-6 xl:grid-cols-[1.16fr_1fr]">
-            <form onSubmit={saveRouting} className="ember-card p-6">
-              <h2 className="flex items-center gap-2 text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                <Settings2 className="size-5 text-[var(--color-primary-strong)]" />
-                Production providers
-              </h2>
-
-              <div className="mt-4 divide-y divide-[var(--color-outline-variant)]">
-                {(Object.keys(ROUTES) as ProductionRoute[]).map((task) => {
-                  const route = ROUTES[task];
-                  const credential = PROVIDERS[settings.routing[task]].key;
-                  return (
-                    <div key={task} className="grid gap-3 py-4 sm:grid-cols-[1fr_1fr] sm:items-center">
-                      <div>
-                        <label htmlFor={`route-${task}`} className="field-label">
-                          {route.label}
-                        </label>
-                        <p className="field-helper mt-0.5">{route.detail}</p>
-                      </div>
-                      <div>
-                        <select
-                          id={`route-${task}`}
-                          disabled={busy}
-                          className="field-select"
-                          value={settings.routing[task]}
-                          onChange={(event) =>
-                            setSettings({
-                              ...settings,
-                              routing: { ...settings.routing, [task]: event.target.value },
-                            })
-                          }
-                        >
-                          {route.choices.map((id) => (
-                            <option key={id} value={id}>
-                              {PROVIDERS[id].label}{id === 'studio' ? ' (local)' : ''}
-                            </option>
-                          ))}
-                        </select>
-                        {credential && settings.credentials[credential] === 'missing' && (
-                          <span className="ember-badge ember-badge-warning mt-2">
-                            API key needed
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-
-                {settings.routing.voiceover === 'elevenlabs' && (
-                  <div className="py-4">
-                    <label htmlFor="elevenlabs-voice-id" className="field-label">
-                      ElevenLabs Voice ID
-                    </label>
-                    <input
-                      id="elevenlabs-voice-id"
-                      className="field-input mt-1.5 font-mono"
-                      required
-                      value={settings.elevenLabsVoiceId}
-                      onChange={(event) =>
-                        setSettings({ ...settings, elevenLabsVoiceId: event.target.value })
-                      }
-                    />
-                  </div>
-                )}
-
-                <div
-                  role="group"
-                  className="py-4"
-                  aria-labelledby="gemini-models-title"
-                  aria-describedby="gemini-models-help"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p id="gemini-models-title" className="text-sm font-semibold text-[var(--color-on-surface)]">
-                        Google Gemini models
-                      </p>
-                      <p id="gemini-models-help" className="field-helper mt-0.5">
-                        Leave a field blank to use the server environment or the built-in default.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      disabled={modelsState.loading || settings.credentials.gemini === 'missing'}
-                      aria-busy={modelsState.loading}
-                      onClick={() => void loadModels()}
-                    >
-                      {modelsState.loading ? 'Loading models…' : 'Load available models'}
-                    </button>
-                  </div>
-
-                  {settings.credentials.gemini === 'missing' && (
-                    <span className="ember-badge ember-badge-warning mt-3">
-                      Add a Google Gemini key to list and test models
-                    </span>
-                  )}
-
-                  {modelsState.message && (
-                    <div
-                      role={modelsState.error ? 'alert' : 'status'}
-                      className={`ember-alert mt-3 py-3 text-xs ${
-                        modelsState.error ? 'ember-alert-error' : 'ember-alert-info'
-                      }`}
-                    >
-                      <p>{modelsState.message}</p>
-                    </div>
-                  )}
-
-                  {modelKinds.map((kind) => {
-                    const model = settings.geminiModels[kind];
-                    const candidate = model.saved.trim() || model.effective;
-                    const check = checks[kind];
-                    return (
-                      <div key={kind} className="mt-4">
-                        <label htmlFor={`gemini-${kind}`} className="field-label">
-                          {GEMINI_MODELS[kind].label}
-                        </label>
-                        <p className="field-helper mt-0.5">{GEMINI_MODELS[kind].detail}</p>
-                        <div className="mt-1.5 flex gap-2">
-                          <input
-                            id={`gemini-${kind}`}
-                            list={`gemini-${kind}-options`}
-                            autoComplete="off"
-                            spellCheck={false}
-                            disabled={busy}
-                            className="field-input font-mono text-xs"
-                            value={model.saved}
-                            placeholder={GEMINI_MODELS[kind].fallback}
-                            onChange={(event) => updateModel(kind, event.target.value)}
-                          />
-                          <button
-                            type="button"
-                            aria-label={`Test ${GEMINI_MODELS[kind].label.toLowerCase()}`}
-                            aria-busy={Boolean(checking[kind])}
-                            className="btn btn-outline shrink-0"
-                            disabled={checking[kind] || settings.credentials.gemini === 'missing'}
-                            onClick={() => void checkModel(kind, candidate)}
-                          >
-                            {checking[kind] ? 'Testing…' : 'Test'}
-                          </button>
-                        </div>
-                        <datalist id={`gemini-${kind}-options`}>
-                          {availableModels
-                            .filter((entry) => entry.kind === kind)
-                            .map((entry) => (
-                              <option key={entry.id} value={entry.id} />
-                            ))}
-                        </datalist>
-                        <p className="field-helper mt-1.5">
-                          In use:{' '}
-                          <code className="font-mono text-[var(--color-on-surface)]">{model.effective}</code>{' '}
-                          ({modelSourceLabels[model.source]})
-                        </p>
-                        {check &&
-                          ('error' in check ? (
-                            <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--color-error)]">
-                              {check.error}
-                            </p>
-                          ) : (
-                            <p
-                              role="status"
-                              className={`mt-1.5 text-xs font-medium ${
-                                check.ok
-                                  ? 'text-[var(--color-success)]'
-                                  : 'text-[var(--color-error)]'
-                              }`}
-                            >
-                              <code className="font-mono">{check.model}</code>:{' '}
-                              {check.ok
-                                ? `responded in ${(check.latencyMs / 1000).toFixed(1)} s.`
-                                : check.message}
-                            </p>
-                          ))}
-                      </div>
-                    );
-                  })}
-
-                  <p className="field-helper mt-3">
-                    Test sends a one-word request and uses a few tokens on the account. Changes apply after Save providers.
-                  </p>
-                </div>
-
-                <div className="py-4">
-                  <p className="text-sm font-semibold text-[var(--color-on-surface)]">Video rendering</p>
-                  <p className="field-helper mt-1">
-                    The master uses local 2.5D Canvas and FFmpeg. Generate and review optional cloud clips in Stage 3.
-                  </p>
-                </div>
-              </div>
-
-              <button type="submit" disabled={busy} aria-busy={busy} className="btn btn-primary mt-4">
-                Save providers
-              </button>
-              {feedback('routing')}
-            </form>
-
-            <section id="api-keys" className="ember-card scroll-mt-4 p-6">
-              <h2 className="flex items-center gap-2 text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                <KeyRound className="size-5 text-[var(--color-primary-strong)]" />
-                API keys
-              </h2>
-
-              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2" aria-label="API credentials">
-                {(Object.keys(CREDENTIALS) as CredentialId[]).map((id) => {
-                  const credStatus = statusMeta[settings.credentials[id]];
-                  const isSelected = selected === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={isSelected}
-                      disabled={busy}
-                      onClick={() => selectKey(id)}
-                      className={`min-h-[72px] px-3 py-3 text-left cursor-pointer ${
-                        isSelected ? 'ember-card-selected' : 'ember-card-interactive'
-                      }`}
-                    >
-                      <span className="block text-sm font-semibold text-[var(--color-on-surface)]">
-                        {CREDENTIALS[id].label}
-                      </span>
-                      <span className={`ember-badge mt-1.5 ${credStatus.badge}`}>
-                        {credStatus.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="mt-6 border-t border-[var(--color-outline-variant)] pt-6">
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    updateKey(newKey);
-                  }}
-                >
-                  <label htmlFor="admin-credential-key" className="field-label">
-                    {CREDENTIALS[selected].label} key
-                  </label>
-                  <input
-                    id="admin-credential-key"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="field-input mt-1.5 font-mono"
-                    type="password"
-                    value={newKey}
-                    onChange={(event) => setNewKey(event.target.value)}
-                    placeholder="Enter a new key"
-                  />
-
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <button
-                      type="submit"
-                      className="btn btn-secondary"
-                      disabled={busy || !newKey.trim()}
-                    >
-                      Save key
-                    </button>
-                    {settings.credentials[selected] !== 'missing' && (
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        disabled={busy}
-                        onClick={() => {
-                          if (visibleKey || revealing) {
-                            setVisibleKey('');
-                            setPassword('');
-                            setRevealing(false);
-                          } else {
-                            setRevealing(true);
-                          }
-                        }}
-                      >
-                        {visibleKey || revealing ? (
-                          <EyeOff className="size-4" />
-                        ) : (
-                          <Eye className="size-4" />
-                        )}
-                        {visibleKey || revealing ? 'Hide key' : 'Reveal key'}
-                      </button>
-                    )}
-                    {settings.credentials[selected] === 'saved' && (
-                      <button
-                        type="button"
-                        className="btn btn-destructive"
-                        disabled={busy}
-                        onClick={() => updateKey(null)}
-                      >
-                        Remove saved key
-                      </button>
-                    )}
-                  </div>
-                </form>
-
-                {revealing && (
-                  <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={reveal}>
-                    <div className="flex-1 min-w-[200px]">
-                      <label htmlFor="admin-reveal-password" className="field-label">
-                        Confirm your password
-                      </label>
-                      <input
-                        id="admin-reveal-password"
-                        required
-                        autoComplete="current-password"
-                        type="password"
-                        value={password}
-                        onChange={(event) => setPassword(event.target.value)}
-                        className="field-input mt-1"
-                      />
-                    </div>
-                    <button type="submit" className="btn btn-outline" disabled={busy}>
-                      Show key
-                    </button>
-                  </form>
-                )}
-
-                {visibleKey && (
-                  <div className="mt-4">
-                    <label htmlFor="admin-visible-key" className="field-label">
-                      Key visible for 30 seconds
-                    </label>
-                    <input
-                      id="admin-visible-key"
-                      readOnly
-                      autoComplete="off"
-                      className="field-input mt-1 font-mono text-xs"
-                      value={visibleKey}
-                    />
-                  </div>
-                )}
-
-                {feedback('keys')}
-                <p className="field-helper mt-4">
-                  A saved key takes precedence over its server environment value.
-                </p>
-              </div>
-            </section>
-          </div>
-        ) : (
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            className="btn btn-outline mt-6"
-            disabled={busy}
-            aria-busy={busy}
-            onClick={() =>
-              void perform(async () =>
-                setSettings(await studioRequest<AdminSettings>('/api/admin/settings')),
-              )
-            }
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="btn-icon border border-[var(--color-outline-variant)] bg-[var(--color-surface)]"
           >
-            {busy ? 'Loading settings…' : 'Retry settings'}
+            {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
-        )}
-      </main>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={busy}
+            onClick={() => void onSignOut()}
+          >
+            <LogOut className="size-4" />
+            Sign out
+          </button>
+        </div>
+      </header>
+
+      <div className="flex-1 flex flex-col lg:flex-row items-start gap-6 w-full px-4 sm:px-6 lg:px-8 pt-6 pb-10">
+        {/* Categorized Side Navigation */}
+        <aside
+          aria-label="Admin categories"
+          className="w-full lg:w-[348px] xl:w-[368px] shrink-0 lg:sticky lg:top-20 rounded-[var(--radius-2xl)] border border-[var(--color-outline-variant)] bg-[var(--color-surface)] shadow-[var(--shadow-1)] p-4 sm:p-5"
+        >
+          <div className="px-2 pb-3 mb-3 border-b border-[var(--color-outline-variant)]">
+            <p className="ember-overline text-[var(--color-on-surface-variant)]">
+              Account &amp; Service Categories
+            </p>
+            <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
+              Choose a category to manage credentials and test live connectivity.
+            </p>
+          </div>
+
+          <nav className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => setSection(item.id)}
+                  className={`shrink-0 lg:shrink lg:w-full text-left rounded-[var(--radius-xl)] px-4 py-3.5 transition-colors cursor-pointer flex items-start gap-3.5 border ${
+                    active
+                      ? 'bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)] border-[var(--color-primary-strong)]/35 shadow-[var(--shadow-1)]'
+                      : 'bg-transparent border-transparent text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] hover:border-[var(--color-outline-variant)]'
+                  }`}
+                >
+                  <span
+                    className={`mt-0.5 size-8 rounded-[var(--radius-lg)] flex items-center justify-center shrink-0 ${
+                      active
+                        ? 'bg-[var(--color-surface)]/70 text-[var(--color-primary-strong)]'
+                        : 'bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)]'
+                    }`}
+                  >
+                    <Icon className="size-4" />
+                  </span>
+                  <div className="min-w-0 flex-1 text-left">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-sm font-semibold leading-5">{item.label}</span>
+                      <span className={`ember-badge ember-data shrink-0 ${item.badgeTone}`}>{item.badge}</span>
+                    </div>
+                    <p
+                      className={`text-xs leading-5 mt-1 hidden lg:block ${
+                        active ? 'text-[var(--color-on-primary-container)]/85' : 'text-[var(--color-on-surface-variant)]'
+                      }`}
+                    >
+                      {item.subtitle}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Compact Security Callout in Side Rail */}
+          <div className="mt-5 hidden lg:block rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-4">
+            <p className="text-xs font-semibold text-[var(--color-on-surface)] flex items-center gap-1.5">
+              <ShieldCheck className="size-4 text-[var(--color-success)] shrink-0" />
+              AES-256-GCM Encrypted
+            </p>
+            <p className="mt-1.5 text-xs leading-5 text-[var(--color-on-surface-variant)]">
+              Saved tokens are encrypted at rest on the studio server and override server environment variables.
+              Connectivity tests verify live credentials without exposing secrets.
+            </p>
+          </div>
+        </aside>
+
+        {/* Main Admin Content Pane */}
+        <main className="flex-1 min-w-0 w-full">
+          <div className="max-w-[1040px]">
+            {loadError && (
+              <div role="alert" className="ember-alert ember-alert-error mb-6">
+                <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <p className="text-sm font-medium">{loadError}</p>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm mt-2"
+                    onClick={() => void loadInitialData()}
+                  >
+                    Retry loading settings
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!settings ? (
+              !loadError && (
+                <div className="ember-card p-8 flex items-center gap-3 text-sm text-[var(--color-on-surface-variant)]">
+                  <Loader2 className="size-4 animate-spin text-[var(--color-primary-strong)]" />
+                  Loading administration settings…
+                </div>
+              )
+            ) : (
+              <>
+                {/* ── SECTION 1: OVERVIEW & ROUTING ─────────────────────────────── */}
+                {section === 'overview' && (
+                  <div className="space-y-6">
+                    <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[var(--color-outline-variant)]">
+                      <div>
+                        <p className="ember-overline text-[var(--color-primary-strong)]">Overview & Routing</p>
+                        <h1 className="mt-1 text-[28px] leading-[36px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+                          Service health & provider routing
+                        </h1>
+                        <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
+                          Review configured accounts across AI production and social publishing, test connectivity, and assign providers to each pipeline stage.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={batchTesting}
+                        aria-busy={batchTesting}
+                        onClick={() =>
+                          void runBatchConnectivityTest(
+                            ['gemini', 'openai', 'elevenlabs', 'deepgram', 'runway', 'youtube', 'tiktok', 'instagram', 'facebook', 'mcp'],
+                            'services',
+                          )
+                        }
+                        className="btn btn-outline shrink-0"
+                      >
+                        {batchTesting ? <Loader2 className="size-4 animate-spin" /> : <Wifi className="size-4" />}
+                        {batchTesting ? 'Testing all…' : 'Test all services'}
+                      </button>
+                    </div>
+
+                    {/* KPI Summary Cards */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <button
+                        type="button"
+                        onClick={() => setSection('ai-media')}
+                        className="ember-card-interactive p-4 text-left cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="ember-overline text-[var(--color-on-surface-variant)]">AI & Media</span>
+                          <Sparkles className="size-4 text-[var(--color-primary-strong)]" />
+                        </div>
+                        <p className="mt-2 text-2xl font-bold ember-data text-[var(--color-on-surface)]">
+                          {aiConfiguredCount} <span className="text-sm font-normal text-[var(--color-on-surface-variant)]">/ 5 keys</span>
+                        </p>
+                        <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
+                          Manage Gemini, OpenAI, ElevenLabs, Deepgram & Runway
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setSection('publishing')}
+                        className="ember-card-interactive p-4 text-left cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="ember-overline text-[var(--color-on-surface-variant)]">One-Click Publishing</span>
+                          <Send className="size-4 text-[var(--color-primary-strong)]" />
+                        </div>
+                        <p className="mt-2 text-2xl font-bold ember-data text-[var(--color-on-surface)]">
+                          {platformsReadyCount}{' '}
+                          <span className="text-sm font-normal text-[var(--color-on-surface-variant)]">/ 4 platforms</span>
+                        </p>
+                        <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
+                          YouTube Shorts, TikTok, Instagram Reels & Facebook Reels
+                        </p>
+                      </button>
+
+                      <div className="ember-card p-4">
+                        <div className="flex items-center justify-between">
+                          <span className="ember-overline text-[var(--color-on-surface-variant)]">Live Connectivity</span>
+                          <Activity className="size-4 text-[var(--color-success)]" />
+                        </div>
+                        <p className="mt-2 text-2xl font-bold ember-data text-[var(--color-on-surface)]">
+                          {liveTestedCount > 0 ? `${liveConnectedCount} / ${liveTestedCount}` : 'Unchecked'}
+                        </p>
+                        <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
+                          {liveTestedCount > 0
+                            ? 'Verified live in this admin session'
+                            : 'Click "Test all services" to run live probes'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Batch test results preview if any tested */}
+                    {liveTestedCount > 0 && (
+                      <section className="ember-card p-5">
+                        <h2 className="text-sm font-semibold text-[var(--color-on-surface)] mb-3">
+                          Latest connectivity checks
+                        </h2>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {(
+                            ['gemini', 'openai', 'elevenlabs', 'deepgram', 'runway', 'youtube', 'tiktok', 'instagram', 'facebook', 'mcp'] as ServiceCheckId[]
+                          )
+                            .filter((id) => Boolean(connectivity[id]))
+                            .map((id) => {
+                              const r = connectivity[id]!;
+                              return (
+                                <div
+                                  key={id}
+                                  className="rounded-[10px] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] px-3 py-2.5 flex items-start justify-between gap-2"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-semibold capitalize text-[var(--color-on-surface)]">
+                                      {id === 'mcp' ? 'MCP Server' : id}
+                                    </p>
+                                    <p className="text-[11px] text-[var(--color-on-surface-variant)] mt-0.5 line-clamp-2">
+                                      {r.message}
+                                    </p>
+                                  </div>
+                                  <ConnectivityPill result={r} testing={testingServices[id]} />
+                                </div>
+                              );
+                            })}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Production Providers Routing Form */}
+                    <form onSubmit={handleSaveRouting} className="ember-card p-6">
+                      <h2 className="flex items-center gap-2 text-[18px] leading-[26px] font-semibold text-[var(--color-on-surface)]">
+                        <Settings2 className="size-5 text-[var(--color-primary-strong)]" />
+                        Production provider routing
+                      </h2>
+
+                      <div className="mt-4 divide-y divide-[var(--color-outline-variant)]">
+                        {(Object.keys(ROUTES) as ProductionRoute[]).map((task) => {
+                          const route = ROUTES[task];
+                          const credential = PROVIDERS[settings.routing[task]].key;
+                          return (
+                            <div key={task} className="grid gap-3 py-4 sm:grid-cols-[1fr_1fr] sm:items-center">
+                              <div>
+                                <label htmlFor={`route-${task}`} className="field-label">
+                                  {route.label}
+                                </label>
+                                <p className="field-helper mt-0.5">{route.detail}</p>
+                              </div>
+                              <div>
+                                <select
+                                  id={`route-${task}`}
+                                  disabled={busy}
+                                  className="field-select"
+                                  value={settings.routing[task]}
+                                  onChange={(event) =>
+                                    setSettings({
+                                      ...settings,
+                                      routing: { ...settings.routing, [task]: event.target.value },
+                                    })
+                                  }
+                                >
+                                  {route.choices.map((id) => (
+                                    <option key={id} value={id}>
+                                      {PROVIDERS[id].label}
+                                      {id === 'studio' ? ' (local)' : ''}
+                                    </option>
+                                  ))}
+                                </select>
+                                {credential && settings.credentials[credential] === 'missing' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSection('ai-media')}
+                                    className="ember-badge ember-badge-warning mt-2 cursor-pointer"
+                                  >
+                                    API key needed · Configure
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {settings.routing.voiceover === 'elevenlabs' && (
+                          <div className="py-4">
+                            <label htmlFor="elevenlabs-voice-id" className="field-label">
+                              ElevenLabs Voice ID
+                            </label>
+                            <input
+                              id="elevenlabs-voice-id"
+                              className="field-input mt-1.5 font-mono"
+                              required
+                              value={settings.elevenLabsVoiceId}
+                              onChange={(event) =>
+                                setSettings({ ...settings, elevenLabsVoiceId: event.target.value })
+                              }
+                            />
+                          </div>
+                        )}
+
+                        <div
+                          role="group"
+                          className="py-4"
+                          aria-labelledby="gemini-models-title"
+                          aria-describedby="gemini-models-help"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <p id="gemini-models-title" className="text-sm font-semibold text-[var(--color-on-surface)]">
+                                Google Gemini models
+                              </p>
+                              <p id="gemini-models-help" className="field-helper mt-0.5">
+                                Leave blank to use the server environment variable or built-in default.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              disabled={modelsState.loading || settings.credentials.gemini === 'missing'}
+                              aria-busy={modelsState.loading}
+                              onClick={() => void loadModels()}
+                            >
+                              {modelsState.loading ? 'Loading models…' : 'Load available models'}
+                            </button>
+                          </div>
+
+                          {settings.credentials.gemini === 'missing' && (
+                            <span className="ember-badge ember-badge-warning mt-3">
+                              Add a Google Gemini key in AI &amp; Media Services to list and test models
+                            </span>
+                          )}
+
+                          {modelsState.message && (
+                            <div
+                              role={modelsState.error ? 'alert' : 'status'}
+                              className={`ember-alert mt-3 py-3 text-xs ${
+                                modelsState.error ? 'ember-alert-error' : 'ember-alert-info'
+                              }`}
+                            >
+                              <p>{modelsState.message}</p>
+                            </div>
+                          )}
+
+                          {MODEL_KINDS.map((kind) => {
+                            const model = settings.geminiModels[kind];
+                            const candidate = model.saved.trim() || model.effective;
+                            const check = modelChecks[kind];
+                            return (
+                              <div key={kind} className="mt-4">
+                                <label htmlFor={`gemini-${kind}`} className="field-label">
+                                  {GEMINI_MODELS[kind].label}
+                                </label>
+                                <p className="field-helper mt-0.5">{GEMINI_MODELS[kind].detail}</p>
+                                <div className="mt-1.5 flex gap-2">
+                                  <input
+                                    id={`gemini-${kind}`}
+                                    list={`gemini-${kind}-options`}
+                                    autoComplete="off"
+                                    spellCheck={false}
+                                    disabled={busy}
+                                    className="field-input font-mono text-xs"
+                                    value={model.saved}
+                                    placeholder={GEMINI_MODELS[kind].fallback}
+                                    onChange={(event) => updateModel(kind, event.target.value)}
+                                  />
+                                  <button
+                                    type="button"
+                                    aria-label={`Test ${GEMINI_MODELS[kind].label.toLowerCase()}`}
+                                    aria-busy={Boolean(checkingModel[kind])}
+                                    className="btn btn-outline shrink-0"
+                                    disabled={checkingModel[kind] || settings.credentials.gemini === 'missing'}
+                                    onClick={() => void checkModel(kind, candidate)}
+                                  >
+                                    {checkingModel[kind] ? 'Testing…' : 'Test'}
+                                  </button>
+                                </div>
+                                <datalist id={`gemini-${kind}-options`}>
+                                  {availableModels
+                                    .filter((entry) => entry.kind === kind)
+                                    .map((entry) => (
+                                      <option key={entry.id} value={entry.id} />
+                                    ))}
+                                </datalist>
+                                <p className="field-helper mt-1.5">
+                                  In use:{' '}
+                                  <code className="font-mono text-[var(--color-on-surface)]">{model.effective}</code> (
+                                  {MODEL_SOURCE_LABELS[model.source]})
+                                </p>
+                                {check &&
+                                  ('error' in check ? (
+                                    <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--color-error)]">
+                                      {check.error}
+                                    </p>
+                                  ) : (
+                                    <p
+                                      role="status"
+                                      className={`mt-1.5 text-xs font-medium ${
+                                        check.ok ? 'text-[var(--color-success)]' : 'text-[var(--color-error)]'
+                                      }`}
+                                    >
+                                      <code className="font-mono">{check.model}</code>:{' '}
+                                      {check.ok
+                                        ? `responded in ${(check.latencyMs / 1000).toFixed(1)} s.`
+                                        : check.message}
+                                    </p>
+                                  ))}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <button type="submit" disabled={busy} aria-busy={busy} className="btn btn-primary mt-4">
+                        Save providers
+                      </button>
+
+                      {routingStatus.message && (
+                        <div
+                          role={routingStatus.error ? 'alert' : 'status'}
+                          className={`ember-alert mt-4 ${routingStatus.error ? 'ember-alert-error' : 'ember-alert-success'}`}
+                        >
+                          {routingStatus.error ? (
+                            <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+                          ) : (
+                            <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
+                          )}
+                          <p className="text-sm">{routingStatus.message}</p>
+                        </div>
+                      )}
+                    </form>
+                  </div>
+                )}
+
+                {/* ── SECTION 2: AI & MEDIA SERVICES ────────────────────────────── */}
+                {section === 'ai-media' && (
+                  <div className="space-y-5">
+                    <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[var(--color-outline-variant)]">
+                      <div>
+                        <p className="ember-overline text-[var(--color-primary-strong)]">AI & Media Services</p>
+                        <h1 className="mt-1 text-[28px] leading-[36px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+                          Generation, voice &amp; caption keys
+                        </h1>
+                        <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
+                          Enter API keys for each creative engine and confirm live connectivity, permissions, and remaining quota directly from the studio.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={batchTesting}
+                        aria-busy={batchTesting}
+                        onClick={() =>
+                          void runBatchConnectivityTest(
+                            ['gemini', 'openai', 'elevenlabs', 'deepgram', 'runway'],
+                            'AI & media services',
+                          )
+                        }
+                        className="btn btn-primary shrink-0"
+                      >
+                        {batchTesting ? <Loader2 className="size-4 animate-spin" /> : <Wifi className="size-4" />}
+                        {batchTesting ? 'Testing…' : 'Test all AI services'}
+                      </button>
+                    </div>
+
+                    <div className="space-y-4">
+                      {AI_MEDIA_SERVICES.map((item) => {
+                        const probe = connectivity[item.service];
+                        const isTesting = Boolean(testingServices[item.service]);
+                        return (
+                          <section key={item.service} className="ember-card p-5 space-y-3.5">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <h2 className="text-base font-semibold text-[var(--color-on-surface)]">
+                                    {item.name}
+                                  </h2>
+                                  <ConnectivityPill result={probe} testing={isTesting} />
+                                </div>
+                                <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">{item.role}</p>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={isTesting || batchTesting}
+                                aria-busy={isTesting}
+                                onClick={() => void runSingleConnectivityTest(item.service)}
+                                className="btn btn-outline btn-sm shrink-0"
+                              >
+                                {isTesting ? (
+                                  <Loader2 className="size-3.5 animate-spin" />
+                                ) : (
+                                  <RefreshCw className="size-3.5" />
+                                )}
+                                Test connection
+                              </button>
+                            </div>
+
+                            {probe && (
+                              <div
+                                role={probe.ok ? 'status' : 'alert'}
+                                className={`rounded-[10px] px-3 py-2 text-xs font-medium ${
+                                  probe.ok
+                                    ? 'bg-[var(--color-success-container)] text-[var(--color-on-success-container)]'
+                                    : probe.status === 'missing_credentials' || probe.status === 'no_quota' || probe.status === 'rate_limited'
+                                      ? 'bg-[var(--color-warning-container)] text-[var(--color-on-warning-container)]'
+                                      : 'bg-[var(--color-error-container)] text-[var(--color-on-error-container)]'
+                                }`}
+                              >
+                                {probe.message}
+                              </div>
+                            )}
+
+                            <AdminCredentialRow
+                              credentialId={item.credentialId}
+                              state={settings.credentials[item.credentialId]}
+                              busy={busy}
+                              onSave={handleSaveCredential}
+                              onReveal={handleRevealCredential}
+                            />
+
+                            <p className="text-xs text-[var(--color-on-surface-variant)]">{item.endpointNote}</p>
+                          </section>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* ── SECTION 3: PUBLISHING PLATFORMS ───────────────────────────── */}
+                {section === 'publishing' && publishingDraft && (
+                  <div className="space-y-5">
+                    <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[var(--color-outline-variant)]">
+                      <div>
+                        <p className="ember-overline text-[var(--color-primary-strong)]">Publishing Platforms</p>
+                        <h1 className="mt-1 text-[28px] leading-[36px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+                          One-click official social accounts
+                        </h1>
+                        <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
+                          Configure official API credentials for YouTube Shorts, TikTok, Instagram Reels, and Facebook Reels. Once verified, upload to any or all connected platforms in one click from Stage 5 or the Video Catalogue.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={batchTesting}
+                        aria-busy={batchTesting}
+                        onClick={() =>
+                          void runBatchConnectivityTest(
+                            ['youtube', 'tiktok', 'instagram', 'facebook'],
+                            'publishing platforms',
+                          )
+                        }
+                        className="btn btn-primary shrink-0"
+                      >
+                        {batchTesting ? <Loader2 className="size-4 animate-spin" /> : <Wifi className="size-4" />}
+                        {batchTesting ? 'Testing…' : 'Test all platforms'}
+                      </button>
+                    </div>
+
+                    {publishingStatus.message && (
+                      <div
+                        role={publishingStatus.error ? 'alert' : 'status'}
+                        className={`ember-alert ${publishingStatus.error ? 'ember-alert-error' : 'ember-alert-success'}`}
+                      >
+                        {publishingStatus.error ? (
+                          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+                        ) : (
+                          <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
+                        )}
+                        <p className="text-sm">{publishingStatus.message}</p>
+                      </div>
+                    )}
+
+                    <div className="space-y-5">
+                      {PUBLISHING_PLATFORMS.map((platform) => {
+                        const ready = settings.platformReadiness[platform.id];
+                        const probe = connectivity[platform.id];
+                        const isTesting = Boolean(testingServices[platform.id]);
+
+                        return (
+                          <section key={platform.id} className="ember-card p-5 space-y-4">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <h2 className="text-base font-semibold text-[var(--color-on-surface)]">
+                                    {platform.name}
+                                  </h2>
+                                  <span
+                                    className={`ember-badge ${ready ? 'ember-badge-success' : 'ember-badge-neutral'}`}
+                                  >
+                                    {ready ? 'Ready for 1-click upload' : 'Setup incomplete'}
+                                  </span>
+                                  <ConnectivityPill result={probe} testing={isTesting} />
+                                </div>
+                                <p className="mt-1 text-xs font-medium text-[var(--color-primary-strong)]">
+                                  {platform.apiLabel}
+                                </p>
+                                <p className="mt-1 text-xs text-[var(--color-on-surface-variant)] leading-relaxed">
+                                  {platform.setupHint}
+                                </p>
+                              </div>
+
+                              <button
+                                type="button"
+                                disabled={isTesting || batchTesting}
+                                aria-busy={isTesting}
+                                onClick={() => void runSingleConnectivityTest(platform.id)}
+                                className="btn btn-outline btn-sm shrink-0"
+                              >
+                                {isTesting ? (
+                                  <Loader2 className="size-3.5 animate-spin" />
+                                ) : (
+                                  <RefreshCw className="size-3.5" />
+                                )}
+                                Test connection
+                              </button>
+                            </div>
+
+                            {probe && (
+                              <div
+                                role={probe.ok ? 'status' : 'alert'}
+                                className={`rounded-[10px] px-3 py-2 text-xs font-medium ${
+                                  probe.ok
+                                    ? 'bg-[var(--color-success-container)] text-[var(--color-on-success-container)]'
+                                    : probe.status === 'missing_credentials' || probe.status === 'rate_limited'
+                                      ? 'bg-[var(--color-warning-container)] text-[var(--color-on-warning-container)]'
+                                      : 'bg-[var(--color-error-container)] text-[var(--color-on-error-container)]'
+                                }`}
+                              >
+                                {probe.message}
+                              </div>
+                            )}
+
+                            {/* Non-secret Account IDs & Default Upload Modes */}
+                            <form
+                              onSubmit={handleSavePublishingConfig}
+                              className="rounded-[12px] border border-[var(--color-outline-variant)] bg-[var(--color-surface)] p-3.5 flex flex-wrap items-end gap-3"
+                            >
+                              {platform.id === 'youtube' && (
+                                <div className="flex-1 min-w-[220px]">
+                                  <label htmlFor="yt-default-privacy" className="field-label text-xs">
+                                    Default YouTube upload visibility
+                                  </label>
+                                  <select
+                                    id="yt-default-privacy"
+                                    value={publishingDraft.youtubeDefaultPrivacy}
+                                    onChange={(e) =>
+                                      setPublishingDraft({
+                                        ...publishingDraft,
+                                        youtubeDefaultPrivacy: e.target.value as 'unlisted' | 'private',
+                                      })
+                                    }
+                                    className="field-select mt-1 text-xs"
+                                  >
+                                    <option value="unlisted">Unlisted — copyright &amp; Content ID gate (Recommended)</option>
+                                    <option value="private">Private — internal studio review only</option>
+                                  </select>
+                                </div>
+                              )}
+
+                              {platform.id === 'tiktok' && (
+                                <div className="flex-1 min-w-[220px]">
+                                  <label htmlFor="tt-default-mode" className="field-label text-xs">
+                                    Default TikTok posting mode
+                                  </label>
+                                  <select
+                                    id="tt-default-mode"
+                                    value={publishingDraft.tiktokDefaultMode}
+                                    onChange={(e) =>
+                                      setPublishingDraft({
+                                        ...publishingDraft,
+                                        tiktokDefaultMode: e.target.value as PublishingAccountConfig['tiktokDefaultMode'],
+                                      })
+                                    }
+                                    className="field-select mt-1 text-xs"
+                                  >
+                                    <option value="inbox_draft">Inbox Draft (Recommended — works before TikTok app audit)</option>
+                                    <option value="direct_private">Direct Post — Private (SELF_ONLY)</option>
+                                    <option value="direct_public">Direct Post — Public (requires audited TikTok app)</option>
+                                  </select>
+                                </div>
+                              )}
+
+                              {platform.id === 'instagram' && (
+                                <>
+                                  <div className="flex-1 min-w-[200px]">
+                                    <label htmlFor="ig-user-id" className="field-label text-xs">
+                                      Instagram Professional Account ID (numeric)
+                                    </label>
+                                    <input
+                                      id="ig-user-id"
+                                      type="text"
+                                      inputMode="numeric"
+                                      spellCheck={false}
+                                      value={publishingDraft.instagramUserId}
+                                      onChange={(e) =>
+                                        setPublishingDraft({ ...publishingDraft, instagramUserId: e.target.value })
+                                      }
+                                      placeholder="e.g. 17841400008460056"
+                                      className="field-input mt-1 font-mono text-xs"
+                                    />
+                                  </div>
+                                  <div className="w-32">
+                                    <label htmlFor="ig-graph-ver" className="field-label text-xs">
+                                      Graph API
+                                    </label>
+                                    <input
+                                      id="ig-graph-ver"
+                                      type="text"
+                                      spellCheck={false}
+                                      value={publishingDraft.metaGraphVersion}
+                                      onChange={(e) =>
+                                        setPublishingDraft({ ...publishingDraft, metaGraphVersion: e.target.value })
+                                      }
+                                      placeholder="v21.0"
+                                      className="field-input mt-1 font-mono text-xs"
+                                    />
+                                  </div>
+                                </>
+                              )}
+
+                              {platform.id === 'facebook' && (
+                                <>
+                                  <div className="flex-1 min-w-[200px]">
+                                    <label htmlFor="fb-page-id" className="field-label text-xs">
+                                      Facebook Page ID (numeric)
+                                    </label>
+                                    <input
+                                      id="fb-page-id"
+                                      type="text"
+                                      inputMode="numeric"
+                                      spellCheck={false}
+                                      value={publishingDraft.facebookPageId}
+                                      onChange={(e) =>
+                                        setPublishingDraft({ ...publishingDraft, facebookPageId: e.target.value })
+                                      }
+                                      placeholder="e.g. 104291837462519"
+                                      className="field-input mt-1 font-mono text-xs"
+                                    />
+                                  </div>
+                                  <div className="w-32">
+                                    <label htmlFor="fb-graph-ver" className="field-label text-xs">
+                                      Graph API
+                                    </label>
+                                    <input
+                                      id="fb-graph-ver"
+                                      type="text"
+                                      spellCheck={false}
+                                      value={publishingDraft.metaGraphVersion}
+                                      onChange={(e) =>
+                                        setPublishingDraft({ ...publishingDraft, metaGraphVersion: e.target.value })
+                                      }
+                                      placeholder="v21.0"
+                                      className="field-input mt-1 font-mono text-xs"
+                                    />
+                                  </div>
+                                </>
+                              )}
+
+                              <button type="submit" disabled={busy} className="btn btn-secondary btn-sm shrink-0">
+                                Save account settings
+                              </button>
+                            </form>
+
+                            {/* Encrypted OAuth / API Credentials */}
+                            <div className="space-y-2.5">
+                              {platform.credentials.map((credId) => (
+                                <AdminCredentialRow
+                                  key={credId}
+                                  credentialId={credId}
+                                  state={settings.credentials[credId]}
+                                  busy={busy}
+                                  onSave={handleSaveCredential}
+                                  onReveal={handleRevealCredential}
+                                />
+                              ))}
+                            </div>
+                          </section>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* ── SECTION 4: STUDIO & AUTOMATION ────────────────────────────── */}
+                {section === 'studio' && (
+                  <div className="space-y-5">
+                    <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[var(--color-outline-variant)]">
+                      <div>
+                        <p className="ember-overline text-[var(--color-primary-strong)]">Studio &amp; Automation</p>
+                        <h1 className="mt-1 text-[28px] leading-[36px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+                          MCP access &amp; local media engine
+                        </h1>
+                        <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
+                          Configure Bearer authentication for external Model Context Protocol (MCP) agents and inspect local FFmpeg/FFprobe media binaries.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={Boolean(testingServices.mcp)}
+                        aria-busy={Boolean(testingServices.mcp)}
+                        onClick={() => void runSingleConnectivityTest('mcp')}
+                        className="btn btn-primary shrink-0"
+                      >
+                        {testingServices.mcp ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                        Verify status
+                      </button>
+                    </div>
+
+                    <section className="ember-card p-5 space-y-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h2 className="text-base font-semibold text-[var(--color-on-surface)]">
+                              MCP Server Access Token
+                            </h2>
+                            <ConnectivityPill result={connectivity.mcp} testing={testingServices.mcp} />
+                          </div>
+                          <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
+                            Protects <code className="font-mono">/api/mcp</code> Streamable HTTP JSON-RPC calls with a constant-time Bearer token check.
+                          </p>
+                        </div>
+                      </div>
+
+                      {connectivity.mcp && (
+                        <div
+                          role={connectivity.mcp.ok ? 'status' : 'alert'}
+                          className={`rounded-[10px] px-3 py-2 text-xs font-medium ${
+                            connectivity.mcp.ok
+                              ? 'bg-[var(--color-success-container)] text-[var(--color-on-success-container)]'
+                              : 'bg-[var(--color-warning-container)] text-[var(--color-on-warning-container)]'
+                          }`}
+                        >
+                          {connectivity.mcp.message}
+                        </div>
+                      )}
+
+                      <AdminCredentialRow
+                        credentialId="mcp"
+                        state={settings.credentials.mcp}
+                        busy={busy}
+                        onSave={handleSaveCredential}
+                        onReveal={handleRevealCredential}
+                      />
+                    </section>
+
+                    <section className="ember-card p-5">
+                      <div className="flex items-center justify-between gap-3">
+                        <h2 className="text-base font-semibold text-[var(--color-on-surface)] flex items-center gap-2">
+                          <Server className="size-4 text-[var(--color-primary-strong)]" />
+                          Local Runtime &amp; Media Engine
+                        </h2>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => void loadInitialData()}
+                        >
+                          <RefreshCw className="size-3.5" />
+                          Refresh health
+                        </button>
+                      </div>
+
+                      {health ? (
+                        <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="rounded-[10px] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-3.5">
+                            <p className="ember-overline text-[var(--color-on-surface-variant)]">FFmpeg</p>
+                            <p className="mt-1.5 text-sm font-semibold text-[var(--color-on-surface)]">
+                              {health.ffmpegAvailable ? 'Available' : 'Missing'}
+                            </p>
+                            {health.ffmpegVersion && (
+                              <p className="mt-1 font-mono text-[11px] text-[var(--color-on-surface-variant)] truncate">
+                                {health.ffmpegVersion}
+                              </p>
+                            )}
+                          </div>
+                          <div className="rounded-[10px] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-3.5">
+                            <p className="ember-overline text-[var(--color-on-surface-variant)]">FFprobe QA</p>
+                            <p className="mt-1.5 text-sm font-semibold text-[var(--color-on-surface)]">
+                              {health.ffprobeAvailable ? 'Available' : 'Missing'}
+                            </p>
+                            <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
+                              Validates 1080×1920, FPS, loudness &amp; duration
+                            </p>
+                          </div>
+                          <div className="rounded-[10px] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-3.5">
+                            <p className="ember-overline text-[var(--color-on-surface-variant)]">MCP Endpoint</p>
+                            <p className="mt-1.5 font-mono text-sm font-semibold text-[var(--color-on-surface)]">
+                              {health.mcpEndpoint || '/api/mcp'}
+                            </p>
+                            <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
+                              Bearer token auth {mcpConfigured ? 'active' : 'unconfigured'}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="mt-3 text-xs text-[var(--color-on-surface-variant)]">
+                          Runtime health snapshot is currently unavailable.
+                        </p>
+                      )}
+                    </section>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

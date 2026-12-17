@@ -1,8 +1,9 @@
 import { execFile } from 'child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'fs';
+import path from 'path';
 import { promisify } from 'util';
-import type { MediaProbeReport } from '../src/types/media';
+import type { MasterRenderResult, MediaProbeReport } from '../src/types/media';
 import type { VideoFormat } from '../src/types/pipeline';
 import {
   assertSafeTopicCode,
@@ -12,6 +13,25 @@ import {
 } from './storage';
 
 const execFileAsync = promisify(execFile);
+
+export const ALLOWED_UPLOAD_EXTENSIONS = new Set(['.mp4', '.mov', '.webm', '.mkv', '.m4v']);
+
+export function getMaxVideoUploadBytes(): number {
+  const rawMb = Number(process.env.MAX_VIDEO_UPLOAD_MB ?? 250);
+  const clampedMb = Number.isFinite(rawMb) ? Math.min(1024, Math.max(10, Math.round(rawMb))) : 250;
+  return clampedMb * 1024 * 1024;
+}
+
+export function assertAllowedUploadExtension(filename: string): string {
+  const ext = path.extname(String(filename ?? '').trim()).toLowerCase();
+  if (!ALLOWED_UPLOAD_EXTENSIONS.has(ext)) {
+    throw Object.assign(
+      new Error('Unsupported video format. Upload an MP4, MOV, WebM, MKV, or M4V file.'),
+      { statusCode: 400 },
+    );
+  }
+  return ext;
+}
 
 export interface MediaBinaryCapabilities {
   ffmpegAvailable: boolean;
@@ -283,4 +303,130 @@ export async function transcodeMasterMp4(params: {
   } finally {
     fs.rmSync(workDir, { force: true, recursive: true });
   }
+}
+
+export async function ingestExternalVideo(params: {
+  tempFilePath: string;
+  topicCode: string;
+  originalFilename: string;
+  format?: VideoFormat | 'auto';
+  normalize?: boolean;
+  sourceTool?: string;
+  dataDir?: string;
+}): Promise<{ masterRender: MasterRenderResult; detectedFormat: VideoFormat }> {
+  const safeCode = assertSafeTopicCode(params.topicCode);
+  const ext = assertAllowedUploadExtension(params.originalFilename);
+  const caps = await detectMediaBinaries();
+  if (!caps.ffprobeAvailable) {
+    throw Object.assign(
+      new Error('FFprobe is required to inspect uploaded videos.'),
+      { statusCode: 503 },
+    );
+  }
+  if (params.normalize && !caps.ffmpegAvailable) {
+    throw Object.assign(
+      new Error('FFmpeg is required to normalize uploaded videos into 1080×1920 H.264/AAC masters.'),
+      { statusCode: 503 },
+    );
+  }
+
+  let initialProbe: {
+    format?: { duration?: string };
+    streams?: Array<{ codec_type?: string; width?: number; height?: number }>;
+  };
+  try {
+    const { stdout } = await execFileAsync(
+      'ffprobe',
+      ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', params.tempFilePath],
+      { timeout: 20000, maxBuffer: 4 * 1024 * 1024 },
+    );
+    initialProbe = JSON.parse(stdout);
+  } catch {
+    throw Object.assign(
+      new Error('Uploaded file could not be read as a valid video. Check that it is an uncorrupted MP4, MOV, WebM, MKV, or M4V.'),
+      { statusCode: 400 },
+    );
+  }
+
+  const streams = initialProbe.streams ?? [];
+  const videoStream = streams.find((s) => s.codec_type === 'video');
+  const hasAudio = streams.some((s) => s.codec_type === 'audio');
+  const rawDuration = Number(initialProbe.format?.duration ?? 0);
+  if (!videoStream || !videoStream.width || !videoStream.height || !Number.isFinite(rawDuration) || rawDuration <= 0) {
+    throw Object.assign(
+      new Error('Uploaded file does not contain a readable video track.'),
+      { statusCode: 400 },
+    );
+  }
+
+  const detectedFormat: VideoFormat =
+    params.format === 'crosspost-65s' || params.format === 'rapid-30s'
+      ? params.format
+      : rawDuration >= 45
+        ? 'crosspost-65s'
+        : 'rapid-30s';
+
+  const shortId = randomUUID().slice(0, 8);
+  const finalExt = params.normalize ? '.mp4' : ext;
+  const filename = `VID_${safeCode}_external_${shortId}${finalExt}`;
+  const destinationPath = resolveArtifactFilePath(safeCode, filename, params.dataDir);
+  const workDir = path.dirname(params.tempFilePath);
+
+  let readyFilePath = params.tempFilePath;
+  if (params.normalize) {
+    const normalizedPath = resolveConfinedPath(workDir, `normalized_${shortId}.mp4`);
+    const args = [
+      '-v', 'error',
+      '-i', params.tempFilePath,
+      '-map', '0:v:0',
+      ...(hasAudio ? ['-map', '0:a:0'] : []),
+      '-vf', 'scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=#0E1117,setsar=1',
+      '-r', '30',
+      '-c:v', 'libx264',
+      '-preset', 'veryfast',
+      '-pix_fmt', 'yuv420p',
+      '-b:v', '6000k',
+      '-minrate', '6000k',
+      '-maxrate', '6000k',
+      '-bufsize', '6000k',
+      '-x264-params', 'nal-hrd=cbr:filler=1',
+      ...(hasAudio ? ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : ['-an']),
+      '-movflags', '+faststart',
+      normalizedPath,
+    ];
+    try {
+      await execFileAsync('ffmpeg', args, { timeout: 240000, maxBuffer: 8 * 1024 * 1024 });
+    } catch (err) {
+      throw Object.assign(
+        new Error('FFmpeg could not normalize this uploaded video. Try uploading without normalization or re-exporting as H.264 MP4.'),
+        { statusCode: 422, cause: err },
+      );
+    }
+    readyFilePath = normalizedPath;
+  }
+
+  const report = await probeMediaFile({
+    filePath: readyFilePath,
+    filename,
+    format: detectedFormat,
+  });
+
+  fs.renameSync(readyFilePath, destinationPath);
+
+  const cleanOriginal = path.basename(params.originalFilename).slice(0, 140);
+  const cleanTool = params.sourceTool?.trim().slice(0, 80) || undefined;
+
+  return {
+    detectedFormat,
+    masterRender: {
+      filename,
+      downloadUrl: `/api/media/download/${encodeURIComponent(safeCode)}/${encodeURIComponent(filename)}`,
+      report: { ...report, filename },
+      narration: 'external-upload',
+      source: 'external-upload',
+      originalFilename: cleanOriginal,
+      externalSourceTool: cleanTool,
+      uploadedAt: new Date().toISOString(),
+    },
+  };
 }

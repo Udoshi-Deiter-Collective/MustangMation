@@ -1,8 +1,9 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import type { Express, NextFunction, Request, Response } from 'express';
-import { CREDENTIALS, GEMINI_MODELS, type CredentialId, type GeminiModelKind } from '../src/types/admin';
-import { getAdminSettings, getCredential, updateCredential, updateProductionSettings } from './adminSettings';
+import { CREDENTIALS, GEMINI_MODELS, type CredentialId, type GeminiModelKind, type ServiceCheckId } from '../src/types/admin';
+import { getAdminSettings, getCredential, updateCredential, updateProductionSettings, updatePublishingSettings } from './adminSettings';
+import { checkMultipleServices, checkServiceConnectivity, isServiceCheckId, SERVICE_CHECK_IDS } from './connectivityChecker';
 import { checkGeminiModel, isProviderError, listGeminiModels } from './providerClient';
 
 const COOKIE = 'mustangmation_session';
@@ -161,12 +162,50 @@ export function registerAdminRoutes(app: Express) {
   app.use('/api/admin', requireSession);
   app.get('/api/admin/settings', (_req, res) => settingsAction(res, () => res.json(getAdminSettings())));
   app.put('/api/admin/settings', (req, res) => settingsAction(res, () => {
-    if (!updateProductionSettings(req.body?.routing, req.body?.elevenLabsVoiceId, req.body?.geminiModels)) {
-      res.status(400).json({ error: 'Choose a supported provider for each task, enter a valid ElevenLabs Voice ID, and use valid Gemini model IDs (lowercase letters, digits, dots, dashes).' });
+    if (!updateProductionSettings(req.body?.routing, req.body?.elevenLabsVoiceId, req.body?.geminiModels, req.body?.publishing)) {
+      res.status(400).json({ error: 'Choose a supported provider for each task, enter a valid ElevenLabs Voice ID, valid Gemini model IDs, and valid publishing account settings.' });
       return;
     }
     res.json(getAdminSettings());
   }));
+
+  app.put('/api/admin/publishing', (req, res) => settingsAction(res, () => {
+    if (!updatePublishingSettings(req.body)) {
+      res.status(400).json({ error: 'Enter numeric Instagram/Facebook IDs (or leave blank), a valid Meta Graph API version (e.g. v21.0), and valid default upload modes.' });
+      return;
+    }
+    res.json(getAdminSettings());
+  }));
+
+  app.post('/api/admin/connectivity', async (req, res) => {
+    try {
+      const requested = Array.isArray(req.body?.services)
+        ? (req.body.services as unknown[]).filter((s): s is ServiceCheckId => typeof s === 'string' && isServiceCheckId(s))
+        : [...SERVICE_CHECK_IDS];
+      if (requested.length === 0) {
+        res.status(400).json({ error: 'Specify at least one valid service to check.' });
+        return;
+      }
+      const results = await checkMultipleServices(requested);
+      res.json({ results });
+    } catch {
+      res.status(500).json({ error: 'Could not run service connectivity checks.' });
+    }
+  });
+
+  app.post('/api/admin/connectivity/:service', async (req, res) => {
+    const service = req.params.service;
+    if (!isServiceCheckId(service)) {
+      res.status(404).json({ error: 'Unknown service.' });
+      return;
+    }
+    try {
+      const result = await checkServiceConnectivity(service);
+      res.json(result);
+    } catch {
+      res.status(500).json({ error: 'Could not check service connectivity.' });
+    }
+  });
 
   app.get('/api/admin/gemini-models', async (_req, res) => {
     try {

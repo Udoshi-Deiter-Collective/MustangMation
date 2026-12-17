@@ -1,16 +1,18 @@
-import React, { useEffect } from 'react';
+import React, { useRef } from 'react';
 import {
   ListOrdered,
   FileText,
   Layers,
   Film,
   Send,
+  Clapperboard,
   BookOpen,
   Download,
   Upload,
   X,
 } from 'lucide-react';
 import type { PipelineStage, ProductionRun, TopicItem } from '../types/pipeline';
+import { useFocusTrap } from '../utils/useFocusTrap';
 
 interface SidebarProps {
   activeStage: PipelineStage;
@@ -19,6 +21,7 @@ interface SidebarProps {
   activeRun?: ProductionRun;
   totalTopics: number;
   publishedCount: number;
+  generatedCount: number;
   onExportWorkspace: () => void;
   onImportWorkspace: (file: File) => void;
   mobileOpen: boolean;
@@ -46,21 +49,22 @@ export function Sidebar({
   activeRun,
   totalTopics,
   publishedCount,
+  generatedCount,
   onExportWorkspace,
   onImportWorkspace,
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
-  const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const closeDrawerRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    if (!mobileOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCloseMobile();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileOpen, onCloseMobile]);
+  useFocusTrap({
+    active: mobileOpen,
+    containerRef: drawerRef,
+    onEscape: onCloseMobile,
+    initialFocusRef: closeDrawerRef,
+  });
 
   const stageCompletion: Record<number, boolean> = {
     1: true,
@@ -88,6 +92,7 @@ export function Sidebar({
           </span>
         </div>
         <button
+          ref={mobileOpen ? closeDrawerRef : undefined}
           type="button"
           onClick={onCloseMobile}
           aria-label="Close navigation menu"
@@ -165,6 +170,46 @@ export function Sidebar({
 
         <div className="pt-4 mt-4 border-t border-[var(--color-outline-variant)]">
           <p className="px-3 pb-1.5 ember-overline text-[var(--color-on-surface-variant)]">
+            Library & performance
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              onSelectStage('catalogue');
+              onCloseMobile();
+            }}
+            aria-current={activeStage === 'catalogue' ? 'page' : undefined}
+            className={`w-full flex items-center gap-3 px-3 py-2 rounded-[var(--radius-md)] text-left transition-colors cursor-pointer ${
+              activeStage === 'catalogue'
+                ? 'bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)]'
+                : 'text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container)]'
+            }`}
+          >
+            <Clapperboard className="w-[18px] h-[18px] shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold leading-5 whitespace-nowrap truncate">
+                  Video Catalogue
+                </span>
+                {generatedCount > 0 && (
+                  <span className="ember-badge ember-badge-neutral ember-data min-h-[20px] px-1.5 text-[11px] shrink-0">
+                    {generatedCount}
+                  </span>
+                )}
+              </div>
+              <span
+                className={`block text-xs leading-4 truncate ${
+                  activeStage === 'catalogue' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                }`}
+              >
+                Content, stats & monetization
+              </span>
+            </div>
+          </button>
+        </div>
+
+        <div className="pt-4 mt-4 border-t border-[var(--color-outline-variant)]">
+          <p className="px-3 pb-1.5 ember-overline text-[var(--color-on-surface-variant)]">
             Reference & governance
           </p>
           <button
@@ -237,7 +282,13 @@ export function Sidebar({
     <>
       <aside className="hidden lg:block shrink-0 h-screen sticky top-0">{content}</aside>
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
+        <div
+          ref={drawerRef}
+          className="fixed inset-0 z-50 lg:hidden flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+        >
           <div className="relative z-10 h-full shadow-[var(--shadow-3)]">{content}</div>
           <button
             type="button"

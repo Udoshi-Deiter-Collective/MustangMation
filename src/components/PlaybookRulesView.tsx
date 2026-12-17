@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Copy, Check, Plus, X } from 'lucide-react';
 import type { ABHypothesis } from '../types/pipeline';
 import { SYSTEM_PROMPT_BLOCK } from '../data/sampleRun';
+import { pushToast } from '../utils/toast';
 
 interface PlaybookRulesViewProps {
   banList: string[];
@@ -22,6 +23,7 @@ export function PlaybookRulesView({
   const handleCopyPrompt = () => {
     void navigator.clipboard?.writeText(SYSTEM_PROMPT_BLOCK);
     setCopiedPrompt(true);
+    pushToast('Copied system-prompt block to clipboard.', 'success');
     setTimeout(() => setCopiedPrompt(false), 1600);
   };
 
@@ -31,6 +33,7 @@ export function PlaybookRulesView({
     if (!cleaned || banList.includes(cleaned)) return;
     onUpdateBanList([...banList, cleaned]);
     setNewBanTerm('');
+    pushToast(`Added "${cleaned}" to live QA ban list.`, 'success');
   };
 
   const handleRemoveBanTerm = (term: string) => {

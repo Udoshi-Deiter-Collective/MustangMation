@@ -299,7 +299,7 @@ export function listTopicArtifacts(topicCode: string, dataDir?: string): RenderA
   const topicDir = getTopicRenderDir(safeCode, dataDir);
   const entries = fs.readdirSync(topicDir, { withFileTypes: true });
   return entries
-    .filter((e) => e.isFile() && SAFE_FILENAME_RE.test(e.name))
+    .filter((e) => e.isFile() && SAFE_FILENAME_RE.test(e.name) && !e.name.startsWith('.') && !e.name.includes('..'))
     .map((e) => {
       const fullPath = resolveConfinedPath(topicDir, e.name);
       const stat = fs.statSync(fullPath);
@@ -311,4 +311,30 @@ export function listTopicArtifacts(topicCode: string, dataDir?: string): RenderA
       };
     })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+const TOPIC_DIR_RE = /^topic_([a-zA-Z0-9_-]{1,24})$/;
+
+/**
+ * Indexes saved render artifacts across all topic render directories in a single disk scan.
+ */
+export function listAllTopicArtifacts(dataDir?: string): Record<string, RenderArtifactInfo[]> {
+  const rendersRoot = getRendersRootDir(dataDir);
+  const dirs = fs.readdirSync(rendersRoot, { withFileTypes: true });
+  const indexed: Record<string, RenderArtifactInfo[]> = {};
+  for (const entry of dirs) {
+    if (!entry.isDirectory()) continue;
+    const match = TOPIC_DIR_RE.exec(entry.name);
+    if (!match) continue;
+    try {
+      const safeCode = assertSafeTopicCode(match[1]);
+      const artifacts = listTopicArtifacts(safeCode, dataDir);
+      if (artifacts.length > 0) {
+        indexed[safeCode] = artifacts;
+      }
+    } catch {
+      // Ignore directories that do not conform to the confined topic-code pattern.
+    }
+  }
+  return indexed;
 }

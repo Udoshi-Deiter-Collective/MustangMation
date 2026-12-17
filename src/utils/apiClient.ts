@@ -1,9 +1,17 @@
 import { studioRequest } from './studioRequest';
 import type {
+  AdminSettings,
+  PublishPlatformId,
+  PublishingAccountConfig,
+  ServiceCheckId,
+  ServiceConnectivityResult,
+} from '../types/admin';
+import type {
   CriticFlag,
   FeedbackLoopAction,
   PipelineWorkspaceState,
   PlatformTelemetryRow,
+  PublishReceipt,
   PublishingPackage,
   Stage2ScriptOutput,
   Stage3StoryboardOutput,
@@ -118,6 +126,17 @@ export function transcodeServerMp4Master(params: {
   }>('/api/media/transcode', params);
 }
 
+export async function fetchAllTopicArtifacts(): Promise<Record<string, RenderArtifactInfo[]>> {
+  try {
+    const res = await fetch('/api/media/artifacts', { cache: 'no-store' });
+    if (!res.ok) return {};
+    const data = (await res.json()) as { artifactsByTopic?: Record<string, RenderArtifactInfo[]> };
+    return data.artifactsByTopic ?? {};
+  } catch {
+    return {};
+  }
+}
+
 export async function fetchTopicArtifacts(topicCode: string): Promise<RenderArtifactInfo[]> {
   try {
     const res = await fetch(`/api/media/artifacts/${encodeURIComponent(topicCode)}`);
@@ -160,4 +179,131 @@ export function renderHeadlessMaster(params: {
   voiceoverProvider?: MasterRenderResult['voiceoverProvider'];
 }) {
   return postJson<MasterRenderResult>('/api/media/render-headless', params);
+}
+
+export function uploadExternalVideo(params: {
+  file: File;
+  topicCode: string;
+  format: VideoFormat | 'auto';
+  normalize: boolean;
+  sourceTool?: string;
+  onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
+}): Promise<{ masterRender: MasterRenderResult; detectedFormat: VideoFormat }> {
+  return new Promise((resolve, reject) => {
+    const query = new URLSearchParams({
+      topicCode: params.topicCode,
+      filename: params.file.name,
+      format: params.format,
+      normalize: params.normalize ? 'true' : 'false',
+    });
+    if (params.sourceTool?.trim()) {
+      query.set('sourceTool', params.sourceTool.trim());
+    }
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/media/upload?${query.toString()}`, true);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('X-Studio-Request', '1');
+    xhr.setRequestHeader('Content-Type', params.file.type || 'application/octet-stream');
+
+    const handleAbort = () => xhr.abort();
+    if (params.signal) {
+      if (params.signal.aborted) {
+        reject(new Error('Upload cancelled.'));
+        return;
+      }
+      params.signal.addEventListener('abort', handleAbort, { once: true });
+    }
+
+    const cleanup = () => {
+      params.signal?.removeEventListener('abort', handleAbort);
+    };
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        params.onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      cleanup();
+      let body: unknown = null;
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        // Non-JSON response
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && body && typeof body === 'object' && 'masterRender' in body) {
+        resolve(body as { masterRender: MasterRenderResult; detectedFormat: VideoFormat });
+        return;
+      }
+      const message =
+        body && typeof body === 'object' && 'error' in body && typeof (body as { error?: unknown }).error === 'string'
+          ? (body as { error: string }).error
+          : `Upload failed (HTTP ${xhr.status}).`;
+      reject(new Error(message));
+    };
+
+    xhr.onerror = () => {
+      cleanup();
+      reject(new Error('Could not reach the studio server while uploading this video.'));
+    };
+
+    xhr.onabort = () => {
+      cleanup();
+      reject(new Error('Upload cancelled.'));
+    };
+
+    xhr.send(params.file);
+  });
+}
+
+export function fetchAdminSettings(): Promise<AdminSettings> {
+  return studioRequest<AdminSettings>('/api/admin/settings');
+}
+
+export function savePublishingConfig(publishing: Partial<PublishingAccountConfig>): Promise<AdminSettings> {
+  return studioRequest<AdminSettings>('/api/admin/publishing', 'PUT', publishing);
+}
+
+export function checkServiceConnectivity(service: ServiceCheckId): Promise<ServiceConnectivityResult> {
+  return studioRequest<ServiceConnectivityResult>(`/api/admin/connectivity/${encodeURIComponent(service)}`, 'POST', {});
+}
+
+export function checkServicesConnectivity(
+  services?: ServiceCheckId[],
+): Promise<{ results: ServiceConnectivityResult[] }> {
+  return studioRequest<{ results: ServiceConnectivityResult[] }>('/api/admin/connectivity', 'POST', {
+    ...(services ? { services } : {}),
+  });
+}
+
+export interface PublishRequestPayload {
+  topicCode: string;
+  filename: string;
+  package: PublishingPackage;
+  durationSec?: number;
+  mode?: 'default' | 'draft' | 'unlisted' | 'publish';
+  platforms?: PublishPlatformId[];
+}
+
+export interface PublishAllResultItem {
+  platformId: PublishPlatformId;
+  ok: boolean;
+  receipt?: PublishReceipt;
+  error?: string;
+}
+
+export function publishToPlatform(
+  platformId: PublishPlatformId,
+  payload: PublishRequestPayload,
+): Promise<{ receipt: PublishReceipt }> {
+  return postJson<{ receipt: PublishReceipt }>(`/api/publish/${encodeURIComponent(platformId)}`, payload);
+}
+
+export function publishToAllPlatforms(
+  payload: PublishRequestPayload,
+): Promise<{ results: PublishAllResultItem[] }> {
+  return postJson<{ results: PublishAllResultItem[] }>('/api/publish/all', payload);
 }

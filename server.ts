@@ -5,21 +5,29 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import type { VideoFormat } from './src/types/pipeline';
+import type { PublishingPackage, VideoFormat } from './src/types/pipeline';
+import type { PublishPlatformId } from './src/types/admin';
 import { registerAdminRoutes, requireSession, sameOriginMutation } from './server/adminAuth';
+import { isPublishPlatformId, publishEpisodeToAll, publishEpisodeToPlatform, type PublishMode } from './server/publishers';
 import { resolveTrustProxy } from './server/trustProxy';
 import { getCredential } from './server/adminSettings';
 import {
   assertSafeFilename,
   assertSafeTopicCode,
+  getTopicRenderDir,
   getWorkspaceRevision,
+  listAllTopicArtifacts,
   listTopicArtifacts,
   loadWorkspaceFromDisk,
   resolveArtifactFilePath,
+  resolveConfinedPath,
   saveWorkspaceFromClient,
 } from './server/storage';
 import {
+  assertAllowedUploadExtension,
   detectMediaBinaries,
+  getMaxVideoUploadBytes,
+  ingestExternalVideo,
   probeMediaFile,
   transcodeMasterMp4,
 } from './server/mediaEngine';
@@ -87,7 +95,7 @@ async function createApp() {
     }
     next();
   });
-  app.use(['/api/workspace', '/api/pipeline', '/api/media'], (_req, res, next) => {
+  app.use(['/api/workspace', '/api/pipeline', '/api/media', '/api/publish'], (_req, res, next) => {
     res.setHeader('Cache-Control', 'private, no-store');
     next();
   }, requireSession, sameOriginMutation);
@@ -97,7 +105,9 @@ async function createApp() {
 
   const accountJson = express.json({ limit: '16kb' });
   app.use((req, res, next) => {
-    if (/^\/api\/(auth|admin)(?:\/|$)/.test(req.path)) {
+    if (req.path === '/api/media/upload') {
+      next();
+    } else if (/^\/api\/(auth|admin)(?:\/|$)/.test(req.path)) {
       accountJson(req, res, next);
     } else if (req.path === '/api/media/transcode') {
       mediaJson(req, res, next);
@@ -237,6 +247,114 @@ async function createApp() {
   });
 
   // STAGE 4B: Server-Side FFmpeg Master MP4 Transcode + FFprobe QA Audit
+  app.post('/api/media/upload', async (req, res) => {
+    let workDir: string | null = null;
+    try {
+      const rawTopicCode = typeof req.query.topicCode === 'string' ? req.query.topicCode : '';
+      const rawFilename = typeof req.query.filename === 'string' ? req.query.filename : '';
+      const rawFormat = typeof req.query.format === 'string' ? req.query.format : 'auto';
+      const normalize = req.query.normalize === 'true';
+      const sourceTool = typeof req.query.sourceTool === 'string' ? req.query.sourceTool : undefined;
+
+      if (!rawTopicCode || !rawFilename) {
+        res.status(400).json({ error: 'topicCode and filename query parameters are required.' });
+        return;
+      }
+
+      let safeCode: string;
+      try {
+        safeCode = assertSafeTopicCode(rawTopicCode);
+      } catch (err) {
+        res.status(400).json({ error: (err as Error).message });
+        return;
+      }
+      const ext = assertAllowedUploadExtension(rawFilename);
+      const maxBytes = getMaxVideoUploadBytes();
+      const maxMb = Math.round(maxBytes / (1024 * 1024));
+
+      const declaredLength = Number(req.headers['content-length']);
+      if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+        res.status(413).json({ error: `Video exceeds the ${maxMb} MB upload limit.` });
+        return;
+      }
+
+      const topicDir = getTopicRenderDir(safeCode);
+      workDir = fs.mkdtempSync(resolveConfinedPath(topicDir, '.upload-'));
+      const tempFilePath = resolveConfinedPath(workDir, `source${ext}`);
+
+      const bytesWritten = await new Promise<number>((resolve, reject) => {
+        const out = fs.createWriteStream(tempFilePath);
+        let total = 0;
+        let settled = false;
+
+        const fail = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          out.destroy();
+          reject(err);
+        };
+
+        req.on('data', (chunk: Buffer) => {
+          total += chunk.length;
+          if (total > maxBytes) {
+            req.pause();
+            fail(
+              Object.assign(new Error(`Video exceeds the ${maxMb} MB upload limit.`), {
+                statusCode: 413,
+              }),
+            );
+            return;
+          }
+          if (!out.write(chunk)) {
+            req.pause();
+            out.once('drain', () => req.resume());
+          }
+        });
+
+        req.on('end', () => {
+          if (!settled) out.end();
+        });
+        req.on('aborted', () => fail(Object.assign(new Error('Upload was cancelled.'), { statusCode: 499 })));
+        req.on('error', (err) => fail(err));
+        out.on('error', (err) => fail(err));
+        out.on('finish', () => {
+          if (!settled) {
+            settled = true;
+            resolve(total);
+          }
+        });
+      });
+
+      if (bytesWritten === 0) {
+        res.status(400).json({ error: 'Uploaded video file is empty.' });
+        return;
+      }
+
+      const formatParam: VideoFormat | 'auto' =
+        rawFormat === 'crosspost-65s' || rawFormat === 'rapid-30s' ? rawFormat : 'auto';
+
+      const result = await ingestExternalVideo({
+        tempFilePath,
+        topicCode: safeCode,
+        originalFilename: rawFilename,
+        format: formatParam,
+        normalize,
+        sourceTool,
+      });
+
+      res.json(result);
+    } catch (err) {
+      if (!res.headersSent) {
+        const { status, ...body } = formatApiError(err);
+        res.status(status).json(body);
+      }
+    } finally {
+      if (workDir) {
+        fs.rmSync(workDir, { force: true, recursive: true });
+      }
+    }
+  });
+
   app.post('/api/media/transcode', async (req, res) => {
     try {
       const { topicCode, videoBase64, audioWavBase64, format = 'crosspost-65s' } = req.body ?? {};
@@ -336,6 +454,15 @@ async function createApp() {
     }
   });
 
+  app.get('/api/media/artifacts', (_req, res) => {
+    try {
+      res.json({ artifactsByTopic: listAllTopicArtifacts() });
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
   app.get('/api/media/artifacts/:topicCode', (req, res) => {
     try {
       const safeCode = assertSafeTopicCode(req.params.topicCode);
@@ -398,6 +525,90 @@ async function createApp() {
         candidateTopics,
       });
       res.json(result);
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  // STAGE 5D: One-Click Official Platform Publishing (YouTube Shorts, TikTok, Instagram Reels, Facebook Reels)
+  function parsePublishBody(body: unknown): {
+    topicCode: string;
+    filename: string;
+    filePath: string;
+    pkg: PublishingPackage;
+    durationSec?: number;
+    mode?: PublishMode;
+    platforms?: PublishPlatformId[];
+  } {
+    const raw = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+    if (typeof raw.topicCode !== 'string' || typeof raw.filename !== 'string') {
+      throw Object.assign(new Error('topicCode and filename are required to publish.'), { statusCode: 400 });
+    }
+    const safeCode = assertSafeTopicCode(raw.topicCode);
+    const safeName = assertSafeFilename(raw.filename);
+    const filePath = resolveArtifactFilePath(safeCode, safeName);
+    if (!fs.existsSync(filePath)) {
+      throw Object.assign(new Error('Master video artifact not found on disk. Render or upload an MP4 first.'), { statusCode: 404 });
+    }
+
+    const rawPkg = (raw.package && typeof raw.package === 'object' ? raw.package : {}) as Record<string, unknown>;
+    const pickObj = (value: unknown) => (value && typeof value === 'object' ? (value as Record<string, unknown>) : {});
+    const pickStr = (obj: Record<string, unknown>, key: string) => (typeof obj[key] === 'string' ? (obj[key] as string) : '');
+    const tt = pickObj(rawPkg.tiktok);
+    const yt = pickObj(rawPkg.youtubeShorts);
+    const ig = pickObj(rawPkg.instagramReels);
+    const fb = pickObj(rawPkg.facebookReels);
+    const pkg: PublishingPackage = {
+      tiktok: { caption: pickStr(tt, 'caption'), pinnedComment: pickStr(tt, 'pinnedComment') },
+      youtubeShorts: {
+        title: pickStr(yt, 'title'),
+        description: pickStr(yt, 'description'),
+        relatedVideoLink: pickStr(yt, 'relatedVideoLink'),
+      },
+      instagramReels: { caption: pickStr(ig, 'caption'), coverFrameSpec: pickStr(ig, 'coverFrameSpec') },
+      facebookReels: {
+        caption: pickStr(fb, 'caption'),
+        fastTrackSlotDay: typeof fb.fastTrackSlotDay === 'number' ? fb.fastTrackSlotDay : 1,
+      },
+    };
+
+    const mode: PublishMode | undefined =
+      raw.mode === 'default' || raw.mode === 'draft' || raw.mode === 'unlisted' || raw.mode === 'publish'
+        ? raw.mode
+        : undefined;
+    const durationSec =
+      typeof raw.durationSec === 'number' && Number.isFinite(raw.durationSec) && raw.durationSec > 0
+        ? raw.durationSec
+        : undefined;
+    const platforms = Array.isArray(raw.platforms)
+      ? raw.platforms.filter((p): p is PublishPlatformId => typeof p === 'string' && isPublishPlatformId(p))
+      : undefined;
+
+    return { topicCode: safeCode, filename: safeName, filePath, pkg, durationSec, mode, platforms };
+  }
+
+  app.post('/api/publish/all', async (req, res) => {
+    try {
+      const input = parsePublishBody(req.body);
+      const results = await publishEpisodeToAll(input);
+      res.json({ results });
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  app.post('/api/publish/:platform', async (req, res) => {
+    try {
+      const platform = req.params.platform;
+      if (!isPublishPlatformId(platform)) {
+        res.status(404).json({ error: 'Unknown publishing platform.' });
+        return;
+      }
+      const input = parsePublishBody(req.body);
+      const receipt = await publishEpisodeToPlatform(platform, input);
+      res.json({ receipt });
     } catch (err) {
       const { status, ...body } = formatApiError(err);
       res.status(status).json(body);

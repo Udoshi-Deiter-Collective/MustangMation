@@ -106,7 +106,7 @@
   --color-background: #121110;
   --color-on-background: #F3F1EE;
   --color-surface: #1A1816;
-  --color-surface-container-low: #1A1816;
+  --color-surface-container-low: #221F1D;
   --color-surface-container: #221F1D;
   --color-surface-container-high: #2B2825;
   --color-on-surface: #F3F1EE;
@@ -169,7 +169,7 @@
     --color-background: #121110;
     --color-on-background: #F3F1EE;
     --color-surface: #1A1816;
-    --color-surface-container-low: #1A1816;
+    --color-surface-container-low: #221F1D;
     --color-surface-container: #221F1D;
     --color-surface-container-high: #2B2825;
     --color-on-surface: #F3F1EE;
@@ -442,6 +442,10 @@
     background-color: var(--color-surface-container);
     color: var(--color-on-surface);
   }
+  .btn-icon:disabled {
+    color: var(--color-on-surface-disabled);
+    cursor: not-allowed;
+  }
   .btn-icon-sm {
     width: 32px;
     height: 32px;
@@ -692,8 +696,12 @@
   .ember-table-row-selected:hover {
     background-color: var(--color-primary-container);
   }
+  .ember-table-row:focus-visible,
+  .ember-table-row-selected:focus-visible {
+    outline-offset: -2px;
+  }
 
-  /* ── Modals ────────────────────────────────────────── */
+  /* ── Modals & Toasts ───────────────────────────────── */
   .ember-modal-scrim {
     background-color: var(--color-scrim);
   }
@@ -704,6 +712,14 @@
     border-radius: var(--radius-xl);
     box-shadow: var(--shadow-3);
     padding: 24px;
+  }
+  .ember-toast {
+    background-color: var(--color-inverse-surface);
+    color: var(--color-inverse-on-surface);
+    border: 1px solid var(--color-outline-variant);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-3);
+    padding: 12px 16px;
   }
 }
 

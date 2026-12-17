@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   CREDENTIALS, GEMINI_MODEL_ID_RE, GEMINI_MODELS, ROUTES,
-  type AdminSettings, type CredentialId, type GeminiModelKind, type GeminiModelSetting, type ProductionRouting,
+  type AdminSettings, type CredentialId, type GeminiModelKind, type GeminiModelSetting,
+  type ProductionRouting, type PublishPlatformId, type PublishingAccountConfig,
 } from '../src/types/admin';
 import { ensureDirSync, getDataDir } from './storage';
 
@@ -12,23 +13,52 @@ const DEFAULT_ROUTING: ProductionRouting = {
 };
 const DEFAULT_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
 
+const DEFAULT_PUBLISHING: PublishingAccountConfig = {
+  youtubeDefaultPrivacy: 'unlisted',
+  tiktokDefaultMode: 'inbox_draft',
+  instagramUserId: '',
+  facebookPageId: '',
+  metaGraphVersion: 'v21.0',
+};
+
+const NUMERIC_ID_RE = /^\d{5,32}$/;
+const GRAPH_VERSION_RE = /^v\d{2}\.\d$/;
+
 interface StoredSettings {
   routing: ProductionRouting;
   elevenLabsVoiceId: string;
   geminiModels: Partial<Record<GeminiModelKind, string>>;
+  publishing: PublishingAccountConfig;
   encryptedKeys: Partial<Record<CredentialId, string>>;
 }
 
 function readSettings(): StoredSettings {
-  const defaults = {
+  const defaults: StoredSettings = {
     routing: { ...DEFAULT_ROUTING, voiceover: environmentCredential('gemini') ? 'gemini' as const : 'studio' as const },
     elevenLabsVoiceId: DEFAULT_VOICE,
     geminiModels: {},
+    publishing: {
+      ...DEFAULT_PUBLISHING,
+      instagramUserId: process.env.IG_BUSINESS_ACCOUNT_ID?.trim() || '',
+      facebookPageId: process.env.FB_PAGE_ID?.trim() || '',
+    },
     encryptedKeys: {},
   };
   try {
     const saved = JSON.parse(fs.readFileSync(path.join(getDataDir(), 'admin-settings.json'), 'utf8')) as Partial<StoredSettings>;
-    return { ...defaults, ...saved, routing: { ...defaults.routing, ...saved.routing }, geminiModels: { ...saved.geminiModels } };
+    return {
+      ...defaults,
+      ...saved,
+      routing: { ...defaults.routing, ...saved.routing },
+      geminiModels: { ...saved.geminiModels },
+      publishing: {
+        ...defaults.publishing,
+        ...saved.publishing,
+        instagramUserId: saved.publishing?.instagramUserId?.trim() || defaults.publishing.instagramUserId,
+        facebookPageId: saved.publishing?.facebookPageId?.trim() || defaults.publishing.facebookPageId,
+      },
+      encryptedKeys: { ...saved.encryptedKeys },
+    };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return defaults;
     throw new Error('Admin settings could not be loaded.');
@@ -72,9 +102,15 @@ function masterKey(create: boolean) {
   return key;
 }
 
-function environmentCredential(id: CredentialId) {
-  const value = process.env[CREDENTIALS[id].env]?.trim();
-  return value && value !== 'MY_GEMINI_API_KEY' ? value : undefined;
+function environmentCredential(id: CredentialId): string | undefined {
+  const direct = process.env[CREDENTIALS[id].env]?.trim();
+  if (direct && direct !== 'MY_GEMINI_API_KEY') return direct;
+  // Shared Meta Page/Graph token fallback for IG Reels and FB Reels
+  if (id === 'instagramAccessToken' || id === 'facebookPageAccessToken') {
+    const sharedMeta = process.env.META_PAGE_ACCESS_TOKEN?.trim();
+    if (sharedMeta) return sharedMeta;
+  }
+  return undefined;
 }
 
 export function getCredential(id: CredentialId): string | undefined {
@@ -110,6 +146,10 @@ export function getProductionSettings() {
   return { routing, elevenLabsVoiceId };
 }
 
+export function getPublishingConfig(): PublishingAccountConfig {
+  return readSettings().publishing;
+}
+
 function resolveModel(kind: GeminiModelKind, saved: string | undefined): GeminiModelSetting {
   const environment = process.env[GEMINI_MODELS[kind].env]?.trim();
   if (saved) return { saved, effective: saved, source: 'saved' };
@@ -122,8 +162,23 @@ export function resolveGeminiModel(kind: GeminiModelKind): GeminiModelSetting {
   return resolveModel(kind, readSettings().geminiModels[kind]);
 }
 
+function computePlatformReadiness(
+  credentials: AdminSettings['credentials'],
+  publishing: PublishingAccountConfig,
+): Record<PublishPlatformId, boolean> {
+  const has = (id: CredentialId) => credentials[id] !== 'missing';
+  return {
+    youtube: has('youtubeClientId') && has('youtubeClientSecret') && has('youtubeRefreshToken'),
+    tiktok:
+      has('tiktokAccessToken') ||
+      (has('tiktokClientKey') && has('tiktokClientSecret') && has('tiktokRefreshToken')),
+    instagram: has('instagramAccessToken') && NUMERIC_ID_RE.test(publishing.instagramUserId),
+    facebook: has('facebookPageAccessToken') && NUMERIC_ID_RE.test(publishing.facebookPageId),
+  };
+}
+
 export function getAdminSettings(): AdminSettings {
-  const { encryptedKeys, routing, elevenLabsVoiceId, geminiModels } = readSettings();
+  const { encryptedKeys, routing, elevenLabsVoiceId, geminiModels, publishing } = readSettings();
   const credentials = Object.fromEntries(
     (Object.keys(CREDENTIALS) as CredentialId[]).map((id) =>
       [id, encryptedKeys[id] ? 'saved' : environmentCredential(id) ? 'environment' : 'missing']),
@@ -131,7 +186,14 @@ export function getAdminSettings(): AdminSettings {
   const models = Object.fromEntries(
     (Object.keys(GEMINI_MODELS) as GeminiModelKind[]).map((kind) => [kind, resolveModel(kind, geminiModels[kind])]),
   ) as AdminSettings['geminiModels'];
-  return { routing, elevenLabsVoiceId, geminiModels: models, credentials };
+  return {
+    routing,
+    elevenLabsVoiceId,
+    geminiModels: models,
+    publishing,
+    credentials,
+    platformReadiness: computePlatformReadiness(credentials, publishing),
+  };
 }
 
 /** Returns the cleaned model map, or null when any value is not a plausible model ID. Empty clears the override. */
@@ -149,19 +211,91 @@ function parseGeminiModels(input: unknown): Partial<Record<GeminiModelKind, stri
   return result;
 }
 
-export function updateProductionSettings(routing: unknown, voiceId: unknown, geminiModels?: unknown) {
+function parsePublishingConfig(input: unknown, current: PublishingAccountConfig): PublishingAccountConfig | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const raw = input as Record<string, unknown>;
+  const youtubeDefaultPrivacy =
+    raw.youtubeDefaultPrivacy === undefined ? current.youtubeDefaultPrivacy : raw.youtubeDefaultPrivacy;
+  if (youtubeDefaultPrivacy !== 'unlisted' && youtubeDefaultPrivacy !== 'private') return null;
+
+  const tiktokDefaultMode =
+    raw.tiktokDefaultMode === undefined ? current.tiktokDefaultMode : raw.tiktokDefaultMode;
+  if (
+    tiktokDefaultMode !== 'inbox_draft' &&
+    tiktokDefaultMode !== 'direct_private' &&
+    tiktokDefaultMode !== 'direct_public'
+  ) {
+    return null;
+  }
+
+  const instagramUserId =
+    raw.instagramUserId === undefined
+      ? current.instagramUserId
+      : typeof raw.instagramUserId === 'string'
+        ? raw.instagramUserId.trim()
+        : null;
+  if (instagramUserId === null || (instagramUserId !== '' && !NUMERIC_ID_RE.test(instagramUserId))) {
+    return null;
+  }
+
+  const facebookPageId =
+    raw.facebookPageId === undefined
+      ? current.facebookPageId
+      : typeof raw.facebookPageId === 'string'
+        ? raw.facebookPageId.trim()
+        : null;
+  if (facebookPageId === null || (facebookPageId !== '' && !NUMERIC_ID_RE.test(facebookPageId))) {
+    return null;
+  }
+
+  const metaGraphVersion =
+    raw.metaGraphVersion === undefined
+      ? current.metaGraphVersion
+      : typeof raw.metaGraphVersion === 'string'
+        ? raw.metaGraphVersion.trim()
+        : null;
+  if (!metaGraphVersion || !GRAPH_VERSION_RE.test(metaGraphVersion)) return null;
+
+  return {
+    youtubeDefaultPrivacy,
+    tiktokDefaultMode,
+    instagramUserId,
+    facebookPageId,
+    metaGraphVersion,
+  };
+}
+
+export function updateProductionSettings(
+  routing: unknown,
+  voiceId: unknown,
+  geminiModels?: unknown,
+  publishing?: unknown,
+) {
   if (!routing || typeof routing !== 'object' || typeof voiceId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(voiceId)) {
     return false;
   }
   const models = geminiModels === undefined ? undefined : parseGeminiModels(geminiModels);
   if (models === null) return false;
+  const settings = readSettings();
+  const nextPublishing = publishing === undefined ? settings.publishing : parsePublishingConfig(publishing, settings.publishing);
+  if (nextPublishing === null) return false;
+
   const values = routing as Record<string, unknown>;
   const keys = Object.keys(ROUTES) as (keyof typeof ROUTES)[];
   if (keys.some((name) => !(ROUTES[name].choices as readonly unknown[]).includes(values[name]))) return false;
-  const settings = readSettings();
   settings.routing = Object.fromEntries(keys.map((name) => [name, values[name]])) as ProductionRouting;
   settings.elevenLabsVoiceId = voiceId;
   if (models) settings.geminiModels = models;
+  settings.publishing = nextPublishing;
+  saveSettings(settings);
+  return true;
+}
+
+export function updatePublishingSettings(publishing: unknown): boolean {
+  const settings = readSettings();
+  const parsed = parsePublishingConfig(publishing, settings.publishing);
+  if (!parsed) return false;
+  settings.publishing = parsed;
   saveSettings(settings);
   return true;
 }

@@ -58,7 +58,69 @@ export function recordMasterRender(stage4: Stage4ProducerOutput, result: MasterR
   };
 }
 
+export function buildStage4ForExternalUpload(
+  topicCode: string,
+  result: MasterRenderResult,
+  existing?: Stage4ProducerOutput,
+): Stage4ProducerOutput {
+  const base: Stage4ProducerOutput = existing ?? {
+    audioDirection: {
+      voicePersona: 'External video upload (produced outside Mustangmation pipeline).',
+      voiceName: 'Kore',
+      musicBedDescription: 'Embedded in uploaded master.',
+      musicBpm: 112,
+      duckingDb: -18,
+      targetLufs: -14.0,
+      captionStyle: 'Embedded in uploaded master.',
+      captionYBand: 'y 950–1250 px (central 70% safe zone)',
+      includeBrandMark: false,
+    },
+    youtubeUnlistedVerified: false,
+    manifest: {
+      asset_id: `VID_${topicCode}_EXT_FINAL`,
+      file_path: result.downloadUrl,
+      duration_sec: result.report.durationSec,
+      resolution: '1080x1920',
+      fps: Math.round(result.report.fps || 30),
+      bitrate_mbps: result.report.videoBitrateMbps,
+      audio_loudness_lufs: -14.0,
+      subtitles_burned: true,
+      loop_seamless: true,
+      claim_free_audio: true,
+      youtube_unlisted_verified: false,
+      compliance_check: 'External upload — verify copyright claims and captions before publishing',
+    },
+  };
+
+  return {
+    ...base,
+    youtubeUnlistedVerified: false,
+    masterRender: result,
+    manifest: {
+      ...base.manifest,
+      file_path: result.downloadUrl,
+      duration_sec: result.report.durationSec,
+      fps: Math.round(result.report.fps || 30),
+      bitrate_mbps: result.report.videoBitrateMbps,
+      youtube_unlisted_verified: false,
+    },
+  };
+}
+
+export function isExternalRun(run: ProductionRun | undefined): boolean {
+  return Boolean(
+    run?.origin === 'external' || run?.stage4?.masterRender?.source === 'external-upload',
+  );
+}
+
 export function canRecordPublication(run: ProductionRun | undefined, banList: string[]): boolean {
+  if (isExternalRun(run)) {
+    return Boolean(
+      run?.stage4?.masterRender?.downloadUrl &&
+        run.stage4.masterRender.report.passedAllHardChecks &&
+        run.stage4.youtubeUnlistedVerified,
+    );
+  }
   return Boolean(run?.stage3?.verificationStatus === 'approved' &&
     run.stage4?.masterRender?.report.passedAllHardChecks &&
     evaluateQAGate(run, banList).readyToPublish);

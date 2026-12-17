@@ -835,14 +835,15 @@ Never use off-scale values (`10px`, `14px`, `20px` paddings).
 - **Page margins:** `margin-mobile` `16px` below `640px`; `24px` from `640px` to `1023px`; `margin-desktop` `32px` from `1024px` up.
 - **Breakpoints:** `sm` 640px · `md` 768px · `lg` 1024px · `xl` 1280px · `2xl` 1536px.
 - **Studio App Shell:**
-  - `64px` sticky top bar (`nav-topbar`) holding mobile menu trigger (`<1024px`), pipeline breadcrumb + active topic context (left), and autopilot progress badge, theme switcher (Light/Dark), `Admin` button, and `Prepare episode` action (right).
-  - `256px` fixed-width sticky sidebar (`nav-sidebar`) from `1024px` up containing the Mustangmation brand lockup, Active Production summary, Five-Stage Pipeline nav (`01`–`05`), Reference & Governance nav (`Playbook & QA Rules`), and Workspace Export/Import actions. Below `1024px`, collapses into a slide-over drawer with `modal-scrim`.
+  - `64px` sticky top bar (`nav-topbar`) holding mobile menu trigger (`<1024px`), pipeline breadcrumb + active topic context (left), and autopilot progress badge, theme switcher (Light/Dark), `Admin` button, `Prepare episode` action, and `Sign out` button (right).
+  - `256px` fixed-width sticky sidebar (`nav-sidebar`) from `1024px` up containing the Mustangmation brand lockup, Active Production summary, Five-Stage Pipeline nav (`01`–`05`), Library & Performance nav (`Video Catalogue` with generated-episode count), Reference & Governance nav (`Playbook & QA Rules`), and Workspace Export/Import actions. Below `1024px`, collapses into a slide-over drawer with `modal-scrim`.
 - **Stage Workstations:**
   - *Stage 1 (The List):* 7/5 split for the 12×12 Pillar Matrix and JSON Seed card above a full-width filter bar and 144-topic queue table.
   - *Stage 2 (Script Writer):* 4-up stat cards (`repeat(auto-fill, minmax(220px, 1fr))`), 7/5 research brief + pearls card, 3-column hook variant cards, proportional beat timeline bar, and stacked beat editor rows.
   - *Stage 3 (AI Animator):* Brand Visual Bible strip, Critic Gate status/flags card, and stacked scene cards (`152×270` 9:16 thumbnail left, structured fields right).
   - *Stage 4 (Video Producer):* 5/7 split with the sticky 9:16 live preview monitor and transport controls left, and Audio/TTS, Automated QA Gate, and Output Manifest/FFprobe cards right.
   - *Stage 5 (Publisher & Monitor):* 4-column monetization readiness stat cards, 2×2 platform metadata cards, full-width 48h telemetry table, and Feedback Loop action list.
+  - *Video Catalogue:* 4-column rollup KPI cards, 4-column cross-platform performance & monetization panel (with editable Account Metrics modal), Pillar & Format comparison charts (with accessible data-table alternative), filter/sort/source/view toolbar, external video upload modal (`UploadVideoModal`), and generated-content cards (with isolated 9:16 thumbnails or uploaded video posters, inline 48h telemetry editing, MP4 preview modal, and per-platform analytics tables) or comparison table.
   - *Admin Panel:* Full-page focused view (`max-w-[1280px]`) with Back/Sign-out bar and a 7/5 split for Production Providers and API Keys.
   - *Sign-In:* Centred 2-column split card (`max-w-[880px]`) with brand emblem panel and single-column login form.
 - **Forms:** single column inside modals and login (`max-w-[560px]`), `16px` between fields, `32px` between groups.
@@ -926,6 +927,7 @@ Every component below maps to YAML front-matter tokens. States that tokens canno
 - **Stage 3 (AI Animator):** `Compile Storyboard` when empty; `Run AI Critic & Refine` while unapproved; `Open Stage 4 Producer` once approved
 - **Stage 4 (Video Producer):** `Master MP4 (FFmpeg)` until file QA passes; `Proceed to Stage 5 Publish` once ready to publish
 - **Stage 5 (Publisher & Monitor):** `Generate Stage 5 Package` when empty; `Mark Published` when unpublished; `Apply All Feedback Actions` once published with pending feedback
+- **Video Catalogue:** `Produce next seed` (or `Open topic queue`)
 - **Playbook & QA Rules:** `Add` (new negative-prompt term)
 - **Admin:** `Save providers`
 
@@ -949,7 +951,7 @@ Every component below maps to YAML front-matter tokens. States that tokens canno
 
 ### Navigation
 
-- **Top bar (`nav-topbar`):** `64px` tall, `surface` background, `1px` bottom `outline-variant` border, sticky `z-30`. Left: mobile menu toggle + Pipeline breadcrumb + `#topicCode` (`data-md`) and active topic title. Right: autopilot status badge (when active), Light/Dark theme switch (`icon-button` / `button-outline`), `Admin` (`button-outline`), and `Prepare episode` (`button-secondary`).
+- **Top bar (`nav-topbar`):** `64px` tall, `surface` background, `1px` bottom `outline-variant` border, sticky `z-30`. Left: mobile menu toggle + Pipeline breadcrumb + `#topicCode` (`data-md`) and active topic title. Right: autopilot status badge (when active), Light/Dark theme switch (`icon-button`), `Admin` (`button-outline`), `Prepare episode` (`button-secondary`), and `Sign out` (`button-outline`, separated by a hairline divider at the far right).
 - **Sidebar (`nav-sidebar`):** `256px` wide, `surface-container-low` (dark: `dark-background`), `1px` right `outline-variant` border. Group headers use `label-sm` uppercase (`+0.02em`). Active stage uses `nav-item-active` (`primary-container` + `on-primary-container`) with `aria-current="page"`. Completed stages display a subtle `badge-success` (`Ready`) pill.
 - **Links:** `link` (`primary-strong` light / `dark-primary` dark), underlined in prose and on hover.
 - **Breadcrumbs:** `body-sm` in `on-surface-variant`, `/` separators, current stage in `on-surface` (`label-md`).
@@ -977,15 +979,16 @@ Every component below maps to YAML front-matter tokens. States that tokens canno
 
 ### Modals
 
-- **Add Topic Modal (Stage 1):** `modal` (`480px`–`512px` wide, `max-w-[calc(100vw-32px)]`, `xl` `12px` radius, `24px` padding, level-3 elevation; dark: `modal-dark`).
+- **Modals & Drawers (`Stage1TopicList` Add Topic, `MonetizationProfileModal`, `UploadVideoModal`, `VideoCatalogue` MP4 Preview, `TopBar` Active-Work Sign-Out Confirmation, `Sidebar` Mobile Drawer):** `modal` (`440px`–`560px` wide, `max-w-[calc(100vw-32px)]`, `xl` `12px` radius, `24px` padding, level-3 elevation; dark: `modal-dark`).
 - **Backdrop:** `modal-scrim` / `modal-scrim-dark`.
-- **Anatomy:** `modal-title` (`headline-sm`) + close `icon-button` → single-column form (`16px` gaps) → right-aligned footer with `8px` gap (`Cancel` `button-outline` left, `Add to Top of Queue` `button-primary` right).
-- **Behaviour:** `role="dialog"`, `aria-modal="true"`, `aria-labelledby`, `Esc` and backdrop click dismiss, focus moves into the modal on open and returns to trigger on close.
+- **Anatomy:** `modal-title` (`headline-sm`) + close `icon-button` → single-column or grouped form (`16px` gaps) → right-aligned footer with `8px` gap (`Cancel` `button-outline` left, primary/destructive action right).
+- **Behaviour:** `role="dialog"` (or `role="alertdialog"` for destructive confirmation), `aria-modal="true"`, `aria-labelledby`, managed via the shared `useFocusTrap` hook (`src/utils/useFocusTrap.ts`): moves focus into the dialog on open, traps `Tab`/`Shift+Tab` cyclically, dismisses on `Esc`, locks body scroll, and restores focus to the triggering control on close.
 
 ### Feedback, Overlays & Code Blocks
 
 - **Badges:** `badge-neutral`, `badge-brand`, `badge-success`, `badge-warning`, `badge-error`, `badge-info` (and `-dark` counterparts): `24px` height, `full` radius, `label-sm`, `8px` horizontal padding, optional `8px` status dot. Used for Topic statuses (`Queued`, `Scripting`, `Storyboard`, `Producing`, `Published`), Critic Gate status, QA Gate pass/block counts, Monetization gates, and Sample/Bumped indicators.
 - **Inline Alerts & Banners:** `alert-info`, `alert-success`, `alert-warning`, `alert-error` (`lg` radius, `16px` padding, leading icon, `body-sm`). Used for server sync notices (`role="status"`), workspace import errors (`role="alert"`), stage generation errors (`role="alert"`), and Stage 4 export status notes.
+- **Toasts (`ToastRegion.tsx` / `toast.ts`):** `toast` / `toast-dark` (`inverse-surface` + `inverse-on-surface`, `body-sm`, `lg` radius, `12px 16px` padding, level-3 elevation), bottom-right, auto-dismisses after `5s` (never auto-dismisses errors), pauses on hover/focus. Triggered on copy, CSV/JSON export, feedback application, topic creation, and account-metric saves.
 - **Code / JSON Blocks (`code-block` / `code-block-dark`):** `surface-container-low` (dark: `dark-background`), `1px` `outline-variant` border, `md` (`6px`) radius, `16px` padding, `code-sm` (`JetBrains Mono` `12px/20px`). Used exclusively for Stage 1 JSON Seed, Stage 4 Output Manifest, and Playbook System Prompt / Docker / MCP snippets.
 - **Dividers:** `divider` / `divider-dark` (`1px`).
 

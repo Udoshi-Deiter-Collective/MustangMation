@@ -7,6 +7,7 @@ import {
   assertSafeFilename,
   assertSafeTopicCode,
   getWorkspaceRevision,
+  listAllTopicArtifacts,
   loadWorkspaceFromDisk,
   resolveArtifactFilePath,
   resolveConfinedPath,
@@ -211,5 +212,66 @@ test('studio workspace writes need the current revision and a valid workspace', 
     const saved = loadWorkspaceFromDisk(dir);
     assert.equal(saved.topics[0].title, 'Renamed');
     assert.ok(!('legacyField' in saved), 'unknown top-level keys are dropped');
+  });
+});
+
+test('listAllTopicArtifacts indexes valid topic render directories in one pass', () => {
+  withTempDataDir('mustangmation-all-artifacts-', (dir) => {
+    assert.deepEqual(listAllTopicArtifacts(dir), {});
+
+    const p13 = resolveArtifactFilePath('013', 'VID_013_master.mp4', dir);
+    const p01 = resolveArtifactFilePath('001', 'VID_001_voiceover.wav', dir);
+    fs.writeFileSync(p13, 'mp4-bytes');
+    fs.writeFileSync(p01, 'wav-bytes');
+    // Ignored: hidden file inside topic_013 and unrelated folder inside renders/
+    fs.writeFileSync(path.join(path.dirname(p13), '.hidden'), 'skip');
+    fs.mkdirSync(path.join(dir, 'renders', 'not_a_topic'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'renders', 'not_a_topic', 'stray.mp4'), 'skip');
+
+    const indexed = listAllTopicArtifacts(dir);
+    assert.deepEqual(Object.keys(indexed).sort(), ['001', '013']);
+    assert.equal(indexed['013'].length, 1);
+    assert.equal(indexed['013'][0].filename, 'VID_013_master.mp4');
+    assert.equal(indexed['001'][0].filename, 'VID_001_voiceover.wav');
+  });
+});
+
+test('saveWorkspaceFromClient accepts activeStage catalogue and stage5 publish receipts', () => {
+  withTempDataDir('mustangmation-catalogue-stage-', (dir) => {
+    const current = loadWorkspaceFromDisk(dir);
+    const revision = getWorkspaceRevision(current);
+    const run13 = current.runs[13];
+    assert.ok(run13?.stage5, 'seeded Topic 13 run includes stage5');
+
+    const receipt = {
+      id: 'yt_abc12345',
+      platform: 'YouTube Shorts' as const,
+      platformId: 'youtube' as const,
+      externalPostId: 'dQw4w9WgXcQ',
+      status: 'unlisted_checking' as const,
+      url: 'https://youtube.com/shorts/dQw4w9WgXcQ',
+      message: 'Uploaded as Unlisted for copyright check.',
+      publishedAt: new Date().toISOString(),
+    };
+
+    const next = {
+      ...current,
+      activeStage: 'catalogue' as const,
+      runs: {
+        ...current.runs,
+        13: {
+          ...run13,
+          stage5: {
+            ...run13.stage5,
+            receipts: [receipt],
+          },
+        },
+      },
+    };
+
+    const saved = saveWorkspaceFromClient(next, revision, dir);
+    assert.equal(saved.activeStage, 'catalogue');
+    assert.equal(saved.runs[13].stage5?.receipts?.length, 1);
+    assert.equal(saved.runs[13].stage5?.receipts?.[0].externalPostId, 'dQw4w9WgXcQ');
   });
 });

@@ -22,7 +22,7 @@ const count = z.number().finite().min(0);
 
 const topic = z.looseObject({
   id,
-  topicCode: z.string().regex(/^\d{3}$/, 'topicCode must be three digits'),
+  topicCode: z.string().regex(/^\d{3,6}$/, 'topicCode must be at least three digits'),
   pillarId: id,
   title: z.string().min(1).max(SHORT),
   learningPearl: text,
@@ -135,12 +135,25 @@ const stage5 = z.looseObject({
     applied: z.boolean(),
     bumpTopicIds: z.array(id).max(100).optional(),
   })).max(50),
+  receipts: z.array(z.looseObject({
+    id: shortText,
+    platform: shortText,
+    platformId: z.enum(['youtube', 'tiktok', 'instagram', 'facebook']),
+    externalPostId: shortText,
+    status: z.enum(['unlisted_checking', 'private', 'draft', 'published', 'failed']),
+    url: z.string().max(2_048).optional(),
+    message: text.optional(),
+    publishedAt: timestamp,
+  })).max(100).optional(),
 });
 
 const run = z.looseObject({
   topicId: id,
   format: z.enum(['crosspost-65s', 'rapid-30s']),
   updatedAt: timestamp,
+  origin: z.enum(['pipeline', 'external']).optional(),
+  externalSourceTool: shortText.optional(),
+  externalNotes: text.optional(),
   stage2: stage2.optional(),
   stage3: stage3.optional(),
   stage4: stage4.optional(),
@@ -152,7 +165,7 @@ export const workspaceSchema = z.object({
   pillars: z.array(pillar).min(1).max(100),
   runs: z.record(z.string().regex(/^\d{1,7}$/, 'run keys must be topic IDs'), run),
   activeTopicId: id,
-  activeStage: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal('playbook')]),
+  activeStage: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal('catalogue'), z.literal('playbook')]),
   learnedHooks: z.array(z.looseObject({
     id: shortText, formula: text, bestPillars: shortText, sourceTopicId: id, winMetric: text,
   })).max(500),

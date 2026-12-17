@@ -1,0 +1,70 @@
+import type { PublishPlatformId } from '../../src/types/admin';
+import type { PublishReceipt } from '../../src/types/pipeline';
+import { getAdminSettings } from '../adminSettings';
+import { publishToFacebookReels, publishToInstagramReels, type MetaPollOptions } from './meta';
+import { publishToTikTok } from './tiktok';
+import { publishError, type FetchLike, type PlatformPublishInput, type PublishAllOutcome } from './types';
+import { publishToYouTube } from './youtube';
+
+export const PUBLISH_PLATFORM_IDS: readonly PublishPlatformId[] = ['youtube', 'tiktok', 'instagram', 'facebook'];
+
+export function isPublishPlatformId(value: string): value is PublishPlatformId {
+  return (PUBLISH_PLATFORM_IDS as readonly string[]).includes(value);
+}
+
+export async function publishEpisodeToPlatform(
+  platformId: PublishPlatformId,
+  input: PlatformPublishInput,
+  fetchFn: FetchLike = fetch,
+  metaPollOptions?: MetaPollOptions,
+): Promise<PublishReceipt> {
+  switch (platformId) {
+    case 'youtube':
+      return publishToYouTube(input, fetchFn);
+    case 'tiktok':
+      return publishToTikTok(input, fetchFn);
+    case 'instagram':
+      return publishToInstagramReels(input, fetchFn, metaPollOptions);
+    case 'facebook':
+      return publishToFacebookReels(input, fetchFn);
+  }
+}
+
+export async function publishEpisodeToAll(
+  input: PlatformPublishInput & { platforms?: PublishPlatformId[] },
+  fetchFn: FetchLike = fetch,
+  metaPollOptions?: MetaPollOptions,
+): Promise<PublishAllOutcome[]> {
+  const readiness = getAdminSettings().platformReadiness;
+  const requested =
+    input.platforms && input.platforms.length > 0
+      ? Array.from(new Set(input.platforms.filter(isPublishPlatformId)))
+      : PUBLISH_PLATFORM_IDS.filter((id) => readiness[id]);
+
+  if (requested.length === 0) {
+    throw publishError(
+      400,
+      'No publishing platforms are configured yet. Add credentials in Admin → Publishing Platforms.',
+    );
+  }
+
+  const settled = await Promise.allSettled(
+    requested.map((platformId) => publishEpisodeToPlatform(platformId, input, fetchFn, metaPollOptions)),
+  );
+
+  return settled.map((result, idx) => {
+    const platformId = requested[idx];
+    if (result.status === 'fulfilled') {
+      return { platformId, ok: true, receipt: result.value };
+    }
+    const err = result.reason as { statusCode?: number; message?: string };
+    const safeMessage =
+      err && typeof err.statusCode === 'number' && typeof err.message === 'string'
+        ? err.message
+        : `Could not publish to ${platformId}.`;
+    return { platformId, ok: false, error: safeMessage };
+  });
+}
+
+export type { FetchLike, PlatformPublishInput, PublishAllOutcome, PublishMode } from './types';
+export { publishError } from './types';

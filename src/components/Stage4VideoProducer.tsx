@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   Film,
   Info,
+  Upload,
 } from 'lucide-react';
 import type {
   AudioDirection,
@@ -23,7 +24,7 @@ import type {
   TopicItem,
 } from '../types/pipeline';
 import { PROVIDERS, type ProductionRouting } from '../types/admin';
-import { canRecordPublication, recordMasterRender } from '../utils/productionRun';
+import { canRecordPublication, isExternalRun, recordMasterRender } from '../utils/productionRun';
 import { evaluateQAGate } from '../utils/qaValidator';
 import { renderVideoFrame, type OverlayTemplate } from '../utils/canvasRenderer';
 import { ClaimFreeAudioEngine } from '../utils/audioEngine';
@@ -45,6 +46,7 @@ interface Stage4VideoProducerProps {
   onUpdateStage4: (stage4: Stage4ProducerOutput, expectedStoryboard?: Stage3StoryboardOutput) => void;
   onRegenerateFailedRun: () => void;
   onProceedToStage5: () => void;
+  onOpenExternalUpload: () => void;
 }
 
 const VOICES: AudioDirection['voiceName'][] = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr'];
@@ -69,6 +71,7 @@ export function Stage4VideoProducer({
   onUpdateStage4,
   onRegenerateFailedRun,
   onProceedToStage5,
+  onOpenExternalUpload,
 }: Stage4VideoProducerProps) {
   const scenes = run?.stage3?.scenes ?? [];
   const totalDuration = useMemo(
@@ -132,7 +135,7 @@ export function Stage4VideoProducer({
     return () => {
       active = false;
     };
-  }, [topic.topicCode, stage4.ttsGeneratedAt]);
+  }, [topic.topicCode, stage4.ttsGeneratedAt, stage4.masterRender?.filename]);
 
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
   const audioEngineRef = useRef<ClaimFreeAudioEngine | null>(null);
@@ -405,16 +408,189 @@ export function Stage4VideoProducer({
     }
   };
 
+  const isExternalMaster = isExternalRun(run);
+
   if (!scenes.length) {
+    if (isExternalMaster && stage4.masterRender) {
+      const extMaster = stage4.masterRender;
+      return (
+        <div className="space-y-8">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
+            <div>
+              <p className="ember-overline text-[var(--color-primary-strong)]">
+                Stage 4 · External Master &amp; Binary QA Gate
+              </p>
+              <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+                <span className="ember-data mr-2">#{topic.topicCode}</span>
+                {topic.title}
+              </h1>
+              <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
+                Uploaded outside the studio pipeline
+                {extMaster.externalSourceTool ? ` (${extMaster.externalSourceTool})` : ''}. Verify FFprobe binary checks and YouTube unlisted claim clearance before publishing.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button type="button" onClick={handleDownloadManifest} className="btn btn-outline">
+                <Download className="size-4" />
+                Manifest JSON
+              </button>
+              <button type="button" onClick={onOpenExternalUpload} className="btn btn-outline">
+                <Upload className="size-4" />
+                Replace video
+              </button>
+              <button
+                type="button"
+                onClick={onProceedToStage5}
+                className="btn btn-primary"
+              >
+                Open Stage 5 Publish
+                <ArrowRight className="size-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            <section
+              aria-label="Uploaded 9:16 master player"
+              className="xl:col-span-5 ember-card p-6 flex flex-col items-center gap-4"
+            >
+              <div className="w-full flex items-center justify-between gap-2 text-xs">
+                <span className="ember-badge ember-badge-info">
+                  {extMaster.externalSourceTool ? `External · ${extMaster.externalSourceTool}` : 'External upload'}
+                </span>
+                <span className="ember-data text-[var(--color-on-surface-variant)]">
+                  {extMaster.report.width}×{extMaster.report.height} · {extMaster.report.fps}fps · {extMaster.report.durationSec}s
+                </span>
+              </div>
+              <div className="relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)] w-full flex justify-center">
+                <video
+                  controls
+                  playsInline
+                  src={extMaster.downloadUrl}
+                  className="max-h-[540px] max-w-full block"
+                />
+              </div>
+              <div className="w-full flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-outline-variant)] text-xs">
+                <code className="font-mono text-[var(--color-on-surface-variant)] truncate">
+                  {extMaster.originalFilename ?? extMaster.filename}
+                </code>
+                <a href={extMaster.downloadUrl} download={extMaster.filename} className="btn btn-outline btn-sm shrink-0">
+                  <Download className="size-3.5" />
+                  Download
+                </a>
+              </div>
+            </section>
+
+            <div className="xl:col-span-7 space-y-6">
+              <section className="ember-card p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+                      FFprobe Binary QA Audit
+                    </h2>
+                    <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
+                      Measured directly on <code className="font-mono">{extMaster.filename}</code>.
+                    </p>
+                  </div>
+                  <span
+                    className={`ember-badge ember-data ${
+                      extMaster.report.passedAllHardChecks ? 'ember-badge-success' : 'ember-badge-warning'
+                    }`}
+                  >
+                    {extMaster.report.passedAllHardChecks
+                      ? 'Pass · 6/6 hard checks'
+                      : `${extMaster.report.qaChecks.filter((c) => c.passed).length}/${extMaster.report.qaChecks.length} checks passed`}
+                  </span>
+                </div>
+
+                <div className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)]">
+                  {extMaster.report.qaChecks.map((chk) => (
+                    <div key={chk.id} className="py-3 last:pb-0 flex items-start justify-between gap-4 text-sm">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        {chk.passed ? (
+                          <CheckCircle2 className="size-4 text-[var(--color-success)] shrink-0 mt-0.5" />
+                        ) : (
+                          <XCircle className="size-4 text-[var(--color-error)] shrink-0 mt-0.5" />
+                        )}
+                        <div>
+                          <p className="font-semibold text-[var(--color-on-surface)]">{chk.label}</p>
+                          <p className="text-xs text-[var(--color-on-surface-variant)]">{chk.requirement}</p>
+                        </div>
+                      </div>
+                      <span
+                        className={`ember-badge ember-data shrink-0 ${
+                          chk.passed ? 'ember-badge-success' : 'ember-badge-error'
+                        }`}
+                      >
+                        {chk.measured}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="pt-4 border-t border-[var(--color-outline-variant)]">
+                  <label className="inline-flex items-center gap-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={stage4.youtubeUnlistedVerified}
+                      onChange={(e) =>
+                        onUpdateStage4({
+                          ...stage4,
+                          youtubeUnlistedVerified: e.target.checked,
+                          manifest: {
+                            ...stage4.manifest,
+                            youtube_unlisted_verified: e.target.checked,
+                          },
+                        })
+                      }
+                      className="size-[18px]"
+                    />
+                    YouTube unlisted upload verified (0 copyright claims)
+                  </label>
+                </div>
+              </section>
+
+              <section className="ember-card p-6 space-y-4">
+                <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+                  Output Manifest &amp; Saved Renders
+                </h2>
+                <pre className="ember-code">{JSON.stringify(stage4.manifest, null, 2)}</pre>
+                {savedArtifacts.length > 0 && (
+                  <ul className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)] pt-2">
+                    {savedArtifacts.map((art) => (
+                      <li key={art.filename} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                        <code className="font-mono text-[var(--color-on-surface)] truncate">{art.filename}</code>
+                        <a href={art.downloadUrl} download={art.filename} className="btn btn-outline btn-sm ember-data shrink-0">
+                          <Download className="size-3.5" />
+                          {(art.sizeBytes / (1024 * 1024)).toFixed(2)} MB
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="ember-card p-12 text-center">
         <h1 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-          Stage 3 Storyboard Required
+          No Stage 3 storyboard for Topic <span className="ember-data">#{topic.topicCode}</span>
         </h1>
-        <p className="mt-2 text-sm text-[var(--color-on-surface-variant)]">
-          Compile and approve the storyboard in Stage 3 before rendering video assets and running the QA Gate for Topic{' '}
-          <span className="ember-data">#{topic.topicCode}</span>.
+        <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[58ch] mx-auto">
+          Compile and approve a storyboard in Stage 3 to render inside Mustangmation, or upload a finished video produced outside the pipeline directly into this topic.
         </p>
+        <button
+          type="button"
+          onClick={onOpenExternalUpload}
+          className="btn btn-primary mt-6"
+        >
+          <Upload className="size-4" />
+          Upload external video for #{topic.topicCode}
+        </button>
       </div>
     );
   }
@@ -437,6 +613,14 @@ export function Stage4VideoProducer({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenExternalUpload}
+            className="btn btn-outline"
+          >
+            <Upload className="size-4" />
+            Upload video
+          </button>
           <button
             type="button"
             onClick={handleDownloadManifest}

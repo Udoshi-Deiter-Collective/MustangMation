@@ -1,35 +1,69 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Copy,
   Check,
+  CheckCircle2,
+  ExternalLink,
   Loader2,
   RefreshCw,
+  Send,
+  Settings2,
+  SlidersHorizontal,
   Zap,
   AlertTriangle,
   ArrowUpRight,
 } from 'lucide-react';
+import type { PublishPlatformId } from '../types/admin';
 import type {
   MonetizationProfile,
   PlatformTelemetryRow,
   ProductionRun,
+  PublishReceipt,
   TopicItem,
 } from '../types/pipeline';
+import {
+  fetchTopicArtifacts,
+  publishToAllPlatforms,
+  publishToPlatform,
+  type RenderArtifactInfo,
+} from '../utils/apiClient';
 import { computeTelemetryRates } from '../utils/feedbackEngine';
 import { evaluateMonetizationReadiness } from '../utils/qaValidator';
+import { pushToast } from '../utils/toast';
+import { MonetizationProfileModal } from './MonetizationProfileModal';
+
+const RECEIPT_STATUS_META: Record<PublishReceipt['status'], { label: string; cls: string }> = {
+  unlisted_checking: { label: 'Unlisted · Checking', cls: 'ember-badge-info' },
+  private: { label: 'Private', cls: 'ember-badge-neutral' },
+  draft: { label: 'Draft', cls: 'ember-badge-warning' },
+  published: { label: 'Published', cls: 'ember-badge-success' },
+  failed: { label: 'Failed', cls: 'ember-badge-error' },
+};
+
+const PLATFORM_LABELS: Record<PublishPlatformId, string> = {
+  youtube: 'YouTube Shorts',
+  tiktok: 'TikTok',
+  instagram: 'Instagram Reels',
+  facebook: 'Facebook Reels',
+};
 
 interface Stage5PublisherMonitorProps {
   topic: TopicItem;
   run?: ProductionRun;
   monetization: MonetizationProfile;
+  platformReadiness?: Record<PublishPlatformId, boolean>;
   onUpdateMonetization: (profile: MonetizationProfile) => void;
   isGeneratingPackage: boolean;
   isGeneratingFeedback: boolean;
   error: string | null;
   onGeneratePackage: () => void;
+  onInitializeManualStage5: () => void;
   onUpdateTelemetry: (rows: PlatformTelemetryRow[]) => void;
   onAnalyzeTelemetry: () => void;
   onApplyFeedbackAction: (actionId: string) => void;
   onApplyAllFeedback: () => void;
+  onRecordReceipts: (receipts: PublishReceipt[]) => void;
+  onOpenPublishingAdmin: () => void;
   canMarkPublished: boolean;
   onMarkPublished: () => void;
 }
@@ -38,20 +72,112 @@ export function Stage5PublisherMonitor({
   topic,
   run,
   monetization,
+  platformReadiness,
   onUpdateMonetization,
   isGeneratingPackage,
   isGeneratingFeedback,
   error,
   onGeneratePackage,
+  onInitializeManualStage5,
   onUpdateTelemetry,
   onAnalyzeTelemetry,
   onApplyFeedbackAction,
   onApplyAllFeedback,
+  onRecordReceipts,
+  onOpenPublishingAdmin,
   canMarkPublished,
   onMarkPublished,
 }: Stage5PublisherMonitorProps) {
   const stage5 = run?.stage5;
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [monetizationModalOpen, setMonetizationModalOpen] = useState(false);
+  const [diskArtifacts, setDiskArtifacts] = useState<RenderArtifactInfo[]>([]);
+  const [publishingPlatform, setPublishingPlatform] = useState<PublishPlatformId | 'all' | null>(null);
+  const [publishFeedback, setPublishFeedback] = useState<{ message: string; error: boolean } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchTopicArtifacts(topic.topicCode).then((items) => {
+      if (active) setDiskArtifacts(items);
+    });
+    return () => {
+      active = false;
+    };
+  }, [topic.topicCode, run?.stage4?.masterRender?.filename]);
+
+  const masterMp4Filename = useMemo(() => {
+    if (run?.stage4?.masterRender?.filename) return run.stage4.masterRender.filename;
+    const diskMp4 = diskArtifacts.find((a) => /\.mp4$/i.test(a.filename));
+    return diskMp4?.filename ?? null;
+  }, [run?.stage4?.masterRender?.filename, diskArtifacts]);
+
+  const readyPlatforms = useMemo(
+    () =>
+      (['youtube', 'tiktok', 'instagram', 'facebook'] as PublishPlatformId[]).filter((id) =>
+        Boolean(platformReadiness?.[id]),
+      ),
+    [platformReadiness],
+  );
+
+  const handlePublishSingle = async (platformId: PublishPlatformId) => {
+    if (!stage5 || !masterMp4Filename) return;
+    setPublishingPlatform(platformId);
+    setPublishFeedback(null);
+    try {
+      const { receipt } = await publishToPlatform(platformId, {
+        topicCode: topic.topicCode,
+        filename: masterMp4Filename,
+        package: stage5.package,
+        durationSec: run?.stage4?.manifest.duration_sec,
+      });
+      onRecordReceipts([receipt]);
+      const msg = `${receipt.platform}: ${receipt.message ?? 'Upload completed.'}`;
+      setPublishFeedback({ message: msg, error: false });
+      pushToast(msg, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : `Could not publish to ${PLATFORM_LABELS[platformId]}.`;
+      setPublishFeedback({ message: msg, error: true });
+      pushToast(msg, 'error');
+    } finally {
+      setPublishingPlatform(null);
+    }
+  };
+
+  const handlePublishAll = async () => {
+    if (!stage5 || !masterMp4Filename || readyPlatforms.length === 0) return;
+    setPublishingPlatform('all');
+    setPublishFeedback(null);
+    try {
+      const { results } = await publishToAllPlatforms({
+        topicCode: topic.topicCode,
+        filename: masterMp4Filename,
+        package: stage5.package,
+        durationSec: run?.stage4?.manifest.duration_sec,
+        platforms: readyPlatforms,
+      });
+      const succeeded = results.flatMap((r) => (r.ok && r.receipt ? [r.receipt] : []));
+      const failed = results.filter((r) => !r.ok);
+      if (succeeded.length > 0) {
+        onRecordReceipts(succeeded);
+      }
+      if (failed.length === 0) {
+        const msg = `Uploaded to all ${succeeded.length} connected platform${succeeded.length === 1 ? '' : 's'}.`;
+        setPublishFeedback({ message: msg, error: false });
+        pushToast(msg, 'success');
+      } else {
+        const failList = failed.map((f) => `${PLATFORM_LABELS[f.platformId]} (${f.error ?? 'failed'})`).join('; ');
+        const msg = `${succeeded.length}/${results.length} uploaded. Failed: ${failList}`;
+        setPublishFeedback({ message: msg, error: true });
+        pushToast(msg, succeeded.length > 0 ? 'default' : 'error');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Multi-platform upload failed.';
+      setPublishFeedback({ message: msg, error: true });
+      pushToast(msg, 'error');
+    } finally {
+      setPublishingPlatform(null);
+    }
+  };
 
   const rates = useMemo(
     () => (stage5?.telemetry ? computeTelemetryRates(stage5.telemetry) : []),
@@ -63,9 +189,10 @@ export function Stage5PublisherMonitor({
     [monetization],
   );
 
-  const handleCopy = (key: string, text: string) => {
+  const handleCopy = (key: string, label: string, text: string) => {
     void navigator.clipboard?.writeText(text);
     setCopiedKey(key);
+    pushToast(`Copied ${label} copy to clipboard.`, 'success');
     setTimeout(() => setCopiedKey(null), 1500);
   };
 
@@ -146,10 +273,21 @@ export function Stage5PublisherMonitor({
       )}
 
       {/* Monetization Thresholds Strip */}
-      <section
-        aria-label="Platform monetization readiness gates"
-        className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4"
-      >
+      <section aria-label="Platform monetization readiness gates" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold text-[var(--color-on-surface)]">
+            Platform Monetization Gates
+          </h2>
+          <button
+            type="button"
+            onClick={() => setMonetizationModalOpen(true)}
+            className="btn btn-outline btn-sm"
+          >
+            <SlidersHorizontal className="size-3.5" />
+            Update account metrics
+          </button>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="ember-card p-6 flex flex-col justify-between gap-3">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -255,18 +393,20 @@ export function Stage5PublisherMonitor({
             </span>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
                 onUpdateMonetization({
                   ...monetization,
                   fbReelsPosted30d: monetization.fbReelsPosted30d + 1,
                   fbDistinctDays30d: Math.min(30, monetization.fbDistinctDays30d + 1),
-                })
-              }
+                });
+                pushToast('Logged Facebook Reel toward Fast Track cadence.', 'success');
+              }}
               className="btn btn-ghost btn-sm px-2"
             >
               + Log post
             </button>
           </div>
+        </div>
         </div>
       </section>
 
@@ -278,14 +418,25 @@ export function Stage5PublisherMonitor({
           <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[56ch] mx-auto">
             Compile search-optimized captions, TikTok pinned comment asks, YouTube Shorts SEO titles, Instagram cover-frame specs, and Facebook cross-post copy.
           </p>
-          <button
-            type="button"
-            onClick={onGeneratePackage}
-            disabled={!run?.stage2}
-            className="btn btn-primary mt-6"
-          >
-            Generate Stage 5 package
-          </button>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+            {run?.stage2 ? (
+              <button
+                type="button"
+                onClick={onGeneratePackage}
+                className="btn btn-primary"
+              >
+                Generate Stage 5 package
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onInitializeManualStage5}
+                className="btn btn-primary"
+              >
+                Initialize manual package &amp; telemetry
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -300,33 +451,144 @@ export function Stage5PublisherMonitor({
 
       {stage5 && !isGeneratingPackage && (
         <>
-          {/* 5A. Multi-Platform Publishing Package */}
+          {/* 5A. Multi-Platform Publishing Package & One-Click Distribution */}
           <section className="space-y-4">
-            <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-              5A. Multi-Platform Publishing Package
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+                5A. Multi-Platform Publishing Package &amp; One-Click Upload
+              </h2>
+              <button
+                type="button"
+                onClick={onOpenPublishingAdmin}
+                className="btn btn-outline btn-sm"
+              >
+                <Settings2 className="size-3.5" />
+                Configure platform accounts
+              </button>
+            </div>
+
+            {/* One-Click Multi-Platform Distribution Bar */}
+            <div className="ember-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-2 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-[var(--color-on-surface)]">
+                    Direct Official API Distribution
+                  </span>
+                  {masterMp4Filename ? (
+                    <span className="ember-badge ember-badge-success font-mono text-[11px]">
+                      MP4: {masterMp4Filename}
+                    </span>
+                  ) : (
+                    <span className="ember-badge ember-badge-warning">
+                      Render or upload an MP4 in Stage 4 first
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['youtube', 'tiktok', 'instagram', 'facebook'] as PublishPlatformId[]).map((pid) => {
+                    const isReady = Boolean(platformReadiness?.[pid]);
+                    return (
+                      <span
+                        key={pid}
+                        className={`ember-badge text-[11px] ${
+                          isReady ? 'ember-badge-success' : 'ember-badge-neutral'
+                        }`}
+                      >
+                        {isReady && <CheckCircle2 className="size-3" />}
+                        {PLATFORM_LABELS[pid]}: {isReady ? 'Ready' : 'Not configured'}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={!masterMp4Filename || readyPlatforms.length === 0 || publishingPlatform !== null}
+                  aria-busy={publishingPlatform === 'all'}
+                  onClick={() => void handlePublishAll()}
+                  title={
+                    !masterMp4Filename
+                      ? 'Render or upload a master MP4 first'
+                      : readyPlatforms.length === 0
+                        ? 'Configure at least one platform in Admin → Publishing Platforms'
+                        : `Upload ${masterMp4Filename} to all ${readyPlatforms.length} connected platforms`
+                  }
+                  className="btn btn-secondary"
+                >
+                  {publishingPlatform === 'all' ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Send className="size-4" />
+                  )}
+                  {publishingPlatform === 'all'
+                    ? 'Uploading to platforms…'
+                    : `Publish to all connected (${readyPlatforms.length})`}
+                </button>
+              </div>
+            </div>
+
+            {publishFeedback && (
+              <div
+                role={publishFeedback.error ? 'alert' : 'status'}
+                className={`ember-alert ${publishFeedback.error ? 'ember-alert-error' : 'ember-alert-success'}`}
+              >
+                {publishFeedback.error ? (
+                  <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+                ) : (
+                  <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
+                )}
+                <p className="text-sm">{publishFeedback.message}</p>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {/* TikTok */}
               <div className="ember-card p-6 space-y-4">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-base font-semibold text-[var(--color-on-surface)]">TikTok</h3>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleCopy(
-                        'tiktok',
-                        `${stage5.package.tiktok.caption}\n\nPinned comment: ${stage5.package.tiktok.pinnedComment}`,
-                      )
-                    }
-                    className="btn btn-ghost btn-sm"
-                  >
-                    {copiedKey === 'tiktok' ? (
-                      <Check className="size-3.5 text-[var(--color-success)]" />
-                    ) : (
-                      <Copy className="size-3.5" />
-                    )}
-                    {copiedKey === 'tiktok' ? 'Copied' : 'Copy'}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!masterMp4Filename || !platformReadiness?.tiktok || publishingPlatform !== null}
+                      aria-busy={publishingPlatform === 'tiktok'}
+                      onClick={() => void handlePublishSingle('tiktok')}
+                      title={
+                        !platformReadiness?.tiktok
+                          ? 'Add TikTok credentials in Admin → Publishing Platforms'
+                          : !masterMp4Filename
+                            ? 'Render or upload an MP4 first'
+                            : 'Upload directly via TikTok Content Posting API v2'
+                      }
+                      className="btn btn-outline btn-sm"
+                    >
+                      {publishingPlatform === 'tiktok' ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Send className="size-3.5" />
+                      )}
+                      Send to TikTok
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopy(
+                          'tiktok',
+                          'TikTok',
+                          `${stage5.package.tiktok.caption}\n\nPinned comment: ${stage5.package.tiktok.pinnedComment}`,
+                        )
+                      }
+                      className="btn btn-ghost btn-sm"
+                    >
+                      {copiedKey === 'tiktok' ? (
+                        <Check className="size-3.5 text-[var(--color-success)]" />
+                      ) : (
+                        <Copy className="size-3.5" />
+                      )}
+                      {copiedKey === 'tiktok' ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <p className="ember-overline text-[var(--color-on-surface-variant)]">
@@ -348,27 +610,51 @@ export function Stage5PublisherMonitor({
 
               {/* YouTube Shorts */}
               <div className="ember-card p-6 space-y-4">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-base font-semibold text-[var(--color-on-surface)]">
                     YouTube Shorts
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleCopy(
-                        'yt',
-                        `${stage5.package.youtubeShorts.title}\n\n${stage5.package.youtubeShorts.description}`,
-                      )
-                    }
-                    className="btn btn-ghost btn-sm"
-                  >
-                    {copiedKey === 'yt' ? (
-                      <Check className="size-3.5 text-[var(--color-success)]" />
-                    ) : (
-                      <Copy className="size-3.5" />
-                    )}
-                    {copiedKey === 'yt' ? 'Copied' : 'Copy'}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!masterMp4Filename || !platformReadiness?.youtube || publishingPlatform !== null}
+                      aria-busy={publishingPlatform === 'youtube'}
+                      onClick={() => void handlePublishSingle('youtube')}
+                      title={
+                        !platformReadiness?.youtube
+                          ? 'Add YouTube OAuth credentials in Admin → Publishing Platforms'
+                          : !masterMp4Filename
+                            ? 'Render or upload an MP4 first'
+                            : 'Upload via YouTube Data API v3'
+                      }
+                      className="btn btn-outline btn-sm"
+                    >
+                      {publishingPlatform === 'youtube' ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Send className="size-3.5" />
+                      )}
+                      Upload to YouTube
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopy(
+                          'yt',
+                          'YouTube Shorts',
+                          `${stage5.package.youtubeShorts.title}\n\n${stage5.package.youtubeShorts.description}`,
+                        )
+                      }
+                      className="btn btn-ghost btn-sm"
+                    >
+                      {copiedKey === 'yt' ? (
+                        <Check className="size-3.5 text-[var(--color-success)]" />
+                      ) : (
+                        <Copy className="size-3.5" />
+                      )}
+                      {copiedKey === 'yt' ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <p className="ember-overline text-[var(--color-on-surface-variant)]">SEO Title</p>
@@ -391,22 +677,45 @@ export function Stage5PublisherMonitor({
 
               {/* Instagram Reels */}
               <div className="ember-card p-6 space-y-4">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-base font-semibold text-[var(--color-on-surface)]">
                     Instagram Reels
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy('ig', stage5.package.instagramReels.caption)}
-                    className="btn btn-ghost btn-sm"
-                  >
-                    {copiedKey === 'ig' ? (
-                      <Check className="size-3.5 text-[var(--color-success)]" />
-                    ) : (
-                      <Copy className="size-3.5" />
-                    )}
-                    {copiedKey === 'ig' ? 'Copied' : 'Copy'}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!masterMp4Filename || !platformReadiness?.instagram || publishingPlatform !== null}
+                      aria-busy={publishingPlatform === 'instagram'}
+                      onClick={() => void handlePublishSingle('instagram')}
+                      title={
+                        !platformReadiness?.instagram
+                          ? 'Add Instagram Account ID & token in Admin → Publishing Platforms'
+                          : !masterMp4Filename
+                            ? 'Render or upload an MP4 first'
+                            : 'Publish via Meta Graph API Reels resumable flow'
+                      }
+                      className="btn btn-outline btn-sm"
+                    >
+                      {publishingPlatform === 'instagram' ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Send className="size-3.5" />
+                      )}
+                      Publish to IG Reels
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy('ig', 'Instagram Reels', stage5.package.instagramReels.caption)}
+                      className="btn btn-ghost btn-sm"
+                    >
+                      {copiedKey === 'ig' ? (
+                        <Check className="size-3.5 text-[var(--color-success)]" />
+                      ) : (
+                        <Copy className="size-3.5" />
+                      )}
+                      {copiedKey === 'ig' ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <p className="ember-overline text-[var(--color-on-surface-variant)]">
@@ -426,22 +735,45 @@ export function Stage5PublisherMonitor({
 
               {/* Facebook Reels */}
               <div className="ember-card p-6 space-y-4">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-base font-semibold text-[var(--color-on-surface)]">
                     Facebook Reels (Fast Track)
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy('fb', stage5.package.facebookReels.caption)}
-                    className="btn btn-ghost btn-sm"
-                  >
-                    {copiedKey === 'fb' ? (
-                      <Check className="size-3.5 text-[var(--color-success)]" />
-                    ) : (
-                      <Copy className="size-3.5" />
-                    )}
-                    {copiedKey === 'fb' ? 'Copied' : 'Copy'}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!masterMp4Filename || !platformReadiness?.facebook || publishingPlatform !== null}
+                      aria-busy={publishingPlatform === 'facebook'}
+                      onClick={() => void handlePublishSingle('facebook')}
+                      title={
+                        !platformReadiness?.facebook
+                          ? 'Add Facebook Page ID & token in Admin → Publishing Platforms'
+                          : !masterMp4Filename
+                            ? 'Render or upload an MP4 first'
+                            : 'Publish via Meta Graph API Page Video Reels'
+                      }
+                      className="btn btn-outline btn-sm"
+                    >
+                      {publishingPlatform === 'facebook' ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Send className="size-3.5" />
+                      )}
+                      Publish to FB Reels
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy('fb', 'Facebook Reels', stage5.package.facebookReels.caption)}
+                      className="btn btn-ghost btn-sm"
+                    >
+                      {copiedKey === 'fb' ? (
+                        <Check className="size-3.5 text-[var(--color-success)]" />
+                      ) : (
+                        <Copy className="size-3.5" />
+                      )}
+                      {copiedKey === 'fb' ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <p className="ember-overline text-[var(--color-on-surface-variant)]">
@@ -456,6 +788,64 @@ export function Stage5PublisherMonitor({
                 </p>
               </div>
             </div>
+
+            {/* Saved Platform Upload Receipts */}
+            {stage5.receipts && stage5.receipts.length > 0 && (
+              <div className="ember-card p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-[var(--color-on-surface)]">
+                    Platform Upload Receipts ({stage5.receipts.length})
+                  </h3>
+                  <span className="text-xs text-[var(--color-on-surface-variant)]">
+                    Saved automatically to workspace
+                  </span>
+                </div>
+                <div className="divide-y divide-[var(--color-outline-variant)]">
+                  {stage5.receipts.map((receipt) => {
+                    const statusMeta = RECEIPT_STATUS_META[receipt.status];
+                    return (
+                      <div
+                        key={receipt.id}
+                        className="py-3 first:pt-1 last:pb-0 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-[var(--color-on-surface)]">
+                              {receipt.platform}
+                            </span>
+                            <span className={`ember-badge ${statusMeta.cls}`}>{statusMeta.label}</span>
+                            <code className="font-mono text-[11px] text-[var(--color-on-surface-variant)]">
+                              ID: {receipt.externalPostId}
+                            </code>
+                          </div>
+                          {receipt.message && (
+                            <p className="text-xs text-[var(--color-on-surface-variant)]">
+                              {receipt.message}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span className="ember-data text-xs text-[var(--color-on-surface-variant)]">
+                            {new Date(receipt.publishedAt).toLocaleString()}
+                          </span>
+                          {receipt.url && (
+                            <a
+                              href={receipt.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn btn-outline btn-sm"
+                            >
+                              Open
+                              <ExternalLink className="size-3.5" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </section>
 
           {/* 5B. 48-Hour Performance Telemetry */}
@@ -634,6 +1024,13 @@ export function Stage5PublisherMonitor({
           </section>
         </>
       )}
+
+      <MonetizationProfileModal
+        open={monetizationModalOpen}
+        profile={monetization}
+        onSave={onUpdateMonetization}
+        onClose={() => setMonetizationModalOpen(false)}
+      />
     </div>
   );
 }

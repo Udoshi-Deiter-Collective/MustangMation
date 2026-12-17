@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowRight, Loader2, Moon, Sun } from 'lucide-react';
 import App from '../App';
 import { studioRequest } from '../utils/studioRequest';
 import { useTheme } from '../utils/theme';
+import { ToastRegion } from './ToastRegion';
 
 interface Session {
   authenticated: boolean;
@@ -50,10 +51,18 @@ export function StudioLogin() {
     setSession((current) => ({ authenticated: false, usesDefaultLogin: current?.usesDefaultLogin ?? false }));
   }
 
-  if (session?.authenticated) return <App onSignOut={signOut} />;
+  if (session?.authenticated) {
+    return (
+      <>
+        <App onSignOut={signOut} />
+        <ToastRegion />
+      </>
+    );
+  }
 
   return (
-    <main className="relative min-h-screen grid place-items-center bg-[var(--color-background)] p-4 sm:p-8 text-[var(--color-on-surface)]">
+    <>
+      <main className="relative min-h-screen grid place-items-center bg-[var(--color-background)] p-4 sm:p-8 text-[var(--color-on-surface)]">
       <div className="fixed top-4 right-4 z-10">
         <button
           type="button"
@@ -150,6 +159,8 @@ export function StudioLogin() {
           )}
         </form>
       </div>
-    </main>
+      </main>
+      <ToastRegion />
+    </>
   );
 }

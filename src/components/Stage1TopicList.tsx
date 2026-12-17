@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowUp, Plus, Search, ArrowRight, X } from 'lucide-react';
 import type { ContentPillar, ProductionRun, TopicItem, TopicStatus } from '../types/pipeline';
+import { useFocusTrap } from '../utils/useFocusTrap';
+import { pushToast } from '../utils/toast';
 
 interface Stage1TopicListProps {
   topics: TopicItem[];
@@ -41,32 +43,20 @@ export function Stage1TopicList({
   const [newPearl, setNewPearl] = useState('');
   const [formError, setFormError] = useState('');
 
-  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const addModalRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!showAddModal) return;
-    titleInputRef.current?.focus();
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setShowAddModal(false);
-        addButtonRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [showAddModal]);
 
   const closeModal = () => {
     setShowAddModal(false);
     setFormError('');
-    requestAnimationFrame(() => addButtonRef.current?.focus());
   };
+
+  useFocusTrap({
+    active: showAddModal,
+    containerRef: addModalRef,
+    onEscape: closeModal,
+    initialFocusRef: titleInputRef,
+  });
 
   const pillarMap = useMemo(
     () => new Map(pillars.map((p) => [p.id, p])),
@@ -120,6 +110,7 @@ export function Stage1TopicList({
     setNewTitle('');
     setNewPearl('');
     setFormError('');
+    pushToast('Added topic to top of production queue.', 'success');
     closeModal();
   };
 
@@ -141,7 +132,6 @@ export function Stage1TopicList({
 
         <div className="flex items-center gap-2 shrink-0">
           <button
-            ref={addButtonRef}
             type="button"
             onClick={() => setShowAddModal(true)}
             className="btn btn-outline"
@@ -403,7 +393,13 @@ export function Stage1TopicList({
                       <td className="py-3 pl-6 pr-3 ember-data text-sm text-right opacity-80">
                         {topic.priority}
                       </td>
-                      <td className="py-3 px-3 ember-data text-sm font-semibold text-[var(--color-primary-strong)]">
+                      <td
+                        className={`py-3 px-3 ember-data text-sm font-semibold ${
+                          isActive
+                            ? 'text-[var(--color-on-primary-container)]'
+                            : 'text-[var(--color-primary-strong)]'
+                        }`}
+                      >
                         {topic.topicCode}
                       </td>
                       <td className="py-3 px-3">
@@ -416,7 +412,15 @@ export function Stage1TopicList({
                             {topic.title}
                           </button>
                           {topic.isSampleRun && (
-                            <span className="ember-badge ember-badge-brand">Sample run</span>
+                            <span
+                              className={`ember-badge ${
+                                isActive
+                                  ? 'bg-[var(--color-surface)] text-[var(--color-primary-strong)] border border-[var(--color-outline-variant)]'
+                                  : 'ember-badge-brand'
+                              }`}
+                            >
+                              Sample run
+                            </span>
                           )}
                           {topic.bumpedReason && (
                             <span className="ember-badge ember-badge-warning">Telemetry bumped</span>
@@ -485,7 +489,7 @@ export function Stage1TopicList({
             if (event.target === event.currentTarget) closeModal();
           }}
         >
-          <div className="ember-modal w-full max-w-[480px]">
+          <div ref={addModalRef} className="ember-modal w-full max-w-[480px]">
             <div className="flex items-center justify-between gap-3 mb-4">
               <h2
                 id="add-topic-title"

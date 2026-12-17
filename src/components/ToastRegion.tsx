@@ -1,0 +1,60 @@
+import { useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
+import { dismissToast, useToasts, type ToastItem } from '../utils/toast';
+
+function ToastCard({ item }: { item: ToastItem }) {
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    // DESIGN.md: auto-dismiss after 5s (never auto-dismiss errors), pause on hover/focus.
+    if (item.tone === 'error' || paused) return;
+    const timer = window.setTimeout(() => dismissToast(item.id), 5000);
+    return () => window.clearTimeout(timer);
+  }, [item.id, item.tone, paused]);
+
+  return (
+    <div
+      role={item.tone === 'error' ? 'alert' : 'status'}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+      className="ember-toast pointer-events-auto flex items-start gap-3 max-w-[380px] w-full"
+    >
+      {item.tone === 'success' ? (
+        <CheckCircle2 className="size-4 shrink-0 mt-0.5 text-[var(--color-inverse-primary)]" />
+      ) : item.tone === 'error' ? (
+        <AlertTriangle className="size-4 shrink-0 mt-0.5 text-[var(--color-inverse-primary)]" />
+      ) : (
+        <Info className="size-4 shrink-0 mt-0.5 text-[var(--color-inverse-primary)]" />
+      )}
+      <p className="flex-1 min-w-0 text-sm leading-5 break-words">{item.message}</p>
+      <button
+        type="button"
+        onClick={() => dismissToast(item.id)}
+        aria-label="Dismiss notification"
+        title="Dismiss notification"
+        className="shrink-0 p-1 rounded-[var(--radius-sm)] opacity-80 hover:opacity-100 cursor-pointer"
+      >
+        <X className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+export function ToastRegion() {
+  const items = useToasts();
+  if (items.length === 0) return null;
+
+  return (
+    <div
+      aria-live="polite"
+      aria-label="Notifications"
+      className="pointer-events-none fixed bottom-6 right-6 z-[60] flex flex-col items-end gap-2 max-w-[calc(100vw-32px)]"
+    >
+      {items.map((item) => (
+        <ToastCard key={item.id} item={item} />
+      ))}
+    </div>
+  );
+}

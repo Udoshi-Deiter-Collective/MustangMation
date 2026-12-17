@@ -1,6 +1,6 @@
 import type { MasterRenderResult } from './media';
 
-export type PipelineStage = 1 | 2 | 3 | 4 | 5 | 'playbook';
+export type PipelineStage = 1 | 2 | 3 | 4 | 5 | 'catalogue' | 'playbook';
 
 export type TopicStatus = 'queued' | 'scripting' | 'storyboard' | 'producing' | 'published';
 
@@ -216,18 +216,33 @@ export interface PublishingPackage {
   };
 }
 
+export interface PublishReceipt {
+  id: string;
+  platform: 'YouTube Shorts' | 'TikTok' | 'Instagram Reels' | 'Facebook Reels';
+  platformId: 'youtube' | 'tiktok' | 'instagram' | 'facebook';
+  externalPostId: string;
+  status: 'unlisted_checking' | 'private' | 'draft' | 'published' | 'failed';
+  url?: string;
+  message?: string;
+  publishedAt: string;
+}
+
 export interface Stage5PublishOutput {
   generatedAt: string;
   publishedAt?: string;
   package: PublishingPackage;
   telemetry: PlatformTelemetryRow[];
   feedbackActions: FeedbackLoopAction[];
+  receipts?: PublishReceipt[];
 }
 
 export interface ProductionRun {
   topicId: number;
   format: VideoFormat;
   updatedAt: string;
+  origin?: 'pipeline' | 'external';
+  externalSourceTool?: string;
+  externalNotes?: string;
   stage2?: Stage2ScriptOutput;
   stage3?: Stage3StoryboardOutput;
   stage4?: Stage4ProducerOutput;

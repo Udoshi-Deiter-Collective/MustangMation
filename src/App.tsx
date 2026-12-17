@@ -6,6 +6,7 @@ import type {
   PipelineWorkspaceState,
   PlatformTelemetryRow,
   ProductionRun,
+  PublishReceipt,
   Stage2ScriptOutput,
   Stage3StoryboardOutput,
   TopicStatus,
@@ -35,10 +36,16 @@ import {
   runStage3CriticGate,
   saveWorkspaceToServer,
 } from './utils/apiClient';
-import { buildStage4FromStoryboard, canRecordPublication, invalidateDownstreamApproval } from './utils/productionRun';
+import {
+  buildStage4ForExternalUpload,
+  buildStage4FromStoryboard,
+  canRecordPublication,
+  invalidateDownstreamApproval,
+} from './utils/productionRun';
 import type { AdminSettings } from './types/admin';
 import { studioRequest } from './utils/studioRequest';
-import { AdminPanel } from './components/AdminPanel';
+import { pushToast } from './utils/toast';
+import { AdminPanel, type AdminSectionId } from './components/AdminPanel';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { Stage1TopicList } from './components/Stage1TopicList';
@@ -46,6 +53,8 @@ import { Stage2ScriptWriter } from './components/Stage2ScriptWriter';
 import { Stage3Animator } from './components/Stage3Animator';
 import { Stage4VideoProducer } from './components/Stage4VideoProducer';
 import { Stage5PublisherMonitor } from './components/Stage5PublisherMonitor';
+import { VideoCatalogue } from './components/VideoCatalogue';
+import { UploadVideoModal, type ExternalUploadCompletion } from './components/UploadVideoModal';
 import { PlaybookRulesView } from './components/PlaybookRulesView';
 
 const STORAGE_KEY = 'mustangmation_studio_workspace_v1';
@@ -86,6 +95,11 @@ function loadWorkspace(): PipelineWorkspaceState {
 
 export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [adminOpen, setAdminOpen] = useState(false);
+  const [adminSection, setAdminSection] = useState<AdminSectionId>('overview');
+  const openAdmin = (targetSection: AdminSectionId = 'overview') => {
+    setAdminSection(targetSection);
+    setAdminOpen(true);
+  };
   const [settings, setSettings] = useState<AdminSettings | null>(null);
   useEffect(() => {
     if (adminOpen) return;
@@ -97,6 +111,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   }, [adminOpen]);
   const [workspace, setWorkspace] = useState<PipelineWorkspaceState>(loadWorkspace);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [stage4UploadOpen, setStage4UploadOpen] = useState(false);
 
   // Loading & error states per stage
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
@@ -200,6 +215,11 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     [workspace.topics],
   );
 
+  const generatedCount = useMemo(
+    () => workspace.topics.filter((t) => Boolean(workspace.runs[t.id])).length,
+    [workspace.topics, workspace.runs],
+  );
+
   const setTopicStatus = (topicId: number, status: TopicStatus) => {
     setWorkspace((prev) => ({
       ...prev,
@@ -233,6 +253,19 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const handleSelectStage = (stage: PipelineStage) => {
     setStageError(null);
     setWorkspace((prev) => ({ ...prev, activeStage: stage }));
+  };
+
+  const handleOpenTopicInStage = (topicId: number, stage: PipelineStage) => {
+    setStageError(null);
+    const existing = workspace.runs[topicId];
+    if (existing) {
+      setSelectedFormat(existing.format);
+    }
+    setWorkspace((prev) => ({
+      ...prev,
+      activeTopicId: topicId,
+      activeStage: stage,
+    }));
   };
 
   const handlePromoteTopic = (topicId: number) => {
@@ -536,6 +569,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           package: res.package,
           telemetry: prev?.stage5?.telemetry ?? defaultTelemetry,
           feedbackActions: prev?.stage5?.feedbackActions ?? [],
+          receipts: prev?.stage5?.receipts,
         },
         updatedAt: new Date().toISOString(),
       }));
@@ -643,6 +677,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     a.download = `mustangmation-pipeline-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    pushToast('Exported studio workspace JSON.', 'success');
   };
 
   const handleImportWorkspace = (file: File) => {
@@ -665,12 +700,215 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
         }
         setWorkspace(checked.workspace);
         setImportNotice(null);
+        pushToast('Imported studio workspace bundle.', 'success');
       } catch {
         setImportNotice('Could not import this file. Check that it is a JSON bundle exported from the studio.');
       }
     };
     reader.readAsText(file);
   };
+
+  const buildEmptyTelemetry = (): PlatformTelemetryRow[] => [
+    {
+      platform: 'TikTok',
+      views48h: 0,
+      holdRate3sPct: 0,
+      passRate5sPct: 0,
+      avgViewedPct: 0,
+      saves: 0,
+      shares: 0,
+      likes: 0,
+      topCommentTheme: 'Awaiting 48h post-publish comments',
+      simulated: false,
+    },
+    {
+      platform: 'IG Reels',
+      views48h: 0,
+      holdRate3sPct: 0,
+      passRate5sPct: 0,
+      avgViewedPct: 0,
+      saves: 0,
+      shares: 0,
+      likes: 0,
+      topCommentTheme: 'Awaiting 48h post-publish comments',
+      simulated: false,
+    },
+    {
+      platform: 'YT Shorts',
+      views48h: 0,
+      holdRate3sPct: 0,
+      passRate5sPct: 0,
+      avgViewedPct: 0,
+      saves: null,
+      shares: 0,
+      likes: 0,
+      topCommentTheme: 'Awaiting 48h post-publish comments',
+      simulated: false,
+    },
+    {
+      platform: 'FB Reels',
+      views48h: 0,
+      holdRate3sPct: 0,
+      passRate5sPct: 0,
+      avgViewedPct: 0,
+      saves: 0,
+      shares: 0,
+      likes: 0,
+      topCommentTheme: 'Awaiting 48h post-publish comments',
+      simulated: false,
+    },
+  ];
+
+  const buildManualStage5 = (title: string, pearl: string) => ({
+    generatedAt: new Date().toISOString(),
+    package: {
+      tiktok: {
+        caption: `${title} — ${pearl}`,
+        pinnedComment: 'Which part surprised you most? Drop your take below.',
+      },
+      youtubeShorts: {
+        title,
+        description: pearl,
+        relatedVideoLink: 'Playlist: Mustangmation Shorts',
+      },
+      instagramReels: {
+        caption: `${title}. ${pearl} Send this to a friend who needs to see it.`,
+        coverFrameSpec: 'Centered 1:1 crop from opening hook frame.',
+      },
+      facebookReels: {
+        caption: `${title} — ${pearl}`,
+        fastTrackSlotDay: Math.min(30, (workspace.monetization.fbReelsPosted30d || 0) + 1),
+      },
+    },
+    telemetry: buildEmptyTelemetry(),
+    feedbackActions: [],
+  });
+
+  const handleExternalUploadComplete = (result: ExternalUploadCompletion) => {
+    setWorkspace((prev) => {
+      const nextTopics = result.newTopic
+        ? [
+            {
+              id: result.newTopic.id,
+              topicCode: result.newTopic.topicCode,
+              pillarId: result.newTopic.pillarId,
+              title: result.newTopic.title,
+              learningPearl: result.newTopic.learningPearl,
+              status: 'producing' as const,
+              priority: Math.max(...prev.topics.map((t) => t.priority), 0) + 1,
+            },
+            ...prev.topics,
+          ]
+        : prev.topics.map((t) =>
+            t.id === result.topicId && t.status === 'queued'
+              ? { ...t, status: 'producing' as const }
+              : t,
+          );
+
+      const targetTopic = nextTopics.find((t) => t.id === result.topicId);
+      const existingRun = prev.runs[result.topicId];
+      const stage4 = buildStage4ForExternalUpload(
+        result.topicCode,
+        result.masterRender,
+        existingRun?.stage4,
+      );
+      const stage5 =
+        existingRun?.stage5 ??
+        (result.initTelemetry
+          ? buildManualStage5(
+              targetTopic?.title ?? `Video #${result.topicCode}`,
+              targetTopic?.learningPearl ?? 'Externally produced video.',
+            )
+          : undefined);
+
+      const nextRun: ProductionRun = {
+        ...existingRun,
+        topicId: result.topicId,
+        format: result.detectedFormat,
+        origin: existingRun?.stage2 || existingRun?.stage3 ? existingRun.origin ?? 'pipeline' : 'external',
+        externalSourceTool: result.sourceTool ?? existingRun?.externalSourceTool,
+        stage4,
+        stage5,
+        updatedAt: new Date().toISOString(),
+      };
+
+      return {
+        ...prev,
+        topics: nextTopics,
+        activeTopicId: result.topicId,
+        runs: {
+          ...prev.runs,
+          [result.topicId]: nextRun,
+        },
+      };
+    });
+
+    const passed = result.masterRender.report.passedAllHardChecks;
+    const passedCount = result.masterRender.report.qaChecks.filter((c) => c.passed).length;
+    const totalCount = result.masterRender.report.qaChecks.length;
+    pushToast(
+      passed
+        ? `Uploaded #${result.topicCode} — passed ${passedCount}/${totalCount} FFprobe QA checks.`
+        : `Uploaded #${result.topicCode} — ${passedCount}/${totalCount} FFprobe checks passed. Open Stage 4 to review.`,
+      'success',
+    );
+  };
+
+  const handleUpdateTopicTelemetry = (topicId: number, telemetry: PlatformTelemetryRow[]) => {
+    upsertRun(topicId, (prev) => {
+      if (!prev?.stage5) {
+        return (
+          prev ?? {
+            topicId,
+            format: effectiveFormat,
+            updatedAt: new Date().toISOString(),
+          }
+        );
+      }
+      return {
+        ...prev,
+        stage5: {
+          ...prev.stage5,
+          telemetry,
+        },
+        updatedAt: new Date().toISOString(),
+      };
+    });
+  };
+
+  const handleRecordTopicReceipts = (topicId: number, receipts: PublishReceipt[]) => {
+    if (receipts.length === 0) return;
+    upsertRun(topicId, (prev) => {
+      if (!prev?.stage5) {
+        return (
+          prev ?? {
+            topicId,
+            format: effectiveFormat,
+            updatedAt: new Date().toISOString(),
+          }
+        );
+      }
+      const existing = prev.stage5.receipts ?? [];
+      const merged = [...receipts, ...existing].slice(0, 64);
+      return {
+        ...prev,
+        stage5: {
+          ...prev.stage5,
+          receipts: merged,
+        },
+        updatedAt: new Date().toISOString(),
+      };
+    });
+  };
+
+  const hasActiveWork =
+    isAutopilotRunning ||
+    isGeneratingScript ||
+    isGeneratingStoryboard ||
+    isRunningCritic ||
+    isGeneratingTts ||
+    isGeneratingPackage ||
+    isGeneratingFeedback;
 
   if (!serverHydrated) {
     return (
@@ -680,7 +918,16 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     );
   }
 
-  if (adminOpen) return <AdminPanel onClose={() => setAdminOpen(false)} onSignOut={onSignOut} />;
+  if (adminOpen) {
+    return (
+      <AdminPanel
+        initialSection={adminSection}
+        onClose={() => setAdminOpen(false)}
+        onSignOut={onSignOut}
+        onSettingsUpdated={setSettings}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[var(--color-background)] text-[var(--color-on-surface)] flex">
@@ -695,6 +942,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
         activeRun={activeRun}
         totalTopics={workspace.topics.length}
         publishedCount={publishedCount}
+        generatedCount={generatedCount}
         onExportWorkspace={handleExportWorkspace}
         onImportWorkspace={handleImportWorkspace}
         mobileOpen={mobileMenuOpen}
@@ -706,10 +954,18 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           activeStage={workspace.activeStage}
           activeTopic={activeTopic}
           isAutopilotRunning={isAutopilotRunning}
+          hasActiveWork={hasActiveWork}
           autopilotLabel={autopilotLabel}
           onRunAutopilot={() => void handleRunFullPipeline()}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
-          onOpenAdmin={() => setAdminOpen(true)}
+          onOpenAdmin={() => openAdmin('overview')}
+          onSignOut={async () => {
+            try {
+              await onSignOut();
+            } catch (error) {
+              setImportNotice(error instanceof Error ? error.message : 'Sign out failed. Try again.');
+            }
+          }}
         />
 
         <main id="main-content" className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -842,6 +1098,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               }
               onRegenerateFailedRun={() => void handleRunFullPipeline()}
               onProceedToStage5={() => handleSelectStage(5)}
+              onOpenExternalUpload={() => setStage4UploadOpen(true)}
             />
           )}
 
@@ -850,6 +1107,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               topic={activeTopic}
               run={activeRun}
               monetization={workspace.monetization}
+              platformReadiness={settings?.platformReadiness}
               onUpdateMonetization={(monetization) =>
                 setWorkspace((prev) => ({ ...prev, monetization }))
               }
@@ -857,33 +1115,26 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               isGeneratingFeedback={isGeneratingFeedback}
               error={stageError}
               onGeneratePackage={() => void runStage5Package().catch(() => {})}
-              onUpdateTelemetry={(telemetry) =>
-                upsertRun(activeTopic.id, (prev) => {
-                  if (!prev?.stage5) {
-                    return (
-                      prev ?? {
-                        topicId: activeTopic.id,
-                        format: effectiveFormat,
-                        updatedAt: new Date().toISOString(),
-                      }
-                    );
-                  }
-                  return {
-                    ...prev,
-                    stage5: {
-                      ...prev.stage5,
-                      telemetry,
-                    },
-                    updatedAt: new Date().toISOString(),
-                  };
-                })
-              }
+              onInitializeManualStage5={() => {
+                upsertRun(activeTopic.id, (prev) => ({
+                  ...(prev ?? {
+                    topicId: activeTopic.id,
+                    format: effectiveFormat,
+                    origin: 'external',
+                  }),
+                  stage5: prev?.stage5 ?? buildManualStage5(activeTopic.title, activeTopic.learningPearl),
+                  updatedAt: new Date().toISOString(),
+                }));
+                pushToast(`Initialized 48h analytics for #${activeTopic.topicCode}.`, 'success');
+              }}
+              onUpdateTelemetry={(telemetry) => handleUpdateTopicTelemetry(activeTopic.id, telemetry)}
               onAnalyzeTelemetry={() => void handleAnalyzeTelemetry()}
-              onApplyFeedbackAction={(actionId) =>
+              onApplyFeedbackAction={(actionId) => {
                 setWorkspace((prev) =>
                   applyFeedbackActionToWorkspace(prev, activeTopic.id, actionId),
-                )
-              }
+                );
+                pushToast('Applied feedback action to studio pipeline.', 'success');
+              }}
               onApplyAllFeedback={() => {
                 setWorkspace((prev) => {
                   const actions = prev.runs[activeTopic.id]?.stage5?.feedbackActions ?? [];
@@ -892,7 +1143,10 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                     prev,
                   );
                 });
+                pushToast('Applied all pending feedback actions.', 'success');
               }}
+              onRecordReceipts={(receipts) => handleRecordTopicReceipts(activeTopic.id, receipts)}
+              onOpenPublishingAdmin={() => openAdmin('publishing')}
               canMarkPublished={canRecordPublication(activeRun, workspace.banList)}
               onMarkPublished={() => {
                 if (!activeRun?.stage5 || !canRecordPublication(activeRun, workspace.banList)) return;
@@ -904,7 +1158,29 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                   updatedAt: new Date().toISOString(),
                 }));
                 setTopicStatus(activeTopic.id, 'published');
+                pushToast(`Marked Topic #${activeTopic.topicCode} as published.`, 'success');
               }}
+            />
+          )}
+
+          {workspace.activeStage === 'catalogue' && (
+            <VideoCatalogue
+              topics={workspace.topics}
+              pillars={workspace.pillars}
+              runs={workspace.runs}
+              monetization={workspace.monetization}
+              banList={workspace.banList}
+              platformReadiness={settings?.platformReadiness}
+              onUpdateMonetization={(monetization) =>
+                setWorkspace((prev) => ({ ...prev, monetization }))
+              }
+              onUpdateTopicTelemetry={handleUpdateTopicTelemetry}
+              onRecordTopicReceipts={handleRecordTopicReceipts}
+              onOpenPublishingAdmin={() => openAdmin('publishing')}
+              onUploadExternalVideo={handleExternalUploadComplete}
+              onOpenTopicInStage={(topicId, stage) => handleOpenTopicInStage(topicId, stage)}
+              onOpenQueue={() => handleSelectStage(1)}
+              onPullNextQueued={handlePullNextQueued}
             />
           )}
 
@@ -920,6 +1196,16 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           )}
         </main>
       </div>
+
+      <UploadVideoModal
+        open={stage4UploadOpen}
+        topics={workspace.topics}
+        pillars={workspace.pillars}
+        defaultMode="existing"
+        defaultTopicId={activeTopic.id}
+        onComplete={handleExternalUploadComplete}
+        onClose={() => setStage4UploadOpen(false)}
+      />
     </div>
   );
 }
