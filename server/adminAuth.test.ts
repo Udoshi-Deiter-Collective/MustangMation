@@ -348,3 +348,29 @@ test('a failed admin settings action logs the error under the response correlati
     }
   });
 });
+
+test('credential handlers answer 401, not 500, when they find no signed-in user (IN-B01)', async () => {
+  // Defence in depth below the route policy: mount the handlers with no policy and no principal.
+  const app = express();
+  app.use(correlationMiddleware);
+  app.use(express.json());
+  app.use(rebindRequestContext);
+  registerAdminRoutes(app);
+  app.use(apiErrorHandler);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  try {
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    for (const [method, url, body] of [
+      ['PUT', '/api/admin/keys/gemini', { value: 'abcdefgh-12345678' }],
+      ['POST', '/api/admin/keys/gemini/reveal', { password: 'whatever-password' }],
+    ] as const) {
+      const res = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      assert.equal(res.status, 401, `${method} ${url}`);
+      assert.equal(((await res.json()) as { code?: string }).code, 'SIGN_IN_REQUIRED', `${method} ${url}`);
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

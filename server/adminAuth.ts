@@ -76,6 +76,11 @@ async function settingsAction(res: Response, action: () => void | Promise<void>)
       res.status(status).json({ error: failure.message, correlationId: getCorrelationId() });
       return;
     }
+    // A missing or insufficient principal is the caller's problem, not a storage fault (IN-B01).
+    if (err instanceof AccountError && (err.statusCode === 401 || err.statusCode === 403)) {
+      res.status(err.statusCode).json({ error: err.message, code: err.code, correlationId: getCorrelationId() });
+      return;
+    }
     res.status(500).json({ error: 'Could not access admin settings. Check storage permissions and the settings key.' });
   }
 }

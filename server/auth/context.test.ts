@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Response } from 'express';
 import { getRequestContext, runWithContext } from '../requestContext';
+import { AccountError } from './errors';
 import { getPrincipal, requireUserPrincipal, roleAllows, SERVICE_PRINCIPAL, setPrincipal, type Principal } from './context';
 
 function fakeRes(): Response {
@@ -40,6 +41,9 @@ test('requireUserPrincipal throws 401 for none and for service', () => {
   for (const p of [null, SERVICE_PRINCIPAL]) {
     const res = fakeRes();
     setPrincipal(res, p);
-    assert.throws(() => requireUserPrincipal(res), (e: unknown) => (e as { statusCode?: number }).statusCode === 401);
+    assert.throws(
+      () => requireUserPrincipal(res),
+      (e: unknown) => e instanceof AccountError && e.statusCode === 401 && e.code === 'SIGN_IN_REQUIRED',
+    );
   }
 });
