@@ -110,3 +110,43 @@ test('view state round-trips and rejects invalid values', () => {
   store.set(VIEW_STORAGE_KEY, JSON.stringify({ activeTopicId: -2, activeStage: 9 }));
   assert.deepEqual(loadViewState(storage), { activeTopicId: null, activeStage: null });
 });
+
+test('401 SESSION_ENDED / ACCOUNT_DISABLED / SIGN_IN_REQUIRED emit session-ended once then throw', async () => {
+  const { onSessionEnded } = await import('./sessionEvents');
+  for (const [code, expected] of [['SESSION_ENDED', 'SESSION_ENDED'], ['ACCOUNT_DISABLED', 'ACCOUNT_DISABLED'], ['SIGN_IN_REQUIRED', 'SESSION_ENDED']] as const) {
+    const seen: string[] = [];
+    const off = onSessionEnded((r) => seen.push(r));
+    const s = scripted([{ status: 401, body: { error: 'x', code } }]);
+    await assert.rejects(studioRequest('/api/projects', 'GET', undefined, { fetchImpl: s.fetchImpl, sleep }), StudioApiError);
+    off();
+    assert.deepEqual(seen, [expected]);
+  }
+});
+
+test('credential endpoints never emit session-ended', async () => {
+  const { onSessionEnded } = await import('./sessionEvents');
+  const seen: string[] = [];
+  const off = onSessionEnded((r) => seen.push(r));
+  for (const url of ['/api/auth/login', '/api/auth/links/accept', '/api/account/password']) {
+    const s = scripted([{ status: 401, body: { error: 'x', code: 'SESSION_ENDED' } }]);
+    await assert.rejects(studioRequest(url, 'POST', {}, { fetchImpl: s.fetchImpl, sleep }));
+  }
+  off();
+  assert.deepEqual(seen, []);
+});
+
+test('403 FORBIDDEN emits forbidden; other statuses emit nothing', async () => {
+  const { onForbidden, onSessionEnded } = await import('./sessionEvents');
+  let forbidden = 0;
+  let ended = 0;
+  const offF = onForbidden(() => { forbidden += 1; });
+  const offE = onSessionEnded(() => { ended += 1; });
+  const a = scripted([{ status: 403, body: { error: 'no', code: 'FORBIDDEN' } }]);
+  await assert.rejects(studioRequest('/api/admin/users', 'GET', undefined, { fetchImpl: a.fetchImpl, sleep }));
+  const b = scripted([{ status: 500, body: { error: 'boom' } }]);
+  await assert.rejects(studioRequest('/api/x', 'GET', undefined, { fetchImpl: b.fetchImpl, sleep, networkRetries: 0 }));
+  offF();
+  offE();
+  assert.equal(forbidden, 1);
+  assert.equal(ended, 0);
+});

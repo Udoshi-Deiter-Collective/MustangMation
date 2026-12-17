@@ -1,5 +1,6 @@
-import { apiErrorFromResponse } from './apiError';
+import { apiErrorFromResponse, isCorrelationId } from './apiError';
 import { IDEMPOTENCY_HEADER } from '../types/storage';
+import { emitForbidden, emitSessionEnded } from './sessionEvents';
 
 export interface StudioRequestOptions {
   idempotencyKey?: string;
@@ -10,6 +11,26 @@ export interface StudioRequestOptions {
   pollTimeoutMs?: number;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
+}
+
+// Credential failures are not session loss: a wrong password must not bounce the user to a session-ended banner.
+const CREDENTIAL_ENDPOINTS = ['/api/auth/login', '/api/auth/links/accept', '/api/auth/links/inspect', '/api/account/password'];
+
+function notifySessionEvents(url: string, status: number, code: unknown, correlationId: string | null): void {
+  if (status !== 401 && status !== 403) return;
+  let path: string;
+  try {
+    path = new URL(url, 'http://local').pathname;
+  } catch {
+    return;
+  }
+  if (CREDENTIAL_ENDPOINTS.includes(path)) return;
+  if (status === 401) {
+    if (code === 'ACCOUNT_DISABLED') emitSessionEnded('ACCOUNT_DISABLED');
+    else if (code === 'SESSION_ENDED' || code === 'SIGN_IN_REQUIRED') emitSessionEnded('SESSION_ENDED');
+  } else if (code === 'FORBIDDEN') {
+    emitForbidden(isCorrelationId(correlationId) ? correlationId : undefined);
+  }
 }
 
 const NETWORK_BACKOFF_MS = [500, 1500];
@@ -73,6 +94,7 @@ export async function studioRequest<T>(
         polledMs += pollIntervalMs;
         continue;
       }
+      notifySessionEvents(url, response.status, data.code, response.headers.get('X-Correlation-Id'));
       throw apiErrorFromResponse(response.status, data, response.headers.get('X-Correlation-Id'), `Request failed (${response.status}).`);
     }
     return data;
