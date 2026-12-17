@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Menu, Play, Loader2, LogOut, Moon, Settings2, Sun, X } from 'lucide-react';
+import { AlertTriangle, Menu, Play, Loader2, LogOut, Moon, Settings2, Sun, UserRound, X } from 'lucide-react';
 import type { PipelineStage, TopicItem } from '../types/pipeline';
 import { useTheme } from '../utils/theme';
 import { useFocusTrap } from '../utils/useFocusTrap';
+import { useOptionalSessionUser } from './SessionUserContext';
 
 interface TopBarProps {
   activeStage: PipelineStage;
@@ -13,6 +14,7 @@ interface TopBarProps {
   onRunAutopilot: () => void;
   onOpenMobileMenu: () => void;
   onOpenAdmin: () => void;
+  onOpenAccount?: () => void;
   onSignOut: () => Promise<void>;
 }
 
@@ -35,8 +37,14 @@ export function TopBar({
   onRunAutopilot,
   onOpenMobileMenu,
   onOpenAdmin,
+  onOpenAccount,
   onSignOut,
 }: TopBarProps) {
+  const user = useOptionalSessionUser();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+
   const { theme, toggleTheme } = useTheme();
   const [scrolled, setScrolled] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -70,6 +78,38 @@ export function TopBar({
     }
     void performSignOut();
   };
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const items = () => Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+    items()[0]?.focus();
+    const onPointer = (event: MouseEvent) => {
+      if (!menuRef.current?.contains(event.target as Node) && !menuTriggerRef.current?.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMenuOpen(false);
+        menuTriggerRef.current?.focus();
+        return;
+      }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      const list = items();
+      if (list.length === 0) return;
+      const index = list.indexOf(document.activeElement as HTMLElement);
+      const nextIndex = event.key === 'ArrowDown' ? (index + 1) % list.length : (index - 1 + list.length) % list.length;
+      list[nextIndex].focus();
+    };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 4);
@@ -141,15 +181,17 @@ export function TopBar({
           {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
         </button>
 
-        <button
-          type="button"
-          onClick={onOpenAdmin}
-          aria-label="Admin"
-          className="btn btn-outline px-3"
-        >
-          <Settings2 className="size-4" />
-          <span className="hidden sm:inline">Admin</span>
-        </button>
+        {(!user || user.role === 'admin') && (
+          <button
+            type="button"
+            onClick={onOpenAdmin}
+            aria-label="Admin"
+            className="btn btn-outline px-3"
+          >
+            <Settings2 className="size-4" />
+            <span className="hidden sm:inline">Admin</span>
+          </button>
+        )}
 
         {/* Secondary charcoal fill so the active stage owns the single Ember Orange primary CTA */}
         <button
@@ -175,6 +217,63 @@ export function TopBar({
           aria-hidden="true"
           className="hidden sm:inline-block h-5 w-px bg-[var(--color-outline-variant)] mx-0.5"
         />
+
+        {user && (
+          <div className="relative">
+            <button
+              ref={menuTriggerRef}
+              type="button"
+              aria-label={`Account: ${user.displayName}`}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((open) => !open)}
+              className="btn btn-outline px-3"
+            >
+              <UserRound className="size-4" />
+              <span className="hidden sm:inline">
+                {user.displayName.length > 20 ? `${user.displayName.slice(0, 20)}…` : user.displayName}
+              </span>
+            </button>
+            {menuOpen && (
+              <div
+                ref={menuRef}
+                role="menu"
+                aria-label="Account menu"
+                className="absolute right-0 top-full mt-2 w-56 z-40 rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[var(--color-surface)] shadow-[var(--shadow-2)] p-1.5"
+              >
+                <div className="px-3 py-2">
+                  <span className={`ember-badge ${user.role === 'admin' ? 'ember-badge-brand' : 'ember-badge-neutral'}`}>
+                    {user.role === 'admin' ? 'Admin' : 'Editor'}
+                  </span>
+                </div>
+                {onOpenAccount && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="w-full text-left text-sm px-3 py-2 rounded-[var(--radius-lg)] hover:bg-[var(--color-surface-container-low)] focus-visible:bg-[var(--color-surface-container-low)] cursor-pointer"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenAccount();
+                    }}
+                  >
+                    Account settings
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="w-full text-left text-sm px-3 py-2 rounded-[var(--radius-lg)] hover:bg-[var(--color-surface-container-low)] focus-visible:bg-[var(--color-surface-container-low)] cursor-pointer"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    handleSignOutClick();
+                  }}
+                >
+                  Sign out
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <button
           type="button"
