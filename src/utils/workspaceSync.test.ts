@@ -943,3 +943,38 @@ test('IN-06: 409 IDEMPOTENCY_IN_PROGRESS keeps the batch and retries with the sa
   assert.deepEqual(server.batches.map((b) => b.key), ['key-1', 'key-1']);
   assert.equal(titleOf(sync, 13), 'Eventually');
 });
+
+test('IN-08: reapplyDraft sends on the first call, with no stray debounce timer', async () => {
+  const { sync, server, timers } = setup();
+  await sync.start();
+  server.external('topic', 13, (v) => { v.title = 'Their title'; });
+  editTopic(sync, 13, { title: 'My title' });
+  await sync.flush();
+  const before = server.batches.length;
+  sync.reapplyDraft(sync.getState().drafts[0].id);
+  assert.equal(timers.tasks.size, 0, 'no debounce timer is left behind');
+  await settle();
+  assert.equal(server.batches.length, before + 1);
+  assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'My title');
+  assert.equal(sync.getState().drafts.length, 0);
+});
+
+test('IN-08: re-applying a field of an item that no longer exists explains why instead of doing nothing', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  const victim = server.data.topics[server.data.topics.length - 1].id;
+  const realPost = server.postBatch.bind(server);
+  server.postBatch = async (writes, key) => {
+    const res = await realPost(writes, key);
+    return { ...res, results: res.results.map((r) => ({ status: 'rejected', kind: r.kind, id: r.id, error: 'No.' })) as ItemWriteResult[] };
+  };
+  editTopic(sync, victim, { title: 'Refused' });
+  await sync.flush();
+  server.postBatch = realPost;
+  server.externalDelete('topic', victim);
+  await sync.refresh();
+  const draft = sync.getState().drafts.find((d) => d.field === 'title')!;
+  sync.reapplyDraft(draft.id);
+  assert.ok(sync.getState().drafts.some((d) => d.id === draft.id), 'the draft is kept');
+  assert.ok(sync.getState().alerts.some((a) => /no longer exists/.test(a.message)));
+});

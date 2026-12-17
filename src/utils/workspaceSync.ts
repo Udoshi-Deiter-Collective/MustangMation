@@ -251,13 +251,20 @@ export class WorkspaceSync {
       this.local = setItemValue(this.local, draft.kind, draft.itemId, value, 'end');
     } else {
       const current = itemValue(this.local, draft.kind, draft.itemId);
-      if (current === null) return;
+      if (current === null) {
+        this.addAlert({
+          id: `reapply:${draft.id}`,
+          message: `${draft.label} no longer exists, so "${draft.fieldLabel}" cannot be re-applied. Your version stays in the list; discard it when you are done with it.`,
+        });
+        this.emit();
+        return;
+      }
       const updated = applyFieldUpdates(draft.kind, draft.itemId, current, [{ field: draft.field, next: draft.yours }]);
       this.local = setItemValue(this.local, draft.kind, draft.itemId, updated, 'end');
     }
     this.drafts = this.drafts.filter((d) => d.id !== id);
-    this.scheduleFlush();
     this.emit();
+    // Sent at once (no debounce): the editor asked for this exact value.
     void this.flush();
   }
 
