@@ -162,3 +162,23 @@ test('the pre-import snapshot is taken under the writer lock, so a write committ
     await teardown(env);
   }
 });
+
+test('an import with an empty or duplicate publish receipt id is refused whole instead of dropping a receipt', async () => {
+  const env = await setup();
+  try {
+    const before = serializeWorkspaceExport(await exportWorkspace(env.db.sql));
+    const receipt = {
+      id: 'rcpt-dup', platform: 'TikTok', platformId: 'tiktok', externalPostId: 'ext-1', status: 'published',
+      publishedAt: '2026-12-16T00:00:00.000Z',
+    };
+    for (const receipts of [[receipt, { ...receipt, externalPostId: 'ext-2' }], [{ ...receipt, id: '' }]]) {
+      const doc = JSON.parse(before) as Record<string, any>;
+      doc.runs[13].stage5 = { ...(doc.runs[13].stage5 ?? {}), receipts };
+      await assert.rejects(importWorkspaceDocument(env.db.sql, env.dataDir, doc, { source: 'import' }),
+        (err: unknown) => (err as { statusCode?: number }).statusCode === 400 && /run id 13/.test((err as Error).message));
+      assert.equal(serializeWorkspaceExport(await exportWorkspace(env.db.sql)), before);
+    }
+  } finally {
+    await teardown(env);
+  }
+});

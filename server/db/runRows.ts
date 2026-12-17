@@ -55,10 +55,26 @@ export async function upsertReceipts(
   tx: TxSql, topicId: number, receipts: unknown[], mode: 'replace' | 'prepend',
 ): Promise<number> {
   const valid: Array<{ id: string; row: unknown }> = [];
-  for (const row of receipts) {
+  const seen = new Set<string>();
+  for (const [index, row] of receipts.entries()) {
     const id = isObj(row) ? row.id : undefined;
-    if (typeof id === 'string' && id.length >= 1 && id.length <= 200) valid.push({ id, row });
-    else getLogger().warn({ topicId }, 'receipt without id skipped');
+    const usable = typeof id === 'string' && id.length >= 1 && id.length <= 200;
+    if (mode === 'replace') {
+      // Migration and import are all-or-nothing (D-11): a receipt that would be dropped or merged into another one
+      // refuses the whole document instead of silently losing the record of a platform post.
+      if (!usable) {
+        throw Object.assign(new Error(`publish receipt #${index + 1} has no usable id`), { statusCode: 400 });
+      }
+      if (seen.has(id)) {
+        throw Object.assign(new Error(`publish receipt id "${id}" appears more than once`), { statusCode: 400 });
+      }
+      seen.add(id);
+      valid.push({ id, row });
+    } else if (usable) {
+      valid.push({ id, row });
+    } else {
+      getLogger().warn({ topicId }, 'receipt without id skipped');
+    }
   }
   if (mode === 'replace') {
     const keep = valid.map((r) => r.id);
