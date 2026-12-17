@@ -69,7 +69,10 @@ interface StudioWorkspaceProps {
 
 function describeSyncNotice(syncState: SyncState): string | null {
   if (syncState.status === 'offline') {
-    return `Offline: ${syncState.pendingCount} change(s) waiting to save. They are kept in this browser and sent when the server is reachable.`;
+    const kept = syncState.durable
+      ? 'They are stored in this browser and sent automatically once the server is reachable, or the next time the studio is opened in this browser.'
+      : 'This browser could not store them, so keep this tab open until they save.';
+    return `Offline: ${syncState.pendingCount} change(s) waiting to save. ${kept}`;
   }
   if (syncState.lastError) return syncState.lastError.message;
   return null;
@@ -1180,6 +1183,11 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
 export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const { workspace, setWorkspace, syncState, sync, retryLoad, setView } = useWorkspaceSync();
+  // Send the last edits while the session is still valid; whatever cannot be sent stays stored for the next sign-in.
+  const signOut = async () => {
+    await sync.flush();
+    await onSignOut();
+  };
 
   if (!workspace) {
     if (syncState.status === 'error') {
@@ -1215,7 +1223,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       syncState={syncState}
       sync={sync}
       setView={setView}
-      onSignOut={onSignOut}
+      onSignOut={signOut}
     />
   );
 }

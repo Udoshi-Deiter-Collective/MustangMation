@@ -3,7 +3,11 @@ import {
   ITEM_FIELD, applyFieldUpdates, describeField, describeItem, diffItem, stableEqual,
 } from './itemFields';
 import { rebaseItem } from './itemMerge';
-import { applyWriteOptimistic, rollbackWrite, sentBase } from './syncReconcile';
+import {
+  adoptOutboxes, isEmptyOutbox, outboxKey, writeOutbox, type Adopted, type ConflictDraft, type PendingBatch, type SyncAlert,
+  type SyncStorage,
+} from './syncOutbox';
+import { applyWriteOptimistic, rebaseIntent, rollbackWrite, sentBase } from './syncReconcile';
 import { parseBatchResponse, parseChangeFeed, parseSnapshot } from './syncSchemas';
 import { applyChanges, diffWorkspace, itemKeyString, itemValue, setItemValue } from './workspaceDiff';
 import type {
@@ -11,14 +15,15 @@ import type {
   WorkspaceData, WorkspaceSnapshot,
 } from '../types/storage';
 
-export const REFRESH_INTERVAL_MS = 12000;
-export const PENDING_STORAGE_KEY = 'mustangmation_studio_pending_v2';
-export const DRAFTS_STORAGE_KEY = 'mustangmation_studio_drafts_v1';
+export type { ConflictDraft, SyncAlert, SyncStorage } from './syncOutbox';
+export { LEGACY_DRAFTS_KEY, LEGACY_PENDING_KEY, OUTBOX_HEARTBEAT_MS, OUTBOX_KEY_PREFIX, OUTBOX_STALE_MS } from './syncOutbox';
+export { REFRESH_INTERVAL_MS, attachBrowserTriggers } from './syncTriggers';
 
 const MAX_BATCH_WRITES = 200;
 const MAX_DRAFTS = 200;
 const RETRY_BACKOFF_MS = [2000, 5000, 15000, 30000, 60000];
 const LOAD_ERROR = 'The studio could not load the workspace from the server.';
+const STORAGE_ERROR = 'Unsaved changes could not be stored in this browser. Keep this tab open until they save.';
 
 export interface SyncTransport {
   fetchSnapshot(): Promise<WorkspaceSnapshot>;
@@ -26,35 +31,19 @@ export interface SyncTransport {
   postBatch(writes: ItemWrite[], key: string): Promise<BatchResponse>;
 }
 
-export type SyncStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-
-export interface ConflictDraft {
-  id: string;
-  kind: ItemKind;
-  itemId: ItemId;
-  field: string;
-  label: string;
-  fieldLabel: string;
-  yours?: unknown;
-  theirs?: unknown;
-  base?: unknown;
-  reason: 'conflict' | 'rejected' | 'deleted';
-  message?: string;
-  createdAt: string;
-}
-
 export interface SyncState {
   status: 'loading' | 'ready' | 'saving' | 'offline' | 'error';
   data: WorkspaceData | null;
   drafts: ConflictDraft[];
+  /** Items with changes the server has not confirmed yet (queued batches included). */
   pendingCount: number;
   lastError: { message: string; correlationId?: string } | null;
   lastSyncedAt: string | null;
+  /** False when this browser refused to store the unsaved changes, so they live only in this tab. */
+  durable: boolean;
 }
 
 interface Baseline { data: WorkspaceData; versions: ItemVersions; cursor: string }
-/** `replayed`: restored from storage after a reload, so its results may predate the snapshot this page loaded. */
-interface PendingBatch { key: string; writes: ItemWrite[]; replayed?: boolean }
 type SendOutcome = 'done' | 'retry' | 'failed';
 
 export interface WorkspaceSyncOptions {
@@ -63,12 +52,12 @@ export interface WorkspaceSyncOptions {
   onState: (state: SyncState) => void;
   debounceMs?: number;
   newKey?: () => string;
+  /** Identity of this page's outbox record in storage; one per page load. */
+  ownerId?: string;
   setTimer?: typeof setTimeout;
   clearTimer?: typeof clearTimeout;
   now?: () => Date;
 }
-
-const emptyVersions = (): ItemVersions => ({ topic: {}, pillar: {}, run: {}, section: {} });
 
 function knownVersion(versions: ItemVersions, tombstones: ReadonlyMap<string, number>, kind: ItemKind, id: ItemId): number | undefined {
   const live = kind === 'section' ? versions.section[id as keyof ItemVersions['section']] : versions[kind][id as number];
@@ -76,14 +65,11 @@ function knownVersion(versions: ItemVersions, tombstones: ReadonlyMap<string, nu
 }
 
 function isRetryable(err: unknown): boolean {
-  if (err instanceof StudioApiError) return err.status >= 500 || err.status === 408 || err.status === 429;
+  if (err instanceof StudioApiError) {
+    // 401: the session expired; the edits wait for the editor to sign in again instead of becoming "rejected" drafts.
+    return err.status >= 500 || err.status === 401 || err.status === 408 || err.status === 429;
+  }
   return true;
-}
-
-function isPendingBatch(value: unknown): value is PendingBatch {
-  if (typeof value !== 'object' || value === null) return false;
-  const record = value as Record<string, unknown>;
-  return typeof record.key === 'string' && record.key.length > 0 && Array.isArray(record.writes);
 }
 
 export class WorkspaceSync {
@@ -92,6 +78,7 @@ export class WorkspaceSync {
   private readonly onState: (state: SyncState) => void;
   private readonly debounceMs: number;
   private readonly newKey: () => string;
+  private readonly owner: string;
   private readonly setTimer: typeof setTimeout;
   private readonly clearTimer: typeof clearTimeout;
   private readonly now: () => Date;
@@ -99,7 +86,9 @@ export class WorkspaceSync {
   private baseline: Baseline | null = null;
   private local: WorkspaceData | null = null;
   private drafts: ConflictDraft[] = [];
-  private pending: PendingBatch | null = null;
+  private alerts: SyncAlert[] = [];
+  /** Keyed batches waiting to be sent, oldest first; normally at most one. Each is re-sent with its own key. */
+  private queue: PendingBatch[] = [];
   /** Versions of items seen deleted, so an older copy (a replayed result, a late feed page) never brings them back. */
   private tombstones = new Map<string, number>();
   private needsRefresh = false;
@@ -108,6 +97,8 @@ export class WorkspaceSync {
   private loading = true;
   private loadFailed = false;
   private offline = false;
+  private durable = true;
+  private released = false;
   private lastError: SyncState['lastError'] = null;
   private lastSyncedAt: string | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -116,6 +107,7 @@ export class WorkspaceSync {
   private refreshBlockedUntil = 0;
   private refreshFailures = 0;
   private stopped = false;
+  private diffMemo: { base: WorkspaceData; local: WorkspaceData; writes: ItemWrite[] } | null = null;
 
   constructor(opts: WorkspaceSyncOptions) {
     this.transport = opts.transport;
@@ -123,6 +115,7 @@ export class WorkspaceSync {
     this.onState = opts.onState;
     this.debounceMs = opts.debounceMs ?? 400;
     this.newKey = opts.newKey ?? (() => crypto.randomUUID());
+    this.owner = opts.ownerId ?? crypto.randomUUID();
     this.setTimer = opts.setTimer ?? // Bound: calling the bare browser timer as a method of this object throws "Illegal invocation".
     (setTimeout.bind(globalThis) as typeof setTimeout);
     this.clearTimer = opts.clearTimer ?? (clearTimeout.bind(globalThis) as typeof clearTimeout);
@@ -131,9 +124,9 @@ export class WorkspaceSync {
 
   async start(): Promise<void> {
     this.stopped = false;
+    this.released = false;
     this.loading = true;
     this.loadFailed = false;
-    this.drafts = this.loadDrafts();
     this.emit();
     try {
       const snapshot = parseSnapshot(await this.transport.fetchSnapshot());
@@ -150,22 +143,50 @@ export class WorkspaceSync {
       this.emit();
       return;
     }
-    const stored = this.loadPending();
-    this.pending = stored ? { ...stored, replayed: true } : null;
-    if (this.pending && this.local) {
-      let local = this.local;
-      for (const write of this.pending.writes) local = applyWriteOptimistic(local, write);
-      this.local = local;
-    }
+    const adopted = this.adoptOrphans();
     this.emit();
-    if (this.pending) await this.flush();
+    if (adopted || this.queue.length > 0) await this.flush();
   }
 
-  stop(): void {
+  /**
+   * Ends this page's sync: a final flush sends a keystroke typed just before sign-out or unmount; whatever cannot be
+   * sent stays in this page's stored outbox, released so the next page (or another tab) adopts and sends it.
+   */
+  stop(): Promise<void> {
     this.stopped = true;
     this.cancelDebounce();
     if (this.retryTimer !== null) this.clearTimer(this.retryTimer);
     this.retryTimer = null;
+    return this.enqueue(() => this.runFlush(true)).then(() => this.release());
+  }
+
+  /** The page is going away (pagehide): hand the stored outbox over to whichever page starts next. */
+  release(): void {
+    this.released = true;
+    this.persist();
+  }
+
+  /** Keeps this page's stored outbox marked alive and adopts outboxes of pages that are gone. */
+  heartbeat(): Promise<void> {
+    this.persist();
+    return this.enqueue(async () => {
+      if (!this.baseline || this.stopped) return;
+      if (this.adoptOrphans()) await this.runFlush();
+    });
+  }
+
+  hasUnsavedChanges(): boolean {
+    return this.queue.length > 0 || this.inFlight || this.debounceTimer !== null || this.countPending() > 0;
+  }
+
+  /**
+   * Leaving is safe while the server is reachable: every edit is already in this page's stored outbox and the next
+   * page replays it with the same keys. Warn only when unsaved changes cannot be sent now (offline, retrying) or could
+   * not be stored in this browser at all.
+   */
+  shouldWarnBeforeLeaving(): boolean {
+    if (!this.hasUnsavedChanges()) return false;
+    return !this.durable || this.offline || this.retryTimer !== null;
   }
 
   getState(): SyncState {
@@ -183,12 +204,15 @@ export class WorkspaceSync {
       pendingCount,
       lastError: this.lastError,
       lastSyncedAt: this.lastSyncedAt,
+      durable: this.durable,
     };
   }
 
   edit(next: WorkspaceData | ((current: WorkspaceData) => WorkspaceData)): void {
     if (!this.local || this.stopped) return;
-    this.local = typeof next === 'function' ? next(this.local) : next;
+    const value = typeof next === 'function' ? next(this.local) : next;
+    if (value === this.local) return;
+    this.local = value;
     this.scheduleFlush();
     this.emit();
   }
@@ -215,7 +239,6 @@ export class WorkspaceSync {
       this.local = setItemValue(this.local, draft.kind, draft.itemId, updated, 'end');
     }
     this.drafts = this.drafts.filter((d) => d.id !== id);
-    this.persistDrafts();
     this.scheduleFlush();
     this.emit();
     void this.flush();
@@ -224,7 +247,6 @@ export class WorkspaceSync {
   discardDraft(id: string): void {
     if (!this.drafts.some((d) => d.id === id)) return;
     this.drafts = this.drafts.filter((d) => d.id !== id);
-    this.persistDrafts();
     this.emit();
   }
 
@@ -267,17 +289,52 @@ export class WorkspaceSync {
     this.baseline = { data: snapshot.workspace, versions: snapshot.versions, cursor: snapshot.cursor };
     this.tombstones = new Map();
     this.local = snapshot.workspace;
-    this.setPending(null);
-    if (opts.clearDrafts) {
-      this.drafts = [];
-      this.persistDrafts();
-    }
+    this.queue = [];
+    if (opts.clearDrafts) this.drafts = [];
     this.offline = false;
     this.lastError = null;
     this.loading = false;
     this.loadFailed = false;
     this.lastSyncedAt = this.now().toISOString();
     this.emit();
+  }
+
+  // ---- adoption ----------------------------------------------------------------------------------------------
+
+  /**
+   * Takes over the stored outboxes of pages that are gone (this tab before a reload, closed or crashed tabs): their
+   * keyed batches join the queue and are shown in the local copy at once, and their unsent edits are re-applied
+   * against the base they were made from. Returns true when anything was adopted.
+   */
+  private adoptOrphans(): boolean {
+    if (!this.baseline || !this.local) return false;
+    let adopted: Adopted;
+    try {
+      adopted = adoptOutboxes(this.storage, this.owner, this.now().getTime());
+    } catch {
+      return false;
+    }
+    if (isEmptyOutbox(adopted)) return false;
+    let local = this.local;
+    for (const batch of adopted.queue) {
+      for (const write of batch.writes) local = applyWriteOptimistic(local, write);
+    }
+    const created: ConflictDraft[] = [];
+    for (const write of adopted.unsent) {
+      const known = knownVersion(this.baseline.versions, this.tombstones, write.kind, write.id);
+      const result = rebaseIntent(local, write, known);
+      local = result.local;
+      for (const conflict of result.conflicts) {
+        created.push(this.makeDraft(local, write.kind, write.id, conflict, result.missing ? 'deleted' : 'conflict'));
+      }
+    }
+    this.local = local;
+    this.queue = [...this.queue, ...adopted.queue];
+    const known = new Set(this.drafts.map((d) => d.id));
+    this.drafts = [...this.drafts, ...adopted.drafts.filter((d) => !known.has(d.id))];
+    this.alerts = [...this.alerts, ...adopted.alerts.filter((a) => !this.alerts.some((b) => b.id === a.id))];
+    this.addDrafts(created);
+    return true;
   }
 
   // ---- queue -------------------------------------------------------------------------------------------------
@@ -292,7 +349,7 @@ export class WorkspaceSync {
   private onQueueError(err: unknown): void {
     this.inFlight = false;
     this.lastError = {
-      message: 'Something went wrong while saving. Your changes are kept in this tab and will be retried.',
+      message: 'Something went wrong while saving. Your changes are kept in this browser and will be retried.',
       correlationId: errorReference(err),
     };
     this.scheduleRetry();
@@ -325,25 +382,29 @@ export class WorkspaceSync {
 
   // ---- flush -------------------------------------------------------------------------------------------------
 
-  private async runFlush(): Promise<void> {
-    if (!this.baseline || !this.local || this.stopped) return;
+  private async runFlush(final = false): Promise<void> {
+    if (!this.baseline || !this.local || (this.stopped && !final)) return;
     for (;;) {
-      let batch = this.pending;
+      let batch: PendingBatch | undefined = this.queue[0];
       if (!batch && this.needsRefresh) {
         this.needsRefresh = false;
         await this.runRefresh();
         if (!this.baseline || !this.local) return;
       }
       if (!batch) {
-        const writes = diffWorkspace(this.baseline.data, this.local, this.baseline.versions).slice(0, MAX_BATCH_WRITES);
+        const writes = this.localWrites().slice(0, MAX_BATCH_WRITES);
         if (writes.length === 0) break;
         batch = { key: this.newKey(), writes };
-        this.setPending(batch);
+        this.queue = [batch];
       }
       const outcome = await this.sendBatch(batch);
-      if (outcome !== 'done') return;
+      if (outcome === 'retry') return;
     }
     this.emit();
+  }
+
+  private dequeue(batch: PendingBatch): void {
+    this.queue = this.queue.filter((queued) => queued !== batch);
   }
 
   private async sendBatch(batch: PendingBatch): Promise<SendOutcome> {
@@ -371,7 +432,7 @@ export class WorkspaceSync {
     this.offline = false;
     this.retryAttempt = 0;
     this.lastError = null;
-    this.setPending(null);
+    this.dequeue(batch);
     this.applyResults(batch, response);
     this.lastSyncedAt = this.now().toISOString();
     this.emit();
@@ -382,7 +443,7 @@ export class WorkspaceSync {
     const message = err instanceof Error && err.message ? err.message : 'The server rejected this batch of changes.';
     const created: ConflictDraft[] = [];
     this.offline = false;
-    this.setPending(null);
+    this.dequeue(batch);
     if (this.baseline && this.local) {
       let local = this.local;
       for (const write of batch.writes) {
@@ -485,9 +546,14 @@ export class WorkspaceSync {
       }
       this.refreshFailures = 0;
       this.refreshBlockedUntil = 0;
-      if (this.offline && this.pending === null) {
+      if (this.offline) {
         this.offline = false;
         this.lastError = null;
+        // Reachable again: send what waited instead of sitting out the retry backoff.
+        if (this.retryTimer !== null) this.clearTimer(this.retryTimer);
+        this.retryTimer = null;
+        this.retryAttempt = 0;
+        if (this.queue.length > 0 || this.countPending() > 0) void this.flush();
       }
       this.emit();
     } catch (err) {
@@ -538,62 +604,72 @@ export class WorkspaceSync {
       this.lastError = { message: 'Too many saved conflicts; the oldest ones were dropped.' };
     }
     this.drafts = next;
-    this.persistDrafts();
   }
 
   // ---- storage -----------------------------------------------------------------------------------------------
 
-  private loadDrafts(): ConflictDraft[] {
+  /** Server state this page expects once its queued batches land: the base its unsent edits are recorded against. */
+  private sentData(): WorkspaceData | null {
+    if (!this.baseline) return null;
+    let data = this.baseline.data;
+    for (const batch of this.queue) {
+      for (const write of batch.writes) data = applyWriteOptimistic(data, write);
+    }
+    return data;
+  }
+
+  /** Writes needed to bring the server to the local copy (the next batch), memoized per baseline/local pair. */
+  private localWrites(): ItemWrite[] {
+    if (!this.baseline || !this.local) return [];
+    if (this.local === this.baseline.data) return [];
+    const memo = this.diffMemo;
+    if (memo && memo.base === this.baseline.data && memo.local === this.local) return memo.writes;
+    const writes = diffWorkspace(this.baseline.data, this.local, this.baseline.versions);
+    this.diffMemo = { base: this.baseline.data, local: this.local, writes };
+    return writes;
+  }
+
+  /** Stores this page's outbox (queued batches, unsent edits, drafts, notices) so a reload or crash loses nothing. */
+  private persist(): void {
+    if (!this.baseline || !this.local) return;
+    const sent = this.sentData() ?? this.baseline.data;
+    const unsent = this.queue.length === 0 ? this.localWrites() : diffWorkspace(sent, this.local, this.baseline.versions);
     try {
-      const raw = this.storage.getItem(DRAFTS_STORAGE_KEY);
-      if (!raw) return [];
-      const parsed: unknown = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed.filter((d): d is ConflictDraft => typeof d === 'object' && d !== null && typeof (d as ConflictDraft).id === 'string');
+      writeOutbox(this.storage, {
+        v: 3,
+        owner: this.owner,
+        updatedAt: this.now().getTime(),
+        released: this.released,
+        queue: this.queue.map(({ key, writes }) => ({ key, writes })),
+        unsent,
+        drafts: this.drafts,
+        alerts: this.alerts,
+      });
+      this.durable = true;
     } catch {
-      return [];
+      this.durable = false;
+      if (!this.lastError) this.lastError = { message: STORAGE_ERROR };
     }
   }
 
-  private persistDrafts(): void {
-    try {
-      if (this.drafts.length === 0) this.storage.removeItem(DRAFTS_STORAGE_KEY);
-      else this.storage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(this.drafts));
-    } catch {
-      this.lastError = { message: 'Saved conflicts could not be stored in this browser.' };
-    }
-  }
-
-  private loadPending(): PendingBatch | null {
-    try {
-      const raw = this.storage.getItem(PENDING_STORAGE_KEY);
-      if (!raw) return null;
-      const parsed: unknown = JSON.parse(raw);
-      return isPendingBatch(parsed) ? { key: parsed.key, writes: parsed.writes } : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private setPending(batch: PendingBatch | null): void {
-    this.pending = batch;
-    try {
-      if (batch) this.storage.setItem(PENDING_STORAGE_KEY, JSON.stringify(batch));
-      else this.storage.removeItem(PENDING_STORAGE_KEY);
-    } catch {
-      if (batch) this.lastError = { message: 'Unsent changes could not be stored in this browser; keep this tab open until they save.' };
-    }
+  /** Storage key of this page's outbox record (tests and diagnostics). */
+  get outboxKey(): string {
+    return outboxKey(this.owner);
   }
 
   // ---- state -------------------------------------------------------------------------------------------------
 
   private countPending(): number {
     if (!this.baseline || !this.local) return 0;
-    const unsent = this.local === this.baseline.data ? 0 : diffWorkspace(this.baseline.data, this.local, this.baseline.versions).length;
-    return unsent;
+    const items = new Set(this.localWrites().map((write) => itemKeyString(write.kind, write.id)));
+    for (const batch of this.queue) {
+      for (const write of batch.writes) items.add(itemKeyString(write.kind, write.id));
+    }
+    return items.size;
   }
 
   private emit(): void {
+    this.persist();
     this.onState(this.getState());
   }
 }
@@ -606,40 +682,4 @@ function mergeConflicts(rebased: FieldConflict[], server: FieldConflict[]): Fiel
     }
   }
   return out;
-}
-
-export function attachBrowserTriggers(
-  sync: WorkspaceSync,
-  win: Pick<Window, 'addEventListener' | 'removeEventListener' | 'setInterval' | 'clearInterval'>,
-  doc: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>,
-): () => void {
-  let interval: number | null = null;
-  const stopInterval = () => {
-    if (interval !== null) win.clearInterval(interval);
-    interval = null;
-  };
-  const startInterval = () => {
-    if (interval !== null) return;
-    interval = win.setInterval(() => void sync.refresh(), REFRESH_INTERVAL_MS);
-  };
-  const onFocus = () => void sync.refresh();
-  const onOnline = () => void sync.refresh();
-  const onVisibility = () => {
-    if (doc.visibilityState === 'visible') {
-      void sync.refresh();
-      startInterval();
-    } else {
-      stopInterval();
-    }
-  };
-  win.addEventListener('focus', onFocus);
-  win.addEventListener('online', onOnline);
-  doc.addEventListener('visibilitychange', onVisibility);
-  if (doc.visibilityState === 'visible') startInterval();
-  return () => {
-    stopInterval();
-    win.removeEventListener('focus', onFocus);
-    win.removeEventListener('online', onOnline);
-    doc.removeEventListener('visibilitychange', onVisibility);
-  };
 }

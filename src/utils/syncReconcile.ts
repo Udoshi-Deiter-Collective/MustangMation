@@ -1,5 +1,6 @@
 import type { FieldChange, FieldConflict, ItemWrite, WorkspaceData } from '../types/storage';
 import { ITEM_FIELD, applyFieldUpdates, diffItem, readField, stableEqual } from './itemFields';
+import { rebaseItem } from './itemMerge';
 import { itemValue, setItemValue } from './workspaceDiff';
 
 /** Field-level changes a write carries; a create is every field of the new value. */
@@ -93,4 +94,44 @@ export function applyWriteOptimistic(local: WorkspaceData, write: ItemWrite): Wo
   const current = itemValue(local, write.kind, write.id);
   if (current === null) return local;
   return setItemValue(local, write.kind, write.id, applyFieldUpdates(write.kind, write.id, current, write.changes), 'end');
+}
+
+export interface IntentResult {
+  local: WorkspaceData;
+  conflicts: FieldConflict[];
+  /** True when the item no longer exists, so the conflicts are "deleted by someone else". */
+  missing: boolean;
+}
+
+/**
+ * Re-applies an unsent edit kept from an earlier page (reload, closed tab) onto the current copy, field by field,
+ * against the base it was made from: fields nobody else changed take the edit, fields changed differently by someone
+ * else keep theirs and return a conflict. `knownVersion` is the server version this page holds for the item.
+ */
+export function rebaseIntent(local: WorkspaceData, write: ItemWrite, knownVersion: number | undefined): IntentResult {
+  const current = itemValue(local, write.kind, write.id);
+  if (write.op === 'delete') {
+    if (current === null) return { local, conflicts: [], missing: false };
+    if (knownVersion !== undefined && knownVersion !== write.baseVersion) {
+      return { local, conflicts: [{ field: ITEM_FIELD, yours: null, theirs: current }], missing: false };
+    }
+    return { local: setItemValue(local, write.kind, write.id, null, 'end'), conflicts: [], missing: false };
+  }
+  if (write.op === 'create') {
+    // Not on the server yet (only this browser's unconfirmed copy, if any): the newest local value simply wins.
+    if (current === null || knownVersion === undefined) {
+      return { local: setItemValue(local, write.kind, write.id, write.value, write.placement ?? 'end'), conflicts: [], missing: false };
+    }
+    const rebased = rebaseItem(write.kind, write.id, null, write.value, current);
+    return { local: setItemValue(local, write.kind, write.id, rebased.value, 'end'), conflicts: rebased.conflicts, missing: false };
+  }
+  if (current === null) return { local, conflicts: write.changes.map((change) => conflictFor(change)), missing: true };
+  const base = applyFieldUpdates(write.kind, write.id, current, write.changes.map((change) => {
+    const rollback: FieldChange = { field: change.field };
+    if (change.base !== undefined) rollback.next = change.base;
+    return rollback;
+  }));
+  const mine = applyFieldUpdates(write.kind, write.id, current, write.changes);
+  const rebased = rebaseItem(write.kind, write.id, base, mine, current);
+  return { local: setItemValue(local, write.kind, write.id, rebased.value, 'end'), conflicts: rebased.conflicts, missing: false };
 }

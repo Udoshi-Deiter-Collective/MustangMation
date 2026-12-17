@@ -20,7 +20,7 @@ export interface UseWorkspaceSync {
 }
 
 const INITIAL_STATE: SyncState = {
-  status: 'loading', data: null, drafts: [], pendingCount: 0, lastError: null, lastSyncedAt: null,
+  status: 'loading', data: null, drafts: [], pendingCount: 0, lastError: null, lastSyncedAt: null, durable: true,
 };
 
 export function useWorkspaceSync(): UseWorkspaceSync {
@@ -45,7 +45,7 @@ export function useWorkspaceSync(): UseWorkspaceSync {
     const detach = attachBrowserTriggers(sync, window, document);
     return () => {
       detach();
-      sync.stop();
+      void sync.stop();
     };
   }, [sync]);
 
