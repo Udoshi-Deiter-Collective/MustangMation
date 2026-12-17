@@ -99,10 +99,10 @@ export function AccountSessionsSection() {
                     {s.current && <span className="ember-badge ember-badge-info">This device</span>}
                   </div>
                 </div>
-                <div className="text-sm text-[var(--color-on-surface-variant)] md:w-44">
+                <div className="text-sm tabular-nums text-[var(--color-on-surface-variant)] md:w-44">
                   Last active {relativeTime(s.lastSeenAt)}
                 </div>
-                <div className="text-sm text-[var(--color-on-surface-variant)] md:w-44">
+                <div className="text-sm tabular-nums text-[var(--color-on-surface-variant)] md:w-44">
                   Signed in {formatDate(s.createdAt)}
                 </div>
                 <div className="md:w-40 md:text-right">

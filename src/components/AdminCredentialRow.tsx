@@ -145,7 +145,7 @@ export function AdminCredentialRow({
           >
             {meta.label}
           </label>
-          <code className="font-mono text-[11px] text-[var(--color-on-surface-variant)] hidden sm:inline">
+          <code className="font-mono text-xs text-[var(--color-on-surface-variant)] hidden sm:inline">
             {meta.env}
           </code>
         </div>
@@ -252,7 +252,7 @@ export function AdminCredentialRow({
       )}
 
       {rowError && (
-        <p role="alert" className="mt-2 text-xs font-medium text-[var(--color-error)]">
+        <p role="alert" className="mt-2 text-xs font-semibold text-[var(--color-error)]">
           {rowError.message}{' '}
           <ErrorReference correlationId={rowError.correlationId} />
         </p>

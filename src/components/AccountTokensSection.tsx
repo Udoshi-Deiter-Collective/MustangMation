@@ -180,8 +180,8 @@ export function AccountTokensSection() {
                 <tr key={t.id} className="border-b border-[var(--color-outline-variant)] last:border-0">
                   <td className="py-3 pr-4 font-semibold text-[var(--color-on-surface)]">{t.name}</td>
                   <td className="py-3 pr-4"><code className="ember-data">{tokenPrefixLabel(t.prefix)}</code></td>
-                  <td className="py-3 pr-4 text-[var(--color-on-surface-variant)]">{new Date(t.createdAt).toLocaleDateString()}</td>
-                  <td className="py-3 pr-4 text-[var(--color-on-surface-variant)]">
+                  <td className="py-3 pr-4 tabular-nums text-[var(--color-on-surface-variant)]">{new Date(t.createdAt).toLocaleDateString()}</td>
+                  <td className="py-3 pr-4 tabular-nums text-[var(--color-on-surface-variant)]">
                     {t.lastUsedAt ? relativeTime(t.lastUsedAt) : 'Never used'}
                   </td>
                   <td className="py-3 text-right">

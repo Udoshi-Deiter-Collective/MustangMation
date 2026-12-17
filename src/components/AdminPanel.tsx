@@ -2179,7 +2179,7 @@ export function AdminPanel({
                           MCP access &amp; local media engine
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
-                          Configure Bearer authentication for external Model Context Protocol (MCP) agents and inspect local FFmpeg/FFprobe media binaries.
+                          MCP agents connect with personal tokens that each person creates in Account settings. This section holds the legacy shared MCP token and the local FFmpeg/FFprobe media binaries.
                         </p>
                       </div>
                       <button
