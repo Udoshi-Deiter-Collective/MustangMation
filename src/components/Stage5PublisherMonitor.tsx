@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Copy,
   Check,
@@ -23,7 +23,6 @@ import type {
 } from '../types/pipeline';
 import {
   fetchTopicArtifacts,
-  newIdempotencyKey,
   publishToAllPlatforms,
   publishToPlatform,
   type RenderArtifactInfo,
@@ -31,7 +30,8 @@ import {
 import { computeTelemetryRates } from '../utils/feedbackEngine';
 import { evaluateMonetizationReadiness } from '../utils/qaValidator';
 import { pushToast } from '../utils/toast';
-import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { publishAttemptId, publishAttemptKey, publishPendingMessage, settlePublishAttempt } from '../utils/publishAttempts';
 import { ErrorReference } from './ErrorReference';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
 
@@ -122,27 +122,14 @@ export function Stage5PublisherMonitor({
     [platformReadiness],
   );
 
-  // One idempotency key per publish attempt, kept across retryable failures so a manual
-  // retry replays/completes the original publication instead of posting twice.
-  const attemptKeys = useRef(new Map<string, string>());
-  const keyFor = (attempt: string): string => {
-    const existing = attemptKeys.current.get(attempt);
-    if (existing) return existing;
-    const created = newIdempotencyKey();
-    attemptKeys.current.set(attempt, created);
-    return created;
-  };
-  const settleAttempt = (attempt: string, err?: unknown) => {
-    if (err === undefined || (err instanceof StudioApiError && err.status < 500)) {
-      attemptKeys.current.delete(attempt);
-    }
-  };
+  // Publish keys live in a shared per-tab store (also used by the Catalogue) and survive remounts; a key is kept
+  // while its publish may still be running so a retry never posts twice (C-WR-06).
 
   const handlePublishSingle = async (platformId: PublishPlatformId) => {
     if (!stage5 || !masterMp4Filename) return;
     setPublishingPlatform(platformId);
     setPublishFeedback(null);
-    const attempt = `${topic.id}:${platformId}:${masterMp4Filename}`;
+    const attempt = publishAttemptId('single', topic.id, [platformId], masterMp4Filename);
     try {
       const { receipt, receiptsRecorded } = await publishToPlatform(
         platformId,
@@ -153,9 +140,9 @@ export function Stage5PublisherMonitor({
           durationSec: run?.stage4?.manifest.duration_sec,
           topicId: topic.id,
         },
-        { idempotencyKey: keyFor(attempt) },
+        { idempotencyKey: publishAttemptKey(attempt) },
       );
-      settleAttempt(attempt);
+      settlePublishAttempt(attempt);
       if (receiptsRecorded === false) {
         pushToast('Published, but the studio could not save the receipt. Tell an operator and quote this correlation id.', 'default');
       }
@@ -164,8 +151,9 @@ export function Stage5PublisherMonitor({
       setPublishFeedback({ message: msg, error: false });
       pushToast(msg, 'success');
     } catch (err) {
-      settleAttempt(attempt, err);
-      const notice = toErrorNotice(err, `Could not publish to ${PLATFORM_LABELS[platformId]}.`);
+      settlePublishAttempt(attempt, err);
+      const base = toErrorNotice(err, `Could not publish to ${PLATFORM_LABELS[platformId]}.`);
+      const notice = { ...base, message: publishPendingMessage(err) ?? base.message };
       setPublishFeedback({ message: notice.message, error: true, correlationId: notice.correlationId });
       pushToast(notice.message, 'error', { correlationId: notice.correlationId });
     } finally {
@@ -177,7 +165,7 @@ export function Stage5PublisherMonitor({
     if (!stage5 || !masterMp4Filename || readyPlatforms.length === 0) return;
     setPublishingPlatform('all');
     setPublishFeedback(null);
-    const attempt = `${topic.id}:all:${[...readyPlatforms].sort().join(',')}:${masterMp4Filename}`;
+    const attempt = publishAttemptId('all', topic.id, readyPlatforms, masterMp4Filename);
     try {
       const { results, receiptsRecorded } = await publishToAllPlatforms(
         {
@@ -188,9 +176,9 @@ export function Stage5PublisherMonitor({
           platforms: readyPlatforms,
           topicId: topic.id,
         },
-        { idempotencyKey: keyFor(attempt) },
+        { idempotencyKey: publishAttemptKey(attempt) },
       );
-      settleAttempt(attempt);
+      settlePublishAttempt(attempt);
       if (receiptsRecorded === false) {
         pushToast('Published, but the studio could not save the receipt. Tell an operator and quote this correlation id.', 'default', {
           correlationId: results.find((r) => r.correlationId)?.correlationId,
@@ -213,8 +201,9 @@ export function Stage5PublisherMonitor({
         pushToast(msg, succeeded.length > 0 ? 'default' : 'error', { correlationId: reference });
       }
     } catch (err) {
-      settleAttempt(attempt, err);
-      const notice = toErrorNotice(err, 'Multi-platform upload failed.');
+      settlePublishAttempt(attempt, err);
+      const base = toErrorNotice(err, 'Multi-platform upload failed.');
+      const notice = { ...base, message: publishPendingMessage(err) ?? base.message };
       setPublishFeedback({ message: notice.message, error: true, correlationId: notice.correlationId });
       pushToast(notice.message, 'error', { correlationId: notice.correlationId });
     } finally {
