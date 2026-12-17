@@ -113,4 +113,118 @@ test('onCommit failure leaves the credential unchanged, for save and removal', a
 });
 
 // ---- CLI ----
-void run; void postgres; void createTestDatabase;
+interface CliResult { code: number; stdout: string; stderr: string }
+
+async function cli(args: string[], env: Record<string, string>): Promise<CliResult> {
+  try {
+    const r = await run(process.execPath, ['--import', 'tsx', 'scripts/settings-rotate-key.ts', ...args], {
+      env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? os.tmpdir(), ...env }, timeout: 60000,
+    });
+    return { code: 0, stdout: r.stdout, stderr: r.stderr };
+  } catch (err) {
+    const e = err as { code?: number; stdout?: string; stderr?: string };
+    return { code: typeof e.code === 'number' ? e.code : -1, stdout: e.stdout ?? '', stderr: e.stderr ?? '' };
+  }
+}
+
+async function cliFixture(t: TestContext, creds: Record<string, string> = { gemini: 'g-secret', elevenLabs: 'e-secret' }) {
+  const db = await createTestDatabase();
+  t.after(() => db.drop());
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-rot-out-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-rot-data-'));
+  t.after(() => { fs.rmSync(outDir, { recursive: true, force: true }); fs.rmSync(dataDir, { recursive: true, force: true }); });
+  const oldKey = randomBytes(32);
+  for (const [id, value] of Object.entries(creds)) {
+    await db.sql`insert into studio.admin_credentials (credential_id, ciphertext) values (${id}, ${encryptCredential(id, value, oldKey)})`;
+  }
+  const env = {
+    DATABASE_URL: db.url, DATABASE_MIGRATION_URL: db.url, DATA_DIR: dataDir, NODE_ENV: 'test',
+    STUDIO_SETTINGS_KEY: oldKey.toString('hex'),
+  };
+  return { db, outDir, dataDir, oldKey, env, out: path.join(outDir, 'new.env') };
+}
+
+test('CLI dry run verifies the current key and writes nothing', async (t) => {
+  const f = await cliFixture(t);
+  const r = await cli(['--dry-run'], f.env);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /2 credential\(s\) decrypt with the current key \(key id [0-9a-f]{16}\)\. Dry run: nothing changed\./);
+  assert.deepEqual(fs.readdirSync(f.outDir), []);
+});
+
+test('CLI rotation re-encrypts, audits, and never prints key material', async (t) => {
+  const f = await cliFixture(t);
+  const r = await cli(['--new-key-out', f.out], f.env);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(fs.statSync(f.out).mode & 0o777, 0o600);
+  const content = fs.readFileSync(f.out, 'utf8');
+  assert.match(content, /^STUDIO_SETTINGS_KEY=[0-9a-f]{64}\n$/);
+  const newKey = parseSettingsKeyFile(Buffer.from(content));
+  const rows = await f.db.sql<{ credential_id: string; ciphertext: string }[]>`select credential_id, ciphertext from studio.admin_credentials`;
+  assert.equal(rows.length, 2);
+  for (const row of rows) {
+    assert.ok(decryptCredential(row.credential_id, row.ciphertext, newKey));
+    assert.throws(() => decryptCredential(row.credential_id, row.ciphertext, f.oldKey));
+  }
+  const audit = await f.db.sql<{ actor_role: string; actor_label: string; details: Record<string, unknown> }[]>`
+    select actor_role, actor_label, details from studio.audit_events where action = 'settings.key_rotated'`;
+  assert.equal(audit.length, 1);
+  assert.equal(audit[0].actor_role, 'operator');
+  assert.equal(audit[0].actor_label, 'Operator CLI');
+  assert.deepEqual(audit[0].details, {
+    credentials: 2, oldKeyId: settingsKeyFingerprint(f.oldKey), newKeyId: settingsKeyFingerprint(newKey),
+  });
+  const output = r.stdout + r.stderr;
+  assert.ok(!output.includes(newKey.toString('hex')) && !output.includes(f.oldKey.toString('hex')));
+  assert.ok(!JSON.stringify(audit).includes(newKey.toString('hex')));
+});
+
+test('CLI rotation of zero credentials still writes the key and audits', async (t) => {
+  const f = await cliFixture(t, {});
+  const r = await cli(['--new-key-out', f.out], f.env);
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(fs.existsSync(f.out));
+  const [row] = await f.db.sql<{ details: { credentials: number } }[]>`select details from studio.audit_events where action = 'settings.key_rotated'`;
+  assert.equal(row.details.credentials, 0);
+});
+
+test('CLI rolls back and removes the new key file when a credential is corrupt', async (t) => {
+  const f = await cliFixture(t);
+  await f.db.sql`insert into studio.admin_credentials (credential_id, ciphertext) values ('zzBroken', ${encryptCredential('zzBroken', 'x', randomBytes(32))})`;
+  const before = await f.db.sql`select credential_id, ciphertext from studio.admin_credentials order by credential_id`;
+  const r = await cli(['--new-key-out', f.out], f.env);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /zzBroken/);
+  assert.equal(fs.existsSync(f.out), false);
+  const after = await f.db.sql`select credential_id, ciphertext from studio.admin_credentials order by credential_id`;
+  assert.deepEqual(after.map((x) => x.ciphertext), before.map((x) => x.ciphertext));
+  const [{ n }] = await f.db.sql<{ n: number }[]>`select count(*)::int as n from studio.audit_events where action = 'settings.key_rotated'`;
+  assert.equal(n, 0);
+});
+
+test('CLI validates the output path', async (t) => {
+  const f = await cliFixture(t);
+  const missing = await cli([], f.env);
+  assert.equal(missing.code, 2);
+  assert.match(missing.stderr, /--new-key-out is required/);
+  const inside = await cli(['--new-key-out', path.join(f.dataDir, 'k.env')], f.env);
+  assert.equal(inside.code, 2);
+  assert.match(inside.stderr, /Write the new key outside DATA_DIR\./);
+  fs.writeFileSync(f.out, 'existing');
+  const exists = await cli(['--new-key-out', f.out], f.env);
+  assert.equal(exists.code, 2);
+  assert.equal(fs.readFileSync(f.out, 'utf8'), 'existing');
+});
+
+test('CLI refuses while the studio server is connected unless --allow-running', async (t) => {
+  const f = await cliFixture(t);
+  const studio = postgres(f.db.url, { max: 1, onnotice: () => {}, connection: { application_name: 'mustangmation-studio' } });
+  t.after(() => studio.end({ timeout: 5 }));
+  await studio`select 1`;
+  const refused = await cli(['--new-key-out', f.out], f.env);
+  assert.equal(refused.code, 3);
+  assert.match(refused.stderr, /The studio server is connected to this database\./);
+  assert.equal(fs.existsSync(f.out), false);
+  const allowed = await cli(['--new-key-out', f.out, '--allow-running'], f.env);
+  assert.equal(allowed.code, 0, allowed.stderr);
+});
