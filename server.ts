@@ -7,7 +7,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import type { PublishingPackage, VideoFormat } from './src/types/pipeline';
 import type { PublishPlatformId } from './src/types/admin';
-import { registerAdminRoutes, requireSession, sameOriginMutation } from './server/adminAuth';
+import { registerAdminRoutes, requireSession, sameOriginMutation, sessionUser } from './server/adminAuth';
+import { apiErrorHandler } from './server/errorHandler';
+import { getLogger } from './server/logger';
+import { correlationMiddleware, rebindRequestContext, setContextUser } from './server/requestContext';
 import { isPublishPlatformId, publishEpisodeToAll, publishEpisodeToPlatform, type PublishMode } from './server/publishers';
 import { resolveTrustProxy } from './server/trustProxy';
 import { getCredential } from './server/adminSettings';
@@ -82,6 +85,11 @@ async function createApp() {
     throw new Error('A non-local studio origin requires STUDIO_TRUST_PROXY (usually 1) so sign-in limits apply per client.');
   }
   app.set('trust proxy', resolveTrustProxy(process.env.STUDIO_TRUST_PROXY));
+  app.use(correlationMiddleware);
+  app.use((req, _res, next) => {
+    setContextUser(sessionUser(req));
+    next();
+  });
   app.use((req, res, next) => {
     const host = req.get('host');
     if (host !== configuredHost && (!host || !/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host))) {
@@ -116,6 +124,7 @@ async function createApp() {
       standardJson(req, res, next);
     }
   });
+  app.use(rebindRequestContext);
 
   registerAdminRoutes(app);
   // Health & runtime capability probe (used by Docker HEALTHCHECK and Studio UI)
@@ -645,8 +654,16 @@ async function createApp() {
       return;
     }
 
+    setContextUser('mcp-bearer');
     const body = req.body as JsonRpcRequest;
-    const response = await handleMcpJsonRpc(body);
+    let response: Awaited<ReturnType<typeof handleMcpJsonRpc>>;
+    try {
+      response = await handleMcpJsonRpc(body);
+    } catch (err) {
+      const { status, ...errBody } = formatApiError(err);
+      res.status(status).json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: errBody.error } });
+      return;
+    }
     if (response === null) {
       res.status(204).end();
       return;
@@ -655,6 +672,7 @@ async function createApp() {
   });
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown API route.' }));
+  app.use(apiErrorHandler);
   const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV !== 'production') {
@@ -679,11 +697,11 @@ async function createApp() {
   const port = Number(process.env.PORT) || 3000;
   const bindHost = process.env.STUDIO_BIND_HOST || '127.0.0.1';
   httpServer.listen(port, bindHost, () => {
-    console.log(`Mustangmation Studio server listening on port ${port} (${bindHost})`);
+    getLogger().info({ port, bindHost }, 'Mustangmation Studio server listening');
   });
 }
 
 createApp().catch((err) => {
-  console.error('Failed to start Mustangmation Studio server:', err);
+  getLogger().fatal({ err }, 'Failed to start Mustangmation Studio server');
   process.exit(1);
 });
