@@ -6,6 +6,7 @@ import test from 'node:test';
 import type { MasterRenderResult } from '../src/types/media';
 import { renderWorkspaceMaster } from './headlessRenderer';
 import { handleMcpJsonRpc } from './mcpServer';
+import { SERVICE_PRINCIPAL } from './auth/context';
 import { resolveArtifactFilePath } from './storage';
 import { createTestDatabase } from './db/testDb';
 import { setSqlForTests } from './db/pool';
@@ -44,7 +45,7 @@ test('renders the rapid sample and a 65-second MCP fixture with all six file che
       id: 1,
       method: 'tools/call',
       params: { name: 'render_master_mp4', arguments: { topicId: 145 } },
-    }, { dataDir });
+    }, { dataDir, identity: SERVICE_PRINCIPAL });
     const body = response?.result as { isError?: boolean; content: { text: string }[] } | undefined;
     assert.ok(body, JSON.stringify(response));
     assert.ok(!body.isError, body.content[0].text);

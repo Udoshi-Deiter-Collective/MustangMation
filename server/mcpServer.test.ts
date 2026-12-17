@@ -10,7 +10,8 @@ import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { setSqlForTests } from './db/pool';
 import { bootstrapStorage } from './db/firstStart';
 import { applyWriteBatch, readSnapshot, recordPublishReceipts } from './db/workspaceRepository';
-import { mcpTestHooks } from './mcpServer';
+import { mcpTestHooks, MCP_TOOLS, MCP_TOOL_ROLES, mcpToolDenial } from './mcpServer';
+import { SERVICE_PRINCIPAL, type Principal } from './auth/context';
 
 interface McpDb { db: TestDatabase; tempDir: string; close(): Promise<void> }
 
@@ -42,7 +43,7 @@ async function withMcpDb(fn: (ctx: { db: TestDatabase; tempDir: string }) => Pro
 async function callTool(tempDir: string, name: string, args: Record<string, unknown>, id = 900) {
   const response = await handleMcpJsonRpc(
     { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } },
-    { dataDir: tempDir },
+    { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
   );
   const result = response?.result as { isError?: boolean; content: { text: string }[] };
   return { isError: result.isError === true, body: JSON.parse(result.content[0].text) as Record<string, any> };
@@ -52,13 +53,13 @@ test('MCP JSON-RPC initialize, tools/list, resources/list, and resources/read wo
   {
     const init = await handleMcpJsonRpc(
       { jsonrpc: '2.0', id: 1, method: 'initialize' },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     assert.equal((init?.result as { protocolVersion: string }).protocolVersion, MCP_PROTOCOL_VERSION);
 
     const tools = await handleMcpJsonRpc(
       { jsonrpc: '2.0', id: 2, method: 'tools/list' },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const toolNames = ((tools?.result as { tools: { name: string }[] }).tools).map((t) => t.name);
     assert.ok(toolNames.includes('pull_next_topic'));
@@ -74,7 +75,7 @@ test('MCP JSON-RPC initialize, tools/list, resources/list, and resources/read wo
         method: 'resources/read',
         params: { uri: 'mustangmation://playbook/system-prompt' },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const text = (res?.result as { contents: { text: string }[] }).contents[0].text;
     assert.match(text, /62–68 s vertical video/i);
@@ -90,7 +91,7 @@ test('MCP tools/call pull_next_topic, run_qa_gate, and apply_telemetry_feedback 
         method: 'tools/call',
         params: { name: 'pull_next_topic', arguments: { format: 'crosspost-65s' } },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const seed = JSON.parse((pull?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(seed.topic_id, '001');
@@ -102,7 +103,7 @@ test('MCP tools/call pull_next_topic, run_qa_gate, and apply_telemetry_feedback 
         method: 'tools/call',
         params: { name: 'run_qa_gate', arguments: { topicId: 13 } },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const qaPayload = JSON.parse((qa?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(qaPayload.topicCode, '013');
@@ -118,7 +119,7 @@ test('MCP tools/call pull_next_topic, run_qa_gate, and apply_telemetry_feedback 
           arguments: { topicId: 13, mode: 'apply_existing' },
         },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const fbPayload = JSON.parse((fb?.result as { content: { text: string }[] }).content[0].text);
     // Topic 13 feedback promotes Topic 17 (Interchange Fees) to priority #1
@@ -126,7 +127,7 @@ test('MCP tools/call pull_next_topic, run_qa_gate, and apply_telemetry_feedback 
 
     const unknown = await handleMcpJsonRpc(
       { jsonrpc: '2.0', id: 13, method: 'does/not/exist' },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     assert.equal(unknown?.error?.code, -32601);
   }
@@ -161,7 +162,7 @@ test('provider failures come back as tool errors with a category the agent can a
   context.after(() => setLogDestination('stdout'));
   const response = await runWithContext({ correlationId: CID, user: 'mcp-stdio' }, () => handleMcpJsonRpc(
     { jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'generate_script', arguments: { topicId: 1, format: 'rapid-30s' } } },
-    { dataDir: tempDir },
+    { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
   ));
   const result = response?.result as { isError?: boolean; content: { text: string }[] };
   assert.equal(result?.isError, true, JSON.stringify(response));
@@ -173,7 +174,7 @@ test('provider failures come back as tool errors with a category the agent can a
   assert.equal(toolLine.tool, 'generate_script');
   assert.equal(toolLine.status, 'error');
   assert.equal(typeof toolLine.durationMs, 'number');
-  assert.equal(toolLine.user, 'mcp-stdio');
+  assert.equal(toolLine.user, 'Service', 'log attribution is the acting identity');
   assert.equal(toolLine.correlationId, CID);
   assert.ok(!('route' in toolLine));
   assert.equal(payload.retryable, true);
@@ -196,7 +197,7 @@ test('MCP list_topics and pull_next_topic exclude archived topics by default unl
 
     const pull = await handleMcpJsonRpc(
       { jsonrpc: '2.0', id: 30, method: 'tools/call', params: { name: 'pull_next_topic', arguments: {} } },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const seed = JSON.parse((pull?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(seed.topic_id, '002');
@@ -208,7 +209,7 @@ test('MCP list_topics and pull_next_topic exclude archived topics by default unl
         method: 'tools/call',
         params: { name: 'list_topics', arguments: { pillarId: 1, limit: 20 } },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const activeOnly = JSON.parse((defaultList?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(activeOnly.count, 11);
@@ -220,7 +221,7 @@ test('MCP list_topics and pull_next_topic exclude archived topics by default unl
         method: 'tools/call',
         params: { name: 'list_topics', arguments: { pillarId: 1, includeArchived: true, limit: 20 } },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const allInPillar = JSON.parse((withArchived?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(allInPillar.count, 12);
@@ -232,7 +233,7 @@ test('MCP inline tool errors are JSON bodies carrying the correlationId', () => 
     const CID = '33333333-3333-4333-8333-333333333333';
     const response = await runWithContext({ correlationId: CID, user: 'mcp-bearer' }, () => handleMcpJsonRpc(
       { jsonrpc: '2.0', id: 30, method: 'tools/call', params: { name: 'run_qa_gate', arguments: { topicId: 99999 } } },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     ));
     const result = response?.result as { isError?: boolean; content: { text: string }[] };
     assert.equal(result.isError, true);
@@ -284,7 +285,7 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
     // Tools and resources are advertised
     const toolsRes = await handleMcpJsonRpc(
       { jsonrpc: '2.0', id: 40, method: 'tools/list' },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const toolNames = ((toolsRes?.result as { tools: { name: string }[] }).tools).map((t) => t.name);
     for (const name of ['save_script', 'save_storyboard', 'save_publish_package', 'save_feedback_actions']) {
@@ -293,7 +294,7 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
 
     const resourcesRes = await handleMcpJsonRpc(
       { jsonrpc: '2.0', id: 41, method: 'resources/list' },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const resourceUris = ((resourcesRes?.result as { resources: { uri: string }[] }).resources).map((r) => r.uri);
     assert.ok(resourceUris.includes('mustangmation://playbook/authoring-guide'));
@@ -306,7 +307,7 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
         method: 'resources/read',
         params: { uri: 'mustangmation://playbook/authoring-guide' },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const guide = JSON.parse((guideRes?.result as { contents: { text: string }[] }).contents[0].text);
     assert.ok(Array.isArray(guide.zeroApiWorkflow) && guide.zeroApiWorkflow.length >= 6);
@@ -382,7 +383,7 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
           },
         },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const scriptPayload = JSON.parse((scriptRes?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(scriptPayload.topicCode, '001');
@@ -473,7 +474,7 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
           arguments: { topicId: 1, verificationStatus: 'approved', scenes },
         },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const sbPayload = JSON.parse((sbRes?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(sbPayload.topicCode, '001');
@@ -505,7 +506,7 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
           },
         },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const pkgPayload = JSON.parse((pkgRes?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(pkgPayload.topicCode, '001');
@@ -545,7 +546,7 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
           },
         },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const fbPayload = JSON.parse((fbRes?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(fbPayload.savedCount, 2);
@@ -567,7 +568,7 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
         method: 'tools/call',
         params: { name: 'save_script', arguments: { topicId: 2, script: { beats: [] } } },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     assert.equal((badScript?.result as { isError?: boolean }).isError, true);
 
@@ -581,7 +582,7 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
           arguments: { topicId: 2, scenes: [{ ...scenes[0], startSec: 10, endSec: 5 }] },
         },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     assert.equal((badStoryboard?.result as { isError?: boolean }).isError, true);
 
@@ -592,7 +593,7 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
         method: 'tools/call',
         params: { name: 'save_publish_package', arguments: { topicId: 2, package: { tiktok: {} } } },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     assert.equal((badPkg?.result as { isError?: boolean }).isError, true);
 
@@ -609,7 +610,7 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
           },
         },
       },
-      { dataDir: tempDir },
+      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     assert.equal((missingStage5?.result as { isError?: boolean }).isError, true);
   }
@@ -634,7 +635,7 @@ async function editorWrite(db: TestDatabase, kind: 'topic' | 'run', id: number, 
 }
 
 test('MCP tools/list advertises an optional idempotencyKey on every mutating tool', () => withMcpDb(async ({ tempDir }) => {
-  const res = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { dataDir: tempDir });
+  const res = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { dataDir: tempDir, identity: SERVICE_PRINCIPAL });
   const tools = (res?.result as { tools: { name: string; inputSchema: { properties: Record<string, { type?: string }>; required?: string[] } }[] }).tools;
   for (const name of MUTATING_TOOLS) {
     const tool = tools.find((t) => t.name === name)!;
@@ -772,8 +773,61 @@ test('save_feedback_actions with applyImmediately is applied once per idempotenc
 }));
 
 test('the workspace summary resource carries no activeTopicId', () => withMcpDb(async ({ tempDir }) => {
-  const res = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: 'mustangmation://workspace/summary' } }, { dataDir: tempDir });
+  const res = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: 'mustangmation://workspace/summary' } }, { dataDir: tempDir, identity: SERVICE_PRINCIPAL });
   const text = (res?.result as { contents: { text: string }[] }).contents[0].text;
   assert.ok(!text.includes('activeTopicId'));
   assert.ok(text.includes('totalTopics'));
 }));
+
+const EDITOR: Principal = {
+  kind: 'user', userId: '00000000-0000-4000-8000-000000000001', email: 'e@ex.co', displayName: 'Edie Editor',
+  role: 'editor', sessionId: null, method: 'mcp_token',
+};
+
+test('MCP_TOOL_ROLES covers exactly the advertised tools, all editor-level', () => {
+  assert.deepEqual(Object.keys(MCP_TOOL_ROLES).sort(), MCP_TOOLS.map((t) => t.name).sort());
+  assert.ok(Object.values(MCP_TOOL_ROLES).every((r) => r === 'editor'));
+});
+
+test('MCP: tools/call and resources/read without identity are -32001; discovery still works', async () => {
+  const call = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_topics', arguments: {} } });
+  assert.equal(call?.error?.code, -32001);
+  assert.equal(call?.error?.message, 'Unauthorized: sign in with a personal MCP token.');
+  const read = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 2, method: 'resources/read', params: { uri: 'mustangmation://playbook/system-prompt' } });
+  assert.equal(read?.error?.code, -32001);
+  for (const method of ['initialize', 'ping', 'tools/list', 'resources/list']) {
+    const r = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 3, method });
+    assert.ok(r?.result, method);
+  }
+});
+
+test('mcpToolDenial: missing identity and insufficient role', () => {
+  assert.equal(mcpToolDenial(null, 'editor')?.code, -32001);
+  assert.equal(mcpToolDenial(EDITOR, 'admin')?.code, -32003);
+  assert.equal(mcpToolDenial(EDITOR, 'admin')?.message, 'Forbidden: your role cannot use this tool.');
+  assert.equal(mcpToolDenial(EDITOR, 'editor'), null);
+});
+
+test('MCP: a tool call writes one mcp.tool_called audit row without arguments', () => withMcpDb(async ({ db }) => {
+  const res = await handleMcpJsonRpc(
+    { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_topics', arguments: { query: 'secret-needle' } } },
+    { identity: SERVICE_PRINCIPAL },
+  );
+  assert.ok(res?.result);
+  const rows = await db.sql<{ actor_label: string; method: string; target_id: string; outcome: string; details: unknown }[]>`
+    select actor_label, method, target_id, outcome, details from studio.audit_events where action = 'mcp.tool_called'`;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].actor_label, 'Service');
+  assert.equal(rows[0].method, 'service');
+  assert.equal(rows[0].target_id, 'list_topics');
+  assert.equal(rows[0].outcome, 'success');
+  assert.equal(JSON.stringify(rows[0]).includes('secret-needle'), false);
+}));
+
+test('MCP stdio: identity is resolved per line; a failing resolver blocks tools/call but not initialize', async () => {
+  const bad = async (): Promise<Principal> => { throw new Error('revoked'); };
+  const init = await handleMcpStdioLine('{"jsonrpc":"2.0","id":1,"method":"initialize"}', { resolveIdentity: bad });
+  assert.ok(init?.result);
+  const call = await handleMcpStdioLine('{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_topics"}}', { resolveIdentity: bad });
+  assert.equal(call?.error?.code, -32001);
+});

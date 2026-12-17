@@ -44,7 +44,10 @@ import {
   sanitizeScenes,
 } from './pipelineService';
 import { getLogger } from './logger';
-import { getCorrelationId, getRequestContext, newCorrelationId, runWithContext, setContextTool } from './requestContext';
+import { principalToActor, recordAuditBestEffort } from './auth/audit';
+import type { Principal, RequiredRole } from './auth/context';
+import { roleAllows } from './auth/context';
+import { getCorrelationId, getRequestContext, newCorrelationId, runWithContext, setContextPrincipal, setContextTool } from './requestContext';
 
 export interface JsonRpcRequest {
   jsonrpc: '2.0';
@@ -421,9 +424,38 @@ function requestId(value: unknown): string | number | null {
   return typeof id === 'string' || typeof id === 'number' ? id : null;
 }
 
+export const MCP_TOOL_ROLES = {
+  list_topics: 'editor',
+  pull_next_topic: 'editor',
+  generate_script: 'editor',
+  generate_storyboard: 'editor',
+  run_critic_gate: 'editor',
+  synthesize_voiceover: 'editor',
+  render_master_mp4: 'editor',
+  run_qa_gate: 'editor',
+  generate_publish_package: 'editor',
+  apply_telemetry_feedback: 'editor',
+  save_script: 'editor',
+  save_storyboard: 'editor',
+  save_publish_package: 'editor',
+  save_feedback_actions: 'editor',
+} as const satisfies Record<string, RequiredRole>;
+
+export interface McpJsonRpcError {
+  code: number;
+  message: string;
+}
+
+/** Null when the caller may proceed; otherwise the JSON-RPC error to answer with. */
+export function mcpToolDenial(identity: Principal | null, required: RequiredRole): McpJsonRpcError | null {
+  if (!identity) return { code: -32001, message: 'Unauthorized: sign in with a personal MCP token.' };
+  if (!roleAllows(identity.role, required)) return { code: -32003, message: 'Forbidden: your role cannot use this tool.' };
+  return null;
+}
+
 export async function handleMcpJsonRpc(
   input: unknown,
-  options?: { dataDir?: string },
+  options: { dataDir?: string; identity?: Principal | null } = {},
 ): Promise<JsonRpcResponse | null> {
   // Inputs come straight from JSON.parse (stdio) or the body parser, so `null`, arrays and
   // primitives must be rejected before any property access.
@@ -468,6 +500,9 @@ export async function handleMcpJsonRpc(
         return { jsonrpc: '2.0', id, result: { resources: MCP_RESOURCES } };
 
       case 'resources/read': {
+        const denied = mcpToolDenial(options.identity ?? null, 'editor');
+        if (denied) return { jsonrpc: '2.0', id, error: denied };
+        setContextPrincipal({ userId: options.identity!.userId, displayName: options.identity!.displayName, role: options.identity!.role });
         const uri = String(req.params?.uri ?? '');
         const workspace = await loadMcpWorkspace();
         if (uri === 'mustangmation://playbook/system-prompt') {
@@ -603,6 +638,11 @@ export async function handleMcpJsonRpc(
 
       case 'tools/call': {
         const toolName = String(req.params?.name ?? '');
+        const identity = options.identity ?? null;
+        const required: RequiredRole = (MCP_TOOL_ROLES as Record<string, RequiredRole>)[toolName] ?? 'editor';
+        const denied = mcpToolDenial(identity, required);
+        if (denied || !identity) return { jsonrpc: '2.0', id, error: denied ?? { code: -32001, message: 'Unauthorized: sign in with a personal MCP token.' } };
+        setContextPrincipal({ userId: identity.userId, displayName: identity.displayName, role: identity.role });
         const args = (req.params?.arguments ?? {}) as Record<string, unknown>;
         setContextTool(toolName);
         const started = performance.now();
@@ -623,7 +663,9 @@ export async function handleMcpJsonRpc(
           // precondition and retries the same call.
           const result = await runIdempotentTool('mcp.' + toolName, idempotencyKey, toolArgs, () =>
             executeMcpTool(toolName, toolArgs, options?.dataDir), { store: (value) => value.isError !== true });
-          logToolCall((result as { isError?: boolean }).isError === true);
+          const failed = (result as { isError?: boolean }).isError === true;
+          logToolCall(failed);
+          await auditToolCall(identity, toolName, failed);
           return { jsonrpc: '2.0', id, result };
         } catch (toolError) {
           // MCP reports tool failures as results so the agent can read them; the category says whether to retry.
@@ -632,6 +674,7 @@ export async function handleMcpJsonRpc(
             ? { ...formatted, error: `${formatted.error} Re-read the workspace (list_topics or the workspace resource) and call the tool again; conflicts are not stored under the idempotencyKey, so reusing it is fine.` }
             : formatted;
           logToolCall(true);
+          await auditToolCall(identity, toolName, true);
           return { jsonrpc: '2.0', id, result: textResult(body, true) };
         }
       }
@@ -654,10 +697,22 @@ export async function handleMcpJsonRpc(
  * JSON is a -32700 parse error with a fixed message; anything thrown afterwards becomes -32603 via
  * formatApiError (logged in full), so raw exception text never reaches the client.
  */
-export async function handleMcpStdioLine(line: string, options?: { dataDir?: string }): Promise<JsonRpcResponse | null> {
+export async function handleMcpStdioLine(
+  line: string,
+  options: { dataDir?: string; resolveIdentity?: () => Promise<Principal> } = {},
+): Promise<JsonRpcResponse | null> {
   const trimmed = line.trim();
   if (!trimmed) return null;
   return runWithContext({ correlationId: newCorrelationId(), user: 'mcp-stdio' }, async () => {
+    let identity: Principal | null = null;
+    if (options.resolveIdentity) {
+      try {
+        identity = await options.resolveIdentity();
+        setContextPrincipal({ userId: identity.userId, displayName: identity.displayName, role: identity.role });
+      } catch (err) {
+        getLogger().warn({ transport: 'stdio', reason: err instanceof Error ? err.message : 'unknown' }, 'mcp stdio identity refused');
+      }
+    }
     let parsed: unknown;
     try {
       parsed = JSON.parse(trimmed);
@@ -670,11 +725,22 @@ export async function handleMcpStdioLine(line: string, options?: { dataDir?: str
       };
     }
     try {
-      return await handleMcpJsonRpc(parsed, options);
+      return await handleMcpJsonRpc(parsed, { dataDir: options.dataDir, identity });
     } catch (err) {
       const { error, correlationId } = formatApiError(err);
       return { jsonrpc: '2.0', id: requestId(parsed), error: { code: -32603, message: error, data: { correlationId } } };
     }
+  });
+}
+
+/** Tool name and outcome only; arguments are editorial content and never audited. */
+async function auditToolCall(identity: Principal, toolName: string, failed: boolean): Promise<void> {
+  await recordAuditBestEffort({
+    action: 'mcp.tool_called',
+    outcome: failed ? 'failure' : 'success',
+    actor: principalToActor(identity),
+    method: identity.kind === 'service' ? 'service' : 'mcp_token',
+    target: { type: 'mcp_tool', id: toolName },
   });
 }
 
