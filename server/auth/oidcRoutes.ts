@@ -4,6 +4,8 @@ import { CREDENTIALS } from '../../src/types/admin';
 import { getSql } from '../db/pool';
 import { logSwallowedError, getLogger } from '../logger';
 import { recordAuditBestEffort } from './audit';
+import { limiterClientKey } from './clientKey';
+import { createLoginLimiter } from './loginLimiter';
 import {
   buildAuthorizationUrl, exchangeCode, newNonce, newOidcState, newPkcePair, oidcEnvState, verifyIdToken, type OidcPurpose,
 } from './oidc';
@@ -16,6 +18,14 @@ const STATE_COOKIE_PATH = '/api/auth/oidc';
 const HANDSHAKE_TTL_MS = 10 * 60 * 1000;
 const ADMIN_SECTIONS = new Set(['overview', 'pillars-topics', 'ai-media', 'publishing', 'studio']);
 const NOT_CONFIGURED = 'Single sign-on is not configured.';
+// Every start writes a handshake row, so starts are counted per client like failures (IN-A04). Generous for people,
+// small for a script.
+export const OIDC_STARTS_PER_CLIENT = 30;
+const startLimiter = createLoginLimiter({ perClient: OIDC_STARTS_PER_CLIENT, perAccount: 0 });
+
+export function resetOidcLimitsForTests(): void {
+  startLimiter.reset();
+}
 
 type FailReason = 'not_invited' | 'email_unverified' | 'disabled' | 'failed';
 interface ReturnTo { section?: string; credential?: string }
@@ -97,6 +107,13 @@ export function registerOidcRoutes(app: Express): void {
       res.status(400).json({ error: 'Unknown sign-in purpose.' });
       return;
     }
+    const clientKey = limiterClientKey(req.ip);
+    if (startLimiter.check(clientKey, null).blocked) {
+      getLogger().warn({ reason: 'rate_limited' }, 'oidc start refused');
+      res.redirect(302, purpose === 'reauth' ? '/?reauth=failed' : '/?sso=failed');
+      return;
+    }
+    startLimiter.recordFailure(clientKey, null);
     try {
       const sql = getSql();
       let sessionId: string | null = null;

@@ -13,7 +13,7 @@ import { createTestUser } from '../testSupport/authHarness';
 import {
   buildAuthorizationUrl, newPkcePair, oidcEnvState, oidcPublicInfo, resetOidcCacheForTests, verifyIdToken,
 } from './oidc';
-import { registerOidcRoutes } from './oidcRoutes';
+import { OIDC_STARTS_PER_CLIENT, registerOidcRoutes, resetOidcLimitsForTests } from './oidcRoutes';
 import { inspectLink, issueLink } from './oneTimeLinks';
 import { createSession, SESSION_COOKIE } from './sessions';
 
@@ -67,6 +67,7 @@ function enable(): void {
   process.env.OIDC_REDIRECT_URI = `${base}/api/auth/oidc/callback`;
   delete process.env.OIDC_LABEL;
   resetOidcCacheForTests();
+  resetOidcLimitsForTests();
 }
 beforeEach(enable);
 
@@ -313,4 +314,14 @@ test('no token, state, nonce or verifier reaches logs or audit rows', async () =
     assert.ok(!audit.includes(secret), 'secret in audit');
     assert.ok(!logs.includes(secret), 'secret in logs');
   }
+});
+
+test('oidc/start is limited per client, so anonymous callers cannot flood handshake rows (IN-A04)', async () => {
+  const [{ n: before }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.oidc_handshakes`;
+  for (let i = 0; i < OIDC_STARTS_PER_CLIENT; i += 1) assert.ok((await start('signin')).started, `start ${i}`);
+  const refused = await fetch(`${base}/api/auth/oidc/start?purpose=signin`, { redirect: 'manual' });
+  assert.equal(refused.status, 302);
+  assert.equal(refused.headers.get('location'), '/?sso=failed');
+  const [{ n: after }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.oidc_handshakes`;
+  assert.ok(after - before <= OIDC_STARTS_PER_CLIENT, 'no handshake row for the refused start');
 });

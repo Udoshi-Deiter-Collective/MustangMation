@@ -1,6 +1,7 @@
 import { randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
+import { AccountError } from './errors';
 
 const scrypt = promisify(scryptCb) as (
   password: string,
@@ -54,8 +55,39 @@ export function checkPasswordPolicy(password: string, email: string): PasswordPo
   return null;
 }
 
+// Each derivation takes ~128 MiB on the 4-thread libuv pool that file and DNS I/O share. At most KDF_CONCURRENCY run at
+// once and a bounded queue waits behind them; beyond that the request is refused, so a flood of unauthenticated
+// sign-ins cannot stall the rest of the studio (IN-A04).
+export const KDF_CONCURRENCY = 2;
+export const KDF_QUEUE_LIMIT = 64;
+let kdfActive = 0;
+const kdfQueue: (() => void)[] = [];
+
+export class KdfBusyError extends AccountError {
+  constructor() {
+    super(429, 'RATE_LIMITED', 'The studio is busy. Wait a moment and try again.');
+    this.name = 'KdfBusyError';
+  }
+}
+
+async function withKdfSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (kdfActive >= KDF_CONCURRENCY) {
+    if (kdfQueue.length >= KDF_QUEUE_LIMIT) throw new KdfBusyError();
+    await new Promise<void>((resolve) => kdfQueue.push(resolve));
+  } else {
+    kdfActive += 1;
+  }
+  try {
+    return await fn();
+  } finally {
+    const next = kdfQueue.shift();
+    if (next) next(); // hand the slot straight to the next waiter
+    else kdfActive -= 1;
+  }
+}
+
 const derive = (password: string, salt: Buffer, ln: number, r: number, p: number) =>
-  scrypt(password.normalize('NFKC'), salt, KEY_LEN, { N: 2 ** ln, r, p, maxmem: MAXMEM });
+  withKdfSlot(() => scrypt(password.normalize('NFKC'), salt, KEY_LEN, { N: 2 ** ln, r, p, maxmem: MAXMEM }));
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(SALT_LEN);
@@ -93,7 +125,8 @@ export async function verifyPassword(password: string, stored: string | null): P
   try {
     const key = await derive(password, parsed.salt, parsed.ln, parsed.r, parsed.p);
     return timingSafeEqual(key, parsed.key);
-  } catch {
+  } catch (err) {
+    if (err instanceof KdfBusyError) throw err; // busy is not a wrong password: never count it as a failure
     return false;
   }
 }

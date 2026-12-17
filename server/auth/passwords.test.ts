@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes, scryptSync } from 'node:crypto';
 import {
+  KDF_CONCURRENCY,
+  KDF_QUEUE_LIMIT,
+  KdfBusyError,
   PASSWORD_POLICY_MESSAGES,
   checkPasswordPolicy,
   hashPassword,
@@ -67,4 +71,24 @@ test('normalizeEmail', () => {
   for (const bad of ['no-at-sign', 'a@', '@b', 'a b@c', 123, null, undefined, 'a@b\u0000c', `${'a'.repeat(250)}@b.co`]) {
     assert.equal(normalizeEmail(bad), null, String(bad));
   }
+});
+
+test('KDF runs are capped and a full queue is refused as busy, not as a wrong password (IN-A04)', async () => {
+  // The cheapest parameters parse() accepts, so the flood stays fast.
+  const salt = randomBytes(16);
+  const key = scryptSync('a cheap test password'.normalize('NFKC'), salt, 32, { N: 2 ** 14, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  const stored = `scrypt$ln=14,r=8,p=1$${salt.toString('base64')}$${key.toString('base64')}`;
+  const total = KDF_CONCURRENCY + KDF_QUEUE_LIMIT + 3;
+  const results = await Promise.allSettled(Array.from({ length: total }, () => verifyPassword('a cheap test password', stored)));
+  const ok = results.filter((r) => r.status === 'fulfilled');
+  const busy = results.filter((r) => r.status === 'rejected');
+  assert.equal(ok.length, KDF_CONCURRENCY + KDF_QUEUE_LIMIT);
+  assert.ok(ok.every((r) => r.status === 'fulfilled' && r.value === true));
+  assert.equal(busy.length, 3);
+  for (const r of busy) {
+    assert.ok(r.status === 'rejected' && r.reason instanceof KdfBusyError);
+    assert.equal((r.reason as KdfBusyError).statusCode, 429);
+  }
+  // Slots are released: the next call runs normally.
+  assert.equal(await verifyPassword('a cheap test password', stored), true);
 });
