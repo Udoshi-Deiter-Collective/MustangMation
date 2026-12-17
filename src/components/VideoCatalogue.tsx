@@ -41,7 +41,7 @@ import { fetchAllTopicArtifacts, publishToAllPlatforms, type RenderArtifactInfo 
 import { renderVideoFrame } from '../utils/canvasRenderer';
 import { getNextQueuedTopic } from '../utils/feedbackEngine';
 import { useFocusTrap } from '../utils/useFocusTrap';
-import { pushToast } from '../utils/toast';
+import { pushErrorToast, pushToast } from '../utils/toast';
 import { CatalogueCharts } from './CatalogueCharts';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
 import { UploadVideoModal, type ExternalUploadCompletion } from './UploadVideoModal';
@@ -191,7 +191,7 @@ export function VideoCatalogue({
         );
       }
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Publishing failed.', 'error');
+      pushErrorToast(err, 'Publishing failed.');
     } finally {
       setPublishingTopicId(null);
     }

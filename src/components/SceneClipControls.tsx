@@ -3,6 +3,8 @@ import { PROVIDERS } from '../types/admin';
 import type { SceneClip } from '../types/media';
 import type { StoryboardScene } from '../types/pipeline';
 import { studioRequest } from '../utils/studioRequest';
+import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { ErrorReference } from './ErrorReference';
 
 export function SceneClipControls({ topicCode, scene, provider }: {
   topicCode: string;
@@ -11,25 +13,25 @@ export function SceneClipControls({ topicCode, scene, provider }: {
 }) {
   const [clip, setClip] = useState<SceneClip | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorNotice | null>(null);
   const url = `/api/media/scene-clips/${encodeURIComponent(topicCode)}/${scene.sceneNumber}`;
 
   useEffect(() => {
     let active = true;
     studioRequest<SceneClip | null>(url).then((result) => { if (active) setClip(result); })
-      .catch((issue) => { if (active) setError((issue as Error).message); });
+      .catch((issue) => { if (active) setError(toErrorNotice(issue, 'Could not load the scene clip.')); });
     return () => { active = false; };
   }, [url]);
 
   async function update(refresh: boolean) {
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       setClip(await studioRequest<SceneClip | null>(url, 'POST', refresh
         ? { refresh: true }
         : { prompt: scene.visualAction?.trim() || scene.assetPrompt }));
     } catch (issue) {
-      setError((issue as Error).message);
+      setError(toErrorNotice(issue, 'The scene clip request failed.'));
     } finally {
       setBusy(false);
     }
@@ -84,7 +86,8 @@ export function SceneClipControls({ topicCode, scene, provider }: {
       )}
       {error && (
         <p role="alert" className="text-xs font-medium text-[var(--color-error)]">
-          {error}
+          {error.message}{' '}
+          <ErrorReference correlationId={error.correlationId} />
         </p>
       )}
       <a
