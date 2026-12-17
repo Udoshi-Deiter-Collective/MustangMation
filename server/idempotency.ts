@@ -83,6 +83,20 @@ function sendError(res: Response, err: Error & { statusCode: number; code?: stri
   });
 }
 
+const BOOKKEEPING_WAITS_MS = [100, 400, 1600];
+
+/** A lost completion would let the work run (and be paid for) again once the lock lapses, so it is retried briefly. */
+async function withBookkeepingRetry<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (attempt >= BOOKKEEPING_WAITS_MS.length) throw err;
+      await new Promise((resolve) => setTimeout(resolve, BOOKKEEPING_WAITS_MS[attempt]));
+    }
+  }
+}
+
 function isTransient(status: number): boolean {
   return status >= 500 || status === 408 || status === 429;
 }
@@ -128,27 +142,60 @@ export function idempotent(scopeName: string, options: IdempotentOptions = {}): 
     const lease: IdempotencyLease = { ...ref, owner: result.owner };
 
     const stopHeartbeat = startHeartbeat(lease, settings, scopeName);
-    let captured: { status: number; body: unknown } | null = null;
     let settled = false;
-    const originalJson = res.json.bind(res);
-    res.json = ((body?: unknown) => {
-      captured = { status: res.statusCode, body };
-      return originalJson(body);
-    }) as Response['json'];
+    let jsonHandled = false;
 
-    const settle = (finished: boolean): void => {
+    // The key's lifetime follows the handler, never the socket. When the client or a proxy drops the connection,
+    // Node emits 'close' while the handler is still awaiting the provider; releasing the key then would let a
+    // same-key retry pay (or publish) a second time. So the heartbeat keeps running until the handler produces its
+    // outcome, and that outcome is stored whether or not anyone is still listening.
+    const settle = async (outcome: { status: number; body: unknown } | null): Promise<void> => {
       if (settled) return;
       settled = true;
       stopHeartbeat();
-      const outcome = captured as { status: number; body: unknown } | null;
-      const work =
-        finished && outcome && !isTransient(outcome.status)
-          ? completeIdempotent(getSql(), lease, outcome.status, options.compact ? options.compact(outcome.body, req) : outcome.body, settings)
-          : releaseIdempotent(getSql(), lease);
-      work.catch((err: unknown) => logSwallowedError(err, 'idempotency bookkeeping failed', { scope: scopeName }));
+      try {
+        if (outcome && !isTransient(outcome.status)) {
+          const stored = options.compact ? options.compact(outcome.body, req) : outcome.body;
+          const owned = await withBookkeepingRetry(() => completeIdempotent(getSql(), lease, outcome.status, stored, settings));
+          if (!owned) getLogger().warn({ scope: scopeName }, 'idempotency result not stored: the key was taken over');
+        } else {
+          await withBookkeepingRetry(() => releaseIdempotent(getSql(), lease));
+        }
+      } catch (err) {
+        logSwallowedError(err, 'idempotency bookkeeping failed', { scope: scopeName });
+      }
     };
-    res.once('finish', () => settle(true));
-    res.once('close', () => settle(false));
+
+    const originalJson = res.json.bind(res);
+    // The outcome is stored before the response is sent, so a client that sees the response can always replay it.
+    res.json = ((body?: unknown) => {
+      if (jsonHandled) return originalJson(body);
+      jsonHandled = true;
+      const outcome = { status: res.statusCode, body };
+      void settle(outcome).finally(() => {
+        try {
+          originalJson(body);
+        } catch (err) {
+          logSwallowedError(err, 'idempotent response could not be sent', { scope: scopeName });
+        }
+      });
+      return res;
+    }) as Response['json'];
+
+    // Responses that are not JSON (or a handler that ends without a body) carry nothing to replay: release the key
+    // once the handler has ended the response.
+    const originalEnd = res.end.bind(res) as (...args: unknown[]) => Response;
+    res.end = ((...args: unknown[]) => {
+      const out = originalEnd(...args);
+      if (!jsonHandled) void settle(null);
+      return out;
+    }) as Response['end'];
+
+    res.once('close', () => {
+      if (!settled && !res.writableFinished) {
+        getLogger().info({ scope: scopeName }, 'client disconnected; the request keeps running and its result is kept for a same-key retry');
+      }
+    });
     next();
   };
 }
@@ -193,7 +240,9 @@ export async function runIdempotentTool<T>(
   try {
     const value = await fn();
     stopHeartbeat();
-    await completeIdempotent(getSql(), lease, 200, value, settings);
+    await withBookkeepingRetry(() => completeIdempotent(getSql(), lease, 200, value, settings)).catch((storeErr: unknown) =>
+      logSwallowedError(storeErr, 'idempotency bookkeeping failed', { scope: scopeName }),
+    );
     return value;
   } catch (err) {
     stopHeartbeat();
@@ -203,11 +252,11 @@ export async function runIdempotentTool<T>(
       const stored: StoredToolError = {
         __error: { statusCode: status, message: String(e.message ?? ''), ...(typeof e.code === 'string' ? { code: e.code } : {}) },
       };
-      await completeIdempotent(getSql(), lease, status, stored, settings).catch((storeErr: unknown) =>
+      await withBookkeepingRetry(() => completeIdempotent(getSql(), lease, status, stored, settings)).catch((storeErr: unknown) =>
         logSwallowedError(storeErr, 'idempotency bookkeeping failed', { scope: scopeName }),
       );
     } else {
-      await releaseIdempotent(getSql(), lease).catch((storeErr: unknown) =>
+      await withBookkeepingRetry(() => releaseIdempotent(getSql(), lease)).catch((storeErr: unknown) =>
         logSwallowedError(storeErr, 'idempotency bookkeeping failed', { scope: scopeName }),
       );
     }

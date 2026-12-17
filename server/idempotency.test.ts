@@ -46,6 +46,11 @@ before(async () => {
     await sleep(200);
     res.json({ done: true });
   });
+  app.post('/abortable', idempotent('test.abortable', { settings: HEARTBEAT }), async (_req, res) => {
+    const n = bump('abortable');
+    await sleep(700);
+    res.json({ done: true, n });
+  });
   server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   port = (server.address() as AddressInfo).port;
@@ -162,6 +167,36 @@ test('heartbeat keeps a long handler locked, then stops after the response', asy
   await sleep(700);
   const [b] = await db.sql`select locked_until from studio.idempotency_keys where key = 'slow-key-000001'`;
   assert.equal(String(a.locked_until), String(b.locked_until));
+});
+
+test('a client abort keeps the key and stores the result; the same-key retry never re-runs the handler', async () => {
+  const key = 'abort-key-00001';
+  const controller = new AbortController();
+  const aborted = fetch(`http://127.0.0.1:${port}/abortable`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': key },
+    body: '{}',
+    signal: controller.signal,
+  }).then(() => 'completed', () => 'aborted');
+  await sleep(200);
+  controller.abort();
+  assert.equal(await aborted, 'aborted');
+  await sleep(100);
+  const during = await post('/abortable', {}, key);
+  assert.equal(during.status, 409, 'the handler is still running, so the key must stay locked');
+  assert.equal(during.json.code, 'IDEMPOTENCY_IN_PROGRESS');
+  await sleep(1000);
+  const retry = await post('/abortable', {}, key);
+  assert.equal(retry.status, 200);
+  assert.equal(retry.replayed, 'true');
+  assert.deepEqual(retry.json, { done: true, n: 1 });
+  assert.equal(calls.abortable, 1);
+});
+
+test('the outcome is stored before the response is sent', async () => {
+  await post('/plain', { stored: 'first' }, 'stored-first-0001');
+  const [row] = await db.sql`select state from studio.idempotency_keys where key = 'stored-first-0001'`;
+  assert.equal(row.state, 'completed');
 });
 
 test('runIdempotentTool replays, skips without key, and rejects mismatch', async () => {
