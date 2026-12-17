@@ -91,6 +91,7 @@ test('malformed keys are rejected with 400', async () => {
     const r = await post('/plain', {}, key);
     assert.equal(r.status, 400);
     assert.equal(r.json.error, 'The Idempotency-Key header must be 8–128 letters, digits, dot, underscore, colon or dash.');
+    assert.equal(r.json.code, 'IDEMPOTENCY_KEY_INVALID');
     assert.ok(r.json.correlationId);
   }
 });
@@ -234,7 +235,8 @@ test('runIdempotentTool replays, skips without key, and rejects mismatch', async
     runIdempotentTool('mcp.generate_script', args.idempotencyKey, { topic: 'y' }, fn),
     (err: Error & { statusCode?: number }) => err.statusCode === 422,
   );
-  await assert.rejects(runIdempotentTool('mcp.x', 'bad', {}, fn), (err: Error & { statusCode?: number }) => err.statusCode === 400);
+  await assert.rejects(runIdempotentTool('mcp.x', 'bad', {}, fn),
+    (err: Error & { statusCode?: number; code?: string }) => err.statusCode === 400 && err.code === 'IDEMPOTENCY_KEY_INVALID');
 });
 
 test('runIdempotentTool keeps long tools locked and replays stored 4xx errors', async () => {

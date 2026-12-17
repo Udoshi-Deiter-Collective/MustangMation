@@ -7,7 +7,8 @@ import { toStorageError } from './db/errors';
 import { getSql } from './db/pool';
 import { getLogger, logSwallowedError } from './logger';
 import { runWithSpendTracking, type SpendState } from './idempotencySpend';
-import { getCorrelationId, getRequestContext, newCorrelationId } from './requestContext';
+import { formatApiError } from './pipelineService';
+import { getRequestContext } from './requestContext';
 
 export class IdempotencyInProgressError extends Error {
   readonly statusCode = 409;
@@ -37,10 +38,17 @@ export class IdempotencyResultUnavailableError extends Error {
   }
 }
 
-const BAD_KEY_MESSAGE = 'The Idempotency-Key header must be 8–128 letters, digits, dot, underscore, colon or dash.';
+export class IdempotencyKeyInvalidError extends Error {
+  readonly statusCode = 400;
+  readonly code = 'IDEMPOTENCY_KEY_INVALID';
+  constructor() {
+    super('The Idempotency-Key header must be 8–128 letters, digits, dot, underscore, colon or dash.');
+    this.name = 'IdempotencyKeyInvalidError';
+  }
+}
 
 function malformedKeyError(): Error {
-  return Object.assign(new Error(BAD_KEY_MESSAGE), { statusCode: 400 });
+  return new IdempotencyKeyInvalidError();
 }
 
 export interface IdempotentOptions {
@@ -75,13 +83,10 @@ function errorFor(result: BeginResult): Error | null {
   }
 }
 
-function sendError(res: Response, err: Error & { statusCode: number; code?: string; retryable?: boolean }): void {
-  res.status(err.statusCode).json({
-    error: err.message,
-    ...(err.code ? { code: err.code } : {}),
-    ...(err.retryable ? { retryable: true } : {}),
-    correlationId: getCorrelationId() ?? newCorrelationId(),
-  });
+// One serializer for every error body (error, code, retryable, correlationId), and its warn log.
+function sendError(res: Response, err: Error): void {
+  const { status, ...body } = formatApiError(err);
+  res.status(status).json(body);
 }
 
 const BOOKKEEPING_WAITS_MS = [100, 400, 1600];
@@ -110,7 +115,7 @@ export function idempotent(scopeName: string, options: IdempotentOptions = {}): 
       return;
     }
     if (!IDEMPOTENCY_KEY_RE.test(key)) {
-      sendError(res, malformedKeyError() as Error & { statusCode: number });
+      sendError(res, malformedKeyError());
       return;
     }
     const settings = resolveSettings(options.settings);
@@ -138,7 +143,7 @@ export function idempotent(scopeName: string, options: IdempotentOptions = {}): 
     }
     const failure = errorFor(result);
     if (failure || result.state !== 'new') {
-      sendError(res, (failure ?? new IdempotencyInProgressError()) as Error & { statusCode: number });
+      sendError(res, failure ?? new IdempotencyInProgressError());
       return;
     }
     const lease: IdempotencyLease = { ...ref, owner: result.owner };
