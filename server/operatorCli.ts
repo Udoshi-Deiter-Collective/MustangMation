@@ -95,6 +95,7 @@ export async function operatorDisableUser(sql: Sql, emailInput: string): Promise
   const user = await findUserByEmail(sql, emailInput);
   if (!user) throw Object.assign(new Error('No account with that email.'), { statusCode: 404 });
   const res = await disableUser(sql, user.id, {
+    operator: true,
     onCommit: (tx, updated) =>
       recordAudit(tx, {
         action: 'user.disabled',

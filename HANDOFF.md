@@ -340,7 +340,7 @@ npm run user:disable -- you@example.com                                    # rev
 | No admin left (all demoted or disabled) | `user:reset <email> --promote-admin`, or `user:create --admin` for a new one |
 | Compromised account | `user:disable <email>`, then investigate in the audit trail; re-enable from Admin, or `user:reset` |
 | Boot refusal "No admin account exists" / "invite ... has expired" | `user:create --admin ...` / `user:reset <email>` as printed in the message |
-| Boot refusal "A local development account (...) is active" | `user:disable <email>` |
+| Boot refusal "A local development account (...) is active" | Create the real admin first (`user:create --admin <email> --name "<name>"`), then `user:disable <dev email>`. The operator may disable the last active admin only while another admin can still sign in (active, or invited with a live link) |
 | Boot refusal about `STUDIO_ADMIN_USERNAME`/`PASSWORD` | Remove both from every environment file the service loads |
 | Boot refusal about OIDC | Set all four OIDC values or none |
 | Boot refusal about the settings key | See "Settings key" below |

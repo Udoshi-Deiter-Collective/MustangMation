@@ -4,6 +4,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import { AccountError } from './auth/errors';
 import { createSession } from './auth/sessions';
+import { disableUser, hasUsableAdmin } from './auth/users';
 import { createTestUser } from './testSupport/authHarness';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
 import {
@@ -97,6 +98,30 @@ test('operatorDisableUser protects the last admin and audits other disables', ()
     assert.equal(disabled.status, 'disabled');
     const rows = await db.sql<{ actor_role: string }[]>`select actor_role from studio.audit_events where action = 'user.disabled'`;
     assert.deepEqual(rows.map((r) => ({ ...r })), [{ actor_role: "operator" }]);
+  }));
+
+test('a sole dev-seeded admin can be retired once a real admin has been invited (WR-A04)', () =>
+  withDb(async (db) => {
+    const { user: dev } = await createTestUser(db.sql, { role: 'admin', email: 'admin@localhost' });
+    await db.sql`update studio.users set dev_seeded = true where id = ${dev.id}`;
+    // No replacement yet: the operator is still refused, so the studio never ends up with no way in.
+    await assert.rejects(operatorDisableUser(db.sql, dev.email), (err: unknown) => err instanceof AccountError && err.code === 'LAST_ADMIN');
+    // The sequence the boot refusal prints: invite the real admin, then disable the development account.
+    await operatorCreateUser(db.sql, { email: 'real@example.test', name: 'Real Admin', role: 'admin', origin: ORIGIN });
+    const disabled = await operatorDisableUser(db.sql, dev.email);
+    assert.equal(disabled.status, 'disabled');
+    assert.equal(await hasUsableAdmin(db.sql), true, 'the invited admin keeps the studio bootable');
+    // An expired invite does not count as a replacement.
+    const { user: dev2 } = await createTestUser(db.sql, { role: 'admin', email: 'dev2@localhost' });
+    await db.sql`update studio.one_time_links set expires_at = now() - interval '1 minute'`;
+    await assert.rejects(operatorDisableUser(db.sql, dev2.email), (err: unknown) => err instanceof AccountError && err.code === 'LAST_ADMIN');
+  }));
+
+test('the admin UI rule is unchanged: an invited admin does not replace the last active admin', () =>
+  withDb(async (db) => {
+    const { user: admin } = await createTestUser(db.sql, { role: 'admin', email: 'only@example.test' });
+    await operatorCreateUser(db.sql, { email: 'pending@example.test', name: 'Pending', role: 'admin', origin: ORIGIN });
+    await assert.rejects(disableUser(db.sql, admin.id), (err: unknown) => err instanceof AccountError && err.code === 'LAST_ADMIN');
   }));
 
 test('operatorListUsers exposes no hashes or identity subjects', () =>

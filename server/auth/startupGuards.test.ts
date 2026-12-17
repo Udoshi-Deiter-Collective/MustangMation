@@ -78,7 +78,7 @@ test('production refuses an active dev-seeded account', () =>
       });
       await assert.rejects(
         assertProductionAccountStartup(db.sql, { oidcState: 'off' }),
-        refusal(/A local development account \(admin@localhost\) is active\. Disable it with npm run user:disable -- admin@localhost before running in production\./),
+        refusal(/A local development account \(admin@localhost\) is active\. Before running in production, create the real admin first with npm run user:create -- --admin <email> --name "<name>", then disable the development account with npm run user:disable -- admin@localhost\./),
       );
     })));
 

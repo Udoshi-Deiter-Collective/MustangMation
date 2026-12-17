@@ -25,7 +25,8 @@ export async function assertProductionAccountStartup(sql: Sql, opts: { oidcState
       select email from studio.users where dev_seeded and status = 'active' order by created_at limit 1`;
     const email = rows[0]?.email ?? 'admin@localhost';
     throw new StartupRefusal(
-      `A local development account (${email}) is active. Disable it with npm run user:disable -- ${email} before running in production.`,
+      `A local development account (${email}) is active. Before running in production, create the real admin first with ` +
+        `${CREATE_HINT}, then disable the development account with npm run user:disable -- ${email}.`,
     );
   }
 

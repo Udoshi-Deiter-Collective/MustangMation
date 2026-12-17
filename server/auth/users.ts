@@ -131,9 +131,12 @@ async function lockAndLoad(tx: TxSql, userId: string): Promise<UserRow> {
   return mapUser(rows[0]);
 }
 
-async function assertNotLastAdmin(tx: TxSql, target: UserRow): Promise<void> {
+async function assertNotLastAdmin(tx: TxSql, target: UserRow, opts: { operator?: boolean } = {}): Promise<void> {
   if (target.role !== 'admin' || target.status !== 'active') return;
-  if ((await countActiveAdmins(tx)) <= 1) throw new AccountError(409, 'LAST_ADMIN', ACCOUNT_MESSAGES.LAST_ADMIN);
+  // The operator CLI may also count an invited admin with a live link as the replacement: that is the only way out
+  // when the sole active admin is a dev-seeded account that production refuses to boot with (WR-A04).
+  const replaced = opts.operator ? await hasUsableAdmin(tx, { excludeUserId: target.id }) : (await countActiveAdmins(tx)) > 1;
+  if (!replaced) throw new AccountError(409, 'LAST_ADMIN', ACCOUNT_MESSAGES.LAST_ADMIN);
 }
 
 /** Opens its own transaction: pass a pool connection, not a transaction. */
@@ -156,12 +159,12 @@ export async function setUserRole(sql: Sql, userId: string, role: Role, opts: Mu
 export async function disableUser(
   sql: Sql,
   userId: string,
-  opts: MutationOpts = {},
+  opts: MutationOpts & { operator?: boolean } = {},
 ): Promise<{ user: UserRow; sessionsRevoked: number; tokensRevoked: number }> {
   try {
     return await sql.begin(async (tx) => {
       const target = await lockAndLoad(tx, userId);
-      await assertNotLastAdmin(tx, target);
+      await assertNotLastAdmin(tx, target, { operator: opts.operator });
       const rows = await tx<DbUser[]>`
         update studio.users set status = 'disabled', disabled_at = now(), updated_at = now() where id = ${userId} returning *`;
       const sessions = await tx`
@@ -271,10 +274,11 @@ export async function countActiveAdmins(sql: Sql | TxSql): Promise<number> {
 }
 
 /** True when someone can still sign in as admin: an active admin, or an invited admin with a live invite. */
-export async function hasUsableAdmin(sql: Sql | TxSql): Promise<boolean> {
+export async function hasUsableAdmin(sql: Sql | TxSql, opts: { excludeUserId?: string } = {}): Promise<boolean> {
+  const exclude = opts.excludeUserId ?? null;
   const rows = await (sql as Sql)<{ ok: boolean }[]>`
     select exists (
-      select 1 from studio.users u where u.role = 'admin' and (
+      select 1 from studio.users u where u.role = 'admin' and (${exclude}::uuid is null or u.id <> ${exclude}::uuid) and (
         u.status = 'active' or (u.status = 'invited' and exists (
           select 1 from studio.one_time_links l where l.user_id = u.id and l.purpose = 'invite'
             and l.used_at is null and l.revoked_at is null and l.expires_at > now()))
