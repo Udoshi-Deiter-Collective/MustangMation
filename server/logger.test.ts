@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createStudioLogger, normalizePathForLog, resolveLogLevel, scrubSecrets, setLogDestination, getLogger } from './logger';
+import postgres from 'postgres';
+import { createStudioLogger, logSwallowedError, normalizePathForLog, resolveLogLevel, scrubSecrets, setLogDestination, getLogger } from './logger';
+import { formatApiError } from './pipelineService';
 import { newCorrelationId, runWithContext } from './requestContext';
 
 function capture() {
@@ -116,4 +118,46 @@ test('normalizePathForLog and newCorrelationId', () => {
   assert.equal(normalizePathForLog('/api/workspace'), '/api/workspace');
   assert.match(newCorrelationId(), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.ok(getLogger());
+});
+
+function leakyPgError(): postgres.PostgresError {
+  const err = new postgres.PostgresError({
+    message: 'duplicate key value violates unique constraint "topics_pkey"',
+    severity: 'ERROR', code: '23505', table_name: 'topics', constraint_name: 'topics_pkey',
+    detail: 'Key (id)=(PG-DETAIL-SECRET) already exists.',
+    where: 'PL/pgSQL function PG-WHERE-SECRET line 3',
+    hint: 'PG-HINT-SECRET',
+    internal_query: 'select PG-INTERNAL-SECRET',
+  } as unknown as Record<string, string>);
+  // postgres.js hides these unless debug is on; a debug-enabled pool must not leak them either.
+  Object.defineProperty(err, 'query', { value: 'insert PG-QUERY-SECRET', enumerable: true });
+  Object.defineProperty(err, 'parameters', { value: ['PG-PARAM-SECRET'], enumerable: true });
+  return err;
+}
+
+const PG_SECRETS = ['PG-DETAIL-SECRET', 'PG-WHERE-SECRET', 'PG-HINT-SECRET', 'PG-INTERNAL-SECRET', 'PG-QUERY-SECRET', 'PG-PARAM-SECRET'];
+
+test('L-02: PostgresError detail, where, hint, query and parameters never reach a log line', () => {
+  const { lines, logger } = capture();
+  logger.error({ err: leakyPgError() }, 'direct');
+  logger.error({ err: new Error('wrapped', { cause: leakyPgError() }) }, 'as cause');
+  logger.error({ reason: leakyPgError() }, 'under another key');
+  const text = lines.join('');
+  for (const secret of PG_SECRETS) assert.ok(!text.includes(secret), `${secret} leaked: ${text}`);
+  assert.ok(text.includes('23505'), 'the sqlstate stays for diagnosis');
+  assert.ok(text.includes('topics_pkey'), 'identifiers stay for diagnosis');
+});
+
+test('L-02: logSwallowedError (backup scheduler) and formatApiError log no PostgresError detail', () => {
+  const lines: string[] = [];
+  setLogDestination({ write: (m) => { lines.push(m); } }, 'debug');
+  try {
+    logSwallowedError(leakyPgError(), 'scheduled workspace backup failed');
+    const response = runWithContext({ correlationId: newCorrelationId(), user: null }, () => formatApiError(leakyPgError()));
+    const text = lines.join('') + JSON.stringify(response);
+    for (const secret of PG_SECRETS) assert.ok(!text.includes(secret), `${secret} leaked: ${text}`);
+    assert.equal(response.status, 500);
+  } finally {
+    setLogDestination('stdout');
+  }
 });

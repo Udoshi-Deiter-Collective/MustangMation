@@ -10,12 +10,14 @@ Requires Node 22.12+ and FFmpeg/FFprobe built with libx264, AAC and flite.
 
 ```bash
 npm ci
+# PostgreSQL 16+ is required. Create a database, then set DATABASE_URL in .env (see .env.example).
+npm run db:migrate
 npm run dev
 ```
 
 Open `http://localhost:3000` and sign in with `admin` / `admin`. This default is for local use only; set `STUDIO_ADMIN_USERNAME` and `STUDIO_ADMIN_PASSWORD` before anyone else can reach the studio. Open Topic 013, then select **Video Producer → Master MP4 (FFmpeg)**.
 
-To run in Docker instead, use `docker compose up --build -d`. Copy `.env.example` to `.env` to configure keys, login and storage.
+To run in Docker instead, set `POSTGRES_PASSWORD` in `.env` (URL-safe characters; copy `.env.example` first), then `docker compose up --build -d`. Compose starts a `postgres:16` service, applies migrations and then starts the studio. The studio connects as the image's `POSTGRES_USER`, which is a database superuser: this is meant for self-hosting and development. Host PostgreSQL deployments use `deploy/postgres/provision.sql` for a least-privilege runtime role (see HANDOFF.md, Storage operations).
 
 ## Checks
 
@@ -26,6 +28,8 @@ npm run build        # production bundle
 npm run test:render  # narration fitting, plus 30 s and 65 s masters through the file QA checks (needs FFmpeg)
 npm run test:e2e     # Playwright acceptance: sign in, render Topic 013, reload, six passing checks, failure paths (needs FFmpeg; run npx playwright install chromium once)
 ```
+
+Tests create and drop their own scratch databases (`mustangmation_test_*`) through `TEST_DATABASE_ADMIN_URL` (default `postgres://claude_dev@localhost:5432/postgres`; the role needs CREATEDB). `npx tsx scripts/db-provision-rehearsal.ts` proves the runtime role has no DDL rights, using throwaway roles and a throwaway database.
 
 CI runs all five, plus a Docker image build, on every pull request.
 

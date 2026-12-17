@@ -12,10 +12,10 @@ test('acceptance: render Topic 013 master, six passing file checks, survives rel
 
   const saved = page.waitForResponse(
     (r) =>
-      r.url().endsWith('/api/workspace') &&
-      r.request().method() === 'PUT' &&
+      r.url().endsWith('/api/workspace/batch') &&
+      r.request().method() === 'POST' &&
       r.ok() &&
-      (r.request().postData() ?? '').includes('"masterRender"'),
+      (r.request().postData() ?? '').includes('stage4.masterRender'),
     { timeout: 240_000 },
   );
   const rendered = page.waitForResponse((r) => r.url().endsWith('/api/media/render-headless'), {

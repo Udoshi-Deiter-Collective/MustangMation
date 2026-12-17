@@ -31,6 +31,7 @@ import { computeTelemetryRates } from '../utils/feedbackEngine';
 import { evaluateMonetizationReadiness } from '../utils/qaValidator';
 import { pushToast } from '../utils/toast';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { publishAttemptId, publishAttemptKey, publishPendingMessage, settlePublishAttempt } from '../utils/publishAttempts';
 import { ErrorReference } from './ErrorReference';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
 
@@ -121,23 +122,38 @@ export function Stage5PublisherMonitor({
     [platformReadiness],
   );
 
+  // Publish keys live in a shared per-tab store (also used by the Catalogue) and survive remounts; a key is kept
+  // while its publish may still be running so a retry never posts twice (C-WR-06).
+
   const handlePublishSingle = async (platformId: PublishPlatformId) => {
     if (!stage5 || !masterMp4Filename) return;
     setPublishingPlatform(platformId);
     setPublishFeedback(null);
+    const attempt = publishAttemptId('single', topic.id, [platformId], masterMp4Filename);
     try {
-      const { receipt } = await publishToPlatform(platformId, {
-        topicCode: topic.topicCode,
-        filename: masterMp4Filename,
-        package: stage5.package,
-        durationSec: run?.stage4?.manifest.duration_sec,
-      });
+      const { receipt, receiptsRecorded } = await publishToPlatform(
+        platformId,
+        {
+          topicCode: topic.topicCode,
+          filename: masterMp4Filename,
+          package: stage5.package,
+          durationSec: run?.stage4?.manifest.duration_sec,
+          topicId: topic.id,
+        },
+        { idempotencyKey: publishAttemptKey(attempt) },
+      );
+      settlePublishAttempt(attempt);
+      if (receiptsRecorded === false) {
+        pushToast('Published, but the studio could not save the receipt. Tell an operator and quote this correlation id.', 'default');
+      }
       onRecordReceipts([receipt]);
       const msg = `${receipt.platform}: ${receipt.message ?? 'Upload completed.'}`;
       setPublishFeedback({ message: msg, error: false });
       pushToast(msg, 'success');
     } catch (err) {
-      const notice = toErrorNotice(err, `Could not publish to ${PLATFORM_LABELS[platformId]}.`);
+      settlePublishAttempt(attempt, err);
+      const base = toErrorNotice(err, `Could not publish to ${PLATFORM_LABELS[platformId]}.`);
+      const notice = { ...base, message: publishPendingMessage(err) ?? base.message };
       setPublishFeedback({ message: notice.message, error: true, correlationId: notice.correlationId });
       pushToast(notice.message, 'error', { correlationId: notice.correlationId });
     } finally {
@@ -149,14 +165,25 @@ export function Stage5PublisherMonitor({
     if (!stage5 || !masterMp4Filename || readyPlatforms.length === 0) return;
     setPublishingPlatform('all');
     setPublishFeedback(null);
+    const attempt = publishAttemptId('all', topic.id, readyPlatforms, masterMp4Filename);
     try {
-      const { results } = await publishToAllPlatforms({
-        topicCode: topic.topicCode,
-        filename: masterMp4Filename,
-        package: stage5.package,
-        durationSec: run?.stage4?.manifest.duration_sec,
-        platforms: readyPlatforms,
-      });
+      const { results, receiptsRecorded } = await publishToAllPlatforms(
+        {
+          topicCode: topic.topicCode,
+          filename: masterMp4Filename,
+          package: stage5.package,
+          durationSec: run?.stage4?.manifest.duration_sec,
+          platforms: readyPlatforms,
+          topicId: topic.id,
+        },
+        { idempotencyKey: publishAttemptKey(attempt) },
+      );
+      settlePublishAttempt(attempt);
+      if (receiptsRecorded === false) {
+        pushToast('Published, but the studio could not save the receipt. Tell an operator and quote this correlation id.', 'default', {
+          correlationId: results.find((r) => r.correlationId)?.correlationId,
+        });
+      }
       const succeeded = results.flatMap((r) => (r.ok && r.receipt ? [r.receipt] : []));
       const failed = results.filter((r) => !r.ok);
       if (succeeded.length > 0) {
@@ -174,7 +201,9 @@ export function Stage5PublisherMonitor({
         pushToast(msg, succeeded.length > 0 ? 'default' : 'error', { correlationId: reference });
       }
     } catch (err) {
-      const notice = toErrorNotice(err, 'Multi-platform upload failed.');
+      settlePublishAttempt(attempt, err);
+      const base = toErrorNotice(err, 'Multi-platform upload failed.');
+      const notice = { ...base, message: publishPendingMessage(err) ?? base.message };
       setPublishFeedback({ message: notice.message, error: true, correlationId: notice.correlationId });
       pushToast(notice.message, 'error', { correlationId: notice.correlationId });
     } finally {

@@ -31,6 +31,7 @@ An editor can take any topic from the queue to a policy-compliant, QA-passing ma
 - ✓ Correlation IDs on every non-2xx API/MCP response + UI "Reference" chip; pino JSON logs with recursive secret scrubbing; provider/publisher call logs — Phase 1
 - ✓ Playwright acceptance + failure-path + visual suite, run in CI (`e2e` job) — Phase 1
 - ✓ Centralized, env-configurable body/upload limits with JSON 413s; single npm lockfile (bun.lock removed, CI guard); docs reconciled with 29c2bb0 — Phase 1
+- ✓ PostgreSQL transactional storage (postgres.js, forward-only migrations, runtime refuses a stale schema): per-item versioned writes with three-way field merge, conflict drafts, change feed + 12 s background refresh; first-start one-way migration from `workspace.json`/admin settings with refusal rules; idempotency keys on paid/irreversible routes and MCP tools (no duplicate paid calls on retry or disconnect); server-side Export/Import with pre-import snapshot; scheduled backups; least-privilege runtime role (provision.sql + rehearsal) — Phase 2 (prod cutover on kylo-ren deferred)
 
 ### Active
 
@@ -44,7 +45,7 @@ An editor can take any topic from the queue to a policy-compliant, QA-passing ma
 **Shared beta hardening (Milestone B)**
 - [ ] Named editor/admin accounts and roles; `admin/admin` removed; persisted sessions with expiry and revocation; audit trail for secret changes and reveals
 - [ ] `STUDIO_SETTINGS_KEY` held outside the data volume; rotation and backup/restore tested for key + settings
-- [ ] Transactional storage (SQLite or PostgreSQL per HANDOFF P2.4) replacing whole-workspace JSON writes, with migration from `workspace.json`; concurrent-write and retry-idempotency tests
+- [ ] Production cutover of PostgreSQL storage on kylo-ren (runbook HANDOFF.md §Storage operations; deferred by [SU] until Phase 2 PR merges with green CI; needs psql ≥ 15)
 - [ ] Durable job queue for renders, clips, TTS (progress, retry, cancellation, dedup, restart recovery); no duplicate paid calls
 - [ ] Versioned artifact provenance: voiceover and approvals invalidated when upstream storyboard/scene text changes
 - [ ] Editorial claims review: Stage 5 prompt + critic flag absolute/over-precise claims; research returns citations; editorial sign-off before publish
@@ -95,7 +96,9 @@ An editor can take any topic from the queue to a policy-compliant, QA-passing ma
 | Account limiter can lock the real admin for 15 min under distributed guessing | Accepted over unlimited guessing | — Pending (revisit with named accounts) |
 | Narration sped up ≤15% to fit, else 422 | Truncation silently dropped CTA | ✓ Good |
 | Master uses local templates; cloud clips separate | Determinism + QA; Runway credits 0 | — Pending |
-| Storage target SQLite vs PostgreSQL | HANDOFF P2.4 allows either; decide in storage phase | — Pending |
+| Storage target: PostgreSQL ([SU], Phase 2 D-01) | Multi-editor concurrency, row locks, host PG already on kylo-ren; real PG in all tests | ✓ Good |
+| Same-field concurrent edits → conflict draft, never silent LWW (bounded LWW only for queue bookkeeping) | No editorial content may be lost (D-05..D-07) | ✓ Good |
+| Web process holds only the least-privilege app role; migrations run as owner out-of-band | D-02; runtime cannot run DDL or rewind sequences | ✓ Good |
 
 ## Evolution
 
@@ -115,4 +118,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-17 after Phase 1*
+*Last updated: 2026-12-17 after Phase 2*

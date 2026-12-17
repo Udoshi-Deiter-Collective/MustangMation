@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import postgres from 'postgres';
+import { initAdminSettings, resetAdminSettingsCacheForTests } from './adminSettingsStore';
+import { useAdminSettingsTestDatabase } from './testSupport/adminSettingsDb';
 import {
   getAdminSettings,
   getCredential,
@@ -27,6 +30,7 @@ test('settings isolate encrypted credentials and route text, voice, captions and
   const directory = mkdtempSync(path.join(os.tmpdir(), 'mustangmation-admin-test-'));
   const savedEnv = process.env.DATA_DIR;
   process.env.DATA_DIR = directory;
+  const { db } = await useAdminSettingsTestDatabase(context);
   try {
     const values = {
       openai: 'test-openai-credential',
@@ -34,16 +38,28 @@ test('settings isolate encrypted credentials and route text, voice, captions and
       deepgram: 'test-deepgram-credential',
       runway: 'test-runway-credential',
     } as const;
-    for (const [name, value] of Object.entries(values)) updateCredential(name as keyof typeof values, value);
+    for (const [name, value] of Object.entries(values)) await updateCredential(name as keyof typeof values, value);
     assert.equal(getCredential('openai'), values.openai);
     assert.equal(getAdminSettings().credentials.openai, 'saved');
-    const disk = readFileSync(path.join(directory, 'admin-settings.json'), 'utf8');
-    assert.ok(!disk.includes(values.openai));
-    assert.equal(statSync(path.join(directory, 'admin-settings.json')).mode & 0o777, 0o600);
+    const stored = await db.sql<{ ciphertext: string }[]>`select ciphertext from studio.admin_credentials`;
+    assert.equal(stored.length, Object.keys(values).length);
+    for (const row of stored) for (const value of Object.values(values)) assert.ok(!row.ciphertext.includes(value));
+    assert.ok(!JSON.stringify(await db.sql`select value from studio.admin_settings`).includes(values.openai));
+    // A second process (e.g. MCP stdio) sees the credential after its own load.
+    resetAdminSettingsCacheForTests();
+    const other = postgres(db.url, { max: 1, onnotice: () => {} });
+    try {
+      await initAdminSettings(other, { refreshMs: 0 });
+      assert.equal(getCredential('openai'), values.openai);
+    } finally {
+      resetAdminSettingsCacheForTests();
+      await other.end({ timeout: 5 });
+    }
+    await initAdminSettings(db.sql, { refreshMs: 0 });
     assert.equal(statSync(path.join(directory, 'admin-settings.key')).mode & 0o777, 0o600);
     const original = getProductionSettings();
-    assert.equal(updateProductionSettings({ ...original.routing, voiceover: 'runway' }, original.elevenLabsVoiceId), false);
-    assert.equal(updateProductionSettings({
+    assert.equal(await updateProductionSettings({ ...original.routing, voiceover: 'runway' }, original.elevenLabsVoiceId), false);
+    assert.equal(await updateProductionSettings({
       ...original.routing, script: 'openai', voiceover: 'elevenlabs', captions: 'deepgram', sceneClips: 'veo',
     }, original.elevenLabsVoiceId), true);
 
@@ -93,7 +109,7 @@ test('settings isolate encrypted credentials and route text, voice, captions and
     assert.equal(clip?.status, 'ready');
     assert.match(clip?.downloadUrl ?? '', /\/api\/media\/download\/013\/VID_013_scene_1/);
     assert.equal((await getSceneClip('013', 1))?.status, 'ready');
-    updateCredential('openai', null);
+    await updateCredential('openai', null);
     assert.notEqual(getCredential('openai'), values.openai);
   } finally {
     if (savedEnv === undefined) delete process.env.DATA_DIR;
@@ -107,6 +123,7 @@ test('Admin model checks make one request and report the condition without provi
   const saved = { dataDir: process.env.DATA_DIR, key: process.env.GEMINI_API_KEY };
   process.env.DATA_DIR = directory;
   process.env.GEMINI_API_KEY = 'test-gemini-credential';
+  await useAdminSettingsTestDatabase(context);
   context.after(() => {
     for (const [name, value] of [['DATA_DIR', saved.dataDir], ['GEMINI_API_KEY', saved.key]] as const) {
       if (value === undefined) delete process.env[name];
@@ -169,6 +186,7 @@ test('Anthropic, OpenRouter, and Chinese LLM providers route, resolve models, st
   const savedEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
   for (const k of envKeys) delete process.env[k];
   process.env.DATA_DIR = directory;
+  const { db } = await useAdminSettingsTestDatabase(context);
 
   context.after(() => {
     for (const k of envKeys) {
@@ -192,22 +210,22 @@ test('Anthropic, OpenRouter, and Chinese LLM providers route, resolve models, st
   assert.equal(resolveProviderModel('deepseek').effective, 'deepseek-reasoner');
 
   // Validation rejects traversal & whitespace, allows OpenRouter tags and uppercase MiniMax names
-  assert.equal(updateProviderModel('openrouter', '../etc/passwd'), false);
-  assert.equal(updateProviderModel('openrouter', 'bad model name'), false);
-  assert.equal(updateProviderModel('openrouter', 'deepseek/deepseek-chat:free'), true);
-  assert.equal(updateProviderModel('minimax', 'MiniMax-M4-Highspeed'), true);
+  assert.equal(await updateProviderModel('openrouter', '../etc/passwd'), false);
+  assert.equal(await updateProviderModel('openrouter', 'bad model name'), false);
+  assert.equal(await updateProviderModel('openrouter', 'deepseek/deepseek-chat:free'), true);
+  assert.equal(await updateProviderModel('minimax', 'MiniMax-M4-Highspeed'), true);
   assert.equal(resolveProviderModel('openrouter').source, 'saved');
   assert.equal(resolveProviderModel('openrouter').effective, 'deepseek/deepseek-chat:free');
   assert.equal(resolveProviderModel('minimax').effective, 'MiniMax-M4-Highspeed');
 
   // Store encrypted API keys
-  updateCredential('anthropic', 'sk-ant-test-key-1234');
-  updateCredential('openrouter', 'sk-or-test-key-1234');
-  updateCredential('deepseek', 'sk-ds-test-key-1234');
-  updateCredential('qwen', 'sk-qw-test-key-1234');
-  updateCredential('moonshot', 'sk-ms-test-key-1234');
-  updateCredential('zhipu', 'zp-test-key-1234');
-  updateCredential('minimax', 'mm-test-key-1234');
+  await updateCredential('anthropic', 'sk-ant-test-key-1234');
+  await updateCredential('openrouter', 'sk-or-test-key-1234');
+  await updateCredential('deepseek', 'sk-ds-test-key-1234');
+  await updateCredential('qwen', 'sk-qw-test-key-1234');
+  await updateCredential('moonshot', 'sk-ms-test-key-1234');
+  await updateCredential('zhipu', 'zp-test-key-1234');
+  await updateCredential('minimax', 'mm-test-key-1234');
 
   const seenUrls: string[] = [];
   context.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
@@ -276,7 +294,7 @@ test('Anthropic, OpenRouter, and Chinese LLM providers route, resolve models, st
   // Route script=anthropic, storyboard=openrouter, publishing=deepseek
   const base = getProductionSettings();
   assert.equal(
-    updateProductionSettings(
+    await updateProductionSettings(
       { ...base.routing, script: 'anthropic', storyboard: 'openrouter', publishing: 'deepseek' },
       base.elevenLabsVoiceId,
     ),
@@ -293,7 +311,7 @@ test('Anthropic, OpenRouter, and Chinese LLM providers route, resolve models, st
     ['zhipu', 'GLM Script'],
     ['minimax', 'MiniMax Script'],
   ] as const) {
-    assert.equal(updateProductionSettings({ ...base.routing, script: provider }, base.elevenLabsVoiceId), true);
+    assert.equal(await updateProductionSettings({ ...base.routing, script: provider }, base.elevenLabsVoiceId), true);
     assert.deepEqual(JSON.parse((await createTextInteraction('script', sampleRequest)).output_text), { title: expected });
   }
 

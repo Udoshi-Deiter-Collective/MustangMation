@@ -107,49 +107,78 @@ export function resolveArtifactFilePath(
   return resolveConfinedPath(topicDir, safeName);
 }
 
-const WORKSPACE_BACKUP_RE = /^workspace-(\d{4}-\d{2}-\d{2}T[0-9-]+Z)-(\d{4})\.json$/;
+export const WORKSPACE_BACKUP_RE = /^workspace-(\d{4}-\d{2}-\d{2}T[0-9-]+Z)-(\d{4})\.json$/;
 
-function workspaceUnreadableError(): Error {
-  return Object.assign(
-    new Error(
-      'The workspace file could not be read and has not been modified. Restore a copy from the backups folder ' +
-        'in the data directory, or move workspace.json aside to start again from the sample workspace.',
-    ),
-    { statusCode: 503 },
-  );
-}
+export type WorkspaceDocumentRead =
+  | { status: 'missing' }
+  | { status: 'unreadable'; reason: string }
+  | { status: 'ok'; raw: unknown; sha256: string; bytes: number };
 
-/**
- * Returns the parsed workspace, or null when the file exists but is damaged. Never reseeds: replacing an
- * unreadable workspace with the sample would let the next autosave overwrite the operator's data.
- */
-function readWorkspaceFile(filePath: string): Partial<PipelineWorkspaceState> | null {
+/** Reads a workspace document without ever modifying it. Reasons never include absolute paths. */
+export function readWorkspaceDocument(filePath: string): WorkspaceDocumentRead {
+  let buffer: Buffer;
   try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Partial<PipelineWorkspaceState> | null;
-    return parsed && Array.isArray(parsed.topics) && parsed.topics.length > 0 ? parsed : null;
+    buffer = fs.readFileSync(filePath);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code && code !== 'ENOENT') {
-      // Raw fs errors include the absolute data path; report the condition without it.
-      throw Object.assign(new Error(`The workspace file could not be opened (${code}). Check data directory permissions.`), {
-        statusCode: 503,
-      });
-    }
-    return null;
+    if (code === 'ENOENT') return { status: 'missing' };
+    return { status: 'unreadable', reason: `could not be opened (${code ?? 'unknown'})` };
   }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(buffer.toString('utf-8'));
+  } catch {
+    return { status: 'unreadable', reason: 'not valid JSON' };
+  }
+  const topics = raw && typeof raw === 'object' ? (raw as { topics?: unknown }).topics : undefined;
+  if (!Array.isArray(topics) || topics.length === 0) return { status: 'unreadable', reason: 'has no topics' };
+  return { status: 'ok', raw, sha256: createHash('sha256').update(buffer).digest('hex'), bytes: buffer.length };
 }
 
-export function loadWorkspaceFromDisk(dataDir?: string): PipelineWorkspaceState {
-  const filePath = getWorkspaceFilePath(dataDir);
-  if (!fs.existsSync(filePath)) {
-    const seed = createSeedWorkspace();
-    saveWorkspaceToDisk(seed, dataDir);
-    return seed;
+const KNOWN_WORKSPACE_KEYS = new Set<string>([...Object.keys(createSeedWorkspace()), 'activeTopicId', 'activeStage']);
+
+/**
+ * Brings any supported workspace document (current, older sections missing, backup copy) to the validated
+ * current shape. The seed supplies defaults for absent sections and sample
+ * graphic labels are restored. Unknown top-level keys are returned separately so they survive Export.
+ */
+export function normalizeWorkspaceDocument(raw: unknown):
+  | { ok: true; workspace: PipelineWorkspaceState; extras: Record<string, unknown> }
+  | { ok: false; problems: string[] } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, problems: ['workspace: expected an object'] };
+  const source = raw as Record<string, unknown>;
+  const known: Record<string, unknown> = {};
+  const extras: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (KNOWN_WORKSPACE_KEYS.has(key)) known[key] = value;
+    else extras[key] = value;
   }
-  const parsed = readWorkspaceFile(filePath);
-  if (!parsed) throw workspaceUnreadableError();
-  const workspace = { ...createSeedWorkspace(), ...parsed };
-  return { ...workspace, runs: backfillSampleGraphicLabels(workspace.runs ?? {}) };
+  const merged = { ...createSeedWorkspace(), ...known } as Record<string, unknown>;
+  const runsIn = merged.runs;
+  if (runsIn && typeof runsIn === 'object' && !Array.isArray(runsIn)) {
+    const objectRuns: Record<number, ProductionRun> = {};
+    const passthrough: Record<string, unknown> = {};
+    for (const [key, run] of Object.entries(runsIn as Record<string, unknown>)) {
+      if (run && typeof run === 'object' && !Array.isArray(run)) objectRuns[Number(key)] = run as ProductionRun;
+      else passthrough[key] = run;
+    }
+    let filled: Record<number, ProductionRun> = objectRuns;
+    try {
+      filled = backfillSampleGraphicLabels(objectRuns);
+    } catch {
+      // A malformed scene list is reported by schema validation below.
+    }
+    const runs: Record<string, unknown> = { ...passthrough };
+    for (const [key, run] of Object.entries(filled)) {
+      const stage4 = run.stage4;
+      runs[key] = stage4 && typeof stage4 === 'object' && 'ttsAudioBase64' in stage4
+        ? { ...run, stage4: Object.fromEntries(Object.entries(stage4).filter(([k]) => k !== 'ttsAudioBase64')) }
+        : run;
+    }
+    merged.runs = runs;
+  }
+  const parsed = parseWorkspacePayload(merged);
+  return parsed.ok ? { ok: true, workspace: parsed.workspace, extras } : { ok: false, problems: parsed.problems };
 }
 
 /**
@@ -178,116 +207,6 @@ function backfillSampleGraphicLabels(runs: Record<number, ProductionRun>): Recor
     };
   }
   return result;
-}
-
-function nonNegativeIntegerEnv(name: string, fallback: number): number {
-  const value = Number(process.env[name]);
-  return process.env[name]?.trim() && Number.isInteger(value) && value >= 0 ? value : fallback;
-}
-
-/**
- * Copies the current workspace file into DATA_DIR/backups before it is replaced. Autosave can write every
- * few hundred milliseconds, so routine copies are throttled to keep the retained history meaningful; a
- * damaged file is always copied because it may hold the only record of the operator's work.
- */
-function backupWorkspaceFile(filePath: string, dataDir?: string): void {
-  if (!fs.existsSync(filePath)) return;
-  const limit = nonNegativeIntegerEnv('WORKSPACE_BACKUP_LIMIT', 48);
-  if (limit === 0) return;
-  const intervalMs = nonNegativeIntegerEnv('WORKSPACE_BACKUP_INTERVAL_SECONDS', 300) * 1000;
-  const backupDir = resolveConfinedPath(getDataDir(dataDir), 'backups');
-  ensureDirSync(backupDir);
-  const existing = fs.readdirSync(backupDir).filter((name) => WORKSPACE_BACKUP_RE.test(name)).sort();
-  const newest = existing.at(-1);
-  // mtimeMs carries sub-millisecond precision that Date.now() truncates, so a zero interval is checked explicitly.
-  const recent = intervalMs > 0 && newest && Date.now() - fs.statSync(path.join(backupDir, newest)).mtimeMs < intervalMs;
-  if (recent && readWorkspaceFile(filePath)) return;
-
-  // Names must sort chronologically for pruning. Saves in the same millisecond (or after the clock steps
-  // backwards) reuse the newest stamp with the next sequence number.
-  const now = new Date().toISOString().replace(/[:.]/g, '-');
-  const newestMatch = newest?.match(WORKSPACE_BACKUP_RE);
-  const stamp = newestMatch && newestMatch[1] >= now ? newestMatch[1] : now;
-  let sequence = newestMatch && newestMatch[1] === stamp ? Number(newestMatch[2]) + 1 : 0;
-  let name = '';
-  for (;; sequence++) {
-    name = `workspace-${stamp}-${String(sequence).padStart(4, '0')}.json`;
-    try {
-      fs.copyFileSync(filePath, resolveConfinedPath(backupDir, name), fs.constants.COPYFILE_EXCL);
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || sequence >= 9999) throw error;
-    }
-  }
-  const retained = [...existing, name];
-  for (const old of retained.slice(0, Math.max(0, retained.length - limit))) {
-    fs.rmSync(resolveConfinedPath(backupDir, old), { force: true });
-  }
-}
-
-export function getWorkspaceRevision(workspace: PipelineWorkspaceState): string {
-  return '"' + createHash('sha256').update(JSON.stringify(workspace)).digest('hex') + '"';
-}
-
-/**
- * Saves a workspace sent by the studio. Unlike internal saves, the client must name the revision it edited
- * (If-Match), so a client that never read the workspace cannot overwrite it, and the body must match the schema.
- */
-export function saveWorkspaceFromClient(payload: unknown, expectedRevision: string | undefined, dataDir?: string) {
-  if (!expectedRevision) {
-    throw Object.assign(new Error('Reload the workspace before saving: the request did not say which version it changes.'), {
-      statusCode: 428,
-    });
-  }
-  const parsed = parseWorkspacePayload(payload);
-  if (!parsed.ok) {
-    throw Object.assign(new Error(`The workspace was not saved because it is not valid. ${parsed.problems.join('; ')}`), {
-      statusCode: 400,
-    });
-  }
-  return saveWorkspaceToDisk(parsed.workspace, dataDir, expectedRevision);
-}
-
-export function saveWorkspaceToDisk(
-  workspace: PipelineWorkspaceState,
-  dataDir?: string,
-  expectedRevision?: string,
-): PipelineWorkspaceState {
-  const filePath = getWorkspaceFilePath(dataDir);
-  if (expectedRevision && getWorkspaceRevision(loadWorkspaceFromDisk(dataDir)) !== expectedRevision) {
-    throw Object.assign(new Error('The workspace changed on the server. Reload the latest workspace before saving.'), {
-      statusCode: 412,
-    });
-  }
-  // Strip inline base64 audio payloads from workspace JSON so the state file stays compact;
-  // binary WAV/MP4 files are stored directly under data/renders/topic_<code)/.
-  const sanitizedRuns: Record<number, ProductionRun> = {};
-  for (const [key, run] of Object.entries(workspace.runs ?? {})) {
-    sanitizedRuns[Number(key)] = run.stage4?.ttsAudioBase64
-      ? {
-          ...run,
-          stage4: {
-            ...run.stage4,
-            ttsAudioBase64: undefined,
-          },
-        }
-      : run;
-  }
-
-  const normalized: PipelineWorkspaceState = {
-    ...workspace,
-    runs: sanitizedRuns,
-  };
-
-  backupWorkspaceFile(filePath, dataDir);
-  const tempPath = `${filePath}.${randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(tempPath, JSON.stringify(normalized, null, 2), 'utf-8');
-    fs.renameSync(tempPath, filePath);
-  } finally {
-    fs.rmSync(tempPath, { force: true });
-  }
-  return normalized;
 }
 
 export interface RenderArtifactInfo {

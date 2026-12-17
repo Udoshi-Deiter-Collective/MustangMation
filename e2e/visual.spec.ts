@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openStage, signIn } from './support/studio';
+import { openStage, selectTopic013, signIn } from './support/studio';
 
 async function assertNoHorizontalOverflow(page: Page, label: string): Promise<void> {
   const overflow = await page.evaluate(
@@ -83,6 +83,8 @@ test.describe('visual and accessibility regression', () => {
   for (const mode of ['light', 'dark'] as const) {
     test(`all stages render without overflow (${mode})`, async ({ page }) => {
       await signIn(page);
+      // The selected topic is per-browser view state since Phase 2, so pick it explicitly.
+      await selectTopic013(page);
       await page.evaluate((m) => {
         document.documentElement.dataset.theme = m;
         localStorage.setItem('mustangmation_studio_theme_v1', m);

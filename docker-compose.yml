@@ -1,4 +1,23 @@
 services:
+  postgres:
+    image: postgres:16
+    container_name: mustangmation-postgres
+    environment:
+      POSTGRES_DB: mustangmation
+      POSTGRES_USER: mustangmation
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (URL-safe characters)}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    # No published ports: only the studio container reaches the database.
+    # Over TCP: the image's temporary initdb server listens only on the Unix socket, so a socket probe can pass
+    # while initdb is still running and the real server has not started yet.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U mustangmation -d mustangmation"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   studio:
     build:
       context: .
@@ -13,9 +32,19 @@ services:
       NODE_ENV: production
       PORT: 3000
       DATA_DIR: /app/data
+      # This is the image's POSTGRES_USER, a database superuser (self-hosting/development only). For least privilege,
+      # use host PostgreSQL with deploy/postgres/provision.sql (owner + DML-only runtime role).
+      DATABASE_URL: postgres://mustangmation:${POSTGRES_PASSWORD}@postgres:5432/mustangmation
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Apply schema migrations, then start; the server refuses to boot on a stale schema.
+    command: ["sh", "-c", "npx tsx scripts/db-migrate.ts && exec npx tsx server.ts"]
     volumes:
       - ${MUSTANGMATION_DATA_MOUNT:-studio-data}:/app/data
-    restart: "no"
+    # Retry a failed boot (for example migrations racing a database that is still starting), but not forever: a
+    # deliberate startup refusal (bad workspace.json, stale schema) keeps exiting and needs an operator.
+    restart: "on-failure:5"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
       interval: 30s
@@ -23,21 +52,11 @@ services:
       retries: 3
       start_period: 15s
 
-  # Phase 2 Optional Services (uncomment when migrating from file storage to BullMQ + PostgreSQL):
-  # postgres:
-  #   image: postgres:16-alpine
-  #   environment:
-  #     POSTGRES_DB: mustangmation
-  #     POSTGRES_USER: mustangmation
-  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
-  #   volumes:
-  #     - pgdata:/var/lib/postgresql/data
-  #   restart: unless-stopped
-  #
+  # Optional (BullMQ job queue, still open):
   # redis:
   #   image: redis:7-alpine
   #   restart: unless-stopped
 
 volumes:
   studio-data:
-  # pgdata:
+  pgdata:

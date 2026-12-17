@@ -1,0 +1,80 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
+import type { PipelineWorkspaceState } from '../types/pipeline';
+import type { ViewState } from '../types/storage';
+import {
+  fetchWorkspaceChanges, fetchWorkspaceSnapshot, postWorkspaceBatch,
+} from '../utils/apiClient';
+import { loadViewState, saveViewState } from '../utils/viewState';
+import { createWorkspaceSetter } from '../utils/workspaceSetter';
+import { WorkspaceSync, attachBrowserTriggers, type SyncState } from '../utils/workspaceSync';
+import { combineWorkspace } from '../utils/workspaceView';
+
+export interface UseWorkspaceSync {
+  /** null until the first snapshot loads */
+  workspace: PipelineWorkspaceState | null;
+  setWorkspace: Dispatch<SetStateAction<PipelineWorkspaceState>>;
+  syncState: SyncState;
+  sync: WorkspaceSync;
+  retryLoad: () => void;
+  setView: (view: Partial<ViewState>) => void;
+}
+
+const INITIAL_STATE: SyncState = {
+  status: 'loading', data: null, drafts: [], pendingCount: 0, lastError: null, lastSyncedAt: null, durable: true, alerts: [],
+};
+
+export function useWorkspaceSync(): UseWorkspaceSync {
+  const [syncState, setSyncState] = useState<SyncState>(INITIAL_STATE);
+  const [view, setViewState] = useState<ViewState>(() => loadViewState());
+  const syncRef = useRef<WorkspaceSync | null>(null);
+  if (syncRef.current === null) {
+    syncRef.current = new WorkspaceSync({
+      transport: {
+        fetchSnapshot: () => fetchWorkspaceSnapshot(),
+        fetchChanges: (since) => fetchWorkspaceChanges(since),
+        postBatch: (writes, key) => postWorkspaceBatch(writes, key),
+      },
+      storage: window.localStorage,
+      onState: setSyncState,
+    });
+  }
+  const sync = syncRef.current;
+
+  useEffect(() => {
+    void sync.start();
+    const detach = attachBrowserTriggers(sync, window, document);
+    return () => {
+      detach();
+      void sync.stop();
+    };
+  }, [sync]);
+
+  const workspace = useMemo(
+    () => (syncState.data ? combineWorkspace(syncState.data, view) : null),
+    [syncState.data, view],
+  );
+  const rendered = useRef(syncState.data);
+  rendered.current = syncState.data;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  const setView = useCallback((patch: Partial<ViewState>) => {
+    const next: ViewState = { ...viewRef.current, ...patch };
+    viewRef.current = next;
+    saveViewState(next);
+    setViewState(next);
+  }, []);
+
+  // Runs against the engine's current copy, never the last rendered snapshot (C-WR-02).
+  const setWorkspace = useMemo<Dispatch<SetStateAction<PipelineWorkspaceState>>>(
+    () => createWorkspaceSetter(sync, () => rendered.current, () => viewRef.current, setView),
+    [sync, setView],
+  );
+
+  const retryLoad = useCallback(() => {
+    void sync.start();
+  }, [sync]);
+
+  return { workspace, setWorkspace, syncState, sync, retryLoad, setView };
+}

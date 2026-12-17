@@ -6,11 +6,50 @@ import path from 'path';
 import { handleMcpJsonRpc, handleMcpStdioLine, MCP_PROTOCOL_VERSION } from './mcpServer';
 import { runWithContext } from './requestContext';
 import { setLogDestination } from './logger';
-import { loadWorkspaceFromDisk, saveWorkspaceToDisk } from './storage';
+import { createTestDatabase, type TestDatabase } from './db/testDb';
+import { setSqlForTests } from './db/pool';
+import { bootstrapStorage } from './db/firstStart';
+import { applyWriteBatch, readSnapshot, recordPublishReceipts } from './db/workspaceRepository';
+import { mcpTestHooks } from './mcpServer';
 
-test('MCP JSON-RPC initialize, tools/list, resources/list, and resources/read work end-to-end', async () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mustangmation-mcp-'));
+interface McpDb { db: TestDatabase; tempDir: string; close(): Promise<void> }
+
+async function openMcpDb(prefix = 'mustangmation-mcp-'): Promise<McpDb> {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const db = await createTestDatabase();
+  setSqlForTests(db.sql);
+  await bootstrapStorage(db.sql, { dataDir: tempDir });
+  return {
+    db, tempDir,
+    async close() {
+      mcpTestHooks.beforeCommit = undefined;
+      setSqlForTests(null);
+      await db.drop();
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    },
+  };
+}
+
+async function withMcpDb(fn: (ctx: { db: TestDatabase; tempDir: string }) => Promise<void>): Promise<void> {
+  const ctx = await openMcpDb();
   try {
+    await fn(ctx);
+  } finally {
+    await ctx.close();
+  }
+}
+
+async function callTool(tempDir: string, name: string, args: Record<string, unknown>, id = 900) {
+  const response = await handleMcpJsonRpc(
+    { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } },
+    { dataDir: tempDir },
+  );
+  const result = response?.result as { isError?: boolean; content: { text: string }[] };
+  return { isError: result.isError === true, body: JSON.parse(result.content[0].text) as Record<string, any> };
+}
+
+test('MCP JSON-RPC initialize, tools/list, resources/list, and resources/read work end-to-end', () => withMcpDb(async ({ db, tempDir }) => {
+  {
     const init = await handleMcpJsonRpc(
       { jsonrpc: '2.0', id: 1, method: 'initialize' },
       { dataDir: tempDir },
@@ -39,14 +78,11 @@ test('MCP JSON-RPC initialize, tools/list, resources/list, and resources/read wo
     );
     const text = (res?.result as { contents: { text: string }[] }).contents[0].text;
     assert.match(text, /62–68 s vertical video/i);
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
   }
-});
+}));
 
-test('MCP tools/call pull_next_topic, run_qa_gate, and apply_telemetry_feedback mutate disk state cleanly', async () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mustangmation-mcp-tools-'));
-  try {
+test('MCP tools/call pull_next_topic, run_qa_gate, and apply_telemetry_feedback mutate disk state cleanly', () => withMcpDb(async ({ db, tempDir }) => {
+  {
     const pull = await handleMcpJsonRpc(
       {
         jsonrpc: '2.0',
@@ -93,13 +129,11 @@ test('MCP tools/call pull_next_topic, run_qa_gate, and apply_telemetry_feedback 
       { dataDir: tempDir },
     );
     assert.equal(unknown?.error?.code, -32601);
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
   }
-});
+}));
 
 test('provider failures come back as tool errors with a category the agent can act on', async (context) => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mustangmation-mcp-provider-'));
+  const { tempDir, close } = await openMcpDb('mustangmation-mcp-provider-');
   const saved = { dataDir: process.env.DATA_DIR, key: process.env.GEMINI_API_KEY };
   process.env.DATA_DIR = tempDir;
   process.env.GEMINI_API_KEY = 'test-gemini-credential';
@@ -108,8 +142,8 @@ test('provider failures come back as tool errors with a category the agent can a
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
-    fs.rmSync(tempDir, { recursive: true, force: true });
   });
+  context.after(close);
   let calls = 0;
   context.mock.method(globalThis, 'fetch', async () => {
     calls += 1;
@@ -149,19 +183,16 @@ test('provider failures come back as tool errors with a category the agent can a
   assert.ok(Date.now() - started < 12_000, 'Retry-After is capped by the backoff maximum');
 });
 
-test('MCP list_topics and pull_next_topic exclude archived topics by default unless includeArchived is true', async () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mustangmation-mcp-archived-'));
-  try {
-    const ws = loadWorkspaceFromDisk(tempDir);
-    saveWorkspaceToDisk(
-      {
-        ...ws,
-        topics: ws.topics.map((t) =>
-          t.id === 1 ? { ...t, archived: true, archivedAt: '2026-12-16T20:00:00.000Z' } : t,
-        ),
-      },
-      tempDir,
-    );
+test('MCP list_topics and pull_next_topic exclude archived topics by default unless includeArchived is true', () => withMcpDb(async ({ db, tempDir }) => {
+  {
+    const archived = await applyWriteBatch(db.sql, [{
+      op: 'update', kind: 'topic', id: 1, baseVersion: (await readSnapshot(db.sql)).versions.topic[1],
+      changes: [
+        { field: 'archived', base: undefined, next: true },
+        { field: 'archivedAt', base: undefined, next: '2026-12-16T20:00:00.000Z' },
+      ],
+    }], { atomic: true });
+    assert.equal(archived.results[0].status, 'applied', JSON.stringify(archived.results));
 
     const pull = await handleMcpJsonRpc(
       { jsonrpc: '2.0', id: 30, method: 'tools/call', params: { name: 'pull_next_topic', arguments: {} } },
@@ -193,14 +224,11 @@ test('MCP list_topics and pull_next_topic exclude archived topics by default unl
     );
     const allInPillar = JSON.parse((withArchived?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(allInPillar.count, 12);
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
   }
-});
+}));
 
-test('MCP inline tool errors are JSON bodies carrying the correlationId', async () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mustangmation-mcp-inline-'));
-  try {
+test('MCP inline tool errors are JSON bodies carrying the correlationId', () => withMcpDb(async ({ db, tempDir }) => {
+  {
     const CID = '33333333-3333-4333-8333-333333333333';
     const response = await runWithContext({ correlationId: CID, user: 'mcp-bearer' }, () => handleMcpJsonRpc(
       { jsonrpc: '2.0', id: 30, method: 'tools/call', params: { name: 'run_qa_gate', arguments: { topicId: 99999 } } },
@@ -209,10 +237,8 @@ test('MCP inline tool errors are JSON bodies carrying the correlationId', async 
     const result = response?.result as { isError?: boolean; content: { text: string }[] };
     assert.equal(result.isError, true);
     assert.deepEqual(JSON.parse(result.content[0].text), { error: 'No production run found for topic 99999.', correlationId: CID });
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
   }
-});
+}));
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -253,9 +279,8 @@ test('MCP handler rejects null input directly without throwing', async () => {
   assert.equal(response?.id, null);
 });
 
-test('MCP zero-API authoring guide and save_script / save_storyboard / save_publish_package / save_feedback_actions persist and validate cleanly', async () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mustangmation-mcp-save-'));
-  try {
+test('MCP zero-API authoring guide and save_script / save_storyboard / save_publish_package / save_feedback_actions persist and validate cleanly', () => withMcpDb(async ({ db, tempDir }) => {
+  {
     // Tools and resources are advertised
     const toolsRes = await handleMcpJsonRpc(
       { jsonrpc: '2.0', id: 40, method: 'tools/list' },
@@ -528,7 +553,7 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
     assert.equal(fbPayload.nextQueuedTopic.id, 5);
 
     // Verify disk persistence
-    const savedWs = loadWorkspaceFromDisk(tempDir);
+    const savedWs = (await readSnapshot(db.sql)).workspace;
     assert.equal(savedWs.runs[1].stage2?.topicKeyword, 'high-yield savings');
     assert.equal(savedWs.runs[1].stage3?.verificationStatus, 'approved');
     assert.equal(savedWs.runs[1].stage5?.package.tiktok.pinnedComment, 'What APY are you getting?');
@@ -587,7 +612,168 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
       { dataDir: tempDir },
     );
     assert.equal((missingStage5?.result as { isError?: boolean }).isError, true);
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
   }
-});
+}));
+
+// ---- D-09: MCP follows the editors' storage, merge and idempotency rules ----
+
+const MUTATING_TOOLS = [
+  'generate_script', 'generate_storyboard', 'run_critic_gate', 'synthesize_voiceover', 'render_master_mp4',
+  'run_qa_gate', 'generate_publish_package', 'apply_telemetry_feedback', 'save_script', 'save_storyboard',
+  'save_publish_package', 'save_feedback_actions',
+];
+
+async function editorWrite(db: TestDatabase, kind: 'topic' | 'run', id: number, mutate: (value: any) => any) {
+  const snap = await readSnapshot(db.sql);
+  const base = kind === 'topic' ? snap.workspace.topics.find((t) => t.id === id)! : snap.workspace.runs[id];
+  const next = mutate(structuredClone(base));
+  const { diffItem } = await import('../src/utils/itemFields');
+  return applyWriteBatch(db.sql, [{
+    op: 'update', kind, id, baseVersion: snap.versions[kind][id], changes: diffItem(kind, id, base, next),
+  }], { atomic: true });
+}
+
+test('MCP tools/list advertises an optional idempotencyKey on every mutating tool', () => withMcpDb(async ({ tempDir }) => {
+  const res = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { dataDir: tempDir });
+  const tools = (res?.result as { tools: { name: string; inputSchema: { properties: Record<string, { type?: string }>; required?: string[] } }[] }).tools;
+  for (const name of MUTATING_TOOLS) {
+    const tool = tools.find((t) => t.name === name)!;
+    assert.equal(tool.inputSchema.properties.idempotencyKey?.type, 'string', name);
+    assert.ok(!(tool.inputSchema.required ?? []).includes('idempotencyKey'), name);
+  }
+}));
+
+test('apply_telemetry_feedback replays by idempotencyKey and rejects key reuse with different arguments', () => withMcpDb(async ({ db, tempDir }) => {
+  const key = 'telemetry-key-0001';
+  const first = await callTool(tempDir, 'apply_telemetry_feedback', { topicId: 13, mode: 'apply_existing', idempotencyKey: key });
+  assert.equal(first.isError, false, JSON.stringify(first.body));
+  const hooksAfterFirst = (await readSnapshot(db.sql)).workspace.learnedHooks.length;
+  const second = await callTool(tempDir, 'apply_telemetry_feedback', { topicId: 13, mode: 'apply_existing', idempotencyKey: key });
+  assert.deepEqual(second.body, first.body);
+  assert.equal((await readSnapshot(db.sql)).workspace.learnedHooks.length, hooksAfterFirst);
+  const reused = await callTool(tempDir, 'apply_telemetry_feedback', { topicId: 12, mode: 'apply_existing', idempotencyKey: key });
+  assert.equal(reused.isError, true);
+  assert.equal(reused.body.code, 'IDEMPOTENCY_KEY_REUSED', JSON.stringify(reused.body));
+}));
+
+test('an editor batch and an MCP write to different items both survive', () => withMcpDb(async ({ db, tempDir }) => {
+  const [editor, mcp] = await Promise.all([
+    editorWrite(db, 'topic', 13, (t) => ({ ...t, title: 'Editor renamed this topic' })),
+    callTool(tempDir, 'apply_telemetry_feedback', { topicId: 13, mode: 'apply_existing' }),
+  ]);
+  assert.equal(editor.results[0].status, 'applied', JSON.stringify(editor.results));
+  assert.equal(mcp.isError, false, JSON.stringify(mcp.body));
+  const ws = (await readSnapshot(db.sql)).workspace;
+  assert.equal(ws.topics.find((t) => t.id === 13)!.title, 'Editor renamed this topic');
+  assert.ok(ws.runs[13].stage5!.feedbackActions.every((a) => a.applied));
+}));
+
+test('save_script and an editor title change on the same topic merge; save_script never moves the view', () => withMcpDb(async ({ db, tempDir }) => {
+  const seedScript = (await readSnapshot(db.sql)).workspace.runs[13].stage2!;
+  const [editor, mcp] = await Promise.all([
+    editorWrite(db, 'topic', 1, (t) => ({ ...t, title: 'Editor title for topic 1' })),
+    callTool(tempDir, 'save_script', { topicId: 1, format: 'rapid-30s', script: seedScript }),
+  ]);
+  assert.equal(editor.results[0].status, 'applied', JSON.stringify(editor.results));
+  assert.equal(mcp.isError, false, JSON.stringify(mcp.body));
+  const ws = (await readSnapshot(db.sql)).workspace;
+  const topic = ws.topics.find((t) => t.id === 1)!;
+  assert.equal(topic.title, 'Editor title for topic 1');
+  assert.equal(topic.status, 'scripting');
+  assert.equal(ws.runs[1].stage2?.topicKeyword, seedScript.topicKeyword);
+  assert.ok(!('activeTopicId' in ws));
+}));
+
+test('save_storyboard clashing with an editor on the same field returns EDIT_CONFLICT and saves nothing', () => withMcpDb(async ({ db, tempDir }) => {
+  const before = (await readSnapshot(db.sql)).workspace;
+  const scenes = before.runs[13].stage3!.scenes.map((s, i) => (i === 0 ? { ...s, kineticText: 'MCP VERSION' } : s));
+  mcpTestHooks.beforeCommit = async () => {
+    mcpTestHooks.beforeCommit = undefined;
+    await editorWrite(db, 'run', 13, (r) => ({
+      ...r, stage3: { ...r.stage3, scenes: r.stage3.scenes.map((s: any, i: number) => (i === 0 ? { ...s, kineticText: 'EDITOR VERSION' } : s)) },
+    }));
+  };
+  const result = await callTool(tempDir, 'save_storyboard', { topicId: 13, scenes });
+  assert.equal(result.isError, true, JSON.stringify(result.body));
+  assert.equal(result.body.code, 'EDIT_CONFLICT');
+  assert.match(result.body.error, /Re-read the workspace/);
+  assert.ok(result.body.correlationId);
+  const after = (await readSnapshot(db.sql)).workspace;
+  assert.equal(after.runs[13].stage3!.scenes[0].kineticText, 'EDITOR VERSION');
+  assert.deepEqual(after.runs[13].stage4, before.runs[13].stage4);
+  assert.equal(after.topics.find((t) => t.id === 13)!.status, before.topics.find((t) => t.id === 13)!.status);
+}));
+
+test('EDIT_CONFLICT is not stored under the idempotencyKey: the same-key retry after re-reading succeeds', () => withMcpDb(async ({ db, tempDir }) => {
+  const before = (await readSnapshot(db.sql)).workspace;
+  const scenes = before.runs[13].stage3!.scenes.map((s, i) => (i === 0 ? { ...s, kineticText: 'MCP VERSION' } : s));
+  mcpTestHooks.beforeCommit = async () => {
+    mcpTestHooks.beforeCommit = undefined;
+    await editorWrite(db, 'run', 13, (r) => ({
+      ...r, stage3: { ...r.stage3, scenes: r.stage3.scenes.map((s: any, i: number) => (i === 0 ? { ...s, kineticText: 'EDITOR VERSION' } : s)) },
+    }));
+  };
+  const args = { topicId: 13, scenes, idempotencyKey: 'conflict-key-0001' };
+  const first = await callTool(tempDir, 'save_storyboard', args);
+  assert.equal(first.body.code, 'EDIT_CONFLICT', JSON.stringify(first.body));
+  assert.match(first.body.error, /reusing it is fine/);
+  const rows = await db.sql`select 1 from studio.idempotency_keys where key = 'conflict-key-0001'`;
+  assert.equal(rows.length, 0, 'the conflict released the key');
+  const retry = await callTool(tempDir, 'save_storyboard', args);
+  assert.equal(retry.isError, false, JSON.stringify(retry.body));
+  assert.equal((await readSnapshot(db.sql)).workspace.runs[13].stage3!.scenes[0].kineticText, 'MCP VERSION');
+}));
+
+test('an isError tool result is not stored under the idempotencyKey', () => withMcpDb(async ({ db, tempDir }) => {
+  const first = await callTool(tempDir, 'generate_script', { topicId: 999999, idempotencyKey: 'iserror-key-0001' });
+  assert.equal(first.isError, true);
+  const rows = await db.sql`select 1 from studio.idempotency_keys where key = 'iserror-key-0001'`;
+  assert.equal(rows.length, 0);
+}));
+
+test('save_publish_package replays by idempotencyKey and keeps existing publish receipts', () => withMcpDb(async ({ db, tempDir }) => {
+  const pkg = (await readSnapshot(db.sql)).workspace.runs[13].stage5!.package;
+  await recordPublishReceipts(db.sql, 13, [{
+    id: 'receipt-1', platform: 'TikTok', platformId: 'tiktok', externalPostId: 'ext-1', status: 'published', publishedAt: '2026-12-16T00:00:00.000Z',
+  }]);
+  const args = { topicId: 13, package: { ...pkg, tiktok: { ...pkg.tiktok, pinnedComment: 'Pinned by MCP' } }, idempotencyKey: 'package-key-0001' };
+  const first = await callTool(tempDir, 'save_publish_package', args);
+  assert.equal(first.isError, false, JSON.stringify(first.body));
+  const [{ n: afterFirst }] = await db.sql<{ n: number }[]>`select version as n from studio.runs where topic_id = 13`;
+  const second = await callTool(tempDir, 'save_publish_package', args);
+  assert.deepEqual(second.body, first.body);
+  const [{ n: afterSecond }] = await db.sql<{ n: number }[]>`select version as n from studio.runs where topic_id = 13`;
+  assert.equal(afterSecond, afterFirst, 'the replay wrote nothing');
+  const run = (await readSnapshot(db.sql)).workspace.runs[13];
+  assert.equal(run.stage5!.package.tiktok.pinnedComment, 'Pinned by MCP');
+  assert.equal(run.stage5!.receipts?.length, 1);
+}));
+
+test('save_feedback_actions with applyImmediately is applied once per idempotencyKey', () => withMcpDb(async ({ db, tempDir }) => {
+  const args = {
+    topicId: 13, applyImmediately: true, idempotencyKey: 'feedback-key-0001',
+    feedbackActions: [
+      { id: 'fb-a', title: 'Bump', signalAndResponse: 'High saves -> bump topic 5.', routedTo: 'Stage 1', bumpTopicIds: [5] },
+      {
+        id: 'fb-b', title: 'Hook', signalAndResponse: 'Strong hold -> keep formula.', routedTo: 'Stage 2',
+        newHookFormula: { id: 'hook-replay-check', formula: 'Your [x] costs $[N].', bestPillars: 'Pillar 1' },
+      },
+    ],
+  };
+  const first = await callTool(tempDir, 'save_feedback_actions', args);
+  assert.equal(first.isError, false, JSON.stringify(first.body));
+  assert.equal(first.body.appliedCount, 2);
+  const hooks = (await readSnapshot(db.sql)).workspace.learnedHooks.filter((h) => h.id === 'hook-replay-check').length;
+  assert.equal(hooks, 1);
+  const second = await callTool(tempDir, 'save_feedback_actions', args);
+  assert.deepEqual(second.body, first.body);
+  const after = (await readSnapshot(db.sql)).workspace;
+  assert.equal(after.learnedHooks.filter((h) => h.id === 'hook-replay-check').length, 1);
+}));
+
+test('the workspace summary resource carries no activeTopicId', () => withMcpDb(async ({ tempDir }) => {
+  const res = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: 'mustangmation://workspace/summary' } }, { dataDir: tempDir });
+  const text = (res?.result as { contents: { text: string }[] }).contents[0].text;
+  assert.ok(!text.includes('activeTopicId'));
+  assert.ok(text.includes('totalTopics'));
+}));

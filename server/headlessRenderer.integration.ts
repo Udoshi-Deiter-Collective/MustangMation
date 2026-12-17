@@ -6,12 +6,19 @@ import test from 'node:test';
 import type { MasterRenderResult } from '../src/types/media';
 import { renderWorkspaceMaster } from './headlessRenderer';
 import { handleMcpJsonRpc } from './mcpServer';
-import { loadWorkspaceFromDisk, resolveArtifactFilePath, saveWorkspaceToDisk } from './storage';
+import { resolveArtifactFilePath } from './storage';
+import { createTestDatabase } from './db/testDb';
+import { setSqlForTests } from './db/pool';
+import { bootstrapStorage } from './db/firstStart';
+import { applyWriteBatch, readItem, readSnapshot } from './db/workspaceRepository';
 
 test('renders the rapid sample and a 65-second MCP fixture with all six file checks passing', async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-render-test-'));
+  const db = await createTestDatabase();
+  setSqlForTests(db.sql);
   try {
-    const workspace = loadWorkspaceFromDisk(dataDir);
+    await bootstrapStorage(db.sql, { dataDir });
+    const workspace = (await readSnapshot(db.sql)).workspace;
     const seed = workspace.runs[13];
     const topic = workspace.topics.find((entry) => entry.id === 13)!;
     const rapid = await renderWorkspaceMaster(topic, seed, dataDir);
@@ -27,15 +34,11 @@ test('renders the rapid sample and a 65-second MCP fixture with all six file che
       startSec: index * (65 / 15),
       endSec: (index + 1) * (65 / 15),
     }));
-    const current = loadWorkspaceFromDisk(dataDir);
-    saveWorkspaceToDisk({
-      ...current,
-      topics: [...current.topics, crosspost],
-      runs: {
-        ...current.runs,
-        145: { ...seed, topicId: 145, format: 'crosspost-65s', stage3: { ...storyboard, scenes } },
-      },
-    }, dataDir);
+    const created = await applyWriteBatch(db.sql, [
+      { op: 'create', kind: 'topic', id: 145, value: crosspost as unknown as Record<string, unknown> },
+      { op: 'create', kind: 'run', id: 145, value: { ...seed, topicId: 145, format: 'crosspost-65s', stage3: { ...storyboard, scenes } } as unknown as Record<string, unknown> },
+    ], { atomic: true });
+    assert.ok(created.results.every((r) => r.status === 'applied'), JSON.stringify(created.results));
     const response = await handleMcpJsonRpc({
       jsonrpc: '2.0',
       id: 1,
@@ -51,8 +54,31 @@ test('renders the rapid sample and a 65-second MCP fixture with all six file che
     assert.equal(result.report.passedAllHardChecks, true);
     const artifact = await stat(resolveArtifactFilePath('145', result.filename, dataDir));
     assert.equal(artifact.size, result.report.sizeBytes);
-    assert.deepEqual(loadWorkspaceFromDisk(dataDir).runs[145].stage4?.masterRender, result);
+    assert.deepEqual((await readSnapshot(db.sql)).workspace.runs[145].stage4?.masterRender, result);
+    const [artifacts] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.render_artifacts where topic_code = '145' and source = 'studio-render'`;
+    assert.equal(artifacts.n, 1);
   } finally {
+    setSqlForTests(null);
+    await db.drop();
+    await rm(dataDir, { force: true, recursive: true });
+  }
+});
+
+test('renderWorkspaceMaster refuses a stale run before rendering and keeps unrelated edits', async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-render-stale-'));
+  const db = await createTestDatabase();
+  setSqlForTests(db.sql);
+  try {
+    await bootstrapStorage(db.sql, { dataDir });
+    const workspace = (await readSnapshot(db.sql)).workspace;
+    const seed = workspace.runs[13];
+    const topic = workspace.topics.find((entry) => entry.id === 13)!;
+    const stale = { ...seed, stage3: { ...seed.stage3!, scenes: seed.stage3!.scenes.slice(0, 2) } };
+    await assert.rejects(renderWorkspaceMaster(topic, stale, dataDir), /The run changed during rendering/);
+    assert.equal((await readItem(db.sql, 'run', 13))?.version, (await readSnapshot(db.sql)).versions.run[13]);
+  } finally {
+    setSqlForTests(null);
+    await db.drop();
     await rm(dataDir, { force: true, recursive: true });
   }
 });

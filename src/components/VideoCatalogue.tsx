@@ -37,7 +37,13 @@ import {
   formatCurrencyRange,
   type CatalogueEntry,
 } from '../utils/catalogueMetrics';
-import { fetchAllTopicArtifacts, publishToAllPlatforms, type RenderArtifactInfo } from '../utils/apiClient';
+import {
+  fetchAllTopicArtifacts,
+  publishToAllPlatforms,
+  type RenderArtifactInfo,
+} from '../utils/apiClient';
+import { errorReference } from '../utils/apiError';
+import { publishAttemptId, publishAttemptKey, publishPendingMessage, settlePublishAttempt } from '../utils/publishAttempts';
 import { renderVideoFrame } from '../utils/canvasRenderer';
 import { getNextQueuedTopic } from '../utils/feedbackEngine';
 import { useFocusTrap } from '../utils/useFocusTrap';
@@ -162,18 +168,31 @@ export function VideoCatalogue({
     [platformReadiness],
   );
 
+  // Same shared per-tab publish keys as Stage 5, so publishing from either place is one attempt (C-WR-06).
+
   const handleQuickPublishAll = async (entry: CatalogueEntry, filename: string) => {
     const pkg = entry.run.stage5?.package;
     if (!pkg || readyPlatforms.length === 0) return;
     setPublishingTopicId(entry.topic.id);
+    const attempt = publishAttemptId('all', entry.topic.id, readyPlatforms, filename);
     try {
-      const { results } = await publishToAllPlatforms({
-        topicCode: entry.topic.topicCode,
-        filename,
-        package: pkg,
-        durationSec: entry.durationSec || undefined,
-        platforms: readyPlatforms,
-      });
+      const { results, receiptsRecorded } = await publishToAllPlatforms(
+        {
+          topicCode: entry.topic.topicCode,
+          filename,
+          package: pkg,
+          durationSec: entry.durationSec || undefined,
+          platforms: readyPlatforms,
+          topicId: entry.topic.id,
+        },
+        { idempotencyKey: publishAttemptKey(attempt) },
+      );
+      settlePublishAttempt(attempt);
+      if (receiptsRecorded === false) {
+        pushToast('Published, but the studio could not save the receipt. Tell an operator and quote this correlation id.', 'default', {
+          correlationId: results.find((r) => r.correlationId)?.correlationId,
+        });
+      }
       const receipts = results.flatMap((r) => (r.ok && r.receipt ? [r.receipt] : []));
       const failures = results.filter((r) => !r.ok);
       if (receipts.length > 0) {
@@ -191,7 +210,10 @@ export function VideoCatalogue({
         );
       }
     } catch (err) {
-      pushErrorToast(err, 'Publishing failed.');
+      settlePublishAttempt(attempt, err);
+      const pending = publishPendingMessage(err);
+      if (pending) pushToast(pending, 'error', { correlationId: errorReference(err) });
+      else pushErrorToast(err, 'Publishing failed.');
     } finally {
       setPublishingTopicId(null);
     }

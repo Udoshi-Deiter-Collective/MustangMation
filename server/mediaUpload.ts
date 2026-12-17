@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import type { VideoFormat } from '../src/types/pipeline';
 import { assertAllowedUploadExtension, getMaxVideoUploadBytes, ingestExternalVideo } from './mediaEngine';
 import { formatApiError } from './pipelineService';
+import { recordArtifactOrFail } from './routeRecording';
 import { assertSafeTopicCode, getTopicRenderDir, resolveConfinedPath } from './storage';
 
 const CONSUMED_BODY_MESSAGE = 'The upload body was already read by the server. Send the video as a raw body (for example Content-Type: video/mp4), not JSON.';
@@ -120,6 +121,7 @@ export async function handleMediaUpload(req: Request, res: Response): Promise<vo
       sourceTool,
     });
 
+    await recordArtifactOrFail({ topicCode: safeCode, source: 'external-upload', result: result.masterRender });
     res.json(result);
   } catch (err) {
     if (!res.headersSent) {

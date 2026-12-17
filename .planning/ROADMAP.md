@@ -7,7 +7,7 @@ Mustangmation is a working single-operator prototype. This roadmap takes it to a
 ## Phases
 
 - [x] **Phase 1: Observability, Acceptance Harness & Housekeeping** - Correlation IDs, structured logs, Playwright acceptance in CI, request limits, single lockfile, doc drift fixed (completed 2026-12-17)
-- [ ] **Phase 2: Transactional Storage** - Relational database replaces whole-workspace JSON writes, with lossless migration and concurrency safety
+- [x] **Phase 2: Transactional Storage** - Relational database replaces whole-workspace JSON writes, with lossless migration and concurrency safety (completed 2026-12-17)
 - [ ] **Phase 3: Identity, Secrets & Access Control** - Named accounts, persisted sessions, roles, audit trail, external key, rotation, backup/restore
 - [ ] **Phase 4: Durable Jobs & Artifact Provenance** - Renders, clips and TTS as durable cancellable jobs; stale narration and approvals invalidated by upstream edits
 - [ ] **Phase 5: Editorial Integrity & Measured File QA** - Cited research, claims review and sign-off; QA measured on the actual master; word-level captions; brand font parity
@@ -50,7 +50,24 @@ Plans:
   3. Retrying a write with the same idempotency key creates no duplicate records
   4. Workspace export then import round-trips losslessly against the database
   5. Stored credentials and OAuth tokens are AES-256-GCM encrypted at rest
-**Plans**: TBD
+**Plans**: 15 plans
+
+Plans:
+- [x] 02-01-PLAN.md — PostgreSQL foundation: postgres.js, SQL migrations + runner (xact-locked), studio schema, scratch-DB harness + test-run pool guard, env, CI services (wave 1)
+- [x] 02-02-PLAN.md — Shared per-item write contract, field model, three-way merge, workspace diff (wave 1)
+- [x] 02-03-PLAN.md — Workspace repository, change feed, id reservation, receipts/artifacts, concurrency tests on real PG (wave 2)
+- [x] 02-04-PLAN.md — Idempotency keys: storage, heartbeat, Express middleware, MCP wrapper (wave 2)
+- [x] 02-05-PLAN.md — Admin settings and encrypted credentials in PostgreSQL with one-time file migration (wave 2)
+- [x] 02-06-PLAN.md — Browser sync engine, idempotent requests, drafts, background refresh, view state (wave 2)
+- [x] 02-07-PLAN.md — First-start migration, Export/Import core, backup writer, db:import CLI (wave 3)
+- [x] 02-08-PLAN.md — Client components: reserved ids, functional updates, idempotent publish (wave 3)
+- [x] 02-09-PLAN.md — Workspace HTTP endpoints, boot order, health, shutdown, scheduled backups (wave 4)
+- [x] 02-10-PLAN.md — Idempotent pipeline/media/publish routes, receipt + artifact recording, TTS replay hooks (wave 5)
+- [x] 02-11-PLAN.md — MCP (pipeline + zero-API authoring tools) and renderer on the repository with merge + idempotency (wave 4)
+- [x] 02-12-PLAN.md — useWorkspaceSync hook, App/StudioWorkspace cutover, per-browser view state (wave 4)
+- [x] 02-13-PLAN.md — Conflict drafts panel, server-side Export/Import UI with replace-all confirmation (wave 5)
+- [x] 02-14-PLAN.md — Per-run e2e databases, acceptance + two-editor specs, legacy storage removal (wave 6)
+- [x] 02-15-PLAN.md — Compose Postgres, least-privilege provisioning + rehearsal, docs, kylo-ren cutover checkpoint (wave 6)
 
 ### Phase 3: Identity, Secrets & Access Control
 **Goal**: Only invited, named users can use the studio, with roles enforced on the server and secrets protected, rotatable and recoverable.
@@ -135,7 +152,7 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Observability, Acceptance Harness & Housekeeping | 8/8 | Complete    | 2026-12-17 |
-| 2. Transactional Storage | 0/TBD | Not started | - |
+| 2. Transactional Storage | 15/15 | Complete    | 2026-12-17 |
 | 3. Identity, Secrets & Access Control | 0/TBD | Not started | - |
 | 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
 | 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |

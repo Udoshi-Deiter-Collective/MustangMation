@@ -22,10 +22,11 @@
 ### Runtime Stack
 - **Frontend**: React 19, TypeScript, Tailwind CSS v4, Vite 8 (`src/`).
 - **Backend**: Express 4 + `tsx` (`server.ts`, `server/*.ts`) serving REST APIs, Streamable HTTP MCP (`/api/mcp`), and Vite dev middleware (dev) or static `dist/` (production).
+- **Database**: PostgreSQL 16/17 via `postgres` (postgres.js 4), schema `studio`, hand-written forward-only SQL migrations in `server/db/migrations` (`npm run db:migrate`). Workspace records and admin settings are in the database; renders, backups and the settings key file stay in `DATA_DIR`.
 - **AI SDK**: `@google/genai` (`^2.4.0`) using the **Interactions API** (`ai.interactions.create`).
 - **Media Engine**: System `ffmpeg` and `ffprobe` invoked via `child_process.execFile` (`server/mediaEngine.ts`).
 - **MCP Server**: Spec-compliant JSON-RPC 2.0 MCP server (`server/mcpServer.ts`) accessible over **Streamable HTTP** (`POST /api/mcp`) and **stdio** (`mcp-stdio.ts` / `npm run mcp`).
-- **Packaging**: Multi-stage `Dockerfile` (Node 22 + FFmpeg + non-root user + healthcheck) and `docker-compose.yml` storing `/app/data` in the `studio-data` named volume (set `MUSTANGMATION_DATA_MOUNT=./data` for a host bind mount).
+- **Packaging**: Multi-stage `Dockerfile` (Node 22 + FFmpeg + non-root user + healthcheck) and `docker-compose.yml` (a `postgres:16` service on the `pgdata` volume plus the studio, which migrates then starts; `/app/data` in the `studio-data` named volume) (set `MUSTANGMATION_DATA_MOUNT=./data` for a host bind mount).
 
 ---
 
@@ -66,9 +67,15 @@
 ### REST API Endpoints (`server.ts`)
 | Method & Path | Purpose |
 |---|---|
-| `GET /api/health` | Docker healthcheck & runtime capability probe (`hasGeminiKey`, `ffmpegAvailable`, `ffprobeAvailable`, `dataDir`, `mcpEndpoint`, `mcpAuthProtected`). |
-| `GET /api/workspace` | Loads `data/workspace.json` (auto-seeds on first run). |
-| `PUT /api/workspace` | Atomically saves `PipelineWorkspaceState` (strips inline base64 audio to keep JSON light). |
+| `GET /api/health` | Docker healthcheck & runtime capability probe (`database` is `ok`, or the endpoint returns 503 when PostgreSQL is down; `hasGeminiKey`, `ffmpegAvailable`, `ffprobeAvailable`, `dataDir`, `mcpEndpoint`, `mcpAuthProtected`). |
+| `GET /api/workspace` | Snapshot of the workspace from PostgreSQL (data, per-item versions, `cursor`). |
+| `GET /api/workspace/changes?cursor=` | Items changed since a cursor (the background refresh feed). |
+| `POST /api/workspace/batch` | Field-level, per-item writes with merge; per-item `applied` / `unchanged` / `conflict` / `rejected`. Honors `Idempotency-Key`. |
+| `PATCH /api/workspace/items/:kind/:id` | Single-item field-level write (same merge and idempotency). |
+| `POST /api/workspace/ids` | Reserves topic or pillar IDs. |
+| `GET /api/workspace/export` | Full Export JSON (same format as the scheduled backups). |
+| `POST /api/workspace/import` | Replace-all import; writes a `workspace-preimport-<stamp>.json` snapshot first. |
+| `PUT /api/workspace` | Retired: returns HTTP 410. |
 | `POST /api/pipeline/script` | Stage 2 Gemini script + research + 3 hook variants. |
 | `POST /api/pipeline/storyboard` | Stage 3A Gemini Brand Visual Bible storyboard. |
 | `POST /api/pipeline/critic` | Stage 3B Gemini Critic Gate audit & auto-refinement. |
@@ -81,6 +88,8 @@
 | `POST /api/pipeline/feedback` | Stage 5C AI telemetry analysis & 3 cross-stage feedback actions. |
 | `POST /api/mcp` | Streamable HTTP JSON-RPC 2.0 MCP endpoint (optional `Authorization: Bearer $MCP_API_TOKEN`). |
 
+Mutating requests accept an `Idempotency-Key` header (8-128 characters); a replay returns the stored response with `Idempotent-Replayed: true`.
+
 ### MCP Tools (`server/mcpServer.ts`)
 1. `list_topics` — Query/filter the 144-topic queue.
 2. `pull_next_topic` — Fetch highest-priority queued Stage 1 → Stage 2 JSON seed.
@@ -91,6 +100,8 @@
 7. `run_qa_gate` — Evaluate deterministic QA Gate + optional FFprobe binary audit.
 8. `generate_publish_package` — Run Stage 5A metadata compilation.
 9. `apply_telemetry_feedback` — Run Stage 5C analysis and/or apply feedback mutations across Stages 1–3.
+
+The 12 mutating tools (`generate_script`, `generate_storyboard`, `run_critic_gate`, `synthesize_voiceover`, `render_master_mp4`, `run_qa_gate`, `generate_publish_package`, `apply_telemetry_feedback` and the zero-API authoring tools `save_script`, `save_storyboard`, `save_publish_package`, `save_feedback_actions`) accept an optional `idempotencyKey` and return the structured code `EDIT_CONFLICT` when another editor changed the same fields. The stdio entrypoint (`npm run mcp` / `mcp-stdio.ts`, used by Claude Code, Claude Desktop and Codex CLI for zero-API authoring) now needs `DATABASE_URL` (the runtime role) in the MCP client's environment. It checks the schema, runs the first-start bootstrap, and refuses to start (message on stderr only) if the schema is not current.
 
 ### MCP Resources
 - `mustangmation://workspace/summary`
@@ -174,8 +185,8 @@ Implement 3 concrete adapters:
 
 ---
 
-### Task P2.4 — Database Migration (SQLite/Drizzle or PostgreSQL) & Job Queue
-**Current limitation**: State is stored atomically in `data/workspace.json`, which is ideal for single-user local usage but does not support concurrent worker processes or historical telemetry time-series queries.
+### Task P2.4 — Database Migration (SQLite/Drizzle or PostgreSQL) & Job Queue — **Shipped (PostgreSQL; job queue still open)** (phase 2: `studio` schema, field-level merge, idempotency, `db:migrate`, `db:import`; see section 7 "Storage operations")
+**Original limitation (resolved for storage; the job queue in item 3 is still open)**: State is stored atomically in `data/workspace.json`, which is ideal for single-user local usage but does not support concurrent worker processes or historical telemetry time-series queries.
 
 **What to build**:
 1. Add Drizzle ORM + `better-sqlite3` (zero extra Docker container needed) or `pg` (uncomment `postgres` + `redis` in `docker-compose.yml`).
@@ -221,6 +232,7 @@ These hard specs come directly from the user's attached Playbook & Checklist PDF
 - **No shell interpolation**: Always invoke `ffmpeg` / `ffprobe` / external CLIs with `execFile` or `spawn` using argument arrays (`shell: false`). Never use `exec()` or template strings with user/AI input.
 - **Path confinement**: Every file read/write/download must go through `resolveConfinedPath()`, `assertSafeTopicCode()`, and `assertSafeFilename()` in `server/storage.ts`.
 - **Secrets strictly in `process.env`**: Never hardcode API keys or OAuth client secrets; never expose them to Vite (`VITE_*`); encrypt stored OAuth refresh tokens at rest when moving to SQLite/Postgres.
+- **Database credentials**: only in server env (`DATABASE_URL`, `DATABASE_MIGRATION_URL`, `POSTGRES_PASSWORD`), never in `VITE_*`. The runtime role is DML-only (no DDL); never log query parameters or connection strings.
 - **MCP Auth**: Keep `isValidMcpAuth()` constant-time (`crypto.timingSafeEqual`) Bearer check on `POST /api/mcp` whenever `MCP_API_TOKEN` is set.
 - **Gemini SDK**: Continue using `@google/genai` Interactions API (`ai.interactions.create`) with `store: false` and `apiVersion: 'v1beta'` for `gemini-3.8-flash-lite-tts`.
 
@@ -257,6 +269,26 @@ curl -s -X POST http://localhost:3000/api/mcp \
   -H "Authorization: Bearer ${MCP_API_TOKEN}" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq
 ```
+
+### Storage operations
+
+All commands read `DATABASE_URL`; `db:migrate` prefers `DATABASE_MIGRATION_URL` (the owner role).
+
+- **First start.** The server checks the schema is current (run `npm run db:migrate` first), then bootstraps storage. If the database has no workspace it imports `DATA_DIR/workspace.json` in one transaction and renames it to `workspace.migrated-<timestamp>.json` (no file: it seeds the sample). `admin-settings.json` is migrated the same way to `admin-settings.migrated-<timestamp>.json`; the key stays in `STUDIO_SETTINGS_KEY` or `DATA_DIR/admin-settings.key`. A `workspace.json` that reappears after initialization is never loaded: an identical copy is renamed to `workspace.migrated-*`, a different one to `workspace.superseded-<timestamp>.json`.
+- **Refusal.** On an unreadable or schema-invalid `workspace.json`, an invalid `admin-settings.json`, a record PostgreSQL rejects, a stale schema, or unknown/changed migrations, the server logs a fatal line with a correlation ID, prints a readable message on stderr and exits non-zero. Nothing is changed. Fix the file (or restore from `DATA_DIR/backups/`) or run `npm run db:migrate`, then start again.
+- **Migrations.** `npm run db:migrate` applies pending migrations; `npm run db:migrate -- --status` prints the status as JSON and exits 2 if not current. Migrations are forward-only and checksummed.
+- **Dry run an import.** `npm run db:import -- --file <path> --check` validates a workspace.json or Export file and prints counts without writing.
+- **Restore.** `npm run db:import -- --file <path> --replace-all --yes` replaces the workspace with that file. On an initialized database it first writes `DATA_DIR/backups/workspace-preimport-<stamp>.json`. Without `--yes` it exits 2 and asks for confirmation. Stop other editors first; their browsers will pick the new data up on the next refresh.
+- **Backups.** The server writes a full Export to `DATA_DIR/backups/workspace-<stamp>-<seq>.json` every `WORKSPACE_BACKUP_INTERVAL_SECONDS` (default 300) when data changed, keeping the newest `WORKSPACE_BACKUP_LIMIT` (default 48); 0 disables. `workspace-preimport-*.json` is never pruned. These cover studio data only: also take database-level backups of the studio database (`pg_dump`, or base backups) on kylo-ren, and keep the settings key separately.
+- **Compose.** Set `POSTGRES_PASSWORD` in `.env` (required, URL-safe). `docker compose up -d --build` starts `postgres:16` (named volume `pgdata`, no published port), waits for its health check, runs `scripts/db-migrate.ts`, then starts the studio. Compose connects the studio (and its migrations) as `mustangmation`, the `POSTGRES_USER` of the official `postgres` image, which is a database **superuser**, not a least-privilege owner role. That is intended for self-hosting and development only; for least privilege, use host PostgreSQL provisioned with `deploy/postgres/provision.sql` (next item).
+- **Host PostgreSQL provisioning (least privilege).** Passwords never go on the `psql` command line (a `-v` argument is visible to every local user in `ps` and lands in shell history); `provision.sql` reads them from the environment with `\getenv` (psql 15+). As a superuser: `umask 077; openssl rand -hex 24 > /root/mm_owner.pw; openssl rand -hex 24 > /root/mm_app.pw`, then `MM_OWNER_PASSWORD="$(cat /root/mm_owner.pw)" MM_APP_PASSWORD="$(cat /root/mm_app.pw)" psql -v ON_ERROR_STOP=1 -v db=mustangmation -v owner=mustangmation_owner -v app=mustangmation_app -f deploy/postgres/provision.sql` (hex passwords, no `!`; the files are where the `DATABASE_URL` / `DATABASE_MIGRATION_URL` passwords come from). Migrations run as the owner (`DATABASE_MIGRATION_URL`), the studio as the app role (`DATABASE_URL`), which has SELECT/INSERT/UPDATE/DELETE on schema `studio`, USAGE (nextval only, no setval/ALTER) on its sequences, read-only access to `studio.schema_migrations`, and no DDL. Re-running the script after migrations keeps existing roles and passwords and re-applies these grants. `npx tsx scripts/db-provision-rehearsal.ts` proves all of this locally with throwaway roles and a throwaway database that it removes afterwards.
+- **kylo-ren production cutover (operator only).**
+  1. Prepare the new build: `npm ci` (Phase 2 adds the runtime dependency `postgres`; `vite build` + restart alone leaves it missing and every step below fails with `ERR_MODULE_NOT_FOUND`), then `npx vite build`. Confirm `psql --version` is 15 or later (`provision.sql` uses `\getenv`). Copy the live `DATA_DIR/workspace.json` to a temp path and run `npm run db:import -- --file <copy> --check`; expect `valid: true` and the expected topic/run counts (no database needed). Take a file-level copy of the whole `DATA_DIR` (including `admin-settings.json` and `admin-settings.key`).
+  2. Provision with the `psql` command above.
+  3. Add **only** `DATABASE_URL` (app role, password from `/root/mm_app.pw`) to the systemd unit environment, never to any `VITE_*` variable. Do **not** put `DATABASE_MIGRATION_URL` (owner role, can change the schema) in the unit: the server never reads it, and least privilege (D-02) means the web process must not hold owner credentials. Keep `STUDIO_SETTINGS_KEY` / `admin-settings.key` unchanged.
+  4. Apply migrations as the owner from the operator shell (the shell does not see the unit's environment, and `db:migrate` only loads `.env`), passing the URL for that one command: `DATABASE_MIGRATION_URL="postgres://mustangmation_owner:$(cat /root/mm_owner.pw)@localhost:5432/mustangmation" npm run db:migrate`, then the same prefix with `npm run db:migrate -- --status` and confirm it reports current (this includes migration 0002; the new build refuses to start until every migration is applied). Then `systemctl daemon-reload` and restart the service.
+  5. Verify: the log shows the workspace migrated; `workspace.migrated-*.json` and `admin-settings.migrated-*.json` exist; Admin shows the same credential statuses and routing as before; `curl -s https://www.mustangmation.com/api/health` shows `database: ok`; Topic 013 and a recently edited topic match; a small edit in two browsers persists in both; a new `backups/workspace-*.json` appears; host PG backups include the new database.
+  - **Rollback.** Stop the service, restore the previous build and the saved `DATA_DIR` copy (rename `workspace.migrated-*.json` and `admin-settings.migrated-*.json` back to their original names), and remove `DATABASE_URL` from the unit. The database can be left in place; the previous build does not read it. **Anything changed after cutover exists only in PostgreSQL and is lost by this rollback.** To keep post-cutover studio edits, run `npm run db:import -- --file <newest backups/workspace-*.json> --check` with the new build first, then put that file in place as `DATA_DIR/workspace.json` before starting the previous build. Admin credential or settings changes made after cutover are not in those backups and must be re-entered.
 
 ### Local Development & Test Verification Suite
 Run all of these before every commit or PR:

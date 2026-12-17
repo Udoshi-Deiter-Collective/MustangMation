@@ -150,3 +150,45 @@ test('a failed admin settings action logs the error at error level under the res
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('a credential save while storage is unavailable returns 503 with a correlationId and no secret', async (context) => {
+  const lines: string[] = [];
+  setLogDestination({ write: (m: string) => { lines.push(m); } }, 'debug');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-admin-503-'));
+  const saved = { DATA_DIR: process.env.DATA_DIR, STUDIO_SETTINGS_KEY: process.env.STUDIO_SETTINGS_KEY };
+  process.env.DATA_DIR = dataDir;
+  process.env.STUDIO_SETTINGS_KEY = 'a'.repeat(64);
+  context.after(() => {
+    setLogDestination('stdout');
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const app = express();
+  app.use(correlationMiddleware);
+  app.use(express.json());
+  registerAdminRoutes(app);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const { port } = server.address() as AddressInfo;
+  resetLoginLimits();
+  try {
+    const headers = { 'Content-Type': 'application/json', 'X-Studio-Request': '1' };
+    const login = await fetch(`http://127.0.0.1:${port}/api/auth/login`, { method: 'POST', headers, body: JSON.stringify(right) });
+    const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0];
+    const secretValue = 'SECRET-KEY-VALUE-123456';
+    const res = await fetch(`http://127.0.0.1:${port}/api/admin/keys/gemini`, {
+      method: 'PUT', headers: { ...headers, Cookie: cookie }, body: JSON.stringify({ value: secretValue }),
+    });
+    assert.equal(res.status, 503);
+    const body = (await res.json()) as { error: string; correlationId: string };
+    assert.equal(body.correlationId, res.headers.get('x-correlation-id'));
+    assert.ok(!JSON.stringify(body).includes(secretValue));
+    assert.ok(!lines.join('').includes(secretValue));
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

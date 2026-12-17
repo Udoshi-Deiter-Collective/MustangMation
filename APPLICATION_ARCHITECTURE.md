@@ -1,10 +1,10 @@
 # Application data model and backend
 
-MustangMation is a React/Vite studio with a TypeScript Express server and a shared MCP tool router. Express serves the production bundle or embeds Vite for local development. The app runs as a single local workspace and uses a file-backed data directory. The Compose stack mounts that directory on a named volume.
+MustangMation is a React/Vite studio with a TypeScript Express server and a shared MCP tool router. Express serves the production bundle or embeds Vite for local development. Workspace records and admin settings live in PostgreSQL (schema `studio`); renders, backups and the settings key file live in a file-backed data directory. The Compose stack runs a `postgres:16` service on a named volume and mounts the data directory on a second named volume. In Compose the studio connects as the image's `POSTGRES_USER`, a database superuser, which suits self-hosting and development; host PostgreSQL deployments use `deploy/postgres/provision.sql` to split a schema owner from a least-privilege runtime role.
 
 ## Workspace records
 
-[TypeScript domain types](src/types/pipeline.ts) define the structure of [the workspace file](server/storage.ts). A topic ID is the numeric key used in memory and in `runs`. The associated padded `topicCode` identifies its media directory. One current run is stored for each topic.
+[TypeScript domain types](src/types/pipeline.ts) define the structure of the workspace document ([seed and path helpers](server/storage.ts), [storage layer](server/db/workspaceRepository.ts)). A topic ID is the numeric key used in memory and in `runs`. The associated padded `topicCode` identifies its media directory. One current run is stored for each topic.
 
 | Record | Main fields and relationships |
 | --- | --- |
@@ -17,18 +17,46 @@ MustangMation is a React/Vite studio with a TypeScript Express server and a shar
 | Publishing output | Platform-specific metadata, manual publication timestamp, saved direct-upload receipts (`receipts[]`), telemetry rows and proposed feedback actions. Feedback can reorder topics or add a learned hook or visual template. |
 | Shared editorial state | Active stage/topic, learned hooks and templates, ban list, A/B hypotheses and monetization profile. |
 
-The browser uses a working copy, stores a local workspace snapshot and uses the server’s ETag for autosave. The server writes `workspace.json` via a temporary file and rename. Studio writes must send the revision they edited (`If-Match`): a missing one returns HTTP 428 and a stale one HTTP 412. The body is validated against a schema ([src/utils/workspaceSchema.ts](src/utils/workspaceSchema.ts)) and rejected with HTTP 400 naming the invalid fields. The local snapshot is available to the same browser profile and can be exported as a JSON bundle. Inline voiceover base64 is removed from workspace persistence. The revision check is useful for a single studio instance and has no cross-process transaction or merge history. If `workspace.json` cannot be parsed or has no topics, reads and writes fail with HTTP 503 and the file is left untouched; the server never replaces it with the sample workspace.
+### PostgreSQL storage model
+
+Schema `studio` is created by forward-only SQL migrations in `server/db/migrations` (`npm run db:migrate`; applied versions and checksums are in `studio.schema_migrations`). The studio refuses to boot on a stale or unknown schema.
+
+| Table | Holds |
+| --- | --- |
+| `studio.pillars`, `studio.topics` | One row per item: `value` JSONB plus generated columns (topic code, pillar, status, priority, archived), `position`, `version`, `change_seq`, soft-delete `deleted_at`. |
+| `studio.runs` | One current run per topic (`value` JSONB, `version`, `change_seq`). Telemetry rows and feedback actions are split into `studio.run_telemetry` and `studio.run_feedback_actions`. |
+| `studio.publish_receipts` | Server-recorded direct-upload receipts, keyed by topic and receipt ID. |
+| `studio.render_artifacts` | Metadata of each rendered or uploaded master (filename, source, file QA result, generated pass flag). The media files stay in `DATA_DIR/renders`. |
+| `studio.workspace_sections` | The shared editorial lists: `banList`, `learnedHooks`, `learnedTemplates`, `abHypotheses`, `monetization`. |
+| `studio.id_reservations` | Last reserved topic and pillar ID, so two browsers never mint the same ID. |
+| `studio.studio_meta` | Small server state (first-start marker, unknown top-level import keys, last backup cursor). |
+| `studio.idempotency_keys` | Stored responses for retried writes. |
+| `studio.admin_settings`, `studio.admin_credentials` | Admin settings and AES-256-GCM credential ciphertext. The encryption key stays in `STUDIO_SETTINGS_KEY` or `DATA_DIR/admin-settings.key`. |
+
+Every item carries a `version` and a global `change_seq` from `studio.change_seq`. Clients read `GET /api/workspace` (snapshot and cursor) and then `GET /api/workspace/changes?cursor=...`. Writers hold a transaction-scoped advisory lock (`WRITER_LOCK`) so commit order equals `change_seq` order and no reader skips a row.
+
+**Field-level merge.** A write names the fields it changed with the value it started from (`base`) and the new value (`next`). If the stored value still equals `base`, or already equals `next`, the field applies. A different stored value is a conflict for that field only, so two editors changing different fields of one topic both succeed. Nested objects flatten to dotted fields; lists merge as set members or as keyed entries (for example scenes by ID) and fall back to whole-list replacement. Bounded last-writer-wins fields: `priority` and `bumpedReason` on topics, `updatedAt` on runs, `topicRange` on pillars. `$item` creates or deletes a whole item. `stage5.receipts` is server-owned and rejected in client writes. Inline voiceover audio (`stage4.ttsAudioBase64`) is stripped and never stored in the database.
+
+**Conflict to draft.** `POST /api/workspace/batch` and `PATCH /api/workspace/items/:kind/:id` return per-item results (`applied`, `unchanged`, `conflict`, `rejected`) with the current server value for conflicts. The browser keeps a conflicting edit as a draft in the "Changes not saved" panel (re-apply or discard) instead of overwriting the other editor. MCP tools return the structured error code `EDIT_CONFLICT` for the same condition.
+
+**Background refresh.** Each open tab polls the change feed every 12 seconds while visible and again when the window regains focus.
+
+**Idempotency.** Mutating requests accept an `Idempotency-Key` header (8-128 characters: letters, digits, `.`, `_`, `:`, `-`); mutating MCP tools accept an optional `idempotencyKey` argument. The key is scoped by route or tool and compared with a hash of the request. A repeat returns the stored response with `Idempotent-Replayed: true`; a different request under the same key is rejected; a request still running returns HTTP 409 (retry shortly). Keys expire after `IDEMPOTENCY_KEY_TTL_HOURS` (24) and an in-progress lock after `IDEMPOTENCY_IN_PROGRESS_TIMEOUT_SECONDS` (900).
+
+**View state is per browser.** The active stage and topic, filters and similar view state are kept in `localStorage` in each browser and are not shared through the database. `PUT /api/workspace` returns HTTP 410; the studio no longer replaces the whole workspace in one write.
+
+**First start.** If the database has no workspace, the server imports `DATA_DIR/workspace.json` in one transaction (or seeds the 144-topic sample when there is no file), then renames the original to `workspace.migrated-<timestamp>.json`. An unreadable or invalid file stops startup with a message that lists the backups to restore from; it is never replaced by the sample. `admin-settings.json` is migrated the same way (`admin-settings.migrated-<timestamp>.json`, ciphertext copied verbatim).
 
 ## Media and preferences
 
 | Location | Contents |
 | --- | --- |
-| `DATA_DIR/workspace.json` | Editorial workspace and latest run state. |
-| `DATA_DIR/backups/` | Copies of the previous `workspace.json`, taken before a save replaces it. Copies are made at most once per `WORKSPACE_BACKUP_INTERVAL_SECONDS` (default 300) and the newest `WORKSPACE_BACKUP_LIMIT` (default 48) are kept. A damaged workspace is always copied. |
+| `DATA_DIR/workspace.migrated-*.json` | The original file after the one-time import into PostgreSQL. `workspace.superseded-*.json` is a file that reappeared after initialization and was set aside, not loaded. |
+| `DATA_DIR/backups/` | Scheduled full exports in the same JSON as Export (`workspace-<stamp>-<seq>.json`), written every `WORKSPACE_BACKUP_INTERVAL_SECONDS` (default 300) when data changed; the newest `WORKSPACE_BACKUP_LIMIT` (default 48) are kept. `workspace-preimport-*.json` snapshots taken before an import replaces data are never pruned. |
 | `DATA_DIR/renders/topic_<code>/` | Voiceover WAVs, final and failed master MP4s, and downloaded cloud scene clips. The renderer produces the file in temporary storage, runs FFprobe, then commits it. |
 | `DATA_DIR/renders/topic_<code>/.clips/` | Per-scene Runway task receipt with task ID, provider, status and expected artifact filename. The client can refresh the provider’s task status after reload. |
-| `DATA_DIR/admin-settings.json` | Provider choice by production task, ElevenLabs voice ID, Gemini text and voice model overrides, official publishing platform defaults/IDs, and AES-256-GCM-encrypted credential entries for AI, media, publishing platforms and MCP. This file is separate from workspace export and import. |
-| `DATA_DIR/admin-settings.key` | Local encryption key when `STUDIO_SETTINGS_KEY` is absent. App-created key and settings files use owner-only permissions. A separately supplied encryption key provides stronger separation from the data volume. |
+| Admin settings | Stored in PostgreSQL (`studio.admin_settings`, `studio.admin_credentials`): provider choice by production task, ElevenLabs voice ID, Gemini model overrides, publishing platform defaults/IDs, and AES-256-GCM-encrypted credential entries. Each process refreshes its cache every `ADMIN_SETTINGS_REFRESH_MS`. This data is separate from workspace export and import. |
+| `DATA_DIR/admin-settings.key` | Local encryption key when `STUDIO_SETTINGS_KEY` is absent. The key file uses owner-only permissions and the key is never stored in the database. A separately supplied encryption key provides stronger separation from the data volume. |
 | Express process memory | Hashed session tokens, expiry times, failed-authentication counters and per-process render or clip guards. A restart signs browser clients out. |
 
 Saved credential entries override their matching environment variables. Gemini model IDs follow the same order: the Admin value, then `GEMINI_TEXT_MODEL` / `GEMINI_TTS_MODEL`, then the built-in default. Admin can list the models the key can see and send a one-word test request that reports whether a model responds, is overloaded, has no quota, or is unavailable. Admin returns a credential's source and status during a normal settings read. A reveal call requires the session and current password and sends a no-store response. The UI clears the visible value after 30 seconds, when hidden, or on leaving the panel. Provider adapters use credentials on the server. Gemini generation requests retry only transient 5xx responses (`GEMINI_RETRY_ATTEMPTS`, default 3, 2–8 s backoff). Quota errors and timeouts fail at once. Failures reach the studio and MCP as `{error, category, retryable}` with an actionable message, never raw provider text. [Retry and failure policy](server/geminiPolicy.ts) · [Admin settings](server/adminSettings.ts) · [Session and key routes](server/adminAuth.ts)

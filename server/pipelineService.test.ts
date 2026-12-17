@@ -6,20 +6,22 @@ import path from 'node:path';
 import { getAdminSettings, getProductionSettings, updateProductionSettings } from './adminSettings';
 import { formatApiError, geminiTextModel, geminiTtsModel, sanitizeScenes } from './pipelineService';
 import { setLogDestination } from './logger';
+import { useAdminSettingsTestDatabase } from './testSupport/adminSettingsDb';
 import { providerError } from './providerClient';
 import { runWithContext } from './requestContext';
 import { SAMPLE_RUN_TOPIC_13 } from '../src/data/sampleRun';
 
 const ENV_NAMES = ['DATA_DIR', 'GEMINI_TEXT_MODEL', 'GEMINI_TTS_MODEL'] as const;
 
-function withIsolatedSettings(run: () => void) {
+async function withIsolatedSettings(t: { after(fn: () => Promise<void> | void): void }, run: () => Promise<void>) {
+  await useAdminSettingsTestDatabase(t);
   const saved = ENV_NAMES.map((name) => process.env[name]);
   const directory = mkdtempSync(path.join(os.tmpdir(), 'mustangmation-models-'));
   process.env.DATA_DIR = directory;
   delete process.env.GEMINI_TEXT_MODEL;
   delete process.env.GEMINI_TTS_MODEL;
   try {
-    run();
+    await run();
   } finally {
     ENV_NAMES.forEach((name, index) => {
       if (saved[index] === undefined) delete process.env[name];
@@ -29,13 +31,13 @@ function withIsolatedSettings(run: () => void) {
   }
 }
 
-function saveModels(geminiModels: unknown) {
+async function saveModels(geminiModels: unknown) {
   const { routing, elevenLabsVoiceId } = getProductionSettings();
   return updateProductionSettings(routing, elevenLabsVoiceId, geminiModels);
 }
 
-test('Gemini models resolve as Admin value, then environment, then built-in default', () => {
-  withIsolatedSettings(() => {
+test('Gemini models resolve as Admin value, then environment, then built-in default', async (t) => {
+  await withIsolatedSettings(t, async () => {
     assert.equal(geminiTextModel(), 'gemini-4-carbon');
     assert.equal(geminiTtsModel(), 'gemini-3.8-flash-lite-tts');
     assert.deepEqual(getAdminSettings().geminiModels.text, { saved: '', effective: 'gemini-4-carbon', source: 'default' });
@@ -46,20 +48,20 @@ test('Gemini models resolve as Admin value, then environment, then built-in defa
     assert.equal(geminiTtsModel(), 'gemini-3.8-flash-lite-tts');
     assert.equal(getAdminSettings().geminiModels.text.source, 'environment');
 
-    assert.equal(saveModels({ text: ' gemini-4-hydrogen ', tts: 'gemini-3.8-flash-tts' }), true);
+    assert.equal(await saveModels({ text: ' gemini-4-hydrogen ', tts: 'gemini-3.8-flash-tts' }), true);
     assert.equal(geminiTextModel(), 'gemini-4-hydrogen');
     assert.equal(geminiTtsModel(), 'gemini-3.8-flash-tts');
     assert.deepEqual(getAdminSettings().geminiModels.text, { saved: 'gemini-4-hydrogen', effective: 'gemini-4-hydrogen', source: 'saved' });
 
-    assert.equal(saveModels({ text: '', tts: '' }), true);
+    assert.equal(await saveModels({ text: '', tts: '' }), true);
     assert.equal(geminiTextModel(), 'gemini-3.8-flash');
     assert.equal(getAdminSettings().geminiModels.tts.source, 'default');
   });
 });
 
-test('Admin rejects malformed Gemini model IDs and leaves saved models unchanged', () => {
-  withIsolatedSettings(() => {
-    assert.equal(saveModels({ text: 'gemini-4-neon', tts: '' }), true);
+test('Admin rejects malformed Gemini model IDs and leaves saved models unchanged', async (t) => {
+  await withIsolatedSettings(t, async () => {
+    assert.equal(await saveModels({ text: 'gemini-4-neon', tts: '' }), true);
     for (const invalid of [
       { text: '../models/secret', tts: '' },
       { text: 'Gemini 4', tts: '' },
@@ -67,12 +69,12 @@ test('Admin rejects malformed Gemini model IDs and leaves saved models unchanged
       'gemini-4-hydrogen',
       null,
     ]) {
-      assert.equal(saveModels(invalid), false, JSON.stringify(invalid));
+      assert.equal(await saveModels(invalid), false, JSON.stringify(invalid));
     }
     assert.equal(geminiTextModel(), 'gemini-4-neon');
 
     const { routing, elevenLabsVoiceId } = getProductionSettings();
-    assert.equal(updateProductionSettings(routing, elevenLabsVoiceId), true, 'omitting geminiModels keeps older clients working');
+    assert.equal(await updateProductionSettings(routing, elevenLabsVoiceId), true, 'omitting geminiModels keeps older clients working');
     assert.equal(geminiTextModel(), 'gemini-4-neon');
   });
 });

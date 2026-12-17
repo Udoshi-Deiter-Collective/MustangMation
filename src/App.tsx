@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
 import type {
   AudioDirection,
@@ -12,29 +13,21 @@ import type {
   TopicStatus,
   VideoFormat,
 } from './types/pipeline';
-import { CONTENT_PILLARS, createInitialTopics } from './data/topics';
-import {
-  DEFAULT_BAN_LIST,
-  INITIAL_AB_HYPOTHESES,
-  INITIAL_LEARNED_HOOKS,
-  INITIAL_LEARNED_TEMPLATES,
-  INITIAL_MONETIZATION_PROFILE,
-  SAMPLE_RUN_TOPIC_13,
-} from './data/sampleRun';
 import {
   applyFeedbackActionToWorkspace,
   getNextQueuedTopic,
   reorderTopicsByBump,
 } from './utils/feedbackEngine';
 import {
-  fetchWorkspaceFromServer,
   generateStage2Script,
   generateStage3Storyboard,
   generateStage4Voiceover,
   generateStage5Feedback,
   generateStage5PublishPackage,
+  fetchWorkspaceExport,
+  importWorkspaceOnServer,
+  reserveWorkspaceId,
   runStage3CriticGate,
-  saveWorkspaceToServer,
 } from './utils/apiClient';
 import {
   buildStage4ForExternalUpload,
@@ -59,44 +52,33 @@ import { Stage5PublisherMonitor } from './components/Stage5PublisherMonitor';
 import { VideoCatalogue } from './components/VideoCatalogue';
 import { UploadVideoModal, type ExternalUploadCompletion } from './components/UploadVideoModal';
 import { PlaybookRulesView } from './components/PlaybookRulesView';
+import { ConflictDraftsPanel } from './components/ConflictDraftsPanel';
+import { ImportConfirmDialog } from './components/ImportConfirmDialog';
+import { useWorkspaceSync } from './hooks/useWorkspaceSync';
+import type { SyncState, WorkspaceSync } from './utils/workspaceSync';
+import type { ViewState } from './types/storage';
 
-const STORAGE_KEY = 'mustangmation_studio_workspace_v1';
-
-function createDefaultWorkspace(): PipelineWorkspaceState {
-  return {
-    topics: createInitialTopics(),
-    pillars: CONTENT_PILLARS,
-    runs: {
-      13: SAMPLE_RUN_TOPIC_13,
-    },
-    activeTopicId: 13,
-    activeStage: 1,
-    learnedHooks: INITIAL_LEARNED_HOOKS,
-    learnedTemplates: INITIAL_LEARNED_TEMPLATES,
-    banList: DEFAULT_BAN_LIST,
-    abHypotheses: INITIAL_AB_HYPOTHESES,
-    monetization: INITIAL_MONETIZATION_PROFILE,
-  };
+interface StudioWorkspaceProps {
+  workspace: PipelineWorkspaceState;
+  setWorkspace: Dispatch<SetStateAction<PipelineWorkspaceState>>;
+  syncState: SyncState;
+  sync: WorkspaceSync;
+  setView: (view: Partial<ViewState>) => void;
+  onSignOut: () => Promise<void>;
 }
 
-function loadWorkspace(): PipelineWorkspaceState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createDefaultWorkspace();
-    const parsed = JSON.parse(raw) as Partial<PipelineWorkspaceState>;
-    if (!Array.isArray(parsed.topics) || parsed.topics.length === 0) {
-      return createDefaultWorkspace();
-    }
-    return {
-      ...createDefaultWorkspace(),
-      ...parsed,
-    };
-  } catch {
-    return createDefaultWorkspace();
+function describeSyncNotice(syncState: SyncState): string | null {
+  if (syncState.status === 'offline') {
+    const kept = syncState.durable
+      ? 'They are stored in this browser and sent automatically once the server is reachable, or the next time the studio is opened in this browser.'
+      : 'This browser could not store them, so keep this tab open until they save.';
+    return `Offline: ${syncState.pendingCount} change(s) waiting to save. ${kept}`;
   }
+  if (syncState.lastError) return syncState.lastError.message;
+  return null;
 }
 
-export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
+function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, onSignOut }: StudioWorkspaceProps) {
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminSection, setAdminSection] = useState<AdminSectionId>('overview');
   const openAdmin = (targetSection: AdminSectionId = 'overview') => {
@@ -112,7 +94,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     }).catch(() => {});
     return () => { alive = false; };
   }, [adminOpen]);
-  const [workspace, setWorkspace] = useState<PipelineWorkspaceState>(loadWorkspace);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [stage4UploadOpen, setStage4UploadOpen] = useState(false);
 
@@ -129,79 +110,17 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [stageError, setStageError] = useState<ErrorNotice | null>(null);
   const [selectedFormat, setSelectedFormat] = useState<VideoFormat>('crosspost-65s');
 
-  const [serverHydrated, setServerHydrated] = useState(false);
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const syncNotice = describeSyncNotice(syncState);
+  const syncReference = syncState.status === 'offline' ? undefined : syncState.lastError?.correlationId;
   // Import results show on every stage; stage errors only render inside stages 2–5.
   const [importNotice, setImportNotice] = useState<ErrorNotice | null>(null);
-  const [syncReference, setSyncReference] = useState<string | undefined>();
-  const workspaceRevision = useRef<string | null>(null);
-  const lastServerSnapshot = useRef('');
-  const saveQueue = useRef(Promise.resolve());
-
-  useEffect(() => {
-    let active = true;
-    void fetchWorkspaceFromServer().then(({ workspace: serverWorkspace, revision }) => {
-      if (!active) return;
-      const initialWorkspace = { ...createDefaultWorkspace(), ...serverWorkspace };
-      workspaceRevision.current = revision;
-      lastServerSnapshot.current = JSON.stringify(initialWorkspace);
-      setWorkspace(initialWorkspace);
-    }).catch((error: unknown) => {
-      const notice = toErrorNotice(error, 'The server workspace is unavailable.');
-      if (active) {
-        setSyncNotice(`${notice.message} Changes are saved in this browser.`);
-        setSyncReference(notice.correlationId);
-      }
-    }).finally(() => {
-      if (active) setServerHydrated(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!serverHydrated) return;
-    const sanitizedRuns: Record<number, ProductionRun> = {};
-    for (const [id, run] of Object.entries(workspace.runs)) {
-      sanitizedRuns[Number(id)] = run.stage4?.ttsAudioBase64
-        ? { ...run, stage4: { ...run.stage4, ttsAudioBase64: undefined } }
-        : run;
-    }
-    const sanitizedWorkspace = { ...workspace, runs: sanitizedRuns };
-    const snapshot = JSON.stringify(sanitizedWorkspace);
-    try {
-      localStorage.setItem(STORAGE_KEY, snapshot);
-    } catch {
-      // The server can still save this workspace if browser storage is full.
-    }
-
-    if (!workspaceRevision.current || snapshot === lastServerSnapshot.current) return;
-    const timer = setTimeout(() => {
-      saveQueue.current = saveQueue.current.then(async () => {
-        const revision = workspaceRevision.current;
-        if (!revision || snapshot === lastServerSnapshot.current) return;
-        try {
-          const saved = await saveWorkspaceToServer(sanitizedWorkspace, revision);
-          if (saved.conflict) {
-            workspaceRevision.current = null;
-            setSyncReference(undefined);
-            setSyncNotice('The server workspace changed. Export this workspace to keep your edits, then reload to open the server version.');
-            return;
-          }
-          workspaceRevision.current = saved.revision;
-          lastServerSnapshot.current = snapshot;
-          setSyncNotice(null);
-          setSyncReference(undefined);
-        } catch (error) {
-          const notice = toErrorNotice(error, 'The server could not save the workspace.');
-          setSyncNotice(`Server save failed: ${notice.message} Changes are saved in this browser. Export the workspace to keep a separate copy.`);
-          setSyncReference(notice.correlationId);
-        }
-      });
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [workspace, serverHydrated]);
+  const [pendingImport, setPendingImport] = useState<{
+    fileName: string;
+    parsed: Partial<PipelineWorkspaceState>;
+    counts: { topics: number; pillars: number; runs: number };
+  } | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importError, setImportError] = useState<ErrorNotice | null>(null);
 
   const activeTopics = useMemo(
     () => workspace.topics.filter((t) => !t.archived),
@@ -291,17 +210,23 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     }));
   };
 
-  const handleAddTopic = (input: { pillarId: number; title: string; learningPearl: string }) => {
-    setWorkspace((prev) => {
-      const result = addTaxonomyTopic(prev, {
-        pillarId: input.pillarId,
-        title: input.title,
-        learningPearl: input.learningPearl,
-        placement: 'top',
-        makeActive: true,
+  const handleAddTopic = async (input: { pillarId: number; title: string; learningPearl: string }) => {
+    try {
+      const { id } = await reserveWorkspaceId('topic');
+      setWorkspace((prev) => {
+        const result = addTaxonomyTopic(prev, {
+          pillarId: input.pillarId,
+          title: input.title,
+          learningPearl: input.learningPearl,
+          id,
+          placement: 'top',
+          makeActive: true,
+        });
+        return result.ok ? result.workspace : prev;
       });
-      return result.ok ? result.workspace : prev;
-    });
+    } catch (err) {
+      pushToast(toErrorNotice(err, 'Could not add the topic.').message, 'error');
+    }
   };
 
   const handlePullNextQueued = () => {
@@ -670,45 +595,66 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   };
 
   // Desktop Workspace Export & Import
-  const handleExportWorkspace = () => {
-    const blob = new Blob([JSON.stringify(workspace, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `mustangmation-pipeline-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    pushToast('Exported studio workspace JSON.', 'success');
+  const handleExportWorkspace = async () => {
+    try {
+      const exported = await fetchWorkspaceExport({ activeTopicId: workspace.activeTopicId, activeStage: workspace.activeStage });
+      const blob = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mustangmation-pipeline-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      pushToast('Exported studio workspace JSON.', 'success');
+    } catch (err) {
+      setImportNotice(toErrorNotice(err, 'Could not export the workspace.'));
+    }
   };
 
   const handleImportWorkspace = (file: File) => {
     const reader = new FileReader();
-    reader.onload = async () => {
+    reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<PipelineWorkspaceState>;
-        if (!Array.isArray(parsed.topics) || !parsed.topics.length) {
+        if (!parsed || !Array.isArray(parsed.topics) || !parsed.topics.length) {
           setImportNotice({ message: 'Imported file is not a valid MustangMation Studio project bundle.' });
           return;
         }
-        // Check now with the server's rules, so a bundle the server would refuse is reported here instead of
-        // failing every autosave afterwards.
-        // Loaded on demand: the schema library is only needed for imports, not on every page load.
-        const { parseWorkspacePayload } = await import('./utils/workspaceSchema');
-        const checked = parseWorkspacePayload({ ...createDefaultWorkspace(), ...parsed });
-        if (!checked.ok) {
-          setImportNotice({ message: `This bundle was not imported because it does not match the studio format. ${checked.problems.join('; ')}` });
-          return;
-        }
-        setWorkspace(checked.workspace);
         setImportNotice(null);
-        pushToast('Imported studio workspace bundle.', 'success');
+        setImportError(null);
+        setPendingImport({
+          fileName: file.name,
+          parsed,
+          counts: {
+            topics: parsed.topics.length,
+            pillars: Array.isArray(parsed.pillars) ? parsed.pillars.length : 0,
+            runs: parsed.runs && typeof parsed.runs === 'object' ? Object.keys(parsed.runs).length : 0,
+          },
+        });
       } catch {
         setImportNotice({ message: 'Could not import this file. Check that it is a JSON bundle exported from the studio.' });
       }
     };
     reader.readAsText(file);
+  };
+
+  const confirmImport = async () => {
+    if (!pendingImport) return;
+    setImportBusy(true);
+    setImportError(null);
+    try {
+      const response = await importWorkspaceOnServer(pendingImport.parsed);
+      await sync.resetFromSnapshot(response.snapshot, { clearDrafts: true });
+      // View state is per browser: only this browser follows the imported bundle's position.
+      setView({ activeTopicId: pendingImport.parsed.activeTopicId, activeStage: pendingImport.parsed.activeStage });
+      setPendingImport(null);
+      setImportNotice(null);
+      pushToast('Imported studio workspace bundle. A safety snapshot was saved on the server.', 'success');
+    } catch (err) {
+      setImportError(toErrorNotice(err, 'Could not import this bundle.'));
+    } finally {
+      setImportBusy(false);
+    }
   };
 
   const buildEmptyTelemetry = (): PlatformTelemetryRow[] => [
@@ -902,6 +848,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
         updatedAt: new Date().toISOString(),
       };
     });
+    // The local receipts are optimistic; the server-recorded ones replace them.
+    void sync.refresh();
   };
 
   const hasActiveWork =
@@ -912,14 +860,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     isGeneratingTts ||
     isGeneratingPackage ||
     isGeneratingFeedback;
-
-  if (!serverHydrated) {
-    return (
-      <main className="min-h-screen bg-[var(--color-background)] p-8 text-[var(--color-on-surface)]">
-        Loading workspace…
-      </main>
-    );
-  }
 
   if (adminOpen) {
     return (
@@ -984,6 +924,25 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               </div>
             </div>
           )}
+          {syncState.alerts.map((alert) => (
+            <div key={alert.id} role="alert" data-testid="sync-alert" className="ember-alert ember-alert-error mb-6 justify-between">
+              <div className="flex items-start gap-3 min-w-0">
+                <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="break-words">{alert.message}</p>
+                  <ErrorReference correlationId={alert.correlationId} className="mt-1" />
+                </div>
+              </div>
+              <button type="button" onClick={() => sync.dismissAlert(alert.id)} className="btn btn-outline btn-sm shrink-0">
+                Dismiss
+              </button>
+            </div>
+          ))}
+          <ConflictDraftsPanel
+            drafts={syncState.drafts}
+            onReapply={(id) => sync.reapplyDraft(id)}
+            onDiscard={(id) => sync.discardDraft(id)}
+          />
           {importNotice && (
             <div role="alert" className="ember-alert ember-alert-error mb-6 justify-between">
               <div className="flex items-start gap-3 min-w-0">
@@ -1219,6 +1178,66 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
         onComplete={handleExternalUploadComplete}
         onClose={() => setStage4UploadOpen(false)}
       />
+
+      <ImportConfirmDialog
+        open={pendingImport !== null}
+        fileName={pendingImport?.fileName ?? ''}
+        counts={pendingImport?.counts ?? { topics: 0, pillars: 0, runs: 0 }}
+        busy={importBusy}
+        error={importError}
+        onConfirm={() => void confirmImport()}
+        onCancel={() => {
+          setPendingImport(null);
+          setImportError(null);
+        }}
+      />
     </div>
+  );
+}
+
+export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
+  const { workspace, setWorkspace, syncState, sync, retryLoad, setView } = useWorkspaceSync();
+  // Send the last edits while the session is still valid; whatever cannot be sent stays stored for the next sign-in.
+  const signOut = async () => {
+    await sync.flush();
+    await onSignOut();
+  };
+
+  if (!workspace) {
+    if (syncState.status === 'error') {
+      return (
+        <main className="min-h-screen bg-[var(--color-background)] p-8 text-[var(--color-on-surface)]">
+          <div role="alert" data-testid="workspace-load-error" className="ember-alert ember-alert-error max-w-xl">
+            <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="break-words">{syncState.lastError?.message ?? 'The studio could not load the workspace from the server.'}</p>
+              {syncState.lastError?.correlationId && (
+                <p className="mt-1 text-xs">Correlation id: {syncState.lastError.correlationId}</p>
+              )}
+              <button type="button" className="mt-3 underline" onClick={retryLoad}>Retry</button>
+            </div>
+          </div>
+        </main>
+      );
+    }
+    return (
+      <main
+        data-testid="workspace-loading"
+        className="min-h-screen bg-[var(--color-background)] p-8 text-[var(--color-on-surface)]"
+      >
+        Loading the studio workspace…
+      </main>
+    );
+  }
+
+  return (
+    <StudioWorkspace
+      workspace={workspace}
+      setWorkspace={setWorkspace}
+      syncState={syncState}
+      sync={sync}
+      setView={setView}
+      onSignOut={signOut}
+    />
   );
 }

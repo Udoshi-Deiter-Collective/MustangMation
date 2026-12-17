@@ -27,6 +27,8 @@ export interface StudioApiErrorInit {
   category?: ApiErrorCategory;
   retryable?: boolean;
   correlationId?: string;
+  code?: string;
+  details?: unknown;
 }
 
 export class StudioApiError extends Error {
@@ -34,6 +36,8 @@ export class StudioApiError extends Error {
   readonly category?: ApiErrorCategory;
   readonly retryable?: boolean;
   readonly correlationId?: string;
+  readonly code?: string;
+  readonly details?: unknown;
 
   constructor(message: string, init: StudioApiErrorInit) {
     super(message);
@@ -42,9 +46,12 @@ export class StudioApiError extends Error {
     this.category = init.category;
     this.retryable = init.retryable;
     this.correlationId = init.correlationId;
+    this.code = init.code;
+    this.details = init.details;
   }
 }
 
+const CODE_RE = /^[A-Z][A-Z_]{2,40}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Only well-formed UUIDs are trusted so a hostile response can never inject text into the UI.
@@ -71,7 +78,9 @@ export function apiErrorFromResponse(
     : isCorrelationId(headerCorrelationId)
       ? headerCorrelationId
       : undefined;
-  return new StudioApiError(message, { status, category, retryable, correlationId });
+  const code = typeof record.code === 'string' && CODE_RE.test(record.code) ? record.code : undefined;
+  const details = typeof record.details === 'object' && record.details !== null ? record.details : undefined;
+  return new StudioApiError(message, { status, category, retryable, correlationId, code, details });
 }
 
 export function errorReference(err: unknown): string | undefined {

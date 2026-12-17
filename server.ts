@@ -1,49 +1,27 @@
 import 'dotenv/config';
 import crypto from 'crypto';
 import express from 'express';
-import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import type { PublishingPackage, VideoFormat } from './src/types/pipeline';
-import type { PublishPlatformId } from './src/types/admin';
 import { registerAdminRoutes, requireSession, sameOriginMutation, sessionUser } from './server/adminAuth';
 import { installBodyParsers } from './server/requestLimits';
-import { handleMediaUpload } from './server/mediaUpload';
 import { apiErrorHandler } from './server/errorHandler';
 import { getLogger } from './server/logger';
-import { correlationMiddleware, setContextUser } from './server/requestContext';
-import { isPublishPlatformId, publishEpisodeToAll, publishEpisodeToPlatform, type PublishMode } from './server/publishers';
+import { correlationMiddleware, newCorrelationId, setContextUser } from './server/requestContext';
 import { resolveTrustProxy } from './server/trustProxy';
 import { getCredential } from './server/adminSettings';
-import {
-  assertSafeFilename,
-  assertSafeTopicCode,
-  deleteTopicArtifacts,
-  getWorkspaceRevision,
-  listAllTopicArtifacts,
-  listTopicArtifacts,
-  loadWorkspaceFromDisk,
-  resolveArtifactFilePath,
-  saveWorkspaceFromClient,
-} from './server/storage';
-import {
-  detectMediaBinaries,
-  probeMediaFile,
-  transcodeMasterMp4,
-} from './server/mediaEngine';
-import {
-  formatApiError,
-  hasConfiguredGeminiKey,
-  runStage2ScriptGeneration,
-  runStage3CriticAudit,
-  runStage3StoryboardGeneration,
-  runStage4TtsSynthesis,
-  runStage5FeedbackGeneration,
-  runStage5PackageGeneration,
-} from './server/pipelineService';
-import { getSceneClip, startSceneClip } from './server/sceneClips';
-import { renderHeadlessMaster, renderWorkspaceMaster } from './server/headlessRenderer';
+import { getDataDir } from './server/storage';
+import { closeSql, getSql } from './server/db/pool';
+import { assertSchemaCurrent } from './server/db/migrate';
+import { bootstrapStorage } from './server/db/firstStart';
+import { StartupRefusal } from './server/db/errors';
+import { initAdminSettings, stopAdminSettingsRefresh } from './server/adminSettingsStore';
+import { startBackupScheduler, startIdempotencySweep } from './server/backupScheduler';
+import { registerWorkspaceRoutes } from './server/workspaceRoutes';
+import { registerPipelineRoutes } from './server/pipelineRoutes';
+import { detectMediaBinaries } from './server/mediaEngine';
+import { formatApiError, hasConfiguredGeminiKey } from './server/pipelineService';
 import { handleMcpJsonRpc, type JsonRpcRequest } from './server/mcpServer';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -81,6 +59,17 @@ async function createApp() {
   if (remoteOrigin && !process.env.STUDIO_TRUST_PROXY?.trim()) {
     throw new Error('A non-local studio origin requires STUDIO_TRUST_PROXY (usually 1) so sign-in limits apply per client.');
   }
+  // Runtime never applies DDL: refuse to serve unless the schema is current, then seed/migrate before listening.
+  let sql: ReturnType<typeof getSql>;
+  try {
+    sql = getSql();
+  } catch (err) {
+    throw new StartupRefusal(err instanceof Error ? err.message : 'DATABASE_URL is not set.');
+  }
+  await assertSchemaCurrent(sql);
+  const dataDir = getDataDir();
+  await bootstrapStorage(sql, { dataDir });
+  await initAdminSettings(sql);
   app.set('trust proxy', resolveTrustProxy(process.env.STUDIO_TRUST_PROXY));
   app.use(correlationMiddleware);
   app.use((req, _res, next) => {
@@ -112,8 +101,15 @@ async function createApp() {
   // Health & runtime capability probe (used by Docker HEALTHCHECK and Studio UI)
   app.get('/api/health', async (_req, res) => {
     const media = await detectMediaBinaries();
-    res.json({
-      ok: true,
+    let timer: NodeJS.Timeout | undefined;
+    const database = await Promise.race([
+      sql`select 1`.then(() => 'ok' as const, () => 'unavailable' as const),
+      new Promise<'unavailable'>((resolve) => { timer = setTimeout(() => resolve('unavailable'), 2000); }),
+    ]);
+    clearTimeout(timer);
+    res.status(database === 'ok' ? 200 : 503).json({
+      ok: database === 'ok',
+      database,
       hasGeminiKey: hasConfiguredGeminiKey(),
       ffmpegAvailable: media.ffmpegAvailable,
       ffprobeAvailable: media.ffprobeAvailable,
@@ -123,394 +119,9 @@ async function createApp() {
     });
   });
 
-  // Local Disk Workspace Persistence
-  app.get('/api/workspace', (_req, res) => {
-    try {
-      const workspace = loadWorkspaceFromDisk();
-      res.setHeader('ETag', getWorkspaceRevision(workspace));
-      res.json(workspace);
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
+  registerWorkspaceRoutes(app, { dataDir });
 
-  app.put('/api/workspace', (req, res) => {
-    try {
-      const saved = saveWorkspaceFromClient(req.body, req.get('If-Match'));
-      res.setHeader('ETag', getWorkspaceRevision(loadWorkspaceFromDisk()));
-      res.json({ ok: true, topicCount: saved.topics.length });
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  // STAGE 2: AI Script Writer
-  app.post('/api/pipeline/script', async (req, res) => {
-    try {
-      const { topic, pillarName, format = 'crosspost-65s', learnedHooks = [], banList = [] } =
-        req.body ?? {};
-      if (!topic?.title || !topic?.learningPearl) {
-        res.status(400).json({ error: 'Missing required topic title or learningPearl.' });
-        return;
-      }
-      const result = await runStage2ScriptGeneration({
-        topic,
-        pillarName: String(pillarName ?? ''),
-        format,
-        learnedHooks,
-        banList,
-      });
-      res.json(result);
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  // STAGE 3A: AI Animator Storyboard Generator
-  app.post('/api/pipeline/storyboard', async (req, res) => {
-    try {
-      const { topic, script, learnedTemplates = [] } = req.body ?? {};
-      if (!topic || !script?.beats?.length) {
-        res.status(400).json({ error: 'Missing topic or Stage 2 script beats.' });
-        return;
-      }
-      const result = await runStage3StoryboardGeneration({
-        topic,
-        script,
-        learnedTemplates,
-      });
-      res.json(result);
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  // STAGE 3B: Critic Verification & Refinement Gate
-  app.post('/api/pipeline/critic', async (req, res) => {
-    try {
-      const { topic, scenes, format = 'crosspost-65s', banList = [] } = req.body ?? {};
-      if (!scenes?.length) {
-        res.status(400).json({ error: 'Missing storyboard scenes to audit.' });
-        return;
-      }
-      const result = await runStage3CriticAudit({
-        topic,
-        scenes,
-        format,
-        banList,
-      });
-      res.json(result);
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  // STAGE 4: Gemini TTS Voiceover Synthesis (also saves WAV to disk when topicCode is provided)
-  app.post('/api/pipeline/tts', async (req, res) => {
-    try {
-      const { text, voice = 'Kore', style, topicCode } = req.body ?? {};
-      if (!text || typeof text !== 'string' || !text.trim()) {
-        res.status(400).json({ error: 'Missing voiceover script text for TTS.' });
-        return;
-      }
-      const result = await runStage4TtsSynthesis({ text, voice, style });
-
-      let savedFilename: string | undefined;
-      if (typeof topicCode === 'string' && topicCode.trim()) {
-        const safeCode = assertSafeTopicCode(topicCode);
-        savedFilename = `VID_${safeCode}_voiceover.wav`;
-        const wavPath = resolveArtifactFilePath(safeCode, savedFilename);
-        fs.writeFileSync(wavPath, Buffer.from(result.audioBase64, 'base64'));
-      }
-
-      res.json({
-        ...result,
-        savedFilename,
-      });
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  // STAGE 4B: Server-Side FFmpeg Master MP4 Transcode + FFprobe QA Audit
-  app.post('/api/media/upload', handleMediaUpload);
-
-  app.post('/api/media/transcode', async (req, res) => {
-    try {
-      const { topicCode, videoBase64, audioWavBase64, format = 'crosspost-65s' } = req.body ?? {};
-      if (typeof topicCode !== 'string' || typeof videoBase64 !== 'string' || !videoBase64) {
-        res.status(400).json({ error: 'topicCode and videoBase64 are required.' });
-        return;
-      }
-      const safeFormat: VideoFormat = format === 'rapid-30s' ? 'rapid-30s' : 'crosspost-65s';
-      const result = await transcodeMasterMp4({
-        topicCode,
-        videoBase64,
-        audioWavBase64: typeof audioWavBase64 === 'string' ? audioWavBase64 : undefined,
-        format: safeFormat,
-      });
-      res.json(result);
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  app.post('/api/media/render-headless', async (req, res) => {
-    try {
-      const { topicId, topicCode, title, storyboard, format, includeBrandMark, useSavedVoiceover, voiceoverProvider } = req.body ?? {};
-      if (Number.isInteger(topicId)) {
-        const workspace = loadWorkspaceFromDisk();
-        const topic = workspace.topics.find((candidate) => candidate.id === topicId);
-        const run = workspace.runs[topicId];
-        if (!topic || !run) {
-          res.status(404).json({ error: 'No production run found for this topic.' });
-          return;
-        }
-        res.json(await renderWorkspaceMaster(topic, run));
-        return;
-      }
-      if (typeof topicCode !== 'string' || typeof title !== 'string' ||
-          (format !== 'rapid-30s' && format !== 'crosspost-65s')) {
-        res.status(400).json({ error: 'A topic ID or topic code, title, and video format is required.' });
-        return;
-      }
-      res.json(await renderHeadlessMaster({
-        topicCode, title, storyboard, format,
-        includeBrandMark: includeBrandMark === true,
-        useSavedVoiceover: useSavedVoiceover === true,
-        voiceoverProvider: ['studio', 'gemini', 'elevenlabs'].includes(voiceoverProvider) ? voiceoverProvider : undefined,
-      }));
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  app.get('/api/media/scene-clips/:topicCode/:sceneNumber', async (req, res) => {
-    try {
-      res.json(await getSceneClip(req.params.topicCode, Number(req.params.sceneNumber)));
-    } catch (error) {
-      const { status, ...body } = formatApiError(error);
-      res.status(status).json(body);
-    }
-  });
-
-  app.post('/api/media/scene-clips/:topicCode/:sceneNumber', async (req, res) => {
-    try {
-      const { topicCode, sceneNumber } = req.params;
-      const clip = req.body?.refresh === true
-        ? await getSceneClip(topicCode, Number(sceneNumber), true)
-        : await startSceneClip(topicCode, Number(sceneNumber), req.body?.prompt);
-      res.json(clip);
-    } catch (error) {
-      const { status, ...body } = formatApiError(error);
-      res.status(status).json(body);
-    }
-  });
-
-  app.post('/api/media/probe', async (req, res) => {
-    try {
-      const { topicCode, filename, format = 'crosspost-65s' } = req.body ?? {};
-      if (typeof topicCode !== 'string' || typeof filename !== 'string') {
-        res.status(400).json({ error: 'topicCode and filename are required.' });
-        return;
-      }
-      const filePath = resolveArtifactFilePath(topicCode, filename);
-      if (!fs.existsSync(filePath)) {
-        res.status(404).json({ error: 'Media artifact not found on disk.' });
-        return;
-      }
-      const safeFormat: VideoFormat = format === 'rapid-30s' ? 'rapid-30s' : 'crosspost-65s';
-      const report = await probeMediaFile({
-        filePath,
-        filename: assertSafeFilename(filename),
-        format: safeFormat,
-      });
-      res.json(report);
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  app.get('/api/media/artifacts', (_req, res) => {
-    try {
-      res.json({ artifactsByTopic: listAllTopicArtifacts() });
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  app.get('/api/media/artifacts/:topicCode', (req, res) => {
-    try {
-      const safeCode = assertSafeTopicCode(req.params.topicCode);
-      const artifacts = listTopicArtifacts(safeCode);
-      res.json({ topicCode: safeCode, artifacts });
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  app.delete('/api/media/artifacts/:topicCode', (req, res) => {
-    try {
-      const safeCode = assertSafeTopicCode(req.params.topicCode);
-      const result = deleteTopicArtifacts(safeCode);
-      res.json({ ok: true, topicCode: safeCode, ...result });
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  app.get('/api/media/download/:topicCode/:filename', (req, res) => {
-    try {
-      const safeCode = assertSafeTopicCode(req.params.topicCode);
-      const safeName = assertSafeFilename(req.params.filename);
-      const filePath = resolveArtifactFilePath(safeCode, safeName);
-      if (!fs.existsSync(filePath)) {
-        res.status(404).json({ error: 'Artifact not found.' });
-        return;
-      }
-      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
-      res.sendFile(filePath);
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  // STAGE 5A: Multi-Platform Publishing Package Generator
-  app.post('/api/pipeline/publish-package', async (req, res) => {
-    try {
-      const { topic, pillarName, script } = req.body ?? {};
-      if (!topic || !script) {
-        res.status(400).json({ error: 'Missing topic or script for publishing package.' });
-        return;
-      }
-      const result = await runStage5PackageGeneration({
-        topic,
-        pillarName: String(pillarName ?? ''),
-        script,
-      });
-      res.json(result);
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  // STAGE 5C: Automated Telemetry Feedback Loop Generator
-  app.post('/api/pipeline/feedback', async (req, res) => {
-    try {
-      const { topic, telemetry, candidateTopics = [] } = req.body ?? {};
-      if (!topic || !telemetry?.length) {
-        res.status(400).json({ error: 'Missing topic or telemetry rows.' });
-        return;
-      }
-      const result = await runStage5FeedbackGeneration({
-        topic,
-        telemetry,
-        candidateTopics,
-      });
-      res.json(result);
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  // STAGE 5D: One-Click Official Platform Publishing (YouTube Shorts, TikTok, Instagram Reels, Facebook Reels)
-  function parsePublishBody(body: unknown): {
-    topicCode: string;
-    filename: string;
-    filePath: string;
-    pkg: PublishingPackage;
-    durationSec?: number;
-    mode?: PublishMode;
-    platforms?: PublishPlatformId[];
-  } {
-    const raw = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
-    if (typeof raw.topicCode !== 'string' || typeof raw.filename !== 'string') {
-      throw Object.assign(new Error('topicCode and filename are required to publish.'), { statusCode: 400 });
-    }
-    const safeCode = assertSafeTopicCode(raw.topicCode);
-    const safeName = assertSafeFilename(raw.filename);
-    const filePath = resolveArtifactFilePath(safeCode, safeName);
-    if (!fs.existsSync(filePath)) {
-      throw Object.assign(new Error('Master video artifact not found on disk. Render or upload an MP4 first.'), { statusCode: 404 });
-    }
-
-    const rawPkg = (raw.package && typeof raw.package === 'object' ? raw.package : {}) as Record<string, unknown>;
-    const pickObj = (value: unknown) => (value && typeof value === 'object' ? (value as Record<string, unknown>) : {});
-    const pickStr = (obj: Record<string, unknown>, key: string) => (typeof obj[key] === 'string' ? (obj[key] as string) : '');
-    const tt = pickObj(rawPkg.tiktok);
-    const yt = pickObj(rawPkg.youtubeShorts);
-    const ig = pickObj(rawPkg.instagramReels);
-    const fb = pickObj(rawPkg.facebookReels);
-    const pkg: PublishingPackage = {
-      tiktok: { caption: pickStr(tt, 'caption'), pinnedComment: pickStr(tt, 'pinnedComment') },
-      youtubeShorts: {
-        title: pickStr(yt, 'title'),
-        description: pickStr(yt, 'description'),
-        relatedVideoLink: pickStr(yt, 'relatedVideoLink'),
-      },
-      instagramReels: { caption: pickStr(ig, 'caption'), coverFrameSpec: pickStr(ig, 'coverFrameSpec') },
-      facebookReels: {
-        caption: pickStr(fb, 'caption'),
-        fastTrackSlotDay: typeof fb.fastTrackSlotDay === 'number' ? fb.fastTrackSlotDay : 1,
-      },
-    };
-
-    const mode: PublishMode | undefined =
-      raw.mode === 'default' || raw.mode === 'draft' || raw.mode === 'unlisted' || raw.mode === 'publish'
-        ? raw.mode
-        : undefined;
-    const durationSec =
-      typeof raw.durationSec === 'number' && Number.isFinite(raw.durationSec) && raw.durationSec > 0
-        ? raw.durationSec
-        : undefined;
-    const platforms = Array.isArray(raw.platforms)
-      ? raw.platforms.filter((p): p is PublishPlatformId => typeof p === 'string' && isPublishPlatformId(p))
-      : undefined;
-
-    return { topicCode: safeCode, filename: safeName, filePath, pkg, durationSec, mode, platforms };
-  }
-
-  app.post('/api/publish/all', async (req, res) => {
-    try {
-      const input = parsePublishBody(req.body);
-      const results = await publishEpisodeToAll(input);
-      res.json({ results });
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  app.post('/api/publish/:platform', async (req, res) => {
-    try {
-      const platform = req.params.platform;
-      if (!isPublishPlatformId(platform)) {
-        res.status(404).json({ error: 'Unknown publishing platform.' });
-        return;
-      }
-      const input = parsePublishBody(req.body);
-      const receipt = await publishEpisodeToPlatform(platform, input);
-      res.json({ receipt });
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
+  registerPipelineRoutes(app);
 
   // MODEL CONTEXT PROTOCOL (MCP) Streamable HTTP JSON-RPC 2.0 Endpoint
   app.post('/api/mcp', async (req, res) => {
@@ -575,9 +186,37 @@ async function createApp() {
   httpServer.listen(port, bindHost, () => {
     getLogger().info({ port, bindHost }, 'MustangMation Studio server listening');
   });
+  const stopBackups = startBackupScheduler(sql, dataDir);
+  const stopSweep = startIdempotencySweep(sql);
+  let shuttingDown = false;
+  const shutdown = (signal: string): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    getLogger().info({ signal }, 'MustangMation Studio shutting down');
+    stopBackups();
+    stopSweep();
+    stopAdminSettingsRefresh();
+    httpServer.close();
+    httpServer.closeAllConnections();
+    closeSql().catch((err: unknown) => getLogger().error({ err }, 'closing the database pool failed')).finally(() => process.exit(0));
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
+// Last line of defence (SEC-02-01): Express 4 does not catch rejected promises from async middleware, and Node's
+// default for an unhandled rejection is to exit, which takes the studio down for every editor. Log it and keep serving.
+process.on('unhandledRejection', (reason) => {
+  getLogger().error({ err: reason }, 'unhandled promise rejection; the studio keeps serving');
+});
+
 createApp().catch((err) => {
-  getLogger().fatal({ err }, 'Failed to start MustangMation Studio server');
+  if (err instanceof StartupRefusal) {
+    const correlationId = typeof err.details.correlationId === 'string' ? err.details.correlationId : newCorrelationId();
+    getLogger().fatal({ refusal: err.message, details: err.details, correlationId }, 'studio refused to start');
+    process.stderr.write(`MustangMation Studio refused to start: ${err.message} (reference ${correlationId})\n`);
+  } else {
+    getLogger().fatal({ err }, 'Failed to start MustangMation Studio server');
+  }
   process.exit(1);
 });

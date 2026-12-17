@@ -10,7 +10,9 @@ import { registerAdminRoutes } from './adminAuth';
 import { apiErrorHandler } from './errorHandler';
 import { handleMediaUpload } from './mediaUpload';
 import { correlationMiddleware } from './requestContext';
-import { classifyBodyLimit, installBodyParsers, resolveRequestLimits, type RequestLimits } from './requestLimits';
+import {
+  MAX_JSON_BODY_DEPTH, classifyBodyLimit, hasPrototypeKey, installBodyParsers, jsonDepthExceeds, resolveRequestLimits, type RequestLimits,
+} from './requestLimits';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-limits-'));
 const previousEnv = { DATA_DIR: process.env.DATA_DIR, MAX_VIDEO_UPLOAD_MB: process.env.MAX_VIDEO_UPLOAD_MB };
@@ -185,6 +187,56 @@ test('malformed JSON returns 400 JSON', async () => {
     const res = await post(port, '/api/pipeline/echo', '{"broken":');
     await assertJsonError(res, 400, 'The request body is not valid JSON.');
   });
+});
+
+function nestedArrayJson(depth: number): string {
+  return '['.repeat(depth) + ']'.repeat(depth);
+}
+
+test('SEC-02-01: a JSON body nested deeper than the limit returns JSON 400 before any route runs', async () => {
+  await withApp(undefined, async (port) => {
+    const res = await post(port, '/api/pipeline/echo', nestedArrayJson(5_000));
+    await assertJsonError(res, 400, 'nested too deeply');
+    const health = await post(port, '/api/pipeline/echo', '{"ok":true}');
+    assert.equal(health.status, 200);
+  });
+});
+
+test('SEC-02-01: the nesting limit applies inside objects, to MCP bodies and to account routes', async () => {
+  await withApp(undefined, async (port) => {
+    const deepObject = '{"a":'.repeat(MAX_JSON_BODY_DEPTH) + '1' + '}'.repeat(MAX_JSON_BODY_DEPTH);
+    assert.equal((await post(port, '/api/pipeline/echo', deepObject)).status, 200);
+    const tooDeep = '{"writes":[' + nestedArrayJson(MAX_JSON_BODY_DEPTH) + ']}';
+    await assertJsonError(await post(port, '/api/pipeline/echo', tooDeep), 400, 'nested too deeply');
+    const mcp = await post(port, '/api/mcp', nestedArrayJson(3_000));
+    assert.equal(mcp.status, 400);
+    const rpc = (await mcp.json()) as { jsonrpc?: string; error?: { code?: number; message?: string } };
+    assert.equal(rpc.jsonrpc, '2.0');
+    assert.equal(rpc.error?.code, -32600);
+    await assertJsonError(await post(port, '/api/auth/login', nestedArrayJson(2_000)), 400, 'nested too deeply');
+  });
+});
+
+test('SEC-02-01: jsonDepthExceeds walks iteratively and counts containers only', () => {
+  assert.equal(jsonDepthExceeds(JSON.parse(nestedArrayJson(200_000)), MAX_JSON_BODY_DEPTH), true);
+  assert.equal(jsonDepthExceeds(JSON.parse(nestedArrayJson(MAX_JSON_BODY_DEPTH)), MAX_JSON_BODY_DEPTH), false);
+  assert.equal(jsonDepthExceeds(JSON.parse(nestedArrayJson(MAX_JSON_BODY_DEPTH + 1)), MAX_JSON_BODY_DEPTH), true);
+  assert.equal(jsonDepthExceeds({ a: 'x'.repeat(1000), b: [1, 2, { c: null }] }, 3), false);
+  assert.equal(jsonDepthExceeds({ a: 'x'.repeat(1000), b: [1, 2, { c: [] }] }, 3), true);
+  assert.equal(jsonDepthExceeds('scalar', 0), false);
+  assert.equal(jsonDepthExceeds(undefined, 0), false);
+});
+
+test('SEC-02-02: a "__proto__" key anywhere in a JSON body is refused with JSON 400', async () => {
+  await withApp(undefined, async (port) => {
+    const res = await post(port, '/api/pipeline/echo', '{"writes":[{"value":{"__proto__":{"title":"x"}}}]}');
+    await assertJsonError(res, 400, '"__proto__"');
+    const ok = await post(port, '/api/pipeline/echo', '{"constructor":"a","prototype":"b","note":"__proto__"}');
+    assert.equal(ok.status, 200);
+  });
+  assert.equal(hasPrototypeKey(JSON.parse('[{"a":[{"__proto__":1}]}]')), true);
+  assert.equal(hasPrototypeKey({ __proto__: { a: 1 } }), false);
+  assert.equal(hasPrototypeKey(JSON.parse('{"a":"__proto__"}')), false);
 });
 
 test('under-limit body passes through to the route', async () => {
