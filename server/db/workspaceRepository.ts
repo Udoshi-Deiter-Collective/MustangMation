@@ -61,34 +61,40 @@ export async function readItem(
   return { kind, id, value: row.value, version: row.version, deleted: false };
 }
 
+/**
+ * Reads the whole workspace inside the caller's transaction. Consistent only when the caller made it so: either a
+ * REPEATABLE READ transaction (readSnapshot) or one that holds WRITER_LOCK, which every change-feed writer takes.
+ */
+export async function readSnapshotIn(tx: TxSql): Promise<WorkspaceSnapshot> {
+  const pillars = await tx<{ id: number; value: unknown; version: number }[]>`select id, value, version from studio.pillars where deleted_at is null order by position, id`;
+  const topics = await tx<{ id: number; value: unknown; version: number }[]>`select id, value, version from studio.topics where deleted_at is null order by position, id`;
+  const runRows = await tx<{ topic_id: number; value: unknown; version: number }[]>`select topic_id, value, version from studio.runs where deleted_at is null order by topic_id`;
+  const children = await loadRunChildren(tx, 'all');
+  const sections = await tx<{ name: SectionName; value: unknown; version: number }[]>`select name, value, version from studio.workspace_sections`;
+  if (SECTION_NAMES.some((n) => !sections.some((s) => s.name === n))) {
+    throw Object.assign(new Error('The studio workspace has not been initialized yet.'), { statusCode: 503 });
+  }
+  const versions: ItemVersions = { topic: {}, pillar: {}, run: {}, section: {} };
+  const runs: Record<number, unknown> = {};
+  for (const p of pillars) versions.pillar[p.id] = p.version;
+  for (const t of topics) versions.topic[t.id] = t.version;
+  for (const r of runRows) {
+    versions.run[r.topic_id] = r.version;
+    runs[r.topic_id] = assembleRun(r.value, children.get(r.topic_id) ?? { telemetry: [], feedbackActions: [], receipts: [] });
+  }
+  const data: Record<string, unknown> = {
+    pillars: pillars.map((p) => p.value), topics: topics.map((t) => t.value), runs,
+  };
+  for (const s of sections) {
+    data[s.name] = s.value;
+    versions.section[s.name] = s.version;
+  }
+  return { workspace: data as unknown as WorkspaceData, versions, cursor: await currentCursor(tx) };
+}
+
 export async function readSnapshot(sql: Sql): Promise<WorkspaceSnapshot> {
   try {
-    return await sql.begin('isolation level repeatable read read only', async (tx) => {
-      const pillars = await tx<{ id: number; value: unknown; version: number }[]>`select id, value, version from studio.pillars where deleted_at is null order by position, id`;
-      const topics = await tx<{ id: number; value: unknown; version: number }[]>`select id, value, version from studio.topics where deleted_at is null order by position, id`;
-      const runRows = await tx<{ topic_id: number; value: unknown; version: number }[]>`select topic_id, value, version from studio.runs where deleted_at is null order by topic_id`;
-      const children = await loadRunChildren(tx, 'all');
-      const sections = await tx<{ name: SectionName; value: unknown; version: number }[]>`select name, value, version from studio.workspace_sections`;
-      if (SECTION_NAMES.some((n) => !sections.some((s) => s.name === n))) {
-        throw Object.assign(new Error('The studio workspace has not been initialized yet.'), { statusCode: 503 });
-      }
-      const versions: ItemVersions = { topic: {}, pillar: {}, run: {}, section: {} };
-      const runs: Record<number, unknown> = {};
-      for (const p of pillars) versions.pillar[p.id] = p.version;
-      for (const t of topics) versions.topic[t.id] = t.version;
-      for (const r of runRows) {
-        versions.run[r.topic_id] = r.version;
-        runs[r.topic_id] = assembleRun(r.value, children.get(r.topic_id) ?? { telemetry: [], feedbackActions: [], receipts: [] });
-      }
-      const data: Record<string, unknown> = {
-        pillars: pillars.map((p) => p.value), topics: topics.map((t) => t.value), runs,
-      };
-      for (const s of sections) {
-        data[s.name] = s.value;
-        versions.section[s.name] = s.version;
-      }
-      return { workspace: data as unknown as WorkspaceData, versions, cursor: await currentCursor(tx) };
-    });
+    return await sql.begin('isolation level repeatable read read only', (tx) => readSnapshotIn(tx));
   } catch (err) {
     throw toStorageError(err);
   }

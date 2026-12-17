@@ -4,8 +4,8 @@ import type { PipelineStage, PipelineWorkspaceState } from '../../src/types/pipe
 import type { ViewState } from '../../src/types/storage';
 import { WORKSPACE_BACKUP_RE, ensureDirSync, resolveConfinedPath } from '../storage';
 import { toStorageError } from './errors';
-import type { Sql } from './pool';
-import { readSnapshot } from './workspaceRepository';
+import type { Sql, TxSql } from './pool';
+import { readSnapshotIn } from './workspaceRepository';
 
 export const PREIMPORT_BACKUP_RE = /^workspace-preimport-(\d{4}-\d{2}-\d{2}T[0-9-]+Z)(?:-(\d+))?\.json$/;
 
@@ -18,20 +18,17 @@ const VALID_STAGES: readonly PipelineStage[] = [1, 2, 3, 4, 5, 'catalogue', 'pla
 export type ExportDocument = PipelineWorkspaceState & Record<string, unknown>;
 
 /**
- * Builds the workspace document from the database. The database never stores view state, so the caller's view is
- * used when it names a live topic and a valid stage; otherwise the first live topic and stage 1.
+ * Builds the workspace document inside the caller's transaction (see readSnapshotIn for when that is consistent).
+ * The database never stores view state, so the caller's view is used when it names a live topic and a valid stage;
+ * otherwise the first live topic and stage 1.
  */
-export async function exportWorkspace(sql: Sql, view: Partial<ViewState> = {}): Promise<ExportDocument> {
-  const snapshot = await readSnapshot(sql);
+export async function exportWorkspaceIn(tx: TxSql, view: Partial<ViewState> = {}): Promise<ExportDocument> {
+  const snapshot = await readSnapshotIn(tx);
   const data = snapshot.workspace;
   let extras: Record<string, unknown> = {};
-  try {
-    const rows = await sql<{ value: unknown }[]>`select value from studio.studio_meta where key = 'unknown_top_level_keys'`;
-    const value = rows[0]?.value;
-    if (value && typeof value === 'object' && !Array.isArray(value)) extras = value as Record<string, unknown>;
-  } catch (err) {
-    throw toStorageError(err);
-  }
+  const rows = await tx<{ value: unknown }[]>`select value from studio.studio_meta where key = 'unknown_top_level_keys'`;
+  const value = rows[0]?.value;
+  if (value && typeof value === 'object' && !Array.isArray(value)) extras = value as Record<string, unknown>;
   const live = new Set(data.topics.map((t) => t.id));
   const activeTopicId = typeof view.activeTopicId === 'number' && live.has(view.activeTopicId)
     ? view.activeTopicId : (data.topics[0]?.id ?? 0);
@@ -39,8 +36,17 @@ export async function exportWorkspace(sql: Sql, view: Partial<ViewState> = {}): 
     ? view.activeStage : 1;
   const known = { ...data, activeTopicId, activeStage } as Record<string, unknown>;
   const document: Record<string, unknown> = { ...known };
-  for (const [key, value] of Object.entries(extras)) if (!(key in known)) document[key] = value;
+  for (const [key, extra] of Object.entries(extras)) if (!(key in known)) document[key] = extra;
   return document as ExportDocument;
+}
+
+/** Builds the workspace document from one REPEATABLE READ snapshot (data and unknown keys agree). */
+export async function exportWorkspace(sql: Sql, view: Partial<ViewState> = {}): Promise<ExportDocument> {
+  try {
+    return await sql.begin('isolation level repeatable read read only', (tx) => exportWorkspaceIn(tx, view));
+  } catch (err) {
+    throw toStorageError(err);
+  }
 }
 
 function sortKeys(value: unknown): unknown {
@@ -75,14 +81,12 @@ function nextScheduledName(dir: string, now: Date): string {
  * Writes an Export-format backup atomically (temp file in the same directory, then an exclusive link/rename).
  * Never prunes: retention of scheduled files belongs to the scheduler.
  */
-export async function writeWorkspaceBackup(
-  sql: Sql, dataDir: string, kind: 'scheduled' | 'pre-import', opts: { now?: Date } = {},
-): Promise<{ filename: string; path: string }> {
+function writeBackupText(
+  dataDir: string, kind: 'scheduled' | 'pre-import', text: string, now: Date,
+): { filename: string; path: string } {
   const dir = resolveConfinedPath(dataDir, 'backups');
   ensureDirSync(dir);
   fs.chmodSync(dir, 0o700);
-  const text = serializeWorkspaceExport(await exportWorkspace(sql));
-  const now = opts.now ?? new Date();
   const tempPath = resolveConfinedPath(dir, `.backup-${randomUUID()}.tmp`);
   try {
     fs.writeFileSync(tempPath, text, { mode: 0o600, flag: 'wx' });
@@ -111,4 +115,23 @@ export async function writeWorkspaceBackup(
   } finally {
     fs.rmSync(tempPath, { force: true });
   }
+}
+
+/** Backup from its own consistent snapshot (one pooled connection). */
+export async function writeWorkspaceBackup(
+  sql: Sql, dataDir: string, kind: 'scheduled' | 'pre-import', opts: { now?: Date } = {},
+): Promise<{ filename: string; path: string }> {
+  const text = serializeWorkspaceExport(await exportWorkspace(sql));
+  return writeBackupText(dataDir, kind, text, opts.now ?? new Date());
+}
+
+/**
+ * Backup read through the caller's transaction, so a caller that already holds a connection (and a lock) never needs
+ * a second one from the pool, and the file shows exactly what that transaction sees.
+ */
+export async function writeWorkspaceBackupIn(
+  tx: TxSql, dataDir: string, kind: 'scheduled' | 'pre-import', opts: { now?: Date } = {},
+): Promise<{ filename: string; path: string }> {
+  const text = serializeWorkspaceExport(await exportWorkspaceIn(tx));
+  return writeBackupText(dataDir, kind, text, opts.now ?? new Date());
 }

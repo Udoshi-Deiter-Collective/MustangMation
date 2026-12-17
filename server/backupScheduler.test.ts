@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import postgres from 'postgres';
 import { stripView } from '../src/utils/workspaceDiff';
 import { parseWorkspacePayload } from '../src/utils/workspaceSchema';
 import { replaceWorkspaceData } from './db/replaceWorkspace';
-import { createTestDatabase, databaseExists, type TestDatabase } from './db/testDb';
+import { createTestDatabase, databaseExists, databaseUrlFor, type TestDatabase } from './db/testDb';
 import { applyWriteBatch, readSnapshot } from './db/workspaceRepository';
 import { pruneScheduledBackups, runScheduledBackup, startBackupScheduler } from './backupScheduler';
 import { createSeedWorkspace } from './storage';
@@ -45,6 +46,26 @@ test('a changed database gets one backup; no change means no file; a write means
     await applyWriteBatch(db.sql, [{ op: 'update', kind: 'topic', id: 13, baseVersion: 1, changes: [{ field: 'title', base: topic.title, next: 'Changed' }] }]);
     assert.ok((await runScheduledBackup(db.sql, dataDir)).written);
     assert.equal(backupFiles(dataDir).length, 2);
+  });
+});
+
+test('the scheduled backup completes on a pool with a single connection (DATABASE_POOL_MAX=1)', async () => {
+  await withDb(async (db, dataDir) => {
+    const single = postgres(databaseUrlFor(db.name), { max: 1, onnotice: () => {} });
+    try {
+      let timer: NodeJS.Timeout | undefined;
+      const outcome = await Promise.race([
+        runScheduledBackup(single, dataDir).then((r) => r.written),
+        new Promise<'deadlock'>((resolve) => { timer = setTimeout(() => resolve('deadlock'), 10000); }),
+      ]);
+      clearTimeout(timer);
+      assert.notEqual(outcome, 'deadlock');
+      assert.ok(outcome, 'a backup file was written');
+      const [{ ok }] = await single<{ ok: number }[]>`select 1 as ok`;
+      assert.equal(ok, 1, 'the only connection is free again');
+    } finally {
+      await single.end({ timeout: 5 });
+    }
   });
 });
 

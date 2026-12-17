@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { BACKUP_LOCK } from './db/locks';
 import type { Sql } from './db/pool';
 import { sweepExpiredIdempotencyKeys } from './db/idempotency';
-import { writeWorkspaceBackup } from './db/workspaceExport';
+import { writeWorkspaceBackupIn } from './db/workspaceExport';
 import { currentCursor } from './db/workspaceRepository';
 import { getLogger, logSwallowedError } from './logger';
 import { WORKSPACE_BACKUP_RE, resolveConfinedPath } from './storage';
@@ -29,17 +29,19 @@ export function pruneScheduledBackups(dataDir: string, limit: number): string[] 
 
 /**
  * Writes one Export-format backup when data changed since the last one. The advisory lock keeps several server
- * processes from writing the same backup; the loser skips instead of waiting.
+ * processes from writing the same backup; the loser skips instead of waiting. Everything runs on the one connection
+ * the transaction holds (a second pooled connection would deadlock with DATABASE_POOL_MAX=1), and REPEATABLE READ
+ * makes the cursor and the exported data one consistent snapshot.
  */
 export async function runScheduledBackup(sql: Sql, dataDir: string): Promise<{ written: string | null }> {
   try {
-    const written = await sql.begin(async (tx) => {
+    const written = await sql.begin('isolation level repeatable read', async (tx) => {
       const [{ locked }] = await tx<{ locked: boolean }[]>`select pg_try_advisory_xact_lock(${BACKUP_LOCK}) as locked`;
       if (!locked) return null;
       const cursor = await currentCursor(tx);
       const [meta] = await tx<{ value: { cursor?: string } }[]>`select value from studio.studio_meta where key = 'last_backup_cursor'`;
       if (meta?.value?.cursor === cursor) return null;
-      const { filename } = await writeWorkspaceBackup(sql, dataDir, 'scheduled');
+      const { filename } = await writeWorkspaceBackupIn(tx, dataDir, 'scheduled');
       await tx`insert into studio.studio_meta (key, value) values ('last_backup_cursor', ${tx.json({ cursor })})
         on conflict (key) do update set value = excluded.value, updated_at = now()`;
       return filename;
