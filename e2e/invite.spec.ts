@@ -56,7 +56,9 @@ test('invite, accept once, reuse refused, disable ends the session', async ({ pa
   // The invitee's very next request is refused.
   await invitee.reload();
   await expect(invitee.locator('input[name="email"]')).toBeVisible();
-  await expect(invitee.getByText(/This account is disabled|Your session ended/).first()).toBeVisible();
+  // A disabled account gets the disabled outcome, not the generic session-ended one (UI-SPEC: account disabled mid-session).
+  await expect(invitee.getByText('This account is disabled. Ask a studio admin to re-enable it.')).toBeVisible();
+  await expect(invitee.getByText('Your session ended.', { exact: false })).toHaveCount(0);
   await inviteeCtx.close();
 
   // Audit trail records it.
