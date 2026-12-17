@@ -21,6 +21,43 @@ export const REDACT_PATHS: readonly string[] = [
   ...paths('*.*.', SENSITIVE_KEYS, HEADER_KEYS),
 ];
 
+// fast-redact paths are case-sensitive and depth-bound, so a recursive, case-insensitive key
+// scrub runs over every line too. This is the safety net when an Error (or its cause) from an
+// SDK/HTTP client carries `config.headers.Authorization` or OAuth `access_token`-style fields.
+const SENSITIVE_KEY = /^(?:authorization|proxy-authorization|cookie|set-cookie|password|passwd|api[-_]?key|x-api-key|x-goog-api-key|xi-api-key|token|(?:access|refresh|id|bearer|session|upload)[-_]?token|(?:client[-_]?)?secret|private[-_]?key)$/i;
+const MAX_SCRUB_DEPTH = 10;
+const CENSOR = '[REDACTED]';
+
+function isErrorLike(value: object): value is Error {
+  return value instanceof Error;
+}
+
+/** Returns a copy of `value` with credential-bearing keys censored at any depth. Never mutates. */
+export function scrubSecrets(value: unknown, depth = 0, seen: WeakSet<object> = new WeakSet()): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  if (seen.has(value)) return '[Circular]';
+  if (depth > MAX_SCRUB_DEPTH) return '[Truncated]';
+  if (isErrorLike(value)) {
+    seen.add(value);
+    return scrubSecrets(pino.stdSerializers.errWithCause(value), depth, seen);
+  }
+  // Dates, Buffers, URLs and typed arrays serialize themselves without exposing nested keys.
+  if (ArrayBuffer.isView(value) || typeof (value as { toJSON?: unknown }).toJSON === 'function') return value;
+  seen.add(value);
+  if (Array.isArray(value)) return value.map((item) => scrubSecrets(item, depth + 1, seen));
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    out[key] = SENSITIVE_KEY.test(key) ? CENSOR : scrubSecrets(item, depth + 1, seen);
+  }
+  return out;
+}
+
+function serializeErr(value: unknown): unknown {
+  // formatters.log has usually already scrubbed `err` into a plain object; errWithCause on that
+  // would rename its `type` to "Object", so only real Errors (e.g. child bindings) go through it.
+  return value instanceof Error ? scrubSecrets(value) : value;
+}
+
 export function resolveLogLevel(env: NodeJS.ProcessEnv = process.env): pino.LevelWithSilent {
   const requested = env.LOG_LEVEL;
   if (requested && (LEVELS as readonly string[]).includes(requested)) return requested as pino.LevelWithSilent;
@@ -41,9 +78,12 @@ export function createStudioLogger(options: { destination?: Destination; level?:
       level,
       base: { service: 'mustangmation-studio' },
       timestamp: pino.stdTimeFunctions.isoTime,
-      formatters: { level: (label) => ({ level: label }) },
-      redact: { paths: [...REDACT_PATHS], censor: '[REDACTED]' },
-      serializers: { err: pino.stdSerializers.errWithCause },
+      formatters: {
+        level: (label) => ({ level: label }),
+        log: (object) => scrubSecrets(object) as Record<string, unknown>,
+      },
+      redact: { paths: [...REDACT_PATHS], censor: CENSOR },
+      serializers: { err: serializeErr },
       mixin: () => {
         const id = getCorrelationId();
         return id ? { correlationId: id } : {};
