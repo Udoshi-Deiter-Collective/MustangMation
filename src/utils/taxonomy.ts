@@ -147,7 +147,7 @@ function parsePillarWeight(weight: number | undefined, fallback = 1.0): number |
 
 export function addPillar(
   workspace: PipelineWorkspaceState,
-  input: { name: string; code?: string; weight?: number },
+  input: { name: string; code?: string; weight?: number; id?: number },
 ): TaxonomyResult<{ pillar: ContentPillar }> {
   if (workspace.pillars.length >= MAX_PILLARS) {
     return { ok: false, error: `Maximum of ${MAX_PILLARS} content pillars reached.` };
@@ -176,8 +176,21 @@ export function addPillar(
     return { ok: false, error: 'Pillar weight must be a number between 0.1 and 100.' };
   }
 
+  let pillarId = getNextPillarId(workspace.pillars);
+  if (input.id !== undefined) {
+    const reserved = input.id;
+    if (
+      !Number.isInteger(reserved) ||
+      reserved < 0 ||
+      workspace.pillars.some((p) => p.id === reserved)
+    ) {
+      return { ok: false, error: `Pillar id ${reserved} is already in use. Try again.` };
+    }
+    pillarId = reserved;
+  }
+
   const pillar: ContentPillar = {
-    id: getNextPillarId(workspace.pillars),
+    id: pillarId,
     code,
     name,
     topicRange: 'Empty',
@@ -458,6 +471,7 @@ export function addTopic(
     learningPearl: string;
     placement?: 'top' | 'bottom';
     makeActive?: boolean;
+    id?: number;
   },
 ): TaxonomyResult<{ topic: TopicItem }> {
   if (workspace.topics.length >= MAX_TOPICS) {
@@ -482,7 +496,19 @@ export function addTopic(
     };
   }
 
-  const id = getNextTopicId(workspace.topics, workspace.runs);
+  let id = getNextTopicId(workspace.topics, workspace.runs);
+  if (input.id !== undefined) {
+    const reserved = input.id;
+    if (
+      !Number.isInteger(reserved) ||
+      reserved < 0 ||
+      workspace.topics.some((t) => t.id === reserved) ||
+      Object.prototype.hasOwnProperty.call(workspace.runs ?? {}, String(reserved))
+    ) {
+      return { ok: false, error: `Topic id ${reserved} is already in use. Try again.` };
+    }
+    id = reserved;
+  }
   const placement = input.placement ?? 'top';
   const activeCount = workspace.topics.filter((t) => !t.archived).length;
   const newTopic: TopicItem = {

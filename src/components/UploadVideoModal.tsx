@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } 
 import { AlertTriangle, CheckCircle2, Film, Loader2, Upload, X } from 'lucide-react';
 import type { MasterRenderResult } from '../types/media';
 import type { ContentPillar, TopicItem, VideoFormat } from '../types/pipeline';
-import { uploadExternalVideo } from '../utils/apiClient';
+import { newIdempotencyKey, reserveWorkspaceId, uploadExternalVideo } from '../utils/apiClient';
 import { formatTopicCode, getNextTopicId } from '../utils/taxonomy';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
@@ -190,15 +190,20 @@ export function UploadVideoModal({
       return;
     }
 
-    const targetTopicId = mode === 'new' ? nextTopicId : existingTopic!.id;
-    const targetTopicCode = mode === 'new' ? nextTopicCode : existingTopic!.topicCode;
-
     const controller = new AbortController();
     abortRef.current = controller;
     setUploading(true);
     setUploadPct(0);
 
     try {
+      let targetTopicId = existingTopic?.id ?? nextTopicId;
+      let targetTopicCode = existingTopic?.topicCode ?? nextTopicCode;
+      if (mode === 'new') {
+        const reservation = await reserveWorkspaceId('topic');
+        if (controller.signal.aborted) return;
+        targetTopicId = reservation.id;
+        targetTopicCode = reservation.topicCode ?? formatTopicCode(reservation.id);
+      }
       const response = await uploadExternalVideo({
         file,
         topicCode: targetTopicCode,
@@ -207,6 +212,7 @@ export function UploadVideoModal({
         sourceTool: sourceTool.trim() || undefined,
         onProgress: setUploadPct,
         signal: controller.signal,
+        idempotencyKey: newIdempotencyKey(),
       });
 
       onComplete({
@@ -216,8 +222,8 @@ export function UploadVideoModal({
         newTopic:
           mode === 'new'
             ? {
-                id: nextTopicId,
-                topicCode: nextTopicCode,
+                id: targetTopicId,
+                topicCode: targetTopicCode,
                 pillarId,
                 title: title.trim(),
                 learningPearl:
@@ -367,7 +373,7 @@ export function UploadVideoModal({
                   mode === 'new' ? 'ember-segmented-btn-active' : ''
                 }`}
               >
-                New standalone video (#{nextTopicCode})
+                New standalone video (#{nextTopicCode} estimated)
               </button>
               <button
                 type="button"

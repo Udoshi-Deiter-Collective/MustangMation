@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -311,7 +311,7 @@ export function AdminPanel({
   initialSection?: AdminSectionId;
   onSettingsUpdated?: (settings: AdminSettings) => void;
   workspace: PipelineWorkspaceState;
-  onUpdateWorkspace: (next: PipelineWorkspaceState) => void;
+  onUpdateWorkspace: Dispatch<SetStateAction<PipelineWorkspaceState>>;
   syncNotice?: string | null;
 }) {
   const { theme, toggleTheme } = useTheme();
