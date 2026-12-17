@@ -79,7 +79,29 @@ Plans:
   3. An editor cannot reach Admin settings, credential reveal or publishing configuration, and every credential save, removal and reveal appears in an append-only audit trail without the value
   4. Production refuses to start without an external `STUDIO_SETTINGS_KEY`; the key can be rotated without losing credentials; a documented backup restored into a clean volume reproduces workspace and credentials
   5. A locked-out admin can recover via the documented local CLI, and tests confirm no path returns a credential value or another user's private data
-**Plans**: TBD
+**Plans**: 20 plans
+
+Plans:
+- [ ] 03-01-PLAN.md — Migration 0003 (users, sessions, links, MCP tokens, OIDC handshakes, append-only audit), provisioning + rehearsal proof (wave 1)
+- [ ] 03-02-PLAN.md — Auth contracts: shared types, principal context, AccountError catalogue, idempotency/request scoping, scripts, env, jose (wave 1)
+- [ ] 03-03-PLAN.md — TDD primitives: scrypt passwords + common-password list, tokens, email normalisation, client keys (wave 1)
+- [ ] 03-04-PLAN.md — Users repository, one-time links, audit writer, test harness (wave 2)
+- [ ] 03-05-PLAN.md — PostgreSQL sessions and personal MCP tokens (wave 2)
+- [ ] 03-06-PLAN.md — Client auth layer: session context, events, sign-in rewrite, invite/reset pages (wave 2)
+- [ ] 03-07-PLAN.md — Login limiter, session middleware, sign-in/out and link routes (wave 3)
+- [ ] 03-08-PLAN.md — Account self-service and admin user-management routes (wave 3)
+- [ ] 03-09-PLAN.md — Optional Authentik OIDC sign-in and reauth with PKCE/nonce (wave 3)
+- [ ] 03-10-PLAN.md — External settings key, startup refusal, fingerprint, transactional key rotation CLI (wave 3)
+- [ ] 03-11-PLAN.md — Operator CLI (create/reset/list/disable), production startup guards, dev seed (wave 3)
+- [ ] 03-12-PLAN.md — Central route policy, MCP identity + per-tool roles + audit (wave 3)
+- [ ] 03-13-PLAN.md — Account settings UI: profile, password, sessions, MCP tokens, account menu (wave 3)
+- [ ] 03-14-PLAN.md — Admin Users & access and Audit trail UI, reveal step-up (wave 3)
+- [ ] 03-15-PLAN.md — Server cutover: audited admin routes, installApi pipeline, boot refusals, coverage test (wave 4)
+- [ ] 03-16-PLAN.md — Client cutover: per-user storage, editor mode, access-denied, reauth return (wave 4)
+- [ ] 03-17-PLAN.md — Backup/restore tool (pg_dump + data, key excluded) with restore test and CI client (wave 4)
+- [ ] 03-18-PLAN.md — E2E harness on seeded accounts plus roles/invite/token/SEC-04 specs (wave 5)
+- [ ] 03-19-PLAN.md — Process-level restart/boot/recovery tests and SEC-04 canary sweep (wave 5)
+- [ ] 03-20-PLAN.md — Docs, compose, backup timer units, D-24 rollout runbook (not executed) (wave 5)
 **UI hint**: yes
 
 ### Phase 4: Durable Jobs & Artifact Provenance
