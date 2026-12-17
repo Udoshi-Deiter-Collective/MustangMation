@@ -25,7 +25,7 @@
 - **AI SDK**: `@google/genai` (`^2.4.0`) using the **Interactions API** (`ai.interactions.create`).
 - **Media Engine**: System `ffmpeg` and `ffprobe` invoked via `child_process.execFile` (`server/mediaEngine.ts`).
 - **MCP Server**: Spec-compliant JSON-RPC 2.0 MCP server (`server/mcpServer.ts`) accessible over **Streamable HTTP** (`POST /api/mcp`) and **stdio** (`mcp-stdio.ts` / `npm run mcp`).
-- **Packaging**: Multi-stage `Dockerfile` (Node 22 + FFmpeg + non-root user + healthcheck) and `docker-compose.yml` mounting `./data:/app/data`.
+- **Packaging**: Multi-stage `Dockerfile` (Node 22 + FFmpeg + non-root user + healthcheck) and `docker-compose.yml` storing `/app/data` in the `studio-data` named volume (set `MUSTANGMATION_DATA_MOUNT=./data` for a host bind mount).
 
 ---
 
@@ -33,10 +33,10 @@
 
 ### Root & Docker
 - `Dockerfile` — Multi-stage build (`node:22-bookworm-slim`), installs `ffmpeg` + `curl`, builds `dist/`, runs `npx tsx server.ts` as non-root user `node` on port `3000`.
-- `docker-compose.yml` — Local container runner mounting `./data:/app/data`, reading `.env`, with commented templates for Phase 2 `postgres` + `redis`.
+- `docker-compose.yml` — Local container runner storing `/app/data` in the `studio-data` named volume (`MUSTANGMATION_DATA_MOUNT=./data` for a bind mount), reading `.env`, with commented templates for Phase 2 `postgres` + `redis`.
 - `.dockerignore` — Excludes `node_modules`, `dist`, `data`, `.env`, `.git`, `.playwright-cli`.
 - `.env.example` — Complete environment template for Phase 1 + Phase 2 variables.
-- `package.json` — Scripts: `dev`, `start`, `mcp`, `build`, `lint`.
+- `package.json` — Scripts: `dev`, `start`, `mcp`, `build`, `lint`, `test`, `test:render`, `test:e2e`.
 - `server.ts` — Express entrypoint mounting all REST routes, `/api/mcp`, and Vite middleware (dev) / static `dist/` (prod).
 - `mcp-stdio.ts` — Stdio JSON-RPC 2.0 MCP entrypoint for Claude Desktop / Codex CLI / Cursor.
 
@@ -103,7 +103,7 @@
 
 Execute the tasks below in order. Each task is designed to slot cleanly into the existing architecture without breaking Phase 1 tests or UI flows.
 
-### Task P2.1 — Fully Headless Server-Side 2.5D MP4 Renderer (Decouple from Browser)
+### Task P2.1 — Fully Headless Server-Side 2.5D MP4 Renderer (Decouple from Browser) — **Shipped** (headless renderer, `POST /api/media/render-headless`, MCP `render_master_mp4`)
 **Current limitation**: Stage 4 currently captures 2.5D frames in the browser via `<canvas>` + `MediaRecorder` and uploads WebM to `/api/media/transcode` for FFmpeg MP4 mastering. MCP callers cannot render a full 65s MP4 without an open browser tab.
 
 **What to build**:
@@ -121,7 +121,7 @@ Execute the tasks below in order. Each task is designed to slot cleanly into the
 
 ---
 
-### Task P2.2 — Real Multi-Platform Publishing Connectors (OAuth + Upload APIs)
+### Task P2.2 — Real Multi-Platform Publishing Connectors (OAuth + Upload APIs) — **Built, not live-verified** (adapters in `server/publishers/`, `POST /api/publish/:platform` and `/api/publish/all`, commit 29c2bb0; see .planning/ROADMAP.md Phase 7)
 **Current limitation**: Stage 5 generates platform-optimized metadata and tracks publish status manually, without calling external platform APIs.
 
 **What to build**:
@@ -267,11 +267,12 @@ npm run lint
 # 2. Production frontend build
 npm run build
 
-# 3. Full unit test suite (frontend logic + storage confinement + FFmpeg/FFprobe + MCP JSON-RPC)
-npx --yes tsx --test \
-  src/utils/qaValidator.test.ts \
-  src/utils/feedbackEngine.test.ts \
-  server/storage.test.ts \
-  server/mediaEngine.test.ts \
-  server/mcpServer.test.ts
+# 3. Full unit test suite
+npm test
+
+# 4. Headless render integration (needs FFmpeg with flite and libx264)
+npm run test:render
+
+# 5. Playwright acceptance (run `npx playwright install chromium` once)
+npm run test:e2e
 ```

@@ -1,5 +1,7 @@
 # Mustangmation Studio development checklist
 
+Phase-by-phase delivery plan: [.planning/ROADMAP.md](.planning/ROADMAP.md).
+
 The first milestone is a local prototype that takes an approved storyboard through a downloadable MP4 and measured file QA. Topic 013, the seeded Buy Now, Pay Later episode, provides a repeatable 30-second demo. A 65-second fixture verifies the cross-post path. Use the editorial source material in `background/` and the architecture and Phase 2 contracts in [HANDOFF.md](HANDOFF.md).
 
 ## Run the prototype
@@ -14,6 +16,8 @@ Open `http://localhost:3000`, sign in with `admin / admin` on the local prototyp
 Use **Admin** to set provider routes and keys. The separate HTTP MCP endpoint requires a configured bearer token. For Docker, run `docker compose up --build -d`. Compose binds to localhost and stores the workspace and media in the `studio-data` named volume. To retain the original project-folder bind mount, create `./data` writable by UID 1000 and set `MUSTANGMATION_DATA_MOUNT=./data` in `.env`.
 
 Run `npm run test:render` to generate and probe both formats in temporary directories. For a single stored run over stdio MCP:
+
+Run `npm run test:e2e` (Playwright; `npx playwright install chromium` once) for the automated acceptance run against an isolated, credential-free server.
 
 ```bash
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"render_master_mp4","arguments":{"topicId":13}}}' |
@@ -57,9 +61,9 @@ In a Docker deployment, use `docker compose exec -T studio npm run --silent mcp`
 - [x] Verify the seeded four-platform package and sample feedback application to queue priorities, hook formulas, and visual templates.
 - [ ] Exercise manual telemetry editing and publication receipts on an unpublished episode in an authorized publishing test.
 - [ ] Verify live Gemini generation with an authorized key, including model availability, response schema, TTS MIME and decoding, quota failures, and user-visible errors. Ground research and return citations before relying on generated facts.
-- [ ] Verify platform API and account permissions before implementing OAuth publishing. Request minimal scopes, encrypt refresh tokens, and capture draft and publication receipts.
-- [ ] Implement YouTube unlisted upload, human or authorized claim review, and explicit publication approval. Verify which claim signals the account can access through official interfaces.
-- [ ] Implement TikTok draft/upload and audited publish where supported. Implement Instagram and Facebook Reels transfers and processing status via the APIs available to the account.
+- [ ] Verify platform API and account permissions before implementing OAuth publishing. Request minimal scopes, encrypt refresh tokens, and capture draft and publication receipts. (Adapters built in 29c2bb0; live verification on authorized accounts pending — Phase 7.)
+- [ ] Implement YouTube unlisted upload, human or authorized claim review, and explicit publication approval. Verify which claim signals the account can access through official interfaces. (Adapters built in 29c2bb0; live verification on authorized accounts pending — Phase 7.)
+- [ ] Implement TikTok draft/upload and audited publish where supported. Implement Instagram and Facebook Reels transfers and processing status via the APIs available to the account. (Adapters built in 29c2bb0; live verification on authorized accounts pending — Phase 7.)
 - [ ] Add platform analytics collectors, store reach and views independently, and schedule retries and a T+48h snapshot from each publish receipt. Test with sandbox or explicitly authorized accounts.
 - [ ] Make feedback analysis reviewable, preserve history, and apply actions idempotently. Add explicit opt-in to automatic feedback.
 
@@ -68,7 +72,7 @@ In a Docker deployment, use `docker compose exec -T studio npm run --silent mcp`
 - [x] Verify development and production startup, authenticated HTTP MCP, and stdio MCP.
 - [ ] Exercise renderer timeout and concurrent-request recovery under load.
 - [ ] Put render, upload, and telemetry jobs in a persistent queue with progress, retries, cancellation, and deduplication. Add retention policies for drafts and artifacts.
-- [ ] Add deployment access controls, per-operation authorization for publishing, secret rotation, request and upload limits, durable logs, and backup/restore testing.
+- [ ] Add deployment access controls, per-operation authorization for publishing, secret rotation, request and upload limits, durable logs, and backup/restore testing. Request and upload limits, structured JSON logs and correlation IDs are done (see APPLICATION_ARCHITECTURE.md); durable log storage, access controls, secret rotation and backup/restore remain.
 - [ ] Connect outbound MCP for grounded research or editorial sync only after provider access, tool permissions, trust boundaries, and cancellation behavior are verified.
 
 ## Prototype acceptance run
@@ -98,7 +102,7 @@ Reviewed by Claude Code (Opus 5.5) on the initial import to `Udoshi-Deiter-Colle
 | --- | --- | --- |
 | Supervised local pilot (seeded Topic 013, single operator) | **Ready** | All automated gates pass; the render path produces QA-passing 30 s and 65 s masters headlessly. |
 | Shared / invited beta | **Not ready** | Single shared admin login, in-memory sessions, whole-document JSON persistence with a silent data-loss path (R1), no CI, and no live-provider verification. |
-| Production automation (OAuth publishing, analytics, scheduler) | **Not started** | Phase 2 tasks P2.2–P2.5 in [HANDOFF.md](HANDOFF.md) remain design-only. |
+| Production automation (OAuth publishing, analytics, scheduler) | **Partly built** | Publishing adapters (YouTube Data API v3, TikTok Content Posting API v2, Meta Graph Reels), external video upload, the Video Catalogue and categorized Admin connectivity probes shipped in commit 29c2bb0 but are not live-verified. Analytics collectors, scheduler and outbound MCP remain design-only. |
 
 The prototype is well built for its stage. Shell-free FFmpeg invocation, path confinement, AES-256-GCM credential storage, constant-time token comparison, host-header allow-listing, same-origin mutation checks, and a production CSP are already in place. What remains is mostly multi-user hardening and the live integrations, not rework.
 
@@ -120,15 +124,15 @@ The prototype is well built for its stage. Shell-free FFmpeg invocation, path co
 | R1 | **P0** | `loadWorkspaceFromDisk()` returns a fresh seed workspace when `workspace.json` fails to parse or has an empty `topics` array. The next autosave or MCP write passes the revision check against that seed and overwrites the original file, so a truncated or corrupt workspace is lost with no backup. | Fail loudly on parse errors (HTTP 500 plus a clear UI state). Move the bad file to `workspace.corrupt-<ts>.json` before anything can reseed. Keep the last N good revisions on every save. |
 | R2 | **P0** | `PUT /api/workspace` skips the stale-write check when `If-Match` is absent. It validates only that `topics` is a non-empty array, so any signed-in client can replace the whole workspace with arbitrary JSON. | Require `If-Match` (HTTP 428 if missing). Validate the payload against a Zod schema derived from `src/types/pipeline.ts`. |
 | R3 | **P0** before any proxied deploy | The login and reveal rate limiter keys on `req.ip`, and Express `trust proxy` is unset. Behind the HTTPS reverse proxy that a non-local origin requires, every client shares the proxy's IP, so 8 bad attempts lock everyone out for 15 minutes. Setting `trust proxy` too broadly would instead let clients spoof `X-Forwarded-For`. | Set `trust proxy` to the exact proxy hop count or address. Add a per-username limiter alongside the per-IP one. |
-| R4 | P1 | `formatApiError()` returns the raw `err.message` on HTTP 500. Filesystem paths, FFmpeg stderr, or provider error bodies can reach the browser and MCP callers. | Log the full error server-side with a correlation ID. Return a generic message plus that ID. |
+| R4 | P1 | `formatApiError()` returns the raw `err.message` on HTTP 500. Filesystem paths, FFmpeg stderr, or provider error bodies can reach the browser and MCP callers. | Log the full error server-side with a correlation ID. Return a generic message plus that ID. **Done in Phase 1.** |
 | R5 | P1 | No CI. All gates above are manual. | Add a GitHub Actions workflow: `npm ci`, `lint`, `test`, `build`, and `test:render` (apt `ffmpeg` on `ubuntu-24.04` includes libflite). Add `docker build` as a separate job. Protect `main`. |
 | R6 | P1 | `tsconfig.json` does not set `strict`. The code already passes strict mode, so enabling it now costs nothing and prevents regressions. | Add `"strict": true`. Consider `noUncheckedIndexedAccess` next. |
-| R7 | P1 | Test depth is thin. The 19 unit tests are server- and utility-focused. There are no React component tests and no browser E2E, and the prototype acceptance run above is entirely manual. | Automate the acceptance run with Playwright: sign in, open Topic 013, render, reload, verify QA. Add tests for R1–R3 when fixing them. |
-| R8 | P2 | Two lockfiles: `bun.lock` and `package-lock.json`. Docker and the docs use npm. | Delete `bun.lock`, or document why it exists. |
+| R7 | P1 | Test depth is thin. The 19 unit tests are server- and utility-focused. There are no React component tests and no browser E2E, and the prototype acceptance run above is entirely manual. | Automate the acceptance run with Playwright: sign in, open Topic 013, render, reload, verify QA. Add tests for R1–R3 when fixing them. **Done in Phase 1.** |
+| R8 | P2 | Two lockfiles: `bun.lock` and `package-lock.json`. Docker and the docs use npm. | Delete `bun.lock`, or document why it exists. **Done in Phase 1.** |
 | R9 | P2 | The runtime image copies all of `node_modules` (dev dependencies included) plus `src/`, and compiles TypeScript at startup through `tsx`. | Bundle the server (esbuild or `tsc`) into `dist-server/`, run plain `node`, and install with `npm ci --omit=dev` in the runtime stage. |
 | R10 | P2 | About 24 MB of binaries are committed. The 4096×4096 brand PNG appears in both `background/` and `public/assets/aistudio/` (10.4 MB served to browsers). | Serve a downscaled logo (512 px is enough). Move source-resolution media to Git LFS or release assets before history grows. |
 | R11 | P2 | No `README.md` or `LICENSE` at the repo root, so the GitHub landing page is blank. | Add a short README that points to this checklist and the three design documents. Record a license decision for the collective. |
-| R12 | P2 | Documentation drift. HANDOFF.md §1–2 still says Compose mounts `./data` (it now uses the `studio-data` named volume) and lists P2.1 (headless renderer) as future work, although it shipped. Its verification command list omits `adminProviders.test.ts` and `headlessRenderer.test.ts`. | Mark P2.1 done, fix the mount description, and point the command list at `npm test`. |
+| R12 | P2 | Documentation drift. HANDOFF.md §1–2 still says Compose mounts `./data` (it now uses the `studio-data` named volume) and lists P2.1 (headless renderer) as future work, although it shipped. Its verification command list omits `adminProviders.test.ts` and `headlessRenderer.test.ts`. | Mark P2.1 done, fix the mount description, and point the command list at `npm test`. **Done in Phase 1.** |
 | R13 | P2 | Model IDs are hard-coded in the provider layer (`gemini-4-hydrogen`, `gemini-3.8-flash-lite-tts`, Runway Gen-4.5, Veo 3.1 Fast). | Move them to Admin settings or env with defaults, and include them in the live-provider verification below. |
 
 ### Live provider check — 2026-12-15
@@ -223,8 +227,10 @@ Items marked ↑ are already tracked in sections 1–5 above. They are repeated 
   - Imported bundles are checked against the same schema at import time, and the reason is shown in a notice on every stage. Previously a bad bundle failed every autosave afterwards, and import errors on Stage 1 were never shown.
   - The schema chunk loads only on import, so the main bundle size is unchanged.
   - Covered by HTTP tests through a real Express listener: per-client isolation behind a proxy, spoofed `X-Forwarded-For` without one, and the account limit.
-- [ ] R4: Return generic 500 messages with correlation IDs and add structured server logs.
-- [ ] R7: Automate the acceptance run with Playwright in CI.
+- [x] R4: Return generic 500 messages with correlation IDs and add structured server logs.
+  - Correlation IDs on every error response and in the UI; pino JSON logs with redaction; provider-call logging.
+- [x] R7: Automate the acceptance run with Playwright in CI.
+  - `npm run test:e2e` (Playwright) runs sign-in → Topic 013 → render → reload → six passing checks plus failure paths; CI job `E2E acceptance (Playwright)`.
 - [ ] ↑ Named accounts and roles. Remove `admin/admin`. Persist sessions with an expiry and revocation path. Audit secret changes and reveals.
 - [ ] ↑ Hold `STUDIO_SETTINGS_KEY` outside the data volume. Test rotation and backup/restore of both.
 - [ ] ↑ Replace whole-workspace writes with transactional storage (SQLite or PostgreSQL per HANDOFF P2.4) and a migration from `workspace.json`.
@@ -235,11 +241,13 @@ Items marked ↑ are already tracked in sections 1–5 above. They are repeated 
 
 **Milestone C — Production automation (HANDOFF P2.2–P2.5)**
 
-- [ ] ↑ YouTube: unlisted upload, claim check, explicit approval, publish.
-- [ ] ↑ TikTok draft/upload and Meta Reels container publishing, with encrypted OAuth tokens and minimal scopes.
+- [ ] ↑ YouTube: unlisted upload, claim check, explicit approval, publish. (Adapters built in 29c2bb0; live verification pending.)
+- [ ] ↑ TikTok draft/upload and Meta Reels container publishing, with encrypted OAuth tokens and minimal scopes. (Adapters built in 29c2bb0; live verification pending.)
 - [ ] ↑ Analytics collectors and the T+48h snapshot scheduler, with `AUTO_APPLY_FEEDBACK` off by default.
 - [ ] ↑ Outbound MCP client for grounded research and editorial sync, after trust boundaries are verified.
 - [ ] R9: Ship a compiled, dev-dependency-free runtime image.
 - [x] R11: Add a root README. A license decision is still open.
 - [x] R13: Gemini text and voice models are configurable in Admin (with model listing and a per-model test) or through `GEMINI_TEXT_MODEL` and `GEMINI_TTS_MODEL`. Runway and OpenAI model IDs are still fixed.
-- [ ] R8, R10, R12: Housekeeping (single lockfile, LFS or downscaled assets, doc drift).
+- [x] R8: Single npm lockfile (bun.lock removed; CI guard).
+- [x] R12: Doc drift fixed for commit 29c2bb0.
+- [ ] R10: LFS or downscaled assets.

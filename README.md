@@ -24,9 +24,12 @@ npm run lint         # TypeScript, strict mode
 npm test             # unit tests
 npm run build        # production bundle
 npm run test:render  # narration fitting, plus 30 s and 65 s masters through the file QA checks (needs FFmpeg)
+npm run test:e2e     # Playwright acceptance: sign in, render Topic 013, reload, six passing checks, failure paths (needs FFmpeg; run npx playwright install chromium once)
 ```
 
-CI runs all four, plus a Docker image build, on every pull request.
+CI runs all five, plus a Docker image build, on every pull request.
+
+Server logs are JSON lines on stdout (`LOG_LEVEL`, default `info` in production). Every error the studio shows includes a Reference; search the logs for that ID to find the full error.
 
 ## Documentation
 
