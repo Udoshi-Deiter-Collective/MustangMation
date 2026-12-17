@@ -1,13 +1,43 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import { CREDENTIALS } from './src/types/admin';
 
+const E2E_DIR_PREFIX = 'mustangmation-e2e-';
+// Longer than any real run (CI caps the job at 20 min), so a concurrent run's directory is never swept.
+const STALE_E2E_DIR_MS = 6 * 60 * 60 * 1000;
+
+/** Removes data dirs left by runs that never reached globalTeardown (SIGKILL, CI cancel). */
+function sweepStaleE2eDirs(): void {
+  const root = tmpdir();
+  let entries: string[];
+  try {
+    entries = readdirSync(root);
+  } catch {
+    return;
+  }
+  const cutoff = Date.now() - STALE_E2E_DIR_MS;
+  for (const name of entries) {
+    if (!name.startsWith(E2E_DIR_PREFIX)) continue;
+    const dir = path.join(root, name);
+    try {
+      if (statSync(dir).mtimeMs < cutoff) rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // Another process removed it, or it is not ours to delete; either way, leave it.
+    }
+  }
+}
+
 // Set at module load in the runner process so forked workers inherit identical values.
 process.env.E2E_PORT ??= String(randomInt(4100, 4900));
-process.env.E2E_DATA_DIR ??= mkdtempSync(path.join(tmpdir(), 'mustangmation-e2e-'));
+if (!process.env.E2E_DATA_DIR) {
+  sweepStaleE2eDirs();
+  // Only a path: the studio creates DATA_DIR on first write, so loading the config (e.g. --list)
+  // leaves nothing behind. globalTeardown removes it after a run.
+  process.env.E2E_DATA_DIR = path.join(tmpdir(), `${E2E_DIR_PREFIX}${randomBytes(6).toString('hex')}`);
+}
 process.env.E2E_ADMIN_USERNAME ??= `e2e-${randomBytes(4).toString('hex')}`;
 process.env.E2E_ADMIN_PASSWORD ??= randomBytes(18).toString('base64url');
 
