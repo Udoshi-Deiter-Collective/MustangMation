@@ -16,6 +16,7 @@ export interface LoginLimiter {
    */
   check(clientKey: string, accountId: string | null): LimitVerdict;
   recordFailure(clientKey: string, accountId: string | null): void;
+  /** Takes one failure off the client counter; never touches account counters. */
   recordSuccess(clientKey: string): void;
   clientFailures(clientKey: string): number;
   reset(): void;
@@ -82,7 +83,13 @@ export function createLoginLimiter(opts: LoginLimiterOptions): LoginLimiter {
       }
     },
     recordSuccess(clientKey) {
-      failures.delete(`ip:${clientKey}`);
+      // A success takes one failure off rather than wiping the slate: alternating one valid sign-in with guesses at
+      // other accounts would otherwise reset the per-client limit indefinitely (IN-A05).
+      const key = `ip:${clientKey}`;
+      const current = failures.get(key);
+      if (!current) return;
+      if (current.count <= 1) failures.delete(key);
+      else failures.set(key, { count: current.count - 1, expires: current.expires });
     },
     clientFailures(clientKey) {
       purge(now());
