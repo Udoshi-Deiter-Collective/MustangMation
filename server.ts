@@ -204,6 +204,12 @@ async function createApp() {
   process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
+// Last line of defence (SEC-02-01): Express 4 does not catch rejected promises from async middleware, and Node's
+// default for an unhandled rejection is to exit, which takes the studio down for every editor. Log it and keep serving.
+process.on('unhandledRejection', (reason) => {
+  getLogger().error({ err: reason }, 'unhandled promise rejection; the studio keeps serving');
+});
+
 createApp().catch((err) => {
   if (err instanceof StartupRefusal) {
     const correlationId = typeof err.details.correlationId === 'string' ? err.details.correlationId : newCorrelationId();

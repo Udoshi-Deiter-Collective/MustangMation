@@ -4,8 +4,8 @@ import { SAMPLE_RUN_TOPIC_13 } from '../data/sampleRun';
 import { createInitialTopics } from '../data/topics';
 import type { ProductionRun } from '../types/pipeline';
 import {
-  LWW_FIELDS, applyFieldUpdates, canonicalJson, describeField, describeItem, diffItem, fieldsOf, stableEqual,
-  stripStrippedFields,
+  JsonTooDeepError, LWW_FIELDS, MAX_CANONICAL_DEPTH, applyFieldUpdates, canonicalJson, describeField, describeItem, diffItem,
+  fieldsOf, stableEqual, stripStrippedFields,
 } from './itemFields';
 
 const topic13 = createInitialTopics().find((t) => t.id === 13)!;
@@ -131,6 +131,29 @@ test('stableEqual ignores key order and undefined properties', () => {
   assert.equal(stableEqual(undefined, undefined), true);
   assert.equal(stableEqual(undefined, null), false);
   assert.equal(canonicalJson({ b: 1, a: { z: 1, y: 2 } }), '{"a":{"y":2,"z":1},"b":1}');
+});
+
+function nestedArrays(depth: number): unknown {
+  let value: unknown = [];
+  for (let i = 1; i < depth; i += 1) value = [value];
+  return value;
+}
+
+test('SEC-02-01: canonicalJson refuses hostile nesting with a typed 400 error instead of overflowing the stack', () => {
+  assert.throws(() => canonicalJson(nestedArrays(5_000)), (err: unknown) => {
+    assert.ok(err instanceof JsonTooDeepError, `expected JsonTooDeepError, got ${String(err)}`);
+    assert.equal(err.statusCode, 400);
+    assert.equal(err.code, 'JSON_TOO_DEEP');
+    return true;
+  });
+  assert.throws(() => stableEqual(nestedArrays(5_000), []), JsonTooDeepError);
+});
+
+test('SEC-02-01: canonicalJson output is unchanged for nesting up to its bound', () => {
+  const deep = nestedArrays(MAX_CANONICAL_DEPTH);
+  assert.equal(canonicalJson(deep), JSON.stringify(deep));
+  assert.throws(() => canonicalJson(nestedArrays(MAX_CANONICAL_DEPTH + 1)), JsonTooDeepError);
+  assert.equal(canonicalJson({ b: [1, undefined, { d: 1, c: undefined }], a: null }), '{"a":null,"b":[1,null,{"d":1}]}');
 });
 
 test('stripStrippedFields removes embedded audio only', () => {

@@ -96,6 +96,22 @@ test('malformed keys are rejected with 400', async () => {
   }
 });
 
+test('SEC-02-01: a body too deep to hash is refused with JSON 400 and the process keeps serving', async () => {
+  const before = calls.plain ?? 0;
+  const res = await fetch(`http://127.0.0.1:${port}/plain`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': 'deep-body-00001' },
+    body: '['.repeat(5_000) + ']'.repeat(5_000),
+  });
+  assert.equal(res.status, 400);
+  const body = (await res.json()) as Record<string, unknown>;
+  assert.equal(body.code, 'JSON_TOO_DEEP');
+  assert.ok(body.correlationId);
+  assert.equal(calls.plain ?? 0, before, 'the handler must not run');
+  const ok = await post('/plain', { a: 'still serving' }, 'deep-body-00002');
+  assert.equal(ok.status, 200);
+});
+
 test('same key and body replays the original without re-running', async () => {
   const before = calls.plain ?? 0;
   const first = await post('/plain', { a: 2 }, 'replay-key-0001');

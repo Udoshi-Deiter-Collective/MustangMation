@@ -1,4 +1,4 @@
-import type { Request, RequestHandler, Response } from 'express';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import {
   IDEMPOTENCY_KEY_RE, beginIdempotent, completeIdempotent, extendIdempotentLock, hashRequest, idempotencySettings,
   releaseIdempotent, type BeginResult, type IdempotencyLease, type IdempotencyRef, type IdempotencySettings,
@@ -107,7 +107,24 @@ function isTransient(status: number): boolean {
   return status >= 500 || status === 408 || status === 429;
 }
 
+/**
+ * Express 4 does not catch a rejected promise from async middleware, and Node exits on an unhandled rejection, so
+ * nothing thrown in here may escape (SEC-02-01): it becomes an error response or next(err), never a crash.
+ */
 export function idempotent(scopeName: string, options: IdempotentOptions = {}): RequestHandler {
+  const handle = idempotentHandler(scopeName, options);
+  return (req, res, next) => {
+    handle(req, res, next).catch((err: unknown) => {
+      if (res.headersSent) {
+        logSwallowedError(err, 'idempotency middleware failed after the response started', { scope: scopeName });
+        return;
+      }
+      next(err);
+    });
+  };
+}
+
+function idempotentHandler(scopeName: string, options: IdempotentOptions): (req: Request, res: Response, next: NextFunction) => Promise<void> {
   return async (req, res, next) => {
     const key = req.get('Idempotency-Key');
     if (key === undefined) {
@@ -118,12 +135,20 @@ export function idempotent(scopeName: string, options: IdempotentOptions = {}): 
       sendError(res, malformedKeyError());
       return;
     }
-    const settings = resolveSettings(options.settings);
-    const ref: IdempotencyRef = {
-      scope: `${scopeName}|${getRequestContext()?.user ?? 'anonymous'}`,
-      key,
-      requestHash: hashRequest(req.method, req.originalUrl, req.body),
-    };
+    let settings: IdempotencySettings & { heartbeatMs: number };
+    let ref: IdempotencyRef;
+    try {
+      settings = resolveSettings(options.settings);
+      ref = {
+        scope: `${scopeName}|${getRequestContext()?.user ?? 'anonymous'}`,
+        key,
+        requestHash: hashRequest(req.method, req.originalUrl, req.body),
+      };
+    } catch (err) {
+      // Typically JsonTooDeepError (400) from hashing a hostile body; anything else becomes a generic 500.
+      sendError(res, err instanceof Error ? err : new Error('The request could not be fingerprinted.'));
+      return;
+    }
     let result: BeginResult;
     try {
       result = await beginIdempotent(getSql(), ref, settings);

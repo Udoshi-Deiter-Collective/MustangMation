@@ -38,17 +38,34 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function canonicalJson(value: unknown): string {
-  if (value === undefined) return 'undefined';
-  return JSON.stringify(canonicalize(value));
+/**
+ * Far beyond any studio item (about a dozen levels), and far below the depth where canonicalize or JSON.stringify
+ * would overflow the stack. Hostile input (SEC-02-01) gets a typed 400 instead of a RangeError.
+ */
+export const MAX_CANONICAL_DEPTH = 512;
+
+export class JsonTooDeepError extends Error {
+  readonly statusCode = 400;
+  readonly code = 'JSON_TOO_DEEP';
+  constructor(limit: number) {
+    super(`The request is nested too deeply (more than ${limit} levels).`);
+    this.name = 'JsonTooDeepError';
+  }
 }
 
-function canonicalize(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map((entry) => (entry === undefined ? null : canonicalize(entry)));
+export function canonicalJson(value: unknown): string {
+  if (value === undefined) return 'undefined';
+  return JSON.stringify(canonicalize(value, 1));
+}
+
+function canonicalize(value: unknown, depth: number): unknown {
+  const container = Array.isArray(value) || isPlainObject(value);
+  if (container && depth > MAX_CANONICAL_DEPTH) throw new JsonTooDeepError(MAX_CANONICAL_DEPTH);
+  if (Array.isArray(value)) return value.map((entry) => (entry === undefined ? null : canonicalize(entry, depth + 1)));
   if (isPlainObject(value)) {
     const out: Record<string, unknown> = {};
     for (const key of Object.keys(value).sort()) {
-      if (value[key] !== undefined) out[key] = canonicalize(value[key]);
+      if (value[key] !== undefined) out[key] = canonicalize(value[key], depth + 1);
     }
     return out;
   }
