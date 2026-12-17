@@ -12,6 +12,8 @@ import {
 import { StudioApiError } from './apiError';
 import { mergeItem, type StoredItemState } from './itemMerge';
 import { itemValue } from './workspaceDiff';
+import { createWorkspaceSetter } from './workspaceSetter';
+import { combineWorkspace } from './workspaceView';
 import { OUTBOX_KEY_PREFIX, readOutbox, type OutboxRecord } from './syncOutbox';
 import {
   LEGACY_DRAFTS_KEY, LEGACY_PENDING_KEY, OUTBOX_STALE_MS, REFRESH_INTERVAL_MS, WorkspaceSync, attachBrowserTriggers,
@@ -977,4 +979,46 @@ test('IN-08: re-applying a field of an item that no longer exists explains why i
   sync.reapplyDraft(draft.id);
   assert.ok(sync.getState().drafts.some((d) => d.id === draft.id), 'the draft is kept');
   assert.ok(sync.getState().alerts.some((a) => /no longer exists/.test(a.message)));
+});
+
+async function staleRenderSetup() {
+  const ctx = setup();
+  await ctx.sync.start();
+  // What React last rendered; the engine moves on before the next render.
+  const rendered = ctx.sync.getState().data!;
+  const view = { activeTopicId: 13, activeStage: 1 as const };
+  const setWorkspace = createWorkspaceSetter(ctx.sync, () => rendered, () => view, () => {});
+  ctx.server.external('topic', 13, (v) => { v.title = 'Remote 13'; });
+  await ctx.sync.refresh();
+  return { ...ctx, rendered, view, setWorkspace };
+}
+
+test('WR-02: an updater runs against the engine copy, so a merged remote change that has not rendered yet survives', async () => {
+  const { sync, server, setWorkspace } = await staleRenderSetup();
+  const before = server.batches.length;
+  setWorkspace((prev) => ({ ...prev, topics: prev.topics.map((t) => (t.id === 14 ? { ...t, title: 'Mine 14' } : t)) }));
+  await sync.flush();
+  assert.equal(titleOf(sync, 13), 'Remote 13');
+  assert.equal(titleOf(sync, 14), 'Mine 14');
+  assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'Remote 13');
+  assert.deepEqual(server.batches.slice(before).flatMap((b) => b.writes.map((w) => w.id)), [14]);
+});
+
+test('WR-02: a plain value built from a stale render applies only its own changes', async () => {
+  const { sync, server, setWorkspace, rendered, view } = await staleRenderSetup();
+  const before = server.batches.length;
+  const stale = combineWorkspace(rendered, view);
+  setWorkspace({ ...stale, topics: stale.topics.map((t) => (t.id === 14 ? { ...t, title: 'Mine 14' } : t)) });
+  await sync.flush();
+  assert.equal(titleOf(sync, 13), 'Remote 13');
+  assert.equal(titleOf(sync, 14), 'Mine 14');
+  assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'Remote 13');
+  assert.deepEqual(server.batches.slice(before).flatMap((b) => b.writes.map((w) => w.id)), [14]);
+});
+
+test('WR-02: chained updaters in one tick see each other', async () => {
+  const { sync, setWorkspace } = await staleRenderSetup();
+  setWorkspace((prev) => ({ ...prev, topics: prev.topics.map((t) => (t.id === 14 ? { ...t, title: 'One' } : t)) }));
+  setWorkspace((prev) => ({ ...prev, topics: prev.topics.map((t) => (t.id === 14 ? { ...t, title: `${t.title} two` } : t)) }));
+  assert.equal(titleOf(sync, 14), 'One two');
 });

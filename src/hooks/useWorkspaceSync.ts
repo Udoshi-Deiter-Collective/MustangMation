@@ -6,8 +6,9 @@ import {
   fetchWorkspaceChanges, fetchWorkspaceSnapshot, postWorkspaceBatch,
 } from '../utils/apiClient';
 import { loadViewState, saveViewState } from '../utils/viewState';
+import { createWorkspaceSetter } from '../utils/workspaceSetter';
 import { WorkspaceSync, attachBrowserTriggers, type SyncState } from '../utils/workspaceSync';
-import { combineWorkspace, splitWorkspaceUpdate } from '../utils/workspaceView';
+import { combineWorkspace } from '../utils/workspaceView';
 
 export interface UseWorkspaceSync {
   /** null until the first snapshot loads */
@@ -53,8 +54,8 @@ export function useWorkspaceSync(): UseWorkspaceSync {
     () => (syncState.data ? combineWorkspace(syncState.data, view) : null),
     [syncState.data, view],
   );
-  const latest = useRef<PipelineWorkspaceState | null>(null);
-  latest.current = workspace;
+  const rendered = useRef(syncState.data);
+  rendered.current = syncState.data;
   const viewRef = useRef(view);
   viewRef.current = view;
 
@@ -65,17 +66,11 @@ export function useWorkspaceSync(): UseWorkspaceSync {
     setViewState(next);
   }, []);
 
-  const setWorkspace = useCallback<Dispatch<SetStateAction<PipelineWorkspaceState>>>((valueOrUpdater) => {
-    const prev = latest.current;
-    if (!prev) return;
-    const next = typeof valueOrUpdater === 'function' ? valueOrUpdater(prev) : valueOrUpdater;
-    if (next === prev) return;
-    // Chained functional updates in one tick must see each other's result.
-    latest.current = next;
-    const { data, view: nextView } = splitWorkspaceUpdate(prev, next);
-    if (nextView) setView(nextView);
-    if (data) sync.edit(data);
-  }, [sync, setView]);
+  // Runs against the engine's current copy, never the last rendered snapshot (C-WR-02).
+  const setWorkspace = useMemo<Dispatch<SetStateAction<PipelineWorkspaceState>>>(
+    () => createWorkspaceSetter(sync, () => rendered.current, () => viewRef.current, setView),
+    [sync, setView],
+  );
 
   const retryLoad = useCallback(() => {
     void sync.start();
