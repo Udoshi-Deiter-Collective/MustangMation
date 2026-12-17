@@ -158,7 +158,14 @@ test('failures against the account are limited across addresses', async () => {
   await withStudio('1', async (base) => {
     const login = (pw: string, forwardedFor: string) => call(base, 'POST', '/api/auth/login', { body: { email, password: pw }, forwardedFor });
     for (let i = 0; i < 20; i += 1) assert.equal((await login('wrong-password', `203.0.113.${i % 4 === 0 ? 50 + i : i}`)).status, 401);
-    assert.equal((await login(password, '198.51.100.99')).status, 429, 'a distributed guess at the admin password is limited');
+    // WR-A02: the account limit answers like a wrong password (a 429 would reveal that the email has an account)...
+    const fresh = await login('another-wrong-password', '198.51.100.98');
+    assert.equal(fresh.status, 401, 'a distributed guess is still refused once the account limit trips');
+    assert.equal(fresh.headers.get('retry-after'), null);
+    // ...the right password from an address that has been guessing is refused too...
+    assert.equal((await login(password, '203.0.113.1')).status, 401, 'a guessing address cannot land the right password');
+    // ...and only a clean address with the right password gets in, so the owner cannot be locked out remotely.
+    assert.equal((await login(password, '198.51.100.99')).status, 200);
   });
 });
 
