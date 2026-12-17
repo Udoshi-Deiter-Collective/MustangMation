@@ -1,0 +1,20 @@
+# Daily studio backup (SEC-03). Installed by the operator during rollout step 6 (HANDOFF.md, "Phase 3 rollout
+# runbook"); nothing installs it automatically. Retention pruning is a separate find -mtime job documented in HANDOFF.
+# Before installing, uncomment User= and WorkingDirectory= and copy the two values from the existing
+# mustangmation.service unit.
+[Unit]
+Description=MustangMation Studio backup (database dump, data directory, manifest)
+
+[Service]
+Type=oneshot
+#User=
+#WorkingDirectory=
+# Root-only (0600): DATABASE_MIGRATION_URL (owner role, needed by pg_dump) and STUDIO_SETTINGS_KEY (fingerprint only).
+EnvironmentFile=/etc/mustangmation/backup.env
+ExecStart=/bin/sh -c 'exec npm run backup:create -- --out /var/backups/mustangmation/$(date -u +%%Y%%m%%dT%%H%%M%%SZ)'
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/backups/mustangmation

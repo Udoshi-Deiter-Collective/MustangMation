@@ -15,9 +15,9 @@ npm run db:migrate
 npm run dev
 ```
 
-Open `http://localhost:3000` and sign in with `admin` / `admin`. This default is for local use only; set `STUDIO_ADMIN_USERNAME` and `STUDIO_ADMIN_PASSWORD` before anyone else can reach the studio. Open Topic 013, then select **Video Producer → Master MP4 (FFmpeg)**.
+Open `http://localhost:3000` and sign in with the development seed account `admin@localhost` / `admin`. It exists only when `NODE_ENV` is not `production` and no admin exists yet; production refuses to start while it is active. In production (and for anyone else), create the first admin with `npm run user:create -- --admin you@example.com --name "Your Name"` and open the printed one-time link; `STUDIO_SETTINGS_KEY` (`openssl rand -hex 32`) is required in production. See HANDOFF.md, Accounts and roles. Open Topic 013, then select **Video Producer → Master MP4 (FFmpeg)**.
 
-To run in Docker instead, set `POSTGRES_PASSWORD` in `.env` (URL-safe characters; copy `.env.example` first), then `docker compose up --build -d`. Compose starts a `postgres:16` service, applies migrations and then starts the studio. The studio connects as the image's `POSTGRES_USER`, which is a database superuser: this is meant for self-hosting and development. Host PostgreSQL deployments use `deploy/postgres/provision.sql` for a least-privilege runtime role (see HANDOFF.md, Storage operations).
+To run in Docker instead, set `POSTGRES_PASSWORD` in `.env` (URL-safe characters; copy `.env.example` first), also set `STUDIO_SETTINGS_KEY` (`openssl rand -hex 32`), create the first admin as described in the comment above `command` in `docker-compose.yml`, then `docker compose up --build -d`. Compose starts a `postgres:16` service, applies migrations and then starts the studio. The studio connects as the image's `POSTGRES_USER`, which is a database superuser: this is meant for self-hosting and development. Host PostgreSQL deployments use `deploy/postgres/provision.sql` for a least-privilege runtime role (see HANDOFF.md, Storage operations).
 
 ## Checks
 
