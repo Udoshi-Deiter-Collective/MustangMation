@@ -27,8 +27,18 @@ Mustangmation is a working single-operator prototype. This roadmap takes it to a
   3. Provider calls log provider, model, task ID, category and latency
   4. The Playwright test signs in, renders Topic 013, reloads and sees six passing file checks, and a failing input shows a clear UI failure message; both run on every pull request in CI
   5. Oversized request bodies and uploads are rejected with documented limits, the repo has one npm lockfile, and HANDOFF/DEVELOPMENT_CHECKLIST/APPLICATION_ARCHITECTURE reflect commit 29c2bb0
-**Plans**: TBD
+**Plans**: 8 plans
 **UI hint**: yes
+
+Plans:
+- [ ] 01-01-PLAN.md — Server logging + correlation core: pino logger with redaction, AsyncLocalStorage context, X-Correlation-Id, formatApiError references, request log lines (wave 1)
+- [ ] 01-02-PLAN.md — MCP correlation (HTTP + stdio) and provider-call logging at every provider seam (wave 2)
+- [ ] 01-03-PLAN.md — Request/upload limits module with JSON 413s and real-listener tests (wave 2)
+- [ ] 01-04-PLAN.md — Client StudioApiError, consolidated error parsing, ErrorReference chip and toast support (wave 1)
+- [ ] 01-05-PLAN.md — Pipeline-stage error references, render/publish blocker explanations, Stage 4 test selectors (wave 2)
+- [ ] 01-06-PLAN.md — Admin, catalogue, clips, sign-in and upload error references (wave 2)
+- [ ] 01-07-PLAN.md — Playwright harness: config, acceptance, failure-path and migrated visual specs (wave 3)
+- [ ] 01-08-PLAN.md — CI e2e job, single-lockfile guard, bun.lock removal, targeted doc fixes (wave 4)
 
 ### Phase 2: Transactional Storage
 **Goal**: Studio data lives in a relational database where concurrent editors and MCP clients never lose each other's updates.
@@ -124,7 +134,7 @@ Mustangmation is a working single-operator prototype. This roadmap takes it to a
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Observability, Acceptance Harness & Housekeeping | 0/TBD | Not started | - |
+| 1. Observability, Acceptance Harness & Housekeeping | 0/8 | Planned | - |
 | 2. Transactional Storage | 0/TBD | Not started | - |
 | 3. Identity, Secrets & Access Control | 0/TBD | Not started | - |
 | 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
