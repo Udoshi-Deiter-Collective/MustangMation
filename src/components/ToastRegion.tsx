@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
+import { ErrorReference } from './ErrorReference';
 import { dismissToast, useToasts, type ToastItem } from '../utils/toast';
 
 function ToastCard({ item }: { item: ToastItem }) {
@@ -28,7 +29,10 @@ function ToastCard({ item }: { item: ToastItem }) {
       ) : (
         <Info className="size-4 shrink-0 mt-0.5 text-[var(--color-inverse-primary)]" />
       )}
-      <p className="flex-1 min-w-0 text-sm leading-5 break-words">{item.message}</p>
+      <div className="flex-1 min-w-0">
+        <p className="text-sm leading-5 break-words">{item.message}</p>
+        <ErrorReference correlationId={item.correlationId} className="mt-1" />
+      </div>
       <button
         type="button"
         onClick={() => dismissToast(item.id)}

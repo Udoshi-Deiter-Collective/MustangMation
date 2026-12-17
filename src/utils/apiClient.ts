@@ -1,4 +1,5 @@
 import { studioRequest } from './studioRequest';
+import { apiErrorFromResponse } from './apiError';
 import type {
   AdminSettings,
   PublishPlatformId,
@@ -41,8 +42,7 @@ export async function fetchWorkspaceFromServer() {
   const revision = res.headers.get('ETag');
   if (!res.ok) {
     const body: unknown = await res.json().catch(() => null);
-    const detail = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : '';
-    throw new Error(detail || 'The server workspace is unavailable.');
+    throw apiErrorFromResponse(res.status, body, res.headers.get('X-Correlation-Id'), 'The server workspace is unavailable.');
   }
   if (!revision) throw new Error('The server workspace is unavailable.');
   const workspace: PipelineWorkspaceState = await res.json();
@@ -61,8 +61,7 @@ export async function saveWorkspaceToServer(workspace: PipelineWorkspaceState, r
   const newRevision = res.headers.get('ETag');
   if (!res.ok) {
     const body: unknown = await res.json().catch(() => null);
-    const detail = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : '';
-    throw new Error(detail || 'The server could not save the workspace.');
+    throw apiErrorFromResponse(res.status, body, res.headers.get('X-Correlation-Id'), 'The server could not save the workspace.');
   }
   if (!newRevision) throw new Error('The server could not save the workspace.');
   return { conflict: false as const, revision: newRevision };
@@ -249,11 +248,7 @@ export function uploadExternalVideo(params: {
         resolve(body as { masterRender: MasterRenderResult; detectedFormat: VideoFormat });
         return;
       }
-      const message =
-        body && typeof body === 'object' && 'error' in body && typeof (body as { error?: unknown }).error === 'string'
-          ? (body as { error: string }).error
-          : `Upload failed (HTTP ${xhr.status}).`;
-      reject(new Error(message));
+      reject(apiErrorFromResponse(xhr.status, body, xhr.getResponseHeader('X-Correlation-Id'), `Upload failed (HTTP ${xhr.status}).`));
     };
 
     xhr.onerror = () => {
@@ -304,6 +299,7 @@ export interface PublishAllResultItem {
   ok: boolean;
   receipt?: PublishReceipt;
   error?: string;
+  correlationId?: string;
 }
 
 export function publishToPlatform(
