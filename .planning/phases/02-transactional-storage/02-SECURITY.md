@@ -7,14 +7,18 @@ base: 2120d43
 asvs_level: 1
 block_on: high
 threats_total: 71
-threats_closed: 68
-threats_open: 3
+threats_closed: 71
+threats_open: 0
 unregistered_flags: 0
 findings: { high: 1, medium: 1, low: 3, info: 5 }
-status: open_threats
+status: secured
+remediated_at: 2026-12-17
+remediation_commits: [8196739, 226d2e5, cef23b7, 92e3dd8]
 ---
 
 # Phase 02 Security Verification
+
+> **Remediation update (2026-12-17).** SEC-02-01 (HIGH) is fixed in `8196739` and SEC-02-02 (MEDIUM) in `226d2e5`, both with regression tests written first and seen failing (RED) before the fix. L-02 is fixed in `cef23b7` (also closes I-03), L-01 is corrected in the docs in `92e3dd8`, and L-03 is accepted (test-only). T-02-09, T-02-12 and T-02-43 are now CLOSED: 71/71 threats closed. Gates after the fixes: `npm run lint` 0 errors, `npx vite build` OK, `npm test` 405/405 twice on host PG 17 with no leftover test databases, `npm run test:render` 5/5, and `npx playwright test` 17/17 (acceptance 1, concurrent-editors 4, failure 3, harness 1, import-dialog 1, visual 7). The original audit text below is kept; the rows and findings it changes are marked.
 
 Mitigations were verified against the code, not against the SUMMARYs. Line numbers refer to HEAD 8f2f038. The source is the same as at 279b4f7: 8f2f038 changes only HANDOFF.md, .env.example and 02-VERIFICATION.md. The threat register is the union of the `<threat_model>` blocks in 02-01 to 02-15-PLAN.md. That gives 71 unique IDs, T-02-01 to T-02-71. T-02-57 is declared in both 02-12 and 02-13 and is counted once.
 
@@ -28,7 +32,7 @@ Verification runs, all on the local machine:
 | ID | Category | Disposition | Status | Evidence |
 |----|----------|-------------|--------|----------|
 | T-02-01 | Tampering (SQL) | mitigate | CLOSED | All queries use postgres.js tagged templates. The only `unsafe` calls are below. `migrate.ts:81`: a constant DO block. `migrate.ts:131`: whole files from `MIGRATIONS_DIR` (`:9`) that match `FILE_RE` (`:26`). `testDb.ts:58,108`: the name is checked against `TEST_DB_NAME_RE` first (`:54,:105`). `db-provision-rehearsal.ts:59,188`: the role is checked against `ROLE_RE` (`:23,:56,:187`). Table names are fixed fragments (`workspaceRepository.ts:142,182`), never request input. |
-| T-02-02 | Information disclosure | mitigate | CLOSED | `errors.ts:49-71` logs only sqlstate, severity, table, constraint, column and routine, and does not chain `cause`. postgres.js defines `query`, `parameters`, `args` and `types` as non-enumerable unless `debug` is on (`node_modules/postgres/src/errors.js:58-63`). No call site passes `debug`. Residual: L-02. |
+| T-02-02 | Information disclosure | mitigate | CLOSED | `errors.ts:49-71` logs only sqlstate, severity, table, constraint, column and routine, and does not chain `cause`. postgres.js defines `query`, `parameters`, `args` and `types` as non-enumerable unless `debug` is on (`node_modules/postgres/src/errors.js:58-63`). No call site passes `debug`. Residual L-02 is closed in `cef23b7`: the logger strips PostgresError payload fields centrally. |
 | T-02-03 | Elevation of privilege | mitigate | CLOSED | At runtime the server only runs `assertSchemaCurrent` (`server.ts:69`, `mcp-stdio.ts:18`, `migrate.ts:156-167`; read-only). DDL runs only through `scripts/db-migrate.ts:6`, using `DATABASE_MIGRATION_URL` and falling back to `DATABASE_URL`. `0001_initial.sql` contains no GRANT. |
 | T-02-04 | Tampering (migration history) | mitigate | CLOSED | `migrate.ts:40` records a sha256 per file. `:118-123` refuses on a checksum mismatch or an unknown version. `:50-57` refuses destructive statements unless the first line is `-- destructive-ok:`. `:126-128` refuses CONCURRENTLY. All pending migrations run in one transaction under `MIGRATION_LOCK` (`:106-107`). |
 | T-02-05 | DoS / data loss (test drop) | mitigate | CLOSED | `testDb.ts:105` checks the regex before any DROP. The sweep (`:114-132`) re-checks the regex and the 6 h age (`:126-127`) on every candidate. |
@@ -36,10 +40,10 @@ Verification runs, all on the local machine:
 | T-02-06 | Information disclosure (.env.example / CI) | accept | CLOSED | See the Accepted Risks Log. `.env.example:19-23` contains no password. The CI `postgres:postgres` value is a throwaway service-container credential (`ci.yml`). |
 | T-02-07 | Tampering (server-owned / identity fields) | mitigate | CLOSED | `itemMerge.ts:20-29` rejects `$item`, identity fields and `stage5.receipts`. `:88-94` rejects server-owned fields on create. Sets are defined at `itemFields.ts:13-25`. `parseItemValue` re-checks identity (`workspaceSchema.ts:237-241`). |
 | T-02-08 | Tampering (lost update) | mitigate | CLOSED | `itemMerge.ts:45-59`: a same-field change against a stale base becomes a conflict carrying yours, theirs and base. `:78-86`: delete against edit becomes a `$item` conflict. Last-writer-wins is limited to the fields listed at `itemFields.ts:31-33`. |
-| T-02-09 | Denial of service (hostile input to canonicalJson) | mitigate | **OPEN** | The stated mitigation does not hold. `canonicalize` is recursive (`itemFields.ts:46-56`), not iterative. The idempotency middleware hashes the raw, unvalidated body (`server/idempotency.ts:122-126`) outside any try/catch, inside an async Express 4 middleware. A body about 10 KB deep throws RangeError, the promise rejects with no handler, and the Node process exits. See **SEC-02-01 (HIGH)**. |
+| T-02-09 | Denial of service (hostile input to canonicalJson) | mitigate | CLOSED (`8196739`) | Fixed: every JSON body nested deeper than 64 levels gets a 400 `JSON_TOO_DEEP` from an iterative guard (`requestLimits.ts` `jsonBodyGuard`/`jsonDepthExceeds`) before any route runs. MCP gets a JSON-RPC -32600. `canonicalJson` is depth-bounded (512) and throws a typed 400 `JsonTooDeepError`. `idempotent()` catches its own fingerprinting errors and `.catch()`es the whole async handler into `next(err)`. `server.ts` logs `unhandledRejection` instead of exiting. Tests: `server/serverResilience.test.ts` spawns the real `server.ts` on a throwaway DB, sends a 5,000-deep body to batch, import, pipeline/script, media/transcode and MCP, and checks for a 400 while `/api/health` stays 200. Also `requestLimits.test.ts`, `idempotency.test.ts` and `itemFields.test.ts`. *Original finding:* The stated mitigation does not hold. `canonicalize` is recursive (`itemFields.ts:46-56`), not iterative. The idempotency middleware hashes the raw, unvalidated body (`server/idempotency.ts:122-126`) outside any try/catch, inside an async Express 4 middleware. A body about 10 KB deep throws RangeError, the promise rejects with no handler, and the Node process exits. See **SEC-02-01 (HIGH)**. |
 | T-02-10 | Information disclosure (labels) | accept | CLOSED | See the Accepted Risks Log. `itemFields.ts:263-276` and `:318-323` expose only titles, codes and field names an editor already sees. |
 | T-02-11 | Tampering (lost update) | mitigate | CLOSED | `workspaceRepository.ts:164` takes WRITER_LOCK. `:168` reads with `SELECT … FOR UPDATE`. `:170` runs `mergeItem`. `:203` aborts the whole batch in atomic mode. |
-| T-02-12 | Tampering (item values) | mitigate | **OPEN** | `parseItemValue` runs on every merged value (`workspaceRepository.ts:192`), but `:198` persists `outcome.value`, not the validated output. A change whose field name is `__proto__` sets the prototype of the merged object (`itemFields.ts:187-206`). Zod then validates the inherited properties, but only own properties reach jsonb. Reproduced end to end: a topic was stored without `title` and fails the schema. See **SEC-02-02 (MEDIUM)**. |
+| T-02-12 | Tampering (item values) | mitigate | CLOSED (`226d2e5`) | Fixed: `__proto__`, `constructor` and `prototype` are rejected as field names in any form (`isUnsafeFieldName`: plain, `stage.sub`, `has:`, `id:`) in `mergeItem` and in the route schemas. `applyFieldUpdates` and `canonicalize` write own properties via `defineProperty`, and the repository persists `parsed.value` (`workspaceRepository.ts`). Tests: the audit reproduction is rejected at the repository and route layers, the stored topic still validates, an item whose required field is only inherited is never stored without it, and valid writes still apply (`workspaceRepository.test.ts`, `workspaceRoutes.test.ts`, `itemMerge.test.ts`, `itemFields.test.ts`). *Original finding:* `parseItemValue` runs on every merged value (`workspaceRepository.ts:192`), but `:198` persists `outcome.value`, not the validated output. A change whose field name is `__proto__` sets the prototype of the merged object (`itemFields.ts:187-206`). Zod then validates the inherited properties, but only own properties reach jsonb. Reproduced end to end: a topic was stored without `title` and fails the schema. See **SEC-02-02 (MEDIUM)**. |
 | T-02-13 | Repudiation / integrity (receipts) | mitigate | CLOSED | Live publishing appends with `on conflict … do nothing` (`runRows.ts:89-97`). Replace mode only soft-deletes (`runRows.ts:79-87`, `replaceWorkspace.ts:101`). `recordPublishReceipts` inserts receipts even when the run row is missing (`workspaceRepository.ts:270-289`). |
 | T-02-14 | Denial of service (WRITER_LOCK) | accept | CLOSED | See the Accepted Risks Log. No provider call runs inside a writer transaction (`workspaceRepository.ts:161-211`). |
 | T-02-15 | Information disclosure (error bodies) | mitigate | CLOSED | `pipelineService.ts:87-95` passes through only a `code` matching `/^[A-Z][A-Z_]{2,40}$/`, an object `details` and a boolean `retryable`. Workspace routes call `toStorageError` first (`workspaceRoutes.ts:69-72`). Anything else gets a fixed 500 (`pipelineService.ts:98-103`). |
@@ -70,7 +74,7 @@ Verification runs, all on the local machine:
 | T-02-40 | Repudiation (publish retry) | mitigate | CLOSED | `publishAttempts.ts:66-83` keeps the key unless the outcome is definitive (below 500 and not an idempotency 409). The server replays the stored result. |
 | T-02-41 | Denial of service (reservation spam) | accept | CLOSED | See the Accepted Risks Log. A reservation updates one counter row (`workspaceRepository.ts:261-262`) and needs a session. |
 | T-02-42 | Spoofing (workspace routes) | mitigate | CLOSED | `server.ts:93-96` mounts `requireSession` and `sameOriginMutation` before `registerWorkspaceRoutes` (`:122`). |
-| T-02-43 | Tampering (batch/patch/import bodies) | mitigate | **OPEN** | The strict Zod request schemas with caps (`workspaceRoutes.ts:20-53`) and the 10 MB limit (`requestLimits.ts:46`) are present. The `field` string is not restricted (`:23`), however, and the per-item `parseItemValue` step can be bypassed (same root cause as T-02-12, **SEC-02-02**). |
+| T-02-43 | Tampering (batch/patch/import bodies) | mitigate | CLOSED (`226d2e5`, `8196739`) | Fixed: the `field`/`expect` schemas refuse unsafe names, `create` values refuse unsafe top-level and run-stage keys, and an own `__proto__` key anywhere in a JSON body is a 400. That applies in `parseBody` and app-wide in `jsonBodyGuard` (`JSON_PROTOTYPE_KEY`), which covers import, pipeline and MCP over HTTP. Every merged value is persisted as Zod output. *Original finding:* The strict Zod request schemas with caps (`workspaceRoutes.ts:20-53`) and the 10 MB limit (`requestLimits.ts:46`) are present. The `field` string is not restricted (`:23`), however, and the per-item `parseItemValue` step can be bypassed (same root cause as T-02-12, **SEC-02-02**). |
 | T-02-44 | Elevation of privilege (import) | mitigate | CLOSED | `workspaceRoutes.ts:175-196`: 428 without `confirm: 'replace-all'`, then the pre-import snapshot, then the import, all under `idempotent('workspace.import')`. Admin-only import is deferred to Phase 3 by plan. |
 | T-02-46 | Information disclosure (backups) | mitigate | CLOSED | As T-02-36. The export reads only workspace tables and `studio_meta` (`workspaceExport.ts:25-41`), never `admin_*`. |
 | T-02-47 | Denial of service (health / outage) | mitigate | CLOSED | `server.ts:102-120`: health check with a 2 s race, 503 on failure. `errors.ts:68-70` maps outages to 503. `backupScheduler.ts:51-54,82` swallow failures. See I-03 for a 500 path. |
@@ -99,11 +103,18 @@ Verification runs, all on the local machine:
 | T-02-64 | Data loss (cutover) | mitigate | CLOSED | `HANDOFF.md:285-291`: `--check` on a copy, a full DATA_DIR copy, a one-transaction migration, operator-only steps, and a rollback note about post-cutover edits. |
 | T-02-65 | Tampering (rehearsal cleanup) | mitigate | CLOSED | `db-provision-rehearsal.ts:23,71-82` uses names with an embedded epoch, regex-checked. The sweep (`:51-68`) drops only matching roles older than 6 h. |
 
-Summary: 68 CLOSED, 3 OPEN (T-02-09, T-02-12, T-02-43). The open threats come from two root causes.
+Summary (after remediation): 71 CLOSED, 0 OPEN. At audit time it was 68 CLOSED and 3 OPEN (T-02-09, T-02-12, T-02-43), from two root causes now fixed in `8196739` and `226d2e5`.
 
 ## Findings
 
-### SEC-02-01: Any signed-in session can crash the studio process with one small request (HIGH, OPEN, T-02-09)
+### SEC-02-01: Any signed-in session can crash the studio process with one small request (HIGH, CLOSED in 8196739, T-02-09)
+
+- **Resolution (8196739):**
+  - An iterative JSON depth guard (64 levels) runs after the body parsers and returns a JSON 400 with code `JSON_TOO_DEEP` and a correlationId. `/api/mcp` gets a JSON-RPC `-32600` envelope.
+  - `canonicalJson` is depth-bounded and throws a typed 400. Its output is byte-identical for valid input, and the existing tests pass.
+  - `idempotent()` cannot reject unhandled.
+  - `server.ts` logs `unhandledRejection` and keeps serving.
+  - RED to GREEN: `server/serverResilience.test.ts` first failed with `fetch failed` because the spawned server crashed. It now returns 400 on four idempotent routes and MCP, and `/api/health` stays 200.
 
 - **Where:** `server/idempotency.ts:122-126` builds the `IdempotencyRef`, which calls `hashRequest`, then `canonicalJson`. That code sits outside any try/catch, inside `async (req, res, next) => …`.
 - **Why it crashes:** Express 4.22 does not catch rejected promises from middleware. `canonicalize` (`src/utils/itemFields.ts:46-56`) and `JSON.stringify` recurse once per nesting level.
@@ -121,7 +132,15 @@ Summary: 68 CLOSED, 3 OPEN (T-02-09, T-02-12, T-02-43). The open threats come fr
   - Make `canonicalize` iterative or depth-limited.
   - Add a regression test, and consider a process-level `unhandledRejection` logger.
 
-### SEC-02-02: A `__proto__` field name bypasses item schema validation (MEDIUM, OPEN, T-02-12, T-02-43)
+### SEC-02-02: A `__proto__` field name bypasses item schema validation (MEDIUM, CLOSED in 226d2e5, T-02-12, T-02-43)
+
+- **Resolution (226d2e5):**
+  - Unsafe field names are rejected in Zod (`fieldName` refine, `create` key check), in a raw-body `__proto__` scan and in `mergeItem`. All of these give a 400 or a `rejected` result with "The field name … is not allowed."
+  - Merges never mutate prototypes: they write own properties via `defineProperty`.
+  - The repository persists the schema-validated output.
+  - Client merge code (`itemMerge.rebaseItem` and `applyFieldUpdates`) shares the fix. `workspaceDiff.ts` assigns only numeric IDs and fixed section names.
+  - Import and MCP already persisted Zod output. They are now also covered by the app-wide `__proto__` guard, and MCP writes go through `applyWriteBatch`.
+  - RED to GREEN: the repository and route tests failed first.
 
 - **Where:** `fieldChange.field` is any string of 1 to 300 characters (`workspaceRoutes.ts:22-27`). `applyFieldUpdates` assigns `result[update.field] = update.next` (`itemFields.ts:203`; the run stage path is `:197`). For `__proto__` this sets the prototype of the merged object.
 - **Why validation is bypassed:** `parseItemValue(outcome.value)` (`workspaceRepository.ts:192`) lets Zod read inherited properties, so validation passes. `persistItem(…outcome.value…)` (`:198`) then serialises own properties only.
@@ -141,15 +160,15 @@ Summary: 68 CLOSED, 3 OPEN (T-02-09, T-02-12, T-02-43). The open threats come fr
 
 ### Low
 
-- **L-01: Compose runtime uses the bootstrap superuser.** `docker-compose.yml:36` connects the studio as `mustangmation`, the official image's `POSTGRES_USER`, which is a superuser. The comment and HANDOFF say "owner role", which understates it. The least-privilege split (T-02-61) applies only to host PostgreSQL. No SQL injection was found, but any future injection would reach `COPY … TO PROGRAM` inside the DB container. Recommendation: document that this is a superuser, or add an initdb script that runs `provision.sql` and point `DATABASE_URL` at the app role.
-- **L-02: Some paths log a raw PostgresError through pino.** `backupScheduler.ts:52`, `formatApiError` (`pipelineService.ts:85-86,98`) for errors that were not wrapped (for example raw `readItem` in `pipelineRoutes.ts:203-204` and `headlessRenderer.ts:204`), and `server.ts:213` at boot. `query` and `parameters` are non-enumerable and are not logged. The enumerable `detail`, `where` and `hint` can be logged, and `detail` can quote key values (23505). Recommendation: pass these through `toStorageError` first.
-- **L-03: Playwright interpolates an unvalidated env value into a shell command.** `playwright.config.ts:43,90` puts `process.env.E2E_DATABASE_NAME`, which an operator may set, into the webServer shell command before `e2e-db.ts` validates it. The value comes from the operator's own environment, so no trust boundary is crossed (test-only). Recommendation: check it against `TEST_DB_NAME_RE` in the config.
+- **L-01 (CLOSED, docs, `92e3dd8`): Compose runtime uses the bootstrap superuser.** README, HANDOFF, APPLICATION_ARCHITECTURE and the compose comment now say that Compose connects as the image's superuser for self-hosting and development, and point to `provision.sql` for least privilege. Compose behaviour is unchanged. *Original:* `docker-compose.yml:36` connects the studio as `mustangmation`, the official image's `POSTGRES_USER`, which is a superuser. The comment and HANDOFF say "owner role", which understates it. The least-privilege split (T-02-61) applies only to host PostgreSQL. No SQL injection was found, but any future injection would reach `COPY … TO PROGRAM` inside the DB container. Recommendation: document that this is a superuser, or add an initdb script that runs `provision.sql` and point `DATABASE_URL` at the app role.
+- **L-02 (CLOSED, `cef23b7`): Some paths log a raw PostgresError through pino.** `logger.scrubSecrets` now drops `detail`, `where`, `hint`, `internal_query`, `query`, `parameters`, `args` and `types` from any PostgresError, including cause chains and any key, so every log path is covered. The two raw `readItem` calls go through `toStorageError`. `logger.test.ts` asserts that none of these fields is logged, either directly, through `logSwallowedError` (backup scheduler) or through `formatApiError`. *Original:* `backupScheduler.ts:52`, `formatApiError` (`pipelineService.ts:85-86,98`) for errors that were not wrapped (for example raw `readItem` in `pipelineRoutes.ts:203-204` and `headlessRenderer.ts:204`), and `server.ts:213` at boot. `query` and `parameters` are non-enumerable and are not logged. The enumerable `detail`, `where` and `hint` can be logged, and `detail` can quote key values (23505). Recommendation: pass these through `toStorageError` first.
+- **L-03 (ACCEPTED, test-only): Playwright interpolates an unvalidated env value into a shell command.** See the Accepted Risks Log. *Original:* `playwright.config.ts:43,90` puts `process.env.E2E_DATABASE_NAME`, which an operator may set, into the webServer shell command before `e2e-db.ts` validates it. The value comes from the operator's own environment, so no trust boundary is crossed (test-only). Recommendation: check it against `TEST_DB_NAME_RE` in the config.
 
 ### Info
 
 - **I-01: Pre-import snapshots are never pruned.** By design (`backupScheduler.ts:20-27`), but repeated imports from an authenticated session grow `DATA_DIR/backups` without bound. Each import can be up to 10 MB, or 200 MB with `STUDIO_JSON_LIMIT_MB`.
 - **I-02: Idempotency scoping is per account, not per person.** The studio has one account (`adminAuth.ts:86-88`), so all browser sessions share the `admin` scope. Replay still requires the same random key and the same request hash, and the result goes only to an identity that can already read the data. Revisit when Phase 3 adds per-user accounts.
-- **I-03: Two raw `readItem` calls on render-headless.** `pipelineRoutes.ts:203-204` and `headlessRenderer.ts:204` call `readItem` without `toStorageError`. A DB outage there becomes a non-retryable 500 instead of a 503. This overlaps with deferred review item B-IN-08.
+- **I-03 (CLOSED in `cef23b7`): Two raw `readItem` calls on render-headless.** `pipelineRoutes.ts:203-204` and `headlessRenderer.ts:204` call `readItem` without `toStorageError`. A DB outage there becomes a non-retryable 500 instead of a 503. This overlaps with deferred review item B-IN-08.
 - **I-04: The legacy workspace copy stays in old browsers.** The localStorage key `mustangmation_studio_workspace_v1` is no longer read, but it is never removed. Browsers that used the old build keep a stale copy of workspace content (not credentials).
 - **I-05: A looser filename regex in `replaceWorkspace.ts:31`.** `FILENAME_RE` allows `..` and a leading dot, unlike `assertSafeFilename`. It feeds only `render_artifacts` metadata. No file I/O resolves those names: download, probe and publish all re-run `assertSafeFilename`.
 
@@ -188,6 +207,7 @@ Summary: 68 CLOSED, 3 OPEN (T-02-09, T-02-12, T-02-43). The open threats come fr
 | T-02-53 | MCP HTTP auth | The constant-time check is unchanged. Only the credential source moved, to the DB cache. |
 | T-02-57 | Error panels | They show server-provided safe messages and correlation IDs only. |
 | T-02-71 | `mcpTestHooks` | A test-only hook that is empty in production and not reachable from MCP input. |
+| L-03 | Playwright `webServer` command interpolates `E2E_DATABASE_NAME` | This is test-only. The value comes from the operator's own environment, so no trust boundary is crossed, and `e2e-db.ts` validates the name against `TEST_DB_NAME_RE` before any DB action. Revisit if CI ever takes this value from untrusted input. |
 
 ## Unregistered Threat Flags
 
@@ -195,4 +215,4 @@ None. None of the 15 SUMMARY files has a `## Threat Flags` section. SEC-02-01 an
 
 ## Gate
 
-`block_on: high`. SEC-02-01 is HIGH, so the phase is **not secured**. Fix SEC-02-01 and SEC-02-02, add regression tests, then re-run `/gsd-secure-phase 02`.
+`block_on: high`. At audit time SEC-02-01 (HIGH) blocked the phase. After remediation (`8196739`, `226d2e5`, `cef23b7`, `92e3dd8`) no threats are open and no HIGH or MEDIUM findings remain, so the phase is **secured**. L-03 is accepted and the Info items are informational (I-03 is closed). A fresh `/gsd-secure-phase 02` run can confirm this independently.
