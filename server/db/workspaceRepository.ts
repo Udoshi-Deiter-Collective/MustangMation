@@ -18,6 +18,8 @@ import { assembleRun, json, loadRunChildren, splitRunForStorage, upsertReceipts,
 
 type Db = Sql | TxSql;
 
+const MAX_BIGINT = 9223372036854775807n;
+
 export interface StoredItem { kind: ItemKind; id: ItemId; value: unknown | null; version: number; deleted: boolean }
 
 export async function currentCursor(db: Db): Promise<string> {
@@ -209,7 +211,8 @@ export async function applyWriteBatch(sql: Sql, writes: ItemWrite[], opts: { ato
 }
 
 export async function listChangesSince(sql: Sql, since: string, limit = 500): Promise<ChangeFeed> {
-  if (!/^\d{1,19}$/.test(since)) throw Object.assign(new Error('Invalid change cursor.'), { statusCode: 400 });
+  // Above the bigint range the ::bigint cast would fail with 22003 (a 500); an out-of-range cursor is a bad request.
+  if (!/^\d{1,19}$/.test(since) || BigInt(since) > MAX_BIGINT) throw Object.assign(new Error('Invalid change cursor.'), { statusCode: 400 });
   try {
     const rows = await sql<{ kind: ItemKind; id: string; version: number; deleted: boolean; value: unknown; seq: string }[]>`
       select * from (

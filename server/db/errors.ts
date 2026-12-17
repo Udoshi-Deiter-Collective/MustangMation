@@ -10,6 +10,17 @@ export class StorageUnavailableError extends Error {
   }
 }
 
+/** Lock or statement timeout, serialization failure or deadlock: the same request is expected to succeed on retry. */
+export class StorageBusyError extends Error {
+  readonly statusCode = 503;
+  readonly code = 'STORAGE_BUSY';
+  readonly retryable = true;
+  constructor() {
+    super('The studio database is busy. Try again shortly.');
+    this.name = 'StorageBusyError';
+  }
+}
+
 /** Thrown at boot when the studio must not start; carries no HTTP status. */
 export class StartupRefusal extends Error {
   constructor(message: string, readonly details: Record<string, unknown> = {}) {
@@ -22,6 +33,9 @@ const CONNECTION_CODES = new Set([
   'ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'ECONNRESET', 'CONNECT_TIMEOUT', 'CONNECTION_CLOSED',
   'CONNECTION_ENDED', 'CONNECTION_DESTROYED', '57P01', '57P02', '57P03', '53300',
 ]);
+
+// 57014: statement_timeout (it also bounds advisory-lock waits behind a long import); 40001/40P01: retry the transaction.
+const BUSY_CODES = new Set(['57014', '40001', '40P01']);
 
 function codeOf(err: unknown): string | undefined {
   const code = (err as { code?: unknown } | null)?.code;
@@ -52,6 +66,7 @@ export function toStorageError(err: unknown): Error {
     'database error',
   );
   if (connection) return new StorageUnavailableError();
+  if (code !== undefined && BUSY_CODES.has(code)) return new StorageBusyError();
   return Object.assign(new Error('The studio database rejected the change. Details are in the server log.'), { statusCode: 500 });
 }
 
