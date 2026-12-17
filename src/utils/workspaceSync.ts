@@ -387,7 +387,9 @@ export class WorkspaceSync {
       baseData = applied.data;
       versions = applied.versions;
     }
-    this.baseline = { data: baseData, versions, cursor: response.cursor || this.baseline.cursor };
+    // A write never moves the change-feed position: the batch cursor is the global maximum, so adopting it would skip
+    // other editors' changes committed since the last poll. Our own results come back on the feed and are dropped by version.
+    this.baseline = { data: baseData, versions, cursor: this.baseline.cursor };
     this.local = local;
     this.addDrafts(created);
   }

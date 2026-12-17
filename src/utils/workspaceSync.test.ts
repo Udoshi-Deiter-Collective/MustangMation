@@ -470,3 +470,25 @@ test('the engine never touches the legacy whole-workspace storage key', async ()
   assert.ok(!seen.includes('mustangmation_studio_workspace_v1'));
   void sync;
 });
+
+// ---- review fixes (02-REVIEW-C) -------------------------------------------------------------------------------
+
+function gate(server: FakeServer): () => void {
+  let release!: () => void;
+  server.gate = new Promise<void>((r) => { release = r; });
+  return () => { server.gate = null; release(); };
+}
+
+const topicOf = (s: WorkspaceSync, id: number) => s.getState().data!.topics.find((t) => t.id === id);
+
+test('CR-1: a batch never moves the feed cursor past another editor\'s unseen change', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  server.external('topic', 14, (v) => { v.title = 'Remote title'; });
+  editTopic(sync, 13, { title: 'My save' });
+  await sync.flush();
+  await sync.refresh();
+  assert.equal(titleOf(sync, 14), 'Remote title');
+  assert.equal(titleOf(sync, 13), 'My save');
+});
+
