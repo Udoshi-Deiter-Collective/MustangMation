@@ -33,6 +33,23 @@ test('pgEnvFromUrl maps a URL to libpq variables and never echoes the password o
     PGHOST: 'db.example', PGPORT: '5433', PGUSER: 'u', PGPASSWORD: 'p@ss', PGDATABASE: 'studio', PGSSLMODE: 'require',
   });
   assert.throws(() => pgEnvFromUrl('mysql://u:hunter2secret@h/db'), (err: Error) => !err.message.includes('hunter2secret'));
+  // IN-B06: Unix-socket URLs and the libpq TLS/option parameters reach pg_dump/pg_restore instead of being dropped.
+  assert.deepEqual(pgEnvFromUrl('postgres://owner@/mustangmation?host=/var/run/postgresql'), {
+    PGHOST: '/var/run/postgresql', PGUSER: 'owner', PGDATABASE: 'mustangmation',
+  });
+  assert.deepEqual(pgEnvFromUrl('postgres://owner@%2Fvar%2Frun%2Fpostgresql/mustangmation'), {
+    PGHOST: '/var/run/postgresql', PGUSER: 'owner', PGDATABASE: 'mustangmation',
+  });
+  assert.deepEqual(
+    pgEnvFromUrl('postgresql://o:pw@db:5432/s?sslmode=verify-full&sslrootcert=/etc/ssl/ca.pem&sslcert=/c.pem&sslkey=/k.pem&options=-c%20search_path%3Dstudio&connect_timeout=10'),
+    {
+      PGHOST: 'db', PGPORT: '5432', PGUSER: 'o', PGPASSWORD: 'pw', PGDATABASE: 's', PGSSLMODE: 'verify-full',
+      PGSSLROOTCERT: '/etc/ssl/ca.pem', PGSSLCERT: '/c.pem', PGSSLKEY: '/k.pem', PGOPTIONS: '-c search_path=studio', PGCONNECT_TIMEOUT: '10',
+    },
+  );
+  assert.equal(pgEnvFromUrl('postgres://u@h/d?ssl=true').PGSSLMODE, 'require');
+  assert.throws(() => pgEnvFromUrl('postgres://u@h/d?password=hunter2secret'), (err: Error) => /cannot use: password/.test(err.message) && !err.message.includes('hunter2secret'));
+  assert.throws(() => pgEnvFromUrl('postgres://u@/d'), /must include a host/);
 });
 
 test('assertPgToolVersion refuses a client older than the server', { skip }, async () => {
