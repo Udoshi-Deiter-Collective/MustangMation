@@ -9,11 +9,12 @@
     "mcp": "tsx mcp-stdio.ts",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "tsx --test src/utils/*.test.ts server/*.test.ts",
+    "test": "tsx --test src/utils/*.test.ts server/*.test.ts server/db/*.test.ts",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test:render": "tsx --test server/headlessRenderer.integration.ts server/headlessAudio.integration.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "db:migrate": "tsx scripts/db-migrate.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -24,6 +25,7 @@
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
     "pino": "^10.4.0",
+    "postgres": "^4.3.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0",
