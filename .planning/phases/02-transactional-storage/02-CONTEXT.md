@@ -39,6 +39,7 @@ Not in scope: named users, roles and sessions (Phase 3), the durable job queue (
 - **D-07:** When two writers change the **same item**, behavior depends on the field:
   - Edits to **different fields merge silently**.
   - When both change the **same field**, the later writer gets a "changed by someone else" outcome. Their value is **kept as a draft** in the UI to re-apply or discard. Nothing is ever dropped silently, so last-write-wins is rejected.
+  - **Bounded exception (recorded at planning, 2026-12-17):** a few derived bookkeeping fields are last-write-wins: run `updatedAt`, topic `priority` and `bumpedReason` (queue ordering and renormalization), and pillar `topicRange`. If two editors reorder the queue at the same moment, one ordering may win. That is acceptable for queue bookkeeping, and the alternative would flood editors with conflict drafts on every renormalization. No editorial content field (title, script, storyboard, scenes, QA, publish data) is ever last-write-wins.
 - **D-08:** Editors see others' changes through **background refresh**: a lightweight poll about every 10–15 s while the tab is visible, plus a refresh when the tab regains focus. Items the editor is not currently editing update in place. No SSE or websockets in this phase.
 - **D-09:** **MCP clients follow the same rules** as human editors. Writes go through the same per-item transactional path with version checks. On a same-field clash the tool gets a clear error carrying the `correlationId` (Phase 1 contract) and can re-read and retry. MCP gets no special priority.
 
