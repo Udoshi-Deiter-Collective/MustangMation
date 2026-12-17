@@ -23,7 +23,6 @@ import {
   getDataDir,
   listAllTopicArtifacts,
   listTopicArtifacts,
-  loadWorkspaceFromDisk,
   resolveArtifactFilePath,
 } from './server/storage';
 import { closeSql, getSql } from './server/db/pool';
@@ -33,6 +32,10 @@ import { StartupRefusal } from './server/db/errors';
 import { initAdminSettings, stopAdminSettingsRefresh } from './server/adminSettingsStore';
 import { startBackupScheduler, startIdempotencySweep } from './server/backupScheduler';
 import { registerWorkspaceRoutes } from './server/workspaceRoutes';
+import { idempotent } from './server/idempotency';
+import { recordArtifactOrFail, recordReceiptsWithRetry, ttsReplayHooks } from './server/routeRecording';
+import { readItem } from './server/db/workspaceRepository';
+import type { ProductionRun, TopicItem } from './src/types/pipeline';
 import {
   detectMediaBinaries,
   probeMediaFile,
@@ -150,7 +153,7 @@ async function createApp() {
   registerWorkspaceRoutes(app, { dataDir });
 
   // STAGE 2: AI Script Writer
-  app.post('/api/pipeline/script', async (req, res) => {
+  app.post('/api/pipeline/script', idempotent('pipeline.script'), async (req, res) => {
     try {
       const { topic, pillarName, format = 'crosspost-65s', learnedHooks = [], banList = [] } =
         req.body ?? {};
@@ -173,7 +176,7 @@ async function createApp() {
   });
 
   // STAGE 3A: AI Animator Storyboard Generator
-  app.post('/api/pipeline/storyboard', async (req, res) => {
+  app.post('/api/pipeline/storyboard', idempotent('pipeline.storyboard'), async (req, res) => {
     try {
       const { topic, script, learnedTemplates = [] } = req.body ?? {};
       if (!topic || !script?.beats?.length) {
@@ -193,7 +196,7 @@ async function createApp() {
   });
 
   // STAGE 3B: Critic Verification & Refinement Gate
-  app.post('/api/pipeline/critic', async (req, res) => {
+  app.post('/api/pipeline/critic', idempotent('pipeline.critic'), async (req, res) => {
     try {
       const { topic, scenes, format = 'crosspost-65s', banList = [] } = req.body ?? {};
       if (!scenes?.length) {
@@ -214,7 +217,7 @@ async function createApp() {
   });
 
   // STAGE 4: Gemini TTS Voiceover Synthesis (also saves WAV to disk when topicCode is provided)
-  app.post('/api/pipeline/tts', async (req, res) => {
+  app.post('/api/pipeline/tts', idempotent('pipeline.tts', ttsReplayHooks), async (req, res) => {
     try {
       const { text, voice = 'Kore', style, topicCode } = req.body ?? {};
       if (!text || typeof text !== 'string' || !text.trim()) {
@@ -242,9 +245,9 @@ async function createApp() {
   });
 
   // STAGE 4B: Server-Side FFmpeg Master MP4 Transcode + FFprobe QA Audit
-  app.post('/api/media/upload', handleMediaUpload);
+  app.post('/api/media/upload', idempotent('media.upload'), handleMediaUpload);
 
-  app.post('/api/media/transcode', async (req, res) => {
+  app.post('/api/media/transcode', idempotent('media.transcode'), async (req, res) => {
     try {
       const { topicCode, videoBase64, audioWavBase64, format = 'crosspost-65s' } = req.body ?? {};
       if (typeof topicCode !== 'string' || typeof videoBase64 !== 'string' || !videoBase64) {
@@ -258,6 +261,11 @@ async function createApp() {
         audioWavBase64: typeof audioWavBase64 === 'string' ? audioWavBase64 : undefined,
         format: safeFormat,
       });
+      await recordArtifactOrFail({
+        topicCode,
+        source: 'browser-transcode',
+        result: { ...result, narration: typeof audioWavBase64 === 'string' && audioWavBase64 ? 'saved-voiceover' : 'local-synthesis' },
+      });
       res.json(result);
     } catch (err) {
       const { status, ...body } = formatApiError(err);
@@ -265,18 +273,19 @@ async function createApp() {
     }
   });
 
-  app.post('/api/media/render-headless', async (req, res) => {
+  app.post('/api/media/render-headless', idempotent('media.render-headless'), async (req, res) => {
     try {
       const { topicId, topicCode, title, storyboard, format, includeBrandMark, useSavedVoiceover, voiceoverProvider } = req.body ?? {};
       if (Number.isInteger(topicId)) {
-        const workspace = loadWorkspaceFromDisk();
-        const topic = workspace.topics.find((candidate) => candidate.id === topicId);
-        const run = workspace.runs[topicId];
-        if (!topic || !run) {
+        const sql = getSql();
+        const topic = await readItem(sql, 'topic', topicId);
+        const run = await readItem(sql, 'run', topicId);
+        if (!topic || topic.deleted || !run || run.deleted) {
           res.status(404).json({ error: 'No production run found for this topic.' });
           return;
         }
-        res.json(await renderWorkspaceMaster(topic, run));
+        // renderWorkspaceMaster records its own artifact and persists the run.
+        res.json(await renderWorkspaceMaster(topic.value as TopicItem, run.value as ProductionRun));
         return;
       }
       if (typeof topicCode !== 'string' || typeof title !== 'string' ||
@@ -284,12 +293,14 @@ async function createApp() {
         res.status(400).json({ error: 'A topic ID or topic code, title, and video format is required.' });
         return;
       }
-      res.json(await renderHeadlessMaster({
+      const rendered = await renderHeadlessMaster({
         topicCode, title, storyboard, format,
         includeBrandMark: includeBrandMark === true,
         useSavedVoiceover: useSavedVoiceover === true,
         voiceoverProvider: ['studio', 'gemini', 'elevenlabs'].includes(voiceoverProvider) ? voiceoverProvider : undefined,
-      }));
+      });
+      await recordArtifactOrFail({ topicCode, source: 'studio-render', result: rendered });
+      res.json(rendered);
     } catch (err) {
       const { status, ...body } = formatApiError(err);
       res.status(status).json(body);
@@ -305,7 +316,7 @@ async function createApp() {
     }
   });
 
-  app.post('/api/media/scene-clips/:topicCode/:sceneNumber', async (req, res) => {
+  app.post('/api/media/scene-clips/:topicCode/:sceneNumber', idempotent('media.scene-clips'), async (req, res) => {
     try {
       const { topicCode, sceneNumber } = req.params;
       const clip = req.body?.refresh === true
@@ -392,7 +403,7 @@ async function createApp() {
   });
 
   // STAGE 5A: Multi-Platform Publishing Package Generator
-  app.post('/api/pipeline/publish-package', async (req, res) => {
+  app.post('/api/pipeline/publish-package', idempotent('pipeline.publish-package'), async (req, res) => {
     try {
       const { topic, pillarName, script } = req.body ?? {};
       if (!topic || !script) {
@@ -412,7 +423,7 @@ async function createApp() {
   });
 
   // STAGE 5C: Automated Telemetry Feedback Loop Generator
-  app.post('/api/pipeline/feedback', async (req, res) => {
+  app.post('/api/pipeline/feedback', idempotent('pipeline.feedback'), async (req, res) => {
     try {
       const { topic, telemetry, candidateTopics = [] } = req.body ?? {};
       if (!topic || !telemetry?.length) {
@@ -440,6 +451,7 @@ async function createApp() {
     durationSec?: number;
     mode?: PublishMode;
     platforms?: PublishPlatformId[];
+    topicId?: number;
   } {
     const raw = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
     if (typeof raw.topicCode !== 'string' || typeof raw.filename !== 'string') {
@@ -485,21 +497,35 @@ async function createApp() {
       ? raw.platforms.filter((p): p is PublishPlatformId => typeof p === 'string' && isPublishPlatformId(p))
       : undefined;
 
-    return { topicCode: safeCode, filename: safeName, filePath, pkg, durationSec, mode, platforms };
+    let topicId: number | undefined;
+    if (raw.topicId !== undefined && raw.topicId !== null) {
+      if (typeof raw.topicId !== 'number' || !Number.isInteger(raw.topicId) || raw.topicId < 0 || raw.topicId > 2147483647) {
+        throw Object.assign(new Error('topicId must be a whole number.'), { statusCode: 400 });
+      }
+      topicId = raw.topicId;
+    }
+
+    return { topicCode: safeCode, filename: safeName, filePath, pkg, durationSec, mode, platforms, topicId };
   }
 
-  app.post('/api/publish/all', async (req, res) => {
+  app.post('/api/publish/all', idempotent('publish.all'), async (req, res) => {
     try {
       const input = parsePublishBody(req.body);
-      const results = await publishEpisodeToAll(input);
-      res.json({ results });
+      const { topicId, ...publishInput } = input;
+      const results = await publishEpisodeToAll(publishInput);
+      const receipts = results.flatMap((outcome) => (outcome.ok && outcome.receipt ? [outcome.receipt] : []));
+      const body: { results: typeof results; receiptsRecorded?: boolean } = { results };
+      if (topicId !== undefined && receipts.length > 0) {
+        body.receiptsRecorded = (await recordReceiptsWithRetry(topicId, receipts)).recorded;
+      }
+      res.json(body);
     } catch (err) {
       const { status, ...body } = formatApiError(err);
       res.status(status).json(body);
     }
   });
 
-  app.post('/api/publish/:platform', async (req, res) => {
+  app.post('/api/publish/:platform', idempotent('publish.platform'), async (req, res) => {
     try {
       const platform = req.params.platform;
       if (!isPublishPlatformId(platform)) {
@@ -507,8 +533,13 @@ async function createApp() {
         return;
       }
       const input = parsePublishBody(req.body);
-      const receipt = await publishEpisodeToPlatform(platform, input);
-      res.json({ receipt });
+      const { topicId, ...publishInput } = input;
+      const receipt = await publishEpisodeToPlatform(platform, publishInput);
+      const body: { receipt: typeof receipt; receiptsRecorded?: boolean } = { receipt };
+      if (topicId !== undefined) {
+        body.receiptsRecorded = (await recordReceiptsWithRetry(topicId, [receipt])).recorded;
+      }
+      res.json(body);
     } catch (err) {
       const { status, ...body } = formatApiError(err);
       res.status(status).json(body);
