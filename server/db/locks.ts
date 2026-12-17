@@ -8,3 +8,5 @@ export const WRITER_LOCK = 7243001;
 export const FIRST_START_LOCK = 7243002;
 export const MIGRATION_LOCK = 7243003;
 export const BACKUP_LOCK = 7243004;
+/** Serializes changes that must keep at least one active admin (role changes, disable). */
+export const USERS_LOCK = 7243005;
