@@ -11,6 +11,7 @@ import { correlationMiddleware, rebindRequestContext } from '../requestContext';
 import { createTestUser, principalFor, withPrincipal } from '../testSupport/authHarness';
 import { registerAdminUserRoutes } from './adminUserRoutes';
 import { SERVICE_PRINCIPAL, type Principal } from './context';
+import { createMcpToken } from './mcpTokens';
 import { inspectLink } from './oneTimeLinks';
 import { createSession, resolveSessionToken } from './sessions';
 
@@ -188,6 +189,9 @@ test('disable: revokes sessions and tokens, guards self and last admin; enable r
   assert.equal(await auditCount('user.enabled'), 1);
 });
 
+const tokenRevoked = async (id: string) =>
+  (await db.sql<{ r: boolean }[]>`select revoked_at is not null as r from studio.mcp_tokens where id = ${id}`)[0].r;
+
 test('revoke sessions and reset', async () => {
   const target = await createTestUser(db.sql);
   const s1 = await createSession(db.sql, { userId: target.user.id, method: 'password' });
@@ -208,6 +212,14 @@ test('revoke sessions and reset', async () => {
   assert.equal((await resolveSessionToken(db.sql, s2.token)).ok, false);
   assert.equal((await inspectLink(db.sql, tokenOf(out.link.url))).state, 'valid');
   assert.equal(await auditCount('user.reset_issued'), 1);
+
+  // IN-A09: the admin can also end the person's personal MCP tokens; without the option they stay.
+  const tok = await createMcpToken(db.sql, target.user.id, 'laptop');
+  assert.equal((await call('POST', `/api/admin/users/${target.user.id}/reset`, {})).status, 201);
+  assert.equal(await tokenRevoked(tok.token.id), false);
+  assert.equal((await call('POST', `/api/admin/users/${target.user.id}/reset`, { revokeMcpTokens: true })).status, 201);
+  assert.equal(await tokenRevoked(tok.token.id), true);
+  assert.equal((await call('POST', `/api/admin/users/${target.user.id}/reset`, { revokeMcpTokens: 'yes' })).status, 400);
 
   await call('POST', `/api/admin/users/${target.user.id}/disable`);
   const dis = await json<UserLinkResponse>(await call('POST', `/api/admin/users/${target.user.id}/reset`));

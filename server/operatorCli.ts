@@ -2,6 +2,7 @@ import postgres from 'postgres';
 import type { Role } from '../src/types/auth';
 import { recordAudit } from './auth/audit';
 import { ACCOUNT_MESSAGES, AccountError } from './auth/errors';
+import { revokeUserMcpTokens } from './auth/mcpTokens';
 import { buildLinkUrl, issueLink } from './auth/oneTimeLinks';
 import { revokeUserSessions, sessionLifetimes } from './auth/sessions';
 import { createUser, disableUser, findUserByEmail, listUsers, type UserRow } from './auth/users';
@@ -92,8 +93,8 @@ export async function operatorCreateUser(
 
 export async function operatorResetUser(
   sql: Sql,
-  input: { email: string; origin: string; promoteAdmin?: boolean },
-): Promise<{ user: UserRow; link: OperatorLink; purpose: 'invite' | 'reset' }> {
+  input: { email: string; origin: string; promoteAdmin?: boolean; keepMcpTokens?: boolean },
+): Promise<{ user: UserRow; link: OperatorLink; purpose: 'invite' | 'reset'; mcpTokensRevoked: number }> {
   const email = normalizeEmail(input.email);
   const promote = input.promoteAdmin === true;
   const result = await sql.begin(async (tx) => {
@@ -110,6 +111,8 @@ export async function operatorResetUser(
       where id = ${found.id} returning id, status`;
     const purpose: 'invite' | 'reset' = rows[0].status === 'invited' ? 'invite' : 'reset';
     await revokeUserSessions(tx, found.id, 'operator');
+    // Recovery is often a response to a compromise: personal MCP tokens end too unless the operator keeps them (IN-A09).
+    const mcpTokensRevoked = input.keepMcpTokens === true ? 0 : await revokeUserMcpTokens(tx, found.id, 'operator');
     const link = await issueLink(tx, { userId: found.id, purpose, createdBy: null });
     await recordAudit(tx, {
       action: 'operator.recovery',
@@ -117,12 +120,12 @@ export async function operatorResetUser(
       actor: OPERATOR,
       method: 'cli',
       target: { type: 'user', id: found.id, label: found.email },
-      details: { command: 'reset', promoted: promote },
+      details: { command: 'reset', promoted: promote, mcpRevoked: mcpTokensRevoked },
     });
     const user = (await findUserByEmail(tx, found.email)) as UserRow;
-    return { user, purpose, link: { url: buildLinkUrl(input.origin, purpose, link.token), expiresAt: link.expiresAt } };
+    return { user, purpose, mcpTokensRevoked, link: { url: buildLinkUrl(input.origin, purpose, link.token), expiresAt: link.expiresAt } };
   });
-  return result as { user: UserRow; link: OperatorLink; purpose: 'invite' | 'reset' };
+  return result as { user: UserRow; link: OperatorLink; purpose: 'invite' | 'reset'; mcpTokensRevoked: number };
 }
 
 export async function operatorDisableUser(sql: Sql, emailInput: string): Promise<UserRow> {

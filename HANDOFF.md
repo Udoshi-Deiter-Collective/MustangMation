@@ -327,7 +327,7 @@ The operator CLI works without a signed-in admin, so it is the way back in. It c
 ```bash
 npm run user:create -- --admin you@example.com --name "Your Name" --origin https://www.mustangmation.com
 npm run user:create -- --editor ed@example.com --name "Ed Itor" --origin https://www.mustangmation.com
-npm run user:reset -- you@example.com [--promote-admin] [--origin <url>]   # new one-time password link
+npm run user:reset -- you@example.com [--promote-admin] [--keep-mcp-tokens] [--origin <url>]   # new one-time password link; also revokes sessions and personal MCP tokens
 npm run user:list
 npm run user:disable -- you@example.com                                    # revokes sessions, blocks sign-in
 ```

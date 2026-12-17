@@ -16,7 +16,7 @@ import {
 const USAGE = `Usage:
   npm run user:create -- --admin <email> --name "<name>" [--origin <url>]
   npm run user:create -- --editor <email> --name "<name>" [--origin <url>]
-  npm run user:reset -- <email> [--promote-admin] [--origin <url>]
+  npm run user:reset -- <email> [--promote-admin] [--keep-mcp-tokens] [--origin <url>]
   npm run user:list
   npm run user:disable -- <email>
 
@@ -44,6 +44,7 @@ async function main(): Promise<number> {
       name: { type: 'string' },
       origin: { type: 'string' },
       'promote-admin': { type: 'boolean' },
+      'keep-mcp-tokens': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -80,7 +81,10 @@ async function main(): Promise<number> {
       const email = positionals[0];
       if (!email) throw new UsageError('Pass the account email: npm run user:reset -- <email>');
       const origin = resolveLinkOrigin(values.origin);
-      const { link } = await operatorResetUser(sql, { email, origin, promoteAdmin: values['promote-admin'] === true });
+      const { link, mcpTokensRevoked } = await operatorResetUser(sql, {
+        email, origin, promoteAdmin: values['promote-admin'] === true, keepMcpTokens: values['keep-mcp-tokens'] === true,
+      });
+      if (mcpTokensRevoked > 0) console.error(`Revoked ${mcpTokensRevoked} personal MCP token(s); pass --keep-mcp-tokens to keep them.`);
       printLink(link);
     } else if (command === 'disable') {
       const email = positionals[0];

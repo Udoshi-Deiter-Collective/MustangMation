@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { AccountError } from './auth/errors';
+import { createMcpToken } from './auth/mcpTokens';
 import { createSession } from './auth/sessions';
 import { disableUser, hasUsableAdmin } from './auth/users';
 import { createTestUser } from './testSupport/authHarness';
@@ -60,8 +61,13 @@ test('operatorResetUser re-enables, revokes sessions and links, and issues a fre
     const { user } = await createTestUser(db.sql, { email: 'ed@example.test' });
     await createSession(db.sql, { userId: user.id, method: 'password' });
     await createSession(db.sql, { userId: user.id, method: 'password' });
+    const minted = await createMcpToken(db.sql, user.id, 'possibly attacker-minted');
     await db.sql`update studio.users set status = 'disabled', disabled_at = now() where id = ${user.id}`;
     const first = await operatorResetUser(db.sql, { email: 'ED@example.test', origin: ORIGIN });
+    // IN-A09: recovery also ends personal MCP tokens by default.
+    assert.equal(first.mcpTokensRevoked, 1);
+    const [tok] = await db.sql<{ reason: string | null }[]>`select revoked_reason as reason from studio.mcp_tokens where id = ${minted.token.id}`;
+    assert.equal(tok.reason, 'operator');
     assert.equal(first.purpose, 'reset');
     assert.equal(first.user.status, 'active');
     assert.match(first.link.url, /\/reset\//);
@@ -73,7 +79,12 @@ test('operatorResetUser re-enables, revokes sessions and links, and issues a fre
     assert.equal(pending.length, 1);
     const [rec] = await db.sql<{ details: Record<string, unknown> }[]>`
       select details from studio.audit_events where action = 'operator.recovery' order by id limit 1`;
-    assert.deepEqual(rec.details, { command: 'reset', promoted: false });
+    assert.deepEqual(rec.details, { command: 'reset', promoted: false, mcpRevoked: 1 });
+    const kept = await createMcpToken(db.sql, user.id, 'keep me');
+    const third = await operatorResetUser(db.sql, { email: 'ed@example.test', origin: ORIGIN, keepMcpTokens: true });
+    assert.equal(third.mcpTokensRevoked, 0);
+    const [k] = await db.sql<{ revoked: boolean }[]>`select revoked_at is not null as revoked from studio.mcp_tokens where id = ${kept.token.id}`;
+    assert.equal(k.revoked, false);
   }));
 
 test('operatorResetUser on a never-activated user issues an invite; --promote-admin promotes', () =>
