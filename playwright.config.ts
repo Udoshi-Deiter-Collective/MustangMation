@@ -3,12 +3,22 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { CREDENTIALS } from './src/types/admin';
 
 // Set at module load in the runner process so forked workers inherit identical values.
 process.env.E2E_PORT ??= String(randomInt(4100, 4900));
 process.env.E2E_DATA_DIR ??= mkdtempSync(path.join(tmpdir(), 'mustangmation-e2e-'));
 process.env.E2E_ADMIN_USERNAME ??= `e2e-${randomBytes(4).toString('hex')}`;
 process.env.E2E_ADMIN_PASSWORD ??= randomBytes(18).toString('base64url');
+
+// Read by the server but not listed in CREDENTIALS: the shared Meta token fallback, publishing
+// account IDs and Gemini model overrides. Blank so the run never targets a real account or model.
+const EXTRA_PROVIDER_ENV = ['META_PAGE_ACCESS_TOKEN', 'IG_BUSINESS_ACCOUNT_ID', 'FB_PAGE_ID', 'GEMINI_TEXT_MODEL', 'GEMINI_TTS_MODEL'];
+
+function credentialFreeEnv(): Record<string, string> {
+  const names = [...Object.values(CREDENTIALS).map((credential) => credential.env), ...EXTRA_PROVIDER_ENV];
+  return Object.fromEntries(names.map((name) => [name, '']));
+}
 
 const port = process.env.E2E_PORT;
 const baseURL = `http://127.0.0.1:${port}`;
@@ -59,12 +69,9 @@ export default defineConfig({
       STUDIO_DEV_PROXY_AUTH: '',
       STUDIO_TRUST_PROXY: '',
       STUDIO_SETTINGS_KEY: '',
-      GEMINI_API_KEY: '',
-      OPENAI_API_KEY: '',
-      ELEVENLABS_API_KEY: '',
-      DEEPGRAM_API_KEY: '',
-      RUNWAYML_API_SECRET: '',
-      MCP_API_TOKEN: '',
+      // Every Admin credential (AI providers, YouTube/TikTok OAuth, Meta tokens, MCP), derived from
+      // CREDENTIALS so a newly added credential is blanked too, plus EXTRA_PROVIDER_ENV.
+      ...credentialFreeEnv(),
     },
   },
 });
