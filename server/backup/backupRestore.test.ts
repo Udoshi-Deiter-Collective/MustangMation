@@ -198,7 +198,13 @@ test('backup then restore into a clean database and empty directory reproduces t
     assert.ok(spawns.length >= 3);
     for (const line of spawns) {
       assert.ok(!/PGPASSWORD/.test(line));
-      if (urlPassword) assert.ok(!line.includes(urlPassword));
+      if (urlPassword) {
+        // Credential forms are never allowed; a bare substring check only means something when the
+        // password is distinctive (CI uses postgres/postgres, which also names the user and database).
+        assert.ok(!line.includes(`:${urlPassword}@`), line);
+        assert.ok(!line.includes(`password=${urlPassword}`), line);
+        if (isDistinctive(urlPassword, testAdminUrl())) assert.ok(!line.includes(urlPassword), line);
+      }
     }
   } finally {
     pgToolHooks.onSpawn = undefined;
@@ -431,3 +437,9 @@ test('pruneBackups keeps the newest N stamped backups and never touches anything
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+function isDistinctive(password: string, databaseUrl: string): boolean {
+  const url = new URL(databaseUrl);
+  const identifiers = [url.username, url.hostname, url.pathname.replace(/^\//, ''), 'postgres'];
+  return password.length >= 8 && !identifiers.some((id) => id.includes(password) || password.includes(id));
+}

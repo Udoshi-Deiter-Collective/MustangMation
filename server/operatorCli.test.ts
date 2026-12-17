@@ -180,7 +180,14 @@ test('CLI create/reset/disable/list end to end against a scratch database', () =
     // IN-A07: the target database is named (never the password) before anything changes.
     const target = new URL(db.url);
     assert.ok(created.stderr.includes(`Target: ${target.hostname}:${target.port || '5432'}/${db.name} as ${target.username} (from DATABASE_URL)`), created.stderr);
-    if (target.password) assert.equal(created.stderr.includes(target.password), false);
+    if (target.password) {
+      assert.equal(created.stderr.includes(`:${target.password}@`), false);
+      // The bare check only means something when the password is not also the user/database name (CI: postgres/postgres).
+      const ids = [target.username, target.hostname, db.name, 'postgres'];
+      if (!ids.some((id) => id.includes(target.password) || target.password.includes(id))) {
+        assert.equal(created.stderr.includes(target.password), false);
+      }
+    }
     const lines = created.stdout.trim().split('\n');
     assert.match(lines[0], /^One-time setup link \(expires \d{4}-.*\):$/);
     assert.match(lines[1], /^https:\/\/studio\.example\.net\/invite\/[A-Za-z0-9_-]{43}$/);
