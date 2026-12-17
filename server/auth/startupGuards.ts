@@ -1,0 +1,53 @@
+import { StartupRefusal } from '../db/errors';
+import type { Sql } from '../db/pool';
+import { countActiveDevSeeded, hasUsableAdmin } from './users';
+
+export type OidcState = 'off' | 'on' | 'partial';
+
+const CREATE_HINT = 'npm run user:create -- --admin <email> --name "<name>"';
+
+/** Production-only refusals (AUTH-02, D-04, D-05). Order matters: cheapest and most specific first. */
+export async function assertProductionAccountStartup(sql: Sql, opts: { oidcState: OidcState }): Promise<void> {
+  if (process.env.NODE_ENV !== 'production') return;
+
+  if (process.env.STUDIO_ADMIN_USERNAME?.trim() || process.env.STUDIO_ADMIN_PASSWORD?.trim()) {
+    throw new StartupRefusal('STUDIO_ADMIN_USERNAME and STUDIO_ADMIN_PASSWORD no longer grant access in production. Remove them from the environment.');
+  }
+
+  if (opts.oidcState === 'partial') {
+    throw new StartupRefusal(
+      'OIDC is only partly configured. Set all of OIDC_DISCOVERY_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_REDIRECT_URI (or STUDIO_ORIGIN), or remove them all.',
+    );
+  }
+
+  if ((await countActiveDevSeeded(sql)) > 0) {
+    const rows = await sql<{ email: string }[]>`
+      select email from studio.users where dev_seeded and status = 'active' order by created_at limit 1`;
+    const email = rows[0]?.email ?? 'admin@localhost';
+    throw new StartupRefusal(
+      `A local development account (${email}) is active. Disable it with npm run user:disable -- ${email} before running in production.`,
+    );
+  }
+
+  if (!(await hasUsableAdmin(sql))) {
+    const expired = await sql<{ email: string }[]>`
+      select email from studio.users where role = 'admin' and status = 'invited' order by created_at limit 1`;
+    if (expired[0]) {
+      throw new StartupRefusal(
+        `No admin can sign in: the invite for ${expired[0].email} has expired. Issue a new link with: npm run user:reset -- ${expired[0].email}`,
+      );
+    }
+    throw new StartupRefusal(`No admin account exists. Create the first admin with: ${CREATE_HINT}`);
+  }
+}
+
+export function startupWarnings(opts: { legacyMcpTokenConfigured: boolean }): string[] {
+  const warnings: string[] = [];
+  if (opts.legacyMcpTokenConfigured) {
+    warnings.push('The shared MCP token (MCP_API_TOKEN) is deprecated. Issue personal MCP tokens, then remove it.');
+  }
+  if (process.env.NODE_ENV === 'production' && process.env.STUDIO_DEV_PROXY_AUTH?.trim().toLowerCase() === 'true') {
+    warnings.push('STUDIO_DEV_PROXY_AUTH is set. Named accounts replace the development proxy gate; remove it with the Basic Auth gate (HANDOFF rollout step 4).');
+  }
+  return warnings;
+}
