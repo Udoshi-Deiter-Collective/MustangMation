@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import fs from 'fs';
 import { z } from 'zod';
 import type {
@@ -24,7 +25,7 @@ import {
 import { buildStage4FromStoryboard, invalidateDownstreamApproval } from '../src/utils/productionRun';
 import { estimateScriptMetrics, evaluateQAGate, findBannedTerms } from '../src/utils/qaValidator';
 import { parseWorkspacePayload } from '../src/utils/workspaceSchema';
-import { listTopicArtifacts, resolveArtifactFilePath } from './storage';
+import { getTopicRenderDir, listTopicArtifacts, resolveArtifactFilePath, resolveConfinedPath } from './storage';
 import { getSql } from './db/pool';
 import { commitWorkspaceEdit, readSnapshot } from './db/workspaceRepository';
 import { runIdempotentTool } from './idempotency';
@@ -618,15 +619,17 @@ export async function handleMcpJsonRpc(
           );
         try {
           const { idempotencyKey, ...toolArgs } = args;
+          // isError results (missing topic, missing storyboard, ...) are not stored under the key: the agent fixes the
+          // precondition and retries the same call.
           const result = await runIdempotentTool('mcp.' + toolName, idempotencyKey, toolArgs, () =>
-            executeMcpTool(toolName, toolArgs, options?.dataDir));
+            executeMcpTool(toolName, toolArgs, options?.dataDir), { store: (value) => value.isError !== true });
           logToolCall((result as { isError?: boolean }).isError === true);
           return { jsonrpc: '2.0', id, result };
         } catch (toolError) {
           // MCP reports tool failures as results so the agent can read them; the category says whether to retry.
           const { status: _status, ...formatted } = formatApiError(toolError);
           const body = formatted.code === 'EDIT_CONFLICT'
-            ? { ...formatted, error: `${formatted.error} Re-read the workspace (list_topics or the workspace resource) and call the tool again.` }
+            ? { ...formatted, error: `${formatted.error} Re-read the workspace (list_topics or the workspace resource) and call the tool again; conflicts are not stored under the idempotencyKey, so reusing it is fine.` }
             : formatted;
           logToolCall(true);
           return { jsonrpc: '2.0', id, result: textResult(body, true) };
@@ -863,28 +866,35 @@ async function executeMcpTool(
       markIdempotencySpent();
       const filename = `VID_${topic.topicCode}_voiceover.wav`;
       const wavPath = resolveArtifactFilePath(topic.topicCode, filename, dataDir);
-      fs.writeFileSync(wavPath, Buffer.from(tts.audioBase64, 'base64'));
+      // The WAV replaces the saved voiceover only once the run commit succeeds, so an EDIT_CONFLICT or a storage
+      // failure never leaves a file on disk that disagrees with the run's stage4 metadata.
+      const tempPath = resolveConfinedPath(getTopicRenderDir(topic.topicCode, dataDir), `.voiceover-${randomUUID()}.tmp`);
+      fs.writeFileSync(tempPath, Buffer.from(tts.audioBase64, 'base64'));
       const stage4 = run.stage4 ?? buildStage4FromStoryboard(topic.topicCode, run.stage3);
-      await commitWorkspaceEdit(getSql(), snapshot, stripView({
-        ...workspace,
-        runs: {
-          ...workspace.runs,
-          [topicId]: {
-            ...run,
-            updatedAt: new Date().toISOString(),
-            stage4: {
-              ...stage4,
-              masterRender: undefined,
-              youtubeUnlistedVerified: false,
-              manifest: { ...stage4.manifest, youtube_unlisted_verified: false },
-              ttsMimeType: tts.mimeType,
-              ttsGeneratedAt: tts.generatedAt,
-              ttsProvider: tts.provider,
+      try {
+        await commitWorkspaceEdit(getSql(), snapshot, stripView({
+          ...workspace,
+          runs: {
+            ...workspace.runs,
+            [topicId]: {
+              ...run,
+              updatedAt: new Date().toISOString(),
+              stage4: {
+                ...stage4,
+                masterRender: undefined,
+                youtubeUnlistedVerified: false,
+                manifest: { ...stage4.manifest, youtube_unlisted_verified: false },
+                ttsMimeType: tts.mimeType,
+                ttsGeneratedAt: tts.generatedAt,
+                ttsProvider: tts.provider,
+              },
             },
           },
-        },
-      }));
-
+        }));
+        fs.renameSync(tempPath, wavPath);
+      } finally {
+        fs.rmSync(tempPath, { force: true });
+      }
 
       return textResult({
         topicCode: topic.topicCode,

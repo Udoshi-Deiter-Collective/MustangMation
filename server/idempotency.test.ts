@@ -288,3 +288,23 @@ test('runIdempotentTool stores a failure that happens after the paid step instea
     (err: Error & { statusCode?: number }) => err.statusCode === 500 && !err.message.includes('/secret/path'));
   assert.equal(paid, 2);
 });
+
+test('runIdempotentTool releases EDIT_CONFLICT and soft failures so the same key can run again', async () => {
+  let conflicts = 0;
+  const conflict = async () => {
+    conflicts += 1;
+    markIdempotencySpent();
+    throw Object.assign(new Error('changed by someone else'), { statusCode: 409, code: 'EDIT_CONFLICT' });
+  };
+  await assert.rejects(runIdempotentTool('mcp.c', 'tool-conflict-01', {}, conflict), { code: 'EDIT_CONFLICT' });
+  await assert.rejects(runIdempotentTool('mcp.c', 'tool-conflict-01', {}, conflict), { code: 'EDIT_CONFLICT' });
+  assert.equal(conflicts, 2);
+
+  let soft = 0;
+  const softFail = async () => ({ isError: soft++ === 0 });
+  const store = (value: { isError: boolean }) => !value.isError;
+  assert.deepEqual(await runIdempotentTool('mcp.s', 'tool-soft-00001', {}, softFail, { store }), { isError: true });
+  assert.deepEqual(await runIdempotentTool('mcp.s', 'tool-soft-00001', {}, softFail, { store }), { isError: false });
+  assert.deepEqual(await runIdempotentTool('mcp.s', 'tool-soft-00001', {}, softFail, { store }), { isError: false });
+  assert.equal(soft, 2);
+});

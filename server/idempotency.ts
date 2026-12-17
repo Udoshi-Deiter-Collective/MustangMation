@@ -220,12 +220,23 @@ function isStoredToolError(body: unknown): body is StoredToolError {
   return typeof body === 'object' && body !== null && '__error' in body;
 }
 
+function isEditConflict(err: unknown): boolean {
+  return (err as { code?: unknown } | null)?.code === 'EDIT_CONFLICT';
+}
+
+/**
+ * MCP counterpart of idempotent(). What is stored under the key:
+ * - a successful result (unless `store` says it is a soft failure and no paid step ran);
+ * - a non-transient error, except EDIT_CONFLICT, which is released so the agent can re-read and retry the same call;
+ * - after markIdempotencySpent(), any failure (see idempotencySpend.ts), so a retry never pays twice.
+ * Transient failures before the paid step release the key.
+ */
 export async function runIdempotentTool<T>(
   scopeName: string,
   key: unknown,
   args: unknown,
   fn: () => Promise<T>,
-  options: Pick<IdempotentOptions, 'settings'> = {},
+  options: Pick<IdempotentOptions, 'settings'> & { store?: (value: T) => boolean } = {},
 ): Promise<T> {
   if (key === undefined) return fn();
   if (typeof key !== 'string' || !IDEMPOTENCY_KEY_RE.test(key)) throw malformedKeyError();
@@ -257,13 +268,20 @@ export async function runIdempotentTool<T>(
   try {
     const value = await running;
     stopHeartbeat();
-    await bookkeeping(() => completeIdempotent(getSql(), lease, 200, value, settings));
+    if (options.store && !options.store(value) && !spend.spent) {
+      await bookkeeping(() => releaseIdempotent(getSql(), lease));
+    } else {
+      await bookkeeping(() => completeIdempotent(getSql(), lease, 200, value, settings));
+    }
     return value;
   } catch (err) {
     stopHeartbeat();
     const e = err as { statusCode?: unknown; message?: unknown; code?: unknown };
     const status = typeof e.statusCode === 'number' ? e.statusCode : 0;
-    if (status >= 400 && !isTransient(status)) {
+    if (isEditConflict(err)) {
+      // The workspace moved under the tool; the agent is told to re-read and call again, so the key must be free.
+      await bookkeeping(() => releaseIdempotent(getSql(), lease));
+    } else if (status >= 400 && !isTransient(status)) {
       const stored: StoredToolError = {
         __error: { statusCode: status, message: String(e.message ?? ''), ...(typeof e.code === 'string' ? { code: e.code } : {}) },
       };

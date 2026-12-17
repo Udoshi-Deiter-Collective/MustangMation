@@ -704,6 +704,33 @@ test('save_storyboard clashing with an editor on the same field returns EDIT_CON
   assert.equal(after.topics.find((t) => t.id === 13)!.status, before.topics.find((t) => t.id === 13)!.status);
 }));
 
+test('EDIT_CONFLICT is not stored under the idempotencyKey: the same-key retry after re-reading succeeds', () => withMcpDb(async ({ db, tempDir }) => {
+  const before = (await readSnapshot(db.sql)).workspace;
+  const scenes = before.runs[13].stage3!.scenes.map((s, i) => (i === 0 ? { ...s, kineticText: 'MCP VERSION' } : s));
+  mcpTestHooks.beforeCommit = async () => {
+    mcpTestHooks.beforeCommit = undefined;
+    await editorWrite(db, 'run', 13, (r) => ({
+      ...r, stage3: { ...r.stage3, scenes: r.stage3.scenes.map((s: any, i: number) => (i === 0 ? { ...s, kineticText: 'EDITOR VERSION' } : s)) },
+    }));
+  };
+  const args = { topicId: 13, scenes, idempotencyKey: 'conflict-key-0001' };
+  const first = await callTool(tempDir, 'save_storyboard', args);
+  assert.equal(first.body.code, 'EDIT_CONFLICT', JSON.stringify(first.body));
+  assert.match(first.body.error, /reusing it is fine/);
+  const rows = await db.sql`select 1 from studio.idempotency_keys where key = 'conflict-key-0001'`;
+  assert.equal(rows.length, 0, 'the conflict released the key');
+  const retry = await callTool(tempDir, 'save_storyboard', args);
+  assert.equal(retry.isError, false, JSON.stringify(retry.body));
+  assert.equal((await readSnapshot(db.sql)).workspace.runs[13].stage3!.scenes[0].kineticText, 'MCP VERSION');
+}));
+
+test('an isError tool result is not stored under the idempotencyKey', () => withMcpDb(async ({ db, tempDir }) => {
+  const first = await callTool(tempDir, 'generate_script', { topicId: 999999, idempotencyKey: 'iserror-key-0001' });
+  assert.equal(first.isError, true);
+  const rows = await db.sql`select 1 from studio.idempotency_keys where key = 'iserror-key-0001'`;
+  assert.equal(rows.length, 0);
+}));
+
 test('save_publish_package replays by idempotencyKey and keeps existing publish receipts', () => withMcpDb(async ({ db, tempDir }) => {
   const pkg = (await readSnapshot(db.sql)).workspace.runs[13].stage5!.package;
   await recordPublishReceipts(db.sql, 13, [{
