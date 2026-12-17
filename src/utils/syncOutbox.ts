@@ -136,13 +136,14 @@ function outboxKeys(storage: SyncStorage): string[] {
  * Takes over every record whose page is gone (released, or silent for longer than OUTBOX_STALE_MS) plus the legacy
  * single-slot keys, removing them from storage. A live page's record is never touched.
  */
-export function adoptOutboxes(storage: SyncStorage, self: string, now: number): Adopted {
+export function adoptOutboxes(storage: SyncStorage, self: string, now: number, opts: { includeOwn?: boolean } = {}): Adopted {
   const adopted: Adopted = { queue: [], unsent: [], drafts: [], alerts: [] };
   for (const key of outboxKeys(storage)) {
-    if (key === outboxKey(self)) continue;
+    const own = key === outboxKey(self);
+    if (own && !opts.includeOwn) continue;
     const record = readOutbox(storage, key);
     if (!record) continue;
-    if (!record.released && now - record.updatedAt <= OUTBOX_STALE_MS) continue;
+    if (!own && !record.released && now - record.updatedAt <= OUTBOX_STALE_MS) continue;
     adopted.queue.push(...record.queue);
     adopted.unsent.push(...record.unsent);
     adopted.drafts.push(...record.drafts);

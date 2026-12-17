@@ -1022,3 +1022,19 @@ test('WR-02: chained updaters in one tick see each other', async () => {
   setWorkspace((prev) => ({ ...prev, topics: prev.topics.map((t) => (t.id === 14 ? { ...t, title: `${t.title} two` } : t)) }));
   assert.equal(titleOf(sync, 14), 'One two');
 });
+
+test('WR-03: a restart of the same page keeps its unsent work and its stored outbox stays owned', async () => {
+  const { sync, server, storage } = setup();
+  await sync.start();
+  server.failures.push(new TypeError('net'), new TypeError('net'), new TypeError('net'));
+  editTopic(sync, 13, { title: 'Queued' });
+  await sync.flush();
+  editTopic(sync, 14, { title: 'Unsent' });
+  const stopping = sync.stop();
+  await sync.start();
+  await stopping;
+  assert.equal(titleOf(sync, 13), 'Queued');
+  assert.equal(titleOf(sync, 14), 'Unsent');
+  assert.equal(readOutbox(storage, sync.outboxKey)?.released, false);
+  assert.equal(sync.getState().drafts.length, 0);
+});

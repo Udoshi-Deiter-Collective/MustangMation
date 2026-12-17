@@ -153,7 +153,10 @@ export class WorkspaceSync {
       this.emit();
       return;
     }
-    const adopted = this.adoptOrphans();
+    // A restart of this same page (retry, remount) rebuilds from its own stored record as well, so nothing it had
+    // queued or not yet sent is lost to the fresh snapshot.
+    this.queue = [];
+    const adopted = this.adoptOrphans({ includeOwn: true });
     this.emit();
     if (adopted || this.queue.length > 0) await this.flush();
   }
@@ -167,7 +170,10 @@ export class WorkspaceSync {
     this.cancelDebounce();
     if (this.retryTimer !== null) this.clearTimer(this.retryTimer);
     this.retryTimer = null;
-    return this.enqueue(() => this.runFlush(true)).then(() => this.release());
+    return this.enqueue(() => this.runFlush(true)).then(() => {
+      // A start() since (remount) owns the record again; releasing it would let another tab adopt live work.
+      if (this.stopped) this.release();
+    });
   }
 
   /** The page is going away (pagehide): hand the stored outbox over to whichever page starts next. */
@@ -333,11 +339,11 @@ export class WorkspaceSync {
    * keyed batches join the queue and are shown in the local copy at once, and their unsent edits are re-applied
    * against the base they were made from. Returns true when anything was adopted.
    */
-  private adoptOrphans(): boolean {
+  private adoptOrphans(opts: { includeOwn?: boolean } = {}): boolean {
     if (!this.baseline || !this.local) return false;
     let adopted: Adopted;
     try {
-      adopted = adoptOutboxes(this.storage, this.owner, this.now().getTime());
+      adopted = adoptOutboxes(this.storage, this.owner, this.now().getTime(), opts);
     } catch {
       return false;
     }
