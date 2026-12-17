@@ -5,7 +5,7 @@ import { getCorrelationId } from '../requestContext';
 import { normalizeWorkspaceDocument } from '../storage';
 import { toStorageError } from './errors';
 import { FIRST_START_LOCK } from './locks';
-import { type Sql, withWriterLock } from './pool';
+import { type Sql, type TxSql, withWriterLock } from './pool';
 import { RecordWriteError, replaceWorkspaceData, type ReplaceCounts } from './replaceWorkspace';
 import { writeWorkspaceBackupIn } from './workspaceExport';
 import { isWorkspaceInitialized } from './workspaceRepository';
@@ -33,7 +33,7 @@ export function prepareWorkspaceDocument(raw: unknown):
 }
 
 export async function importWorkspaceDocument(
-  sql: Sql, dataDir: string, raw: unknown, opts: { source: 'import' | 'cli' },
+  sql: Sql, dataDir: string, raw: unknown, opts: { source: 'import' | 'cli'; onCommit?: (tx: TxSql, counts: ReplaceCounts) => Promise<void> },
 ): Promise<{ counts: ReplaceCounts; preImportBackup: string | null; view: ViewState }> {
   const prepared = prepareWorkspaceDocument(raw);
   if (!prepared.ok) {
@@ -59,6 +59,8 @@ export async function importWorkspaceDocument(
       const meta = { source: opts.source, at: new Date().toISOString() };
       await tx`insert into studio.studio_meta (key, value) values ('workspace_initialized', ${tx.json(meta)})
         on conflict (key) do update set value = excluded.value, updated_at = now()`;
+      // Runs inside the transaction so an audit row that cannot be written rolls the import back.
+      await opts.onCommit?.(tx, result);
       return result;
     });
     getLogger().info({ correlationId: getCorrelationId(), source: opts.source, counts }, 'workspace imported');

@@ -1,0 +1,109 @@
+import type { Express } from 'express';
+import { registerAdminRoutes, sameOriginMutation } from './adminAuth';
+import { registerAccountRoutes } from './auth/accountRoutes';
+import { registerAdminUserRoutes } from './auth/adminUserRoutes';
+import { setPrincipal } from './auth/context';
+import { devLoginInfo } from './auth/devSeed';
+import { resolveMcpBearer } from './auth/mcpAuth';
+import { registerAuthRoutes } from './auth/authRoutes';
+import { oidcPublicInfo } from './auth/oidc';
+import { registerOidcRoutes } from './auth/oidcRoutes';
+import { enforceRoutePolicy } from './auth/routePolicy';
+import { authenticate, requireRole } from './auth/sessionMiddleware';
+import type { Sql } from './db/pool';
+import { apiErrorHandler } from './errorHandler';
+import { handleMcpJsonRpc, type JsonRpcRequest } from './mcpServer';
+import { detectMediaBinaries } from './mediaEngine';
+import { formatApiError, hasConfiguredGeminiKey } from './pipelineService';
+import { registerPipelineRoutes } from './pipelineRoutes';
+import { installBodyParsers } from './requestLimits';
+import { registerWorkspaceRoutes } from './workspaceRoutes';
+
+/**
+ * The complete /api stack in order, shared by server.ts and the route-policy coverage test.
+ *
+ * Authentication and the route policy run before body parsing so an unauthenticated upload is refused before
+ * it is buffered. The CSRF guard follows (everything except the bearer-only /api/mcp), then parsers, then routes.
+ */
+export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): void {
+  const { sql, dataDir } = opts;
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    next();
+  });
+  app.use('/api', authenticate);
+  app.use(enforceRoutePolicy({ requireRole }));
+  // /api/mcp authenticates with a bearer token and never reads cookies, so the cookie CSRF guard does not apply.
+  app.use('/api', (req, res, next) => (req.path === '/mcp' ? next() : sameOriginMutation(req, res, next)));
+  installBodyParsers(app);
+
+  registerAuthRoutes(app, {
+    oidc: oidcPublicInfo,
+    usesDefaultLogin: () => devLoginInfo().usesDefaultLogin,
+    devLoginEmail: () => devLoginInfo().email,
+  });
+  registerOidcRoutes(app);
+  registerAccountRoutes(app);
+  registerAdminUserRoutes(app);
+  registerAdminRoutes(app);
+
+  // Health & runtime capability probe (used by Docker HEALTHCHECK and Studio UI)
+  app.get('/api/health', async (_req, res) => {
+    const media = await detectMediaBinaries();
+    let timer: NodeJS.Timeout | undefined;
+    const database = await Promise.race([
+      sql`select 1`.then(() => 'ok' as const, () => 'unavailable' as const),
+      new Promise<'unavailable'>((resolve) => { timer = setTimeout(() => resolve('unavailable'), 2000); }),
+    ]);
+    clearTimeout(timer);
+    res.status(database === 'ok' ? 200 : 503).json({
+      ok: database === 'ok',
+      database,
+      hasGeminiKey: hasConfiguredGeminiKey(),
+      ffmpegAvailable: media.ffmpegAvailable,
+      ffprobeAvailable: media.ffprobeAvailable,
+      ffmpegVersion: media.ffmpegVersion,
+      mcpEndpoint: '/api/mcp',
+      mcpAuthProtected: true,
+    });
+  });
+
+  registerWorkspaceRoutes(app, { dataDir });
+  registerPipelineRoutes(app);
+
+  // MODEL CONTEXT PROTOCOL (MCP) Streamable HTTP JSON-RPC 2.0 Endpoint
+  app.post('/api/mcp', async (req, res) => {
+    const auth = await resolveMcpBearer(req.get('authorization'));
+    if (!auth.ok && auth.status === 503) {
+      res.status(503).json({ error: 'MCP access settings are unavailable.' });
+      return;
+    }
+    if (!auth.ok) {
+      res.status(401).json({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32001, message: 'Unauthorized: invalid or missing MCP Bearer token.' },
+      });
+      return;
+    }
+
+    setPrincipal(res, auth.principal);
+    const body = req.body as JsonRpcRequest;
+    let response: Awaited<ReturnType<typeof handleMcpJsonRpc>>;
+    try {
+      response = await handleMcpJsonRpc(body, { identity: auth.principal });
+    } catch (err) {
+      const { status, ...errBody } = formatApiError(err);
+      res.status(status).json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: errBody.error } });
+      return;
+    }
+    if (response === null) {
+      res.status(204).end();
+      return;
+    }
+    res.json(response);
+  });
+
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown API route.' }));
+  app.use(apiErrorHandler);
+}
