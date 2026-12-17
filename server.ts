@@ -12,7 +12,7 @@ import { installBodyParsers } from './server/requestLimits';
 import { handleMediaUpload } from './server/mediaUpload';
 import { apiErrorHandler } from './server/errorHandler';
 import { getLogger } from './server/logger';
-import { correlationMiddleware, setContextUser } from './server/requestContext';
+import { correlationMiddleware, newCorrelationId, setContextUser } from './server/requestContext';
 import { isPublishPlatformId, publishEpisodeToAll, publishEpisodeToPlatform, type PublishMode } from './server/publishers';
 import { resolveTrustProxy } from './server/trustProxy';
 import { getCredential } from './server/adminSettings';
@@ -20,13 +20,19 @@ import {
   assertSafeFilename,
   assertSafeTopicCode,
   deleteTopicArtifacts,
-  getWorkspaceRevision,
+  getDataDir,
   listAllTopicArtifacts,
   listTopicArtifacts,
   loadWorkspaceFromDisk,
   resolveArtifactFilePath,
-  saveWorkspaceFromClient,
 } from './server/storage';
+import { closeSql, getSql } from './server/db/pool';
+import { assertSchemaCurrent } from './server/db/migrate';
+import { bootstrapStorage } from './server/db/firstStart';
+import { StartupRefusal } from './server/db/errors';
+import { initAdminSettings, stopAdminSettingsRefresh } from './server/adminSettingsStore';
+import { startBackupScheduler, startIdempotencySweep } from './server/backupScheduler';
+import { registerWorkspaceRoutes } from './server/workspaceRoutes';
 import {
   detectMediaBinaries,
   probeMediaFile,
@@ -81,6 +87,17 @@ async function createApp() {
   if (remoteOrigin && !process.env.STUDIO_TRUST_PROXY?.trim()) {
     throw new Error('A non-local studio origin requires STUDIO_TRUST_PROXY (usually 1) so sign-in limits apply per client.');
   }
+  // Runtime never applies DDL: refuse to serve unless the schema is current, then seed/migrate before listening.
+  let sql: ReturnType<typeof getSql>;
+  try {
+    sql = getSql();
+  } catch (err) {
+    throw new StartupRefusal(err instanceof Error ? err.message : 'DATABASE_URL is not set.');
+  }
+  await assertSchemaCurrent(sql);
+  const dataDir = getDataDir();
+  await bootstrapStorage(sql, { dataDir });
+  await initAdminSettings(sql);
   app.set('trust proxy', resolveTrustProxy(process.env.STUDIO_TRUST_PROXY));
   app.use(correlationMiddleware);
   app.use((req, _res, next) => {
@@ -112,8 +129,15 @@ async function createApp() {
   // Health & runtime capability probe (used by Docker HEALTHCHECK and Studio UI)
   app.get('/api/health', async (_req, res) => {
     const media = await detectMediaBinaries();
-    res.json({
-      ok: true,
+    let timer: NodeJS.Timeout | undefined;
+    const database = await Promise.race([
+      sql`select 1`.then(() => 'ok' as const, () => 'unavailable' as const),
+      new Promise<'unavailable'>((resolve) => { timer = setTimeout(() => resolve('unavailable'), 2000); }),
+    ]);
+    clearTimeout(timer);
+    res.status(database === 'ok' ? 200 : 503).json({
+      ok: database === 'ok',
+      database,
       hasGeminiKey: hasConfiguredGeminiKey(),
       ffmpegAvailable: media.ffmpegAvailable,
       ffprobeAvailable: media.ffprobeAvailable,
@@ -123,28 +147,7 @@ async function createApp() {
     });
   });
 
-  // Local Disk Workspace Persistence
-  app.get('/api/workspace', (_req, res) => {
-    try {
-      const workspace = loadWorkspaceFromDisk();
-      res.setHeader('ETag', getWorkspaceRevision(workspace));
-      res.json(workspace);
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
-
-  app.put('/api/workspace', (req, res) => {
-    try {
-      const saved = saveWorkspaceFromClient(req.body, req.get('If-Match'));
-      res.setHeader('ETag', getWorkspaceRevision(loadWorkspaceFromDisk()));
-      res.json({ ok: true, topicCount: saved.topics.length });
-    } catch (err) {
-      const { status, ...body } = formatApiError(err);
-      res.status(status).json(body);
-    }
-  });
+  registerWorkspaceRoutes(app, { dataDir });
 
   // STAGE 2: AI Script Writer
   app.post('/api/pipeline/script', async (req, res) => {
@@ -575,9 +578,31 @@ async function createApp() {
   httpServer.listen(port, bindHost, () => {
     getLogger().info({ port, bindHost }, 'Mustangmation Studio server listening');
   });
+  const stopBackups = startBackupScheduler(sql, dataDir);
+  const stopSweep = startIdempotencySweep(sql);
+  let shuttingDown = false;
+  const shutdown = (signal: string): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    getLogger().info({ signal }, 'Mustangmation Studio shutting down');
+    stopBackups();
+    stopSweep();
+    stopAdminSettingsRefresh();
+    httpServer.close();
+    httpServer.closeAllConnections();
+    closeSql().catch((err: unknown) => getLogger().error({ err }, 'closing the database pool failed')).finally(() => process.exit(0));
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 createApp().catch((err) => {
-  getLogger().fatal({ err }, 'Failed to start Mustangmation Studio server');
+  if (err instanceof StartupRefusal) {
+    const correlationId = typeof err.details.correlationId === 'string' ? err.details.correlationId : newCorrelationId();
+    getLogger().fatal({ refusal: err.message, details: err.details, correlationId }, 'studio refused to start');
+    process.stderr.write(`Mustangmation Studio refused to start: ${err.message} (reference ${correlationId})\n`);
+  } else {
+    getLogger().fatal({ err }, 'Failed to start Mustangmation Studio server');
+  }
   process.exit(1);
 });
