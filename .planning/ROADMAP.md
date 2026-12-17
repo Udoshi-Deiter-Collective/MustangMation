@@ -37,7 +37,7 @@ Plans:
 - [x] 01-04-PLAN.md — Client StudioApiError, consolidated error parsing, ErrorReference chip and toast support (wave 1)
 - [x] 01-05-PLAN.md — Pipeline-stage error references, render/publish blocker explanations, Stage 4 test selectors (wave 2)
 - [x] 01-06-PLAN.md — Admin, catalogue, clips, sign-in and upload error references (wave 2)
-- [ ] 01-07-PLAN.md — Playwright harness: config, acceptance, failure-path and migrated visual specs (wave 3)
+- [x] 01-07-PLAN.md — Playwright harness: config, acceptance, failure-path and migrated visual specs (wave 3)
 - [ ] 01-08-PLAN.md — CI e2e job, single-lockfile guard, bun.lock removal, targeted doc fixes (wave 4)
 
 ### Phase 2: Transactional Storage
@@ -134,7 +134,7 @@ Plans:
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Observability, Acceptance Harness & Housekeeping | 6/8 | In Progress|  |
+| 1. Observability, Acceptance Harness & Housekeeping | 7/8 | In Progress|  |
 | 2. Transactional Storage | 0/TBD | Not started | - |
 | 3. Identity, Secrets & Access Control | 0/TBD | Not started | - |
 | 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
