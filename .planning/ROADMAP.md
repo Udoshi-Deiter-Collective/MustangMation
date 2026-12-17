@@ -53,8 +53,8 @@ Plans:
 **Plans**: 15 plans
 
 Plans:
-- [ ] 02-01-PLAN.md — PostgreSQL foundation: postgres.js, SQL migrations + runner (xact-locked), studio schema, scratch-DB harness + test-run pool guard, env, CI services (wave 1)
-- [ ] 02-02-PLAN.md — Shared per-item write contract, field model, three-way merge, workspace diff (wave 1)
+- [x] 02-01-PLAN.md — PostgreSQL foundation: postgres.js, SQL migrations + runner (xact-locked), studio schema, scratch-DB harness + test-run pool guard, env, CI services (wave 1)
+- [x] 02-02-PLAN.md — Shared per-item write contract, field model, three-way merge, workspace diff (wave 1)
 - [ ] 02-03-PLAN.md — Workspace repository, change feed, id reservation, receipts/artifacts, concurrency tests on real PG (wave 2)
 - [ ] 02-04-PLAN.md — Idempotency keys: storage, heartbeat, Express middleware, MCP wrapper (wave 2)
 - [ ] 02-05-PLAN.md — Admin settings and encrypted credentials in PostgreSQL with one-time file migration (wave 2)
@@ -152,7 +152,7 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Observability, Acceptance Harness & Housekeeping | 8/8 | Complete    | 2026-12-17 |
-| 2. Transactional Storage | 0/15 | Planned | - |
+| 2. Transactional Storage | 2/15 | In Progress|  |
 | 3. Identity, Secrets & Access Control | 0/TBD | Not started | - |
 | 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
 | 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |
