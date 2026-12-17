@@ -3,7 +3,7 @@ import { readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
-import { CREDENTIALS } from './src/types/admin';
+import { CLAUDE_CLI_MODEL, CREDENTIALS, LLM_PROVIDERS } from './src/types/admin';
 
 const E2E_DIR_PREFIX = 'mustangmation-e2e-';
 // Longer than any real run (CI caps the job at 20 min), so a concurrent run's directory is never swept.
@@ -42,8 +42,16 @@ process.env.E2E_ADMIN_USERNAME ??= `e2e-${randomBytes(4).toString('hex')}`;
 process.env.E2E_ADMIN_PASSWORD ??= randomBytes(18).toString('base64url');
 
 // Read by the server but not listed in CREDENTIALS: the shared Meta token fallback, publishing
-// account IDs and Gemini model overrides. Blank so the run never targets a real account or model.
-const EXTRA_PROVIDER_ENV = ['META_PAGE_ACCESS_TOKEN', 'IG_BUSINESS_ACCOUNT_ID', 'FB_PAGE_ID', 'GEMINI_TEXT_MODEL', 'GEMINI_TTS_MODEL'];
+// account IDs and model overrides. Blank so the run never targets a real account or model.
+const EXTRA_PROVIDER_ENV = [
+  'META_PAGE_ACCESS_TOKEN',
+  'IG_BUSINESS_ACCOUNT_ID',
+  'FB_PAGE_ID',
+  'GEMINI_TEXT_MODEL',
+  'GEMINI_TTS_MODEL',
+  CLAUDE_CLI_MODEL.env,
+  ...Object.values(LLM_PROVIDERS).map((provider) => provider.env),
+];
 
 function credentialFreeEnv(): Record<string, string> {
   const names = [...Object.values(CREDENTIALS).map((credential) => credential.env), ...EXTRA_PROVIDER_ENV];

@@ -33,7 +33,14 @@ const SAMPLE_PACKAGE: PublishingPackage = {
 const ENV_KEYS = [
   'DATA_DIR',
   'GEMINI_API_KEY',
+  'ANTHROPIC_API_KEY',
   'OPENAI_API_KEY',
+  'OPENROUTER_API_KEY',
+  'DEEPSEEK_API_KEY',
+  'DASHSCOPE_API_KEY',
+  'MOONSHOT_API_KEY',
+  'ZHIPU_API_KEY',
+  'MINIMAX_API_KEY',
   'ELEVENLABS_API_KEY',
   'DEEPGRAM_API_KEY',
   'RUNWAYML_API_SECRET',
@@ -130,7 +137,14 @@ test('checkServiceConnectivity verifies all 10 services and flags zero-credit Ru
 
     // Configure all credentials & account IDs
     updateCredential('gemini', 'gem-key-12345678');
+    updateCredential('anthropic', 'sk-ant-12345678');
     updateCredential('openai', 'sk-openai-12345678');
+    updateCredential('openrouter', 'sk-or-12345678');
+    updateCredential('deepseek', 'sk-ds-12345678');
+    updateCredential('qwen', 'sk-qw-12345678');
+    updateCredential('moonshot', 'sk-ms-12345678');
+    updateCredential('zhipu', 'zp-key-12345678');
+    updateCredential('minimax', 'mm-key-12345678');
     updateCredential('elevenlabs', 'el-key-12345678');
     updateCredential('deepgram', 'dg-key-12345678');
     updateCredential('runway', 'rw-key-12345678');
@@ -159,7 +173,36 @@ test('checkServiceConnectivity verifies all 10 services and flags zero-credit Ru
       }
       if (url === 'https://api.openai.com/v1/models') {
         assert.equal(headers.get('authorization'), 'Bearer sk-openai-12345678');
-        return Response.json({ data: [{ id: 'gpt-4.1-mini' }] });
+        return Response.json({ data: [{ id: 'gpt-6.2-sol' }] });
+      }
+      if (url === 'https://api.anthropic.com/v1/models') {
+        assert.equal(headers.get('x-api-key'), 'sk-ant-12345678');
+        assert.equal(headers.get('anthropic-version'), '2023-06-01');
+        return Response.json({ data: [{ id: 'claude-sonnet-5-5' }, { id: 'claude-opus-5-5' }] });
+      }
+      if (url === 'https://openrouter.ai/api/v1/key') {
+        assert.equal(headers.get('authorization'), 'Bearer sk-or-12345678');
+        return Response.json({ data: { label: 'Studio Key', limit_remaining: 42.5 } });
+      }
+      if (url === 'https://api.deepseek.com/v1/models') {
+        assert.equal(headers.get('authorization'), 'Bearer sk-ds-12345678');
+        return Response.json({ data: [{ id: 'deepseek-chat' }, { id: 'deepseek-reasoner' }] });
+      }
+      if (url === 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models') {
+        assert.equal(headers.get('authorization'), 'Bearer sk-qw-12345678');
+        return Response.json({ data: [{ id: 'qwen-plus' }, { id: 'qwen-max' }] });
+      }
+      if (url === 'https://api.moonshot.ai/v1/models') {
+        assert.equal(headers.get('authorization'), 'Bearer sk-ms-12345678');
+        return Response.json({ data: [{ id: 'kimi-k2.5' }] });
+      }
+      if (url === 'https://api.z.ai/api/paas/v4/models') {
+        assert.equal(headers.get('authorization'), 'Bearer zp-key-12345678');
+        return Response.json({ data: [{ id: 'glm-4.7' }] });
+      }
+      if (url === 'https://api.minimax.io/v1/models') {
+        assert.equal(headers.get('authorization'), 'Bearer mm-key-12345678');
+        return Response.json({ data: [{ id: 'MiniMax-M4' }] });
       }
       if (url === 'https://api.elevenlabs.io/v1/user/subscription') {
         assert.equal(headers.get('xi-api-key'), 'el-key-12345678');
@@ -203,13 +246,27 @@ test('checkServiceConnectivity verifies all 10 services and flags zero-credit Ru
     };
 
     const results = await checkMultipleServices(
-      ['gemini', 'openai', 'elevenlabs', 'deepgram', 'runway', 'youtube', 'tiktok', 'instagram', 'facebook', 'mcp'],
+      [
+        'gemini', 'anthropic', 'openai', 'openrouter',
+        'deepseek', 'qwen', 'moonshot', 'zhipu', 'minimax',
+        'elevenlabs', 'deepgram', 'runway',
+        'youtube', 'tiktok', 'instagram', 'facebook', 'mcp',
+      ],
       mockFetch,
     );
     const byId = Object.fromEntries(results.map((r) => [r.service, r]));
 
     assert.equal(byId.gemini.ok, true);
+    assert.equal(byId.anthropic.ok, true);
+    assert.equal(byId.anthropic.accountLabel, '2 models visible');
     assert.equal(byId.openai.ok, true);
+    assert.equal(byId.openrouter.ok, true);
+    assert.match(byId.openrouter.message, /\$42\.50 remaining/);
+    assert.equal(byId.deepseek.ok, true);
+    assert.equal(byId.qwen.ok, true);
+    assert.equal(byId.moonshot.ok, true);
+    assert.equal(byId.zhipu.ok, true);
+    assert.equal(byId.minimax.ok, true);
     assert.equal(byId.elevenlabs.ok, true);
     assert.match(byId.elevenlabs.message, /90,000 chars remaining/);
     assert.equal(byId.deepgram.accountLabel, 'Mustangmation Studio');

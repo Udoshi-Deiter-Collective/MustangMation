@@ -1,12 +1,28 @@
 import fs from 'fs';
-import type { VideoFormat } from '../src/types/pipeline';
+import { z } from 'zod';
+import type {
+  CriticFlag,
+  FeedbackLoopAction,
+  PlatformTelemetryRow,
+  PublishingPackage,
+  Stage2ScriptOutput,
+  Stage3StoryboardOutput,
+  StoryboardScene,
+  VideoFormat,
+} from '../src/types/pipeline';
 import { SYSTEM_PROMPT_BLOCK } from '../src/data/sampleRun';
+import {
+  describeVisualTemplatesForPrompt,
+  GRAPHIC_LABEL_MAX_LENGTH,
+  GRAPHIC_LABEL_SLOTS,
+} from '../src/data/visualTemplates';
 import {
   applyFeedbackActionToWorkspace,
   getNextQueuedTopic,
 } from '../src/utils/feedbackEngine';
 import { buildStage4FromStoryboard, invalidateDownstreamApproval } from '../src/utils/productionRun';
-import { evaluateQAGate } from '../src/utils/qaValidator';
+import { estimateScriptMetrics, evaluateQAGate, findBannedTerms } from '../src/utils/qaValidator';
+import { parseWorkspacePayload } from '../src/utils/workspaceSchema';
 import {
   getWorkspaceRevision,
   listTopicArtifacts,
@@ -24,6 +40,7 @@ import {
   runStage4TtsSynthesis,
   runStage5FeedbackGeneration,
   runStage5PackageGeneration,
+  sanitizeScenes,
 } from './pipelineService';
 import { getLogger } from './logger';
 import { getCorrelationId, getRequestContext, newCorrelationId, runWithContext, setContextTool } from './requestContext';
@@ -197,6 +214,126 @@ export const MCP_TOOLS = [
       required: ['topicId'],
     },
   },
+  {
+    name: 'save_script',
+    description:
+      'Persist an agent-authored Stage 2 script (stats, pearls, 3 hook variants, payoff, send trigger, and timed beats) directly into the workspace without calling any external LLM API. Read mustangmation://playbook/authoring-guide first for constraints.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        topicId: { type: 'integer', description: 'Numeric topic ID (1–144+).' },
+        format: {
+          type: 'string',
+          enum: ['crosspost-65s', 'rapid-30s'],
+          description: 'Target video format (default crosspost-65s).',
+        },
+        script: {
+          type: 'object',
+          description:
+            'Stage 2 script payload containing topicKeyword, payoffStatement, sendTriggerLine, hookVariants (a/b/c), researchStats, researchBullets, learningPearls, beats, and optional selectedHookId / targetWpm.',
+          properties: {
+            topicKeyword: { type: 'string' },
+            payoffStatement: { type: 'string' },
+            sendTriggerLine: { type: 'string' },
+            selectedHookId: { type: 'string', enum: ['a', 'b', 'c'] },
+            targetWpm: { type: 'number' },
+            hookVariants: { type: 'array' },
+            researchStats: { type: 'array' },
+            researchBullets: { type: 'array' },
+            learningPearls: { type: 'array' },
+            beats: { type: 'array' },
+          },
+          required: [
+            'topicKeyword',
+            'payoffStatement',
+            'sendTriggerLine',
+            'hookVariants',
+            'researchStats',
+            'researchBullets',
+            'learningPearls',
+            'beats',
+          ],
+        },
+      },
+      required: ['topicId', 'script'],
+    },
+  },
+  {
+    name: 'save_storyboard',
+    description:
+      'Persist an agent-authored Stage 3 storyboard directly into the workspace (sanitizing graphicLabels, initializing Stage 4 manifest, and returning live QA Gate results) without calling any external LLM API. Pass verificationStatus: "approved" once self-audited against the Critic Gate checklist so render_master_mp4 can render immediately.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        topicId: { type: 'integer', description: 'Numeric topic ID.' },
+        format: {
+          type: 'string',
+          enum: ['crosspost-65s', 'rapid-30s'],
+          description: 'Optional format override if creating a new run without Stage 2.',
+        },
+        verificationStatus: {
+          type: 'string',
+          enum: ['draft', 'revision_requested', 'approved'],
+          description: 'Storyboard approval status (default draft; set to approved after Critic audit to unlock render_master_mp4).',
+        },
+        scenes: {
+          type: 'array',
+          description: 'Ordered Stage 3 storyboard scenes (13–16 for crosspost-65s covering 62–68s, or 4–7 for rapid-30s covering 27–32s).',
+        },
+        criticFlags: {
+          type: 'array',
+          description: 'Optional Critic Gate findings logged alongside the storyboard.',
+        },
+      },
+      required: ['topicId', 'scenes'],
+    },
+  },
+  {
+    name: 'save_publish_package',
+    description:
+      'Persist an agent-authored Stage 5 cross-platform publishing package (TikTok, YouTube Shorts, Instagram Reels, Facebook Reels) and optional 48h telemetry directly into the workspace without calling any external LLM API.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        topicId: { type: 'integer', description: 'Numeric topic ID.' },
+        package: {
+          type: 'object',
+          properties: {
+            tiktok: { type: 'object' },
+            youtubeShorts: { type: 'object' },
+            instagramReels: { type: 'object' },
+            facebookReels: { type: 'object' },
+          },
+          required: ['tiktok', 'youtubeShorts', 'instagramReels', 'facebookReels'],
+        },
+        telemetry: {
+          type: 'array',
+          description: 'Optional 48h platform telemetry rows to persist alongside the package.',
+        },
+      },
+      required: ['topicId', 'package'],
+    },
+  },
+  {
+    name: 'save_feedback_actions',
+    description:
+      'Persist agent-authored Stage 5C feedback loop actions for a topic (optionally applying them immediately to bump queue priorities and add learned hooks/templates) without calling any external LLM API.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        topicId: { type: 'integer', description: 'Numeric topic ID.' },
+        feedbackActions: {
+          type: 'array',
+          description: 'Array of FeedbackLoopAction items routed to Stage 1, Stage 2, or Stage 3.',
+        },
+        applyImmediately: {
+          type: 'boolean',
+          description: 'If true, immediately apply all unapplied actions to the workspace queue and playbooks.',
+        },
+      },
+      required: ['topicId', 'feedbackActions'],
+    },
+  },
 ] as const;
 
 export const MCP_RESOURCES = [
@@ -211,6 +348,13 @@ export const MCP_RESOURCES = [
     name: 'Paste-In System-Prompt Block',
     description: 'Master 62–68s short-form constraint prompt from the Retention Playbook.',
     mimeType: 'text/plain',
+  },
+  {
+    uri: 'mustangmation://playbook/authoring-guide',
+    name: 'Zero-API Authoring Guide',
+    description:
+      'Complete Brand Visual Bible, visual templates, graphicLabel slots, Critic Gate checklist, ban list, learned hooks/templates, and zero-API MCP workflow for authoring episodes directly in-session (e.g. Claude Code Pro).',
+    mimeType: 'application/json',
   },
   {
     uri: 'mustangmation://topics/queue',
@@ -308,6 +452,81 @@ export async function handleMcpJsonRpc(
             id,
             result: {
               contents: [{ uri, mimeType: 'text/plain', text: SYSTEM_PROMPT_BLOCK }],
+            },
+          };
+        }
+        if (uri === 'mustangmation://playbook/authoring-guide') {
+          const guide = {
+            zeroApiWorkflow: [
+              '1. Call pull_next_topic (or list_topics) to pick the next queued topic and inspect its title, pillar, and learningPearl.',
+              '2. Author the Stage 2 script in-session following the retention rules and call save_script.',
+              '3. Author the Stage 3 storyboard in-session using the visual templates and topic-specific graphicLabels, self-audit against the Critic Gate checklist, and call save_storyboard with verificationStatus: "approved".',
+              '4. Check the returned qaGate object; fix any failed hard checks and re-save if needed.',
+              '5. Call render_master_mp4 to render the 1080x1920 30fps MP4 master locally via FFmpeg + Studio local narration (no external API keys required when voiceover is set to studio).',
+              '6. Call run_qa_gate to verify both script/storyboard QA and the FFprobe binary report.',
+              '7. Author platform-specific TikTok, YouTube Shorts, Instagram Reels, and Facebook Reels metadata in-session and call save_publish_package.',
+              '8. Optionally after 48h telemetry, author feedback actions and call save_feedback_actions with applyImmediately: true.',
+            ],
+            systemPromptBlock: SYSTEM_PROMPT_BLOCK,
+            formats: {
+              'crosspost-65s': {
+                durationSec: '62.0–68.0',
+                shotCount: '13–16 shots (4–5s avg)',
+                wordBudgetAt165Wpm: '160–185 words',
+                windows: [
+                  '0–1s: Frame-1 hook (first spoken word <= 0.33s) + headline <= 6 words',
+                  '1–3s: Specific checkable promise + exact topic keyword aloud',
+                  '3–5s: Concrete proof number/stat before 5.0s (TikTok CRP gate)',
+                  '5–15s: First full value point + open 1 curiosity loop',
+                  '15–45s: 3–4 numbered beats (~7–8s each), closing secondary loop',
+                  '45–60s: Biggest payoff promised at 0–3s + spoken send trigger',
+                  '60–65s: Real bonus beat looping seamlessly back into frame 1',
+                ],
+              },
+              'rapid-30s': {
+                durationSec: '27.0–32.0',
+                shotCount: '4–7 scenes',
+                wordBudgetAt165Wpm: '72–85 words',
+                windows: [
+                  '0–3s: Hook + topic keyword',
+                  '3–11s: Mechanism + concrete proof before 5.0s',
+                  '11–20s: Psychology / visual metaphor',
+                  '20–26s: Actionable learning pearl / catch',
+                  '26–30s: Seamless loop CTA back to opening',
+                ],
+              },
+            },
+            brandVisualBible: {
+              resolution: '1080x1920 (9:16), 30fps, H.264/AAC',
+              palette: {
+                background: '#0E1117',
+                moneyAndGrowth: '#00F5A0',
+                trapsAndFees: '#FF4D6D',
+                kineticTypography: '#FFFFFF',
+              },
+              safeZone: 'x 90–990 px, y 270–1250 px (captions at y 950–1250 px, <= 2 lines, <= 6 words per line)',
+              nonFaceRule: 'Include at least one non-face 2.5D diagram/demo scene before 30s (hasFace: false).',
+            },
+            visualTemplates: describeVisualTemplatesForPrompt(),
+            graphicLabelSlots: GRAPHIC_LABEL_SLOTS,
+            graphicLabelMaxLength: GRAPHIC_LABEL_MAX_LENGTH,
+            criticGateChecklist: [
+              'Pacing & Clutter: stacked top/bottom comparisons instead of cramped side-by-side mobile layouts; kineticText <= 10 words.',
+              'Global Neutrality: zero trademarked consumer brands (Klarna, Afterpay, Robinhood, Chase, etc.); use evergreen generic UI labels.',
+              'Safe Zone: captions and visual graphics fit inside x 90–990, y 270–1250.',
+              'Negative Prompt Ban List: zero occurrences of any term in banList.',
+              'Retention Rules: frame-1 speech (<= 0.33s), concrete proof < 5.0s, seamless loop ending, exact format duration & shot count.',
+              'On-screen Figures: every scene graphicLabels fills the chosen template required slots with this topic own numbers matching voiceover.',
+            ],
+            banList: workspace.banList,
+            learnedHooks: workspace.learnedHooks,
+            learnedTemplates: workspace.learnedTemplates,
+          };
+          return {
+            jsonrpc: '2.0',
+            id,
+            result: {
+              contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(guide, null, 2) }],
             },
           };
         }
@@ -773,6 +992,329 @@ async function executeMcpTool(
         nextQueuedTopic: getNextQueuedTopic(nextWorkspace.topics),
         learnedHooksCount: nextWorkspace.learnedHooks.length,
         learnedTemplatesCount: nextWorkspace.learnedTemplates.length,
+      });
+    }
+
+    case 'save_script': {
+      const topicId = Number(args.topicId);
+      const topic = workspace.topics.find((t) => t.id === topicId);
+      if (!topic) return textResult(`Topic ID ${topicId} not found.`, true);
+      const rawScript = args.script;
+      if (!isRequestObject(rawScript)) {
+        return textResult('save_script requires a "script" object payload.', true);
+      }
+
+      const existingRun = workspace.runs[topic.id];
+      const format: VideoFormat =
+        args.format === 'rapid-30s'
+          ? 'rapid-30s'
+          : args.format === 'crosspost-65s'
+            ? 'crosspost-65s'
+            : existingRun?.format ?? 'crosspost-65s';
+
+      const selectedHookId =
+        rawScript.selectedHookId === 'b' || rawScript.selectedHookId === 'c' ? rawScript.selectedHookId : 'a';
+      const targetWpm =
+        typeof rawScript.targetWpm === 'number' && Number.isFinite(rawScript.targetWpm) && rawScript.targetWpm > 0
+          ? rawScript.targetWpm
+          : 165;
+
+      const scriptCandidate = {
+        ...rawScript,
+        format,
+        generatedAt:
+          typeof rawScript.generatedAt === 'string' && rawScript.generatedAt.trim()
+            ? rawScript.generatedAt.trim()
+            : new Date().toISOString(),
+        selectedHookId,
+        targetWpm,
+      } as Stage2ScriptOutput;
+
+      if (!Array.isArray(scriptCandidate.beats) || scriptCandidate.beats.length === 0) {
+        return textResult('save_script requires at least one beat in script.beats.', true);
+      }
+      if (!Array.isArray(scriptCandidate.hookVariants) || scriptCandidate.hookVariants.length === 0) {
+        return textResult('save_script requires at least one hook variant in script.hookVariants.', true);
+      }
+
+      const candidateWorkspace = {
+        ...workspace,
+        activeTopicId: topic.id,
+        topics: workspace.topics.map((t) =>
+          t.id === topic.id ? { ...t, status: 'scripting' as const } : t,
+        ),
+        runs: {
+          ...workspace.runs,
+          [topic.id]: {
+            ...(existingRun
+              ? invalidateDownstreamApproval(existingRun, topic.topicCode)
+              : { topicId: topic.id, format }),
+            format,
+            stage2: scriptCandidate,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      };
+
+      const parsed = parseWorkspacePayload(candidateWorkspace);
+      if (!parsed.ok) {
+        return textResult({ error: 'Invalid Stage 2 script payload.', problems: parsed.problems }, true);
+      }
+
+      saveWorkspaceToDisk(parsed.workspace, dataDir, getWorkspaceRevision(workspace));
+      const savedScript = parsed.workspace.runs[topic.id].stage2!;
+      const allCopy = [
+        savedScript.payoffStatement,
+        savedScript.sendTriggerLine,
+        ...savedScript.hookVariants.map((h) => h.line),
+        ...savedScript.beats.map((b) => `${b.voiceover} ${b.onScreenHeadline ?? ''}`),
+      ];
+      return textResult({
+        topicCode: topic.topicCode,
+        format,
+        script: savedScript,
+        metrics: estimateScriptMetrics(savedScript.beats, savedScript.targetWpm),
+        bannedTermHits: findBannedTerms(allCopy, parsed.workspace.banList),
+      });
+    }
+
+    case 'save_storyboard': {
+      const topicId = Number(args.topicId);
+      const topic = workspace.topics.find((t) => t.id === topicId);
+      if (!topic) return textResult(`Topic ID ${topicId} not found.`, true);
+      if (!Array.isArray(args.scenes) || args.scenes.length === 0) {
+        return textResult('save_storyboard requires a non-empty "scenes" array.', true);
+      }
+      if (!args.scenes.every((entry) => isRequestObject(entry))) {
+        return textResult('Every entry in save_storyboard.scenes must be an object.', true);
+      }
+
+      const existingRun = workspace.runs[topic.id];
+      const format: VideoFormat =
+        args.format === 'rapid-30s'
+          ? 'rapid-30s'
+          : args.format === 'crosspost-65s'
+            ? 'crosspost-65s'
+            : existingRun?.format ?? 'crosspost-65s';
+
+      const verificationStatus: Stage3StoryboardOutput['verificationStatus'] =
+        args.verificationStatus === 'approved' || args.verificationStatus === 'revision_requested'
+          ? args.verificationStatus
+          : 'draft';
+
+      const rawScenes = args.scenes as unknown as StoryboardScene[];
+      for (const scene of rawScenes) {
+        if (
+          typeof scene.startSec !== 'number' ||
+          typeof scene.endSec !== 'number' ||
+          !Number.isFinite(scene.startSec) ||
+          !Number.isFinite(scene.endSec) ||
+          scene.endSec <= scene.startSec
+        ) {
+          return textResult(
+            `Scene ${String(scene.sceneNumber ?? '?')} must have finite startSec and endSec with endSec > startSec.`,
+            true,
+          );
+        }
+      }
+
+      const sanitized = sanitizeScenes(rawScenes);
+      const criticFlags = Array.isArray(args.criticFlags) ? (args.criticFlags as CriticFlag[]) : [];
+      const storyboard: Stage3StoryboardOutput = {
+        generatedAt: new Date().toISOString(),
+        verificationStatus,
+        scenes: sanitized,
+        criticFlags,
+      };
+
+      const stage4 = buildStage4FromStoryboard(topic.topicCode, storyboard, existingRun?.stage4);
+      const updatedRun = {
+        ...(existingRun ?? { topicId: topic.id, format }),
+        format,
+        stage3: storyboard,
+        stage4,
+        updatedAt: new Date().toISOString(),
+      };
+
+      const candidateWorkspace = {
+        ...workspace,
+        activeTopicId: topic.id,
+        topics: workspace.topics.map((t) =>
+          t.id === topic.id ? { ...t, status: 'storyboard' as const } : t,
+        ),
+        runs: {
+          ...workspace.runs,
+          [topic.id]: updatedRun,
+        },
+      };
+
+      const parsed = parseWorkspacePayload(candidateWorkspace);
+      if (!parsed.ok) {
+        return textResult({ error: 'Invalid Stage 3 storyboard payload.', problems: parsed.problems }, true);
+      }
+
+      saveWorkspaceToDisk(parsed.workspace, dataDir, getWorkspaceRevision(workspace));
+      const savedRun = parsed.workspace.runs[topic.id];
+      return textResult({
+        topicCode: topic.topicCode,
+        format,
+        storyboard: savedRun.stage3,
+        qaGate: evaluateQAGate(savedRun, parsed.workspace.banList),
+      });
+    }
+
+    case 'save_publish_package': {
+      const topicId = Number(args.topicId);
+      const topic = workspace.topics.find((t) => t.id === topicId);
+      if (!topic) return textResult(`Topic ID ${topicId} not found.`, true);
+
+      const publishPackageSchema = z.object({
+        tiktok: z.object({
+          caption: z.string().min(1).max(4_000),
+          pinnedComment: z.string().min(1).max(2_000),
+        }),
+        youtubeShorts: z.object({
+          title: z.string().min(1).max(200),
+          description: z.string().min(1).max(5_000),
+          relatedVideoLink: z.string().max(1_000),
+        }),
+        instagramReels: z.object({
+          caption: z.string().min(1).max(4_000),
+          coverFrameSpec: z.string().min(1).max(2_000),
+        }),
+        facebookReels: z.object({
+          caption: z.string().min(1).max(4_000),
+          fastTrackSlotDay: z.number().int().min(1).max(31),
+        }),
+      });
+
+      const pkgParsed = publishPackageSchema.safeParse(args.package);
+      if (!pkgParsed.success) {
+        const problems = pkgParsed.error.issues
+          .slice(0, 5)
+          .map((issue) => `package.${issue.path.join('.')}: ${issue.message}`);
+        return textResult({ error: 'Invalid Stage 5 publishing package.', problems }, true);
+      }
+
+      const existingRun = workspace.runs[topic.id];
+      const format: VideoFormat = existingRun?.format ?? 'crosspost-65s';
+      const telemetry: PlatformTelemetryRow[] = Array.isArray(args.telemetry)
+        ? (args.telemetry as PlatformTelemetryRow[])
+        : existingRun?.stage5?.telemetry ?? [];
+
+      const stage5 = {
+        ...existingRun?.stage5,
+        generatedAt: new Date().toISOString(),
+        package: pkgParsed.data as PublishingPackage,
+        telemetry,
+        feedbackActions: existingRun?.stage5?.feedbackActions ?? [],
+      };
+
+      const candidateWorkspace = {
+        ...workspace,
+        runs: {
+          ...workspace.runs,
+          [topic.id]: {
+            ...(existingRun ?? { topicId: topic.id, format }),
+            stage5,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      };
+
+      const parsed = parseWorkspacePayload(candidateWorkspace);
+      if (!parsed.ok) {
+        return textResult({ error: 'Invalid Stage 5 workspace payload.', problems: parsed.problems }, true);
+      }
+
+      saveWorkspaceToDisk(parsed.workspace, dataDir, getWorkspaceRevision(workspace));
+      return textResult({
+        topicCode: topic.topicCode,
+        stage5: parsed.workspace.runs[topic.id].stage5,
+      });
+    }
+
+    case 'save_feedback_actions': {
+      const topicId = Number(args.topicId);
+      const topic = workspace.topics.find((t) => t.id === topicId);
+      const run = workspace.runs[topicId];
+      if (!topic || !run?.stage5) {
+        return textResult(
+          `Topic ${topicId} has no Stage 5 publish package yet. Call save_publish_package or generate_publish_package first.`,
+          true,
+        );
+      }
+
+      const feedbackActionSchema = z.object({
+        id: z.string().min(1).max(200),
+        title: z.string().min(1).max(4_000),
+        signalAndResponse: z.string().min(1).max(4_000),
+        routedTo: z.enum(['Stage 1', 'Stage 2', 'Stage 3']),
+        applied: z.boolean().optional().default(false),
+        bumpTopicIds: z.array(z.number().int().nonnegative().max(1_000_000)).max(100).optional(),
+        newVisualTemplate: z
+          .object({
+            id: z.string().min(1).max(200),
+            name: z.string().min(1).max(200),
+            description: z.string().min(1).max(4_000),
+          })
+          .optional(),
+        newHookFormula: z
+          .object({
+            id: z.string().min(1).max(200),
+            formula: z.string().min(1).max(4_000),
+            bestPillars: z.string().min(1).max(200),
+          })
+          .optional(),
+      });
+
+      const actionsParsed = z.array(feedbackActionSchema).min(1).max(50).safeParse(args.feedbackActions);
+      if (!actionsParsed.success) {
+        const problems = actionsParsed.error.issues
+          .slice(0, 5)
+          .map((issue) => `feedbackActions.${issue.path.join('.')}: ${issue.message}`);
+        return textResult({ error: 'Invalid Stage 5C feedbackActions payload.', problems }, true);
+      }
+
+      const actions = actionsParsed.data as FeedbackLoopAction[];
+      let nextWorkspace = {
+        ...workspace,
+        runs: {
+          ...workspace.runs,
+          [topic.id]: {
+            ...run,
+            stage5: {
+              ...run.stage5,
+              feedbackActions: actions,
+            },
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      };
+
+      let appliedCount = 0;
+      if (args.applyImmediately === true) {
+        for (const action of actions) {
+          if (!action.applied) {
+            nextWorkspace = applyFeedbackActionToWorkspace(nextWorkspace, topic.id, action.id);
+            appliedCount += 1;
+          }
+        }
+      }
+
+      const parsed = parseWorkspacePayload(nextWorkspace);
+      if (!parsed.ok) {
+        return textResult({ error: 'Invalid Stage 5C feedback workspace payload.', problems: parsed.problems }, true);
+      }
+
+      saveWorkspaceToDisk(parsed.workspace, dataDir, getWorkspaceRevision(workspace));
+      return textResult({
+        topicCode: topic.topicCode,
+        savedCount: actions.length,
+        appliedCount,
+        nextQueuedTopic: getNextQueuedTopic(parsed.workspace.topics),
+        learnedHooksCount: parsed.workspace.learnedHooks.length,
+        learnedTemplatesCount: parsed.workspace.learnedTemplates.length,
       });
     }
 
