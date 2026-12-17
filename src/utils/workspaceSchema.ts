@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { PipelineWorkspaceState } from '../types/pipeline';
+import { SECTION_NAMES, type ItemId, type ItemKind } from '../types/storage';
 
 /*
  * Shape check for workspace writes from the studio. Fields the server, renderer and MCP tools read are typed and
@@ -20,7 +21,7 @@ const timestamp = z.string().max(64);
 const seconds = z.number().finite().min(0).max(3_600);
 const count = z.number().finite().min(0);
 
-const topic = z.looseObject({
+export const topicSchema = z.looseObject({
   id,
   topicCode: z.string().regex(/^\d{3,6}$/, 'topicCode must be at least three digits'),
   pillarId: id,
@@ -34,7 +35,7 @@ const topic = z.looseObject({
   archivedAt: timestamp.optional(),
 });
 
-const pillar = z.looseObject({
+export const pillarSchema = z.looseObject({
   id,
   code: z.string().min(1).max(SHORT),
   name: z.string().min(1).max(SHORT),
@@ -151,7 +152,7 @@ const stage5 = z.looseObject({
   })).max(100).optional(),
 });
 
-const run = z.looseObject({
+export const runSchema = z.looseObject({
   topicId: id,
   format: z.enum(['crosspost-65s', 'rapid-30s']),
   updatedAt: timestamp,
@@ -164,12 +165,7 @@ const run = z.looseObject({
   stage5: stage5.optional(),
 });
 
-export const workspaceSchema = z.object({
-  topics: z.array(topic).min(1).max(5_000),
-  pillars: z.array(pillar).min(1).max(100),
-  runs: z.record(z.string().regex(/^\d{1,7}$/, 'run keys must be topic IDs'), run),
-  activeTopicId: id,
-  activeStage: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal('catalogue'), z.literal('playbook')]),
+export const sectionSchemas = {
   learnedHooks: z.array(z.looseObject({
     id: shortText, formula: text, bestPillars: shortText, sourceTopicId: id, winMetric: text,
   })).max(500),
@@ -182,6 +178,15 @@ export const workspaceSchema = z.object({
     status: z.enum(['testing', 'validated', 'rejected', 'queued']), notes: z.string().max(LONG),
   })).max(500),
   monetization: z.looseObject({}),
+};
+
+export const workspaceSchema = z.object({
+  topics: z.array(topicSchema).min(1).max(5_000),
+  pillars: z.array(pillarSchema).min(1).max(100),
+  runs: z.record(z.string().regex(/^\d{1,7}$/, 'run keys must be topic IDs'), runSchema),
+  activeTopicId: id,
+  activeStage: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal('catalogue'), z.literal('playbook')]),
+  ...sectionSchemas,
 }).superRefine((workspace, context) => {
   const pillarIds = new Set<number>();
   for (const [index, item] of workspace.pillars.entries()) {
@@ -207,4 +212,32 @@ export function parseWorkspacePayload(payload: unknown):
   const problems = result.error.issues.slice(0, 5).map((issue) =>
     `${issue.path.length ? issue.path.join('.') : 'workspace'}: ${issue.message}`);
   return { ok: false, problems };
+}
+
+/** Validates one stored item (a topic, pillar, run or workspace section) and checks that its identity matches its key. */
+export function parseItemValue(kind: ItemKind, itemId: ItemId, value: unknown):
+  | { ok: true; value: unknown }
+  | { ok: false; problems: string[] } {
+  let schema: z.ZodType;
+  if (kind === 'topic') schema = topicSchema;
+  else if (kind === 'pillar') schema = pillarSchema;
+  else if (kind === 'run') schema = runSchema;
+  else {
+    if (typeof itemId !== 'string' || !(SECTION_NAMES as readonly string[]).includes(itemId)) {
+      return { ok: false, problems: ['section: unknown workspace section'] };
+    }
+    schema = sectionSchemas[itemId];
+  }
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    const problems = result.error.issues.slice(0, 5).map((issue) =>
+      `${issue.path.length ? issue.path.join('.') : kind}: ${issue.message}`);
+    return { ok: false, problems };
+  }
+  if (kind === 'topic' || kind === 'pillar') {
+    if ((result.data as { id: number }).id !== itemId) return { ok: false, problems: ['id: must match the item being written'] };
+  } else if (kind === 'run') {
+    if ((result.data as { topicId: number }).topicId !== itemId) return { ok: false, problems: ['topicId: must match the run being written'] };
+  }
+  return { ok: true, value: result.data };
 }
