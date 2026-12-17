@@ -83,6 +83,10 @@ export function useWorkspaceSync(user: { id: string; role: Role }): UseWorkspace
     }, PREFERENCE_DEBOUNCE_MS);
   }, [storage]);
 
+  // Precedence is deliberate (IN-C10): this browser's cache wins when it has a position, and is pushed to the server;
+  // the server preference is adopted only by a browser with no cache (a new device). The preference save is debounced
+  // and dropped on unload, so after a quick reload the server copy can be older than the cache; letting it win would
+  // jump the editor back. A timestamped preference would let the newer copy win, but needs a server field.
   useEffect(() => {
     let alive = true;
     const cached = viewRef.current;
