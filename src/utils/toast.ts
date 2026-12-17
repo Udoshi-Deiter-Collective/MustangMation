@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { toErrorNotice } from './apiError';
 
 export type ToastTone = 'default' | 'success' | 'error';
 
@@ -6,6 +7,7 @@ export interface ToastItem {
   id: number;
   message: string;
   tone: ToastTone;
+  correlationId?: string;
 }
 
 type Listener = (items: ToastItem[]) => void;
@@ -20,12 +22,17 @@ function emit(): void {
   }
 }
 
-export function pushToast(message: string, tone: ToastTone = 'default'): number {
+export function pushToast(message: string, tone: ToastTone = 'default', options?: { correlationId?: string }): number {
   const id = nextToastId++;
   // Keep at most 4 stacked toasts so the corner stays uncluttered.
-  toasts = [...toasts.slice(-3), { id, message, tone }];
+  toasts = [...toasts.slice(-3), { id, message, tone, correlationId: options?.correlationId }];
   emit();
   return id;
+}
+
+export function pushErrorToast(err: unknown, fallbackMessage: string): number {
+  const notice = toErrorNotice(err, fallbackMessage);
+  return pushToast(notice.message, 'error', { correlationId: notice.correlationId });
 }
 
 export function dismissToast(id: number): void {
