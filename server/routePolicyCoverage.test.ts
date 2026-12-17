@@ -173,6 +173,14 @@ test('the real stack enforces the editor/admin matrix', async () => {
     assert.equal((await send('GET', '/api/workspace/export/', admin)).status, 200);
     assert.equal((await send('GET', '/api/Workspace/export', admin)).status, 404);
 
+    // IN-B02: /api/mcp checks its bearer token before any body is parsed.
+    const garbled = await fetch(`${base}/api/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{not json' });
+    assert.equal(garbled.status, 401, 'an anonymous malformed body is refused by the bearer check, not the JSON parser');
+    const cookieOnly = await fetch(`${base}/api/mcp`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: admin }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    assert.equal(cookieOnly.status, 401, 'a session cookie is not an MCP credential');
+
     // WR-C01 on the real stack (authenticate mounted at /api): a stale X-Studio-User is refused, sign-in is not.
     const stale = await fetch(`${base}/api/workspace`, { headers: { Cookie: editor, 'X-Studio-User': '00000000-0000-4000-8000-000000000000' } });
     assert.equal(stale.status, 401);

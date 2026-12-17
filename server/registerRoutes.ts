@@ -2,7 +2,7 @@ import express, { type Express } from 'express';
 import { registerAdminRoutes, sameOriginMutation } from './adminAuth';
 import { registerAccountRoutes } from './auth/accountRoutes';
 import { registerAdminUserRoutes } from './auth/adminUserRoutes';
-import { setPrincipal } from './auth/context';
+import { getPrincipal, setPrincipal } from './auth/context';
 import { devLoginInfo } from './auth/devSeed';
 import { resolveMcpBearer } from './auth/mcpAuth';
 import { registerAuthRoutes } from './auth/authRoutes';
@@ -72,6 +72,31 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
   app.use(enforceRoutePolicy({ requireRole }));
   // /api/mcp authenticates with a bearer token and never reads cookies, so the cookie CSRF guard does not apply.
   app.use('/api', (req, res, next) => (req.path === '/mcp' ? next() : sameOriginMutation(req, res, next)));
+  // /api/mcp is public in the policy because it carries its own bearer token; check that token here, before the body
+  // parsers, so an anonymous client cannot make the server buffer and parse a large JSON body (IN-B02).
+  app.post('/api/mcp', async (req, res, next) => {
+    let auth: Awaited<ReturnType<typeof resolveMcpBearer>>;
+    try {
+      auth = await resolveMcpBearer(req.get('authorization'));
+    } catch (err) {
+      next(err);
+      return;
+    }
+    if (!auth.ok && auth.status === 503) {
+      res.status(503).json({ error: 'MCP access settings are unavailable.' });
+      return;
+    }
+    if (!auth.ok) {
+      res.status(401).json({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32001, message: 'Unauthorized: invalid or missing MCP Bearer token.' },
+      });
+      return;
+    }
+    setPrincipal(res, auth.principal);
+    next();
+  });
   installBodyParsers(app);
 
   registerAuthRoutes(app, {
@@ -110,25 +135,16 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
 
   // MODEL CONTEXT PROTOCOL (MCP) Streamable HTTP JSON-RPC 2.0 Endpoint
   app.post('/api/mcp', async (req, res) => {
-    const auth = await resolveMcpBearer(req.get('authorization'));
-    if (!auth.ok && auth.status === 503) {
-      res.status(503).json({ error: 'MCP access settings are unavailable.' });
+    // Set by the bearer guard above, which runs before the body parsers.
+    const identity = getPrincipal(res);
+    if (!identity) {
+      res.status(401).json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Unauthorized: invalid or missing MCP Bearer token.' } });
       return;
     }
-    if (!auth.ok) {
-      res.status(401).json({
-        jsonrpc: '2.0',
-        id: null,
-        error: { code: -32001, message: 'Unauthorized: invalid or missing MCP Bearer token.' },
-      });
-      return;
-    }
-
-    setPrincipal(res, auth.principal);
     const body = req.body as JsonRpcRequest;
     let response: Awaited<ReturnType<typeof handleMcpJsonRpc>>;
     try {
-      response = await handleMcpJsonRpc(body, { identity: auth.principal });
+      response = await handleMcpJsonRpc(body, { identity });
     } catch (err) {
       const { status, ...errBody } = formatApiError(err);
       res.status(status).json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: errBody.error } });
