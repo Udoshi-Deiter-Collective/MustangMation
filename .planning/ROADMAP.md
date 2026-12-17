@@ -7,7 +7,7 @@ Mustangmation is a working single-operator prototype. This roadmap takes it to a
 ## Phases
 
 - [x] **Phase 1: Observability, Acceptance Harness & Housekeeping** - Correlation IDs, structured logs, Playwright acceptance in CI, request limits, single lockfile, doc drift fixed (completed 2026-12-17)
-- [ ] **Phase 2: Transactional Storage** - Relational database replaces whole-workspace JSON writes, with lossless migration and concurrency safety
+- [x] **Phase 2: Transactional Storage** - Relational database replaces whole-workspace JSON writes, with lossless migration and concurrency safety (completed 2026-12-17)
 - [ ] **Phase 3: Identity, Secrets & Access Control** - Named accounts, persisted sessions, roles, audit trail, external key, rotation, backup/restore
 - [ ] **Phase 4: Durable Jobs & Artifact Provenance** - Renders, clips and TTS as durable cancellable jobs; stale narration and approvals invalidated by upstream edits
 - [ ] **Phase 5: Editorial Integrity & Measured File QA** - Cited research, claims review and sign-off; QA measured on the actual master; word-level captions; brand font parity
@@ -66,8 +66,8 @@ Plans:
 - [x] 02-11-PLAN.md — MCP (pipeline + zero-API authoring tools) and renderer on the repository with merge + idempotency (wave 4)
 - [x] 02-12-PLAN.md — useWorkspaceSync hook, App/StudioWorkspace cutover, per-browser view state (wave 4)
 - [x] 02-13-PLAN.md — Conflict drafts panel, server-side Export/Import UI with replace-all confirmation (wave 5)
-- [ ] 02-14-PLAN.md — Per-run e2e databases, acceptance + two-editor specs, legacy storage removal (wave 6)
-- [ ] 02-15-PLAN.md — Compose Postgres, least-privilege provisioning + rehearsal, docs, kylo-ren cutover checkpoint (wave 6)
+- [x] 02-14-PLAN.md — Per-run e2e databases, acceptance + two-editor specs, legacy storage removal (wave 6)
+- [x] 02-15-PLAN.md — Compose Postgres, least-privilege provisioning + rehearsal, docs, kylo-ren cutover checkpoint (wave 6)
 
 ### Phase 3: Identity, Secrets & Access Control
 **Goal**: Only invited, named users can use the studio, with roles enforced on the server and secrets protected, rotatable and recoverable.
@@ -152,7 +152,7 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Observability, Acceptance Harness & Housekeeping | 8/8 | Complete    | 2026-12-17 |
-| 2. Transactional Storage | 13/15 | In Progress|  |
+| 2. Transactional Storage | 15/15 | Complete   | 2026-12-17 |
 | 3. Identity, Secrets & Access Control | 0/TBD | Not started | - |
 | 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
 | 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |
