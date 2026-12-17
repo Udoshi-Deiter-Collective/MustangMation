@@ -1,0 +1,95 @@
+import express, { type ErrorRequestHandler, type Express } from 'express';
+import { getMaxVideoUploadBytes } from './mediaEngine';
+import { getLogger } from './logger';
+import { rebindRequestContext } from './requestContext';
+
+// Sign-in and Admin bodies are tiny; a small fixed limit also curbs payload abuse on those routes.
+export const ACCOUNT_JSON_LIMIT_KB = 16;
+
+export type BodyLimitKind = 'upload' | 'account' | 'media' | 'standard';
+
+export interface RequestLimits {
+  standardJsonMb: number;
+  mediaJsonMb: number;
+  accountJsonKb: number;
+  videoUploadMb: number;
+}
+
+export function classifyBodyLimit(path: string): BodyLimitKind {
+  if (path === '/api/media/upload') return 'upload';
+  if (/^\/api\/(auth|admin)(?:\/|$)/.test(path)) return 'account';
+  if (path === '/api/media/transcode') return 'media';
+  return 'standard';
+}
+
+function clampedInt(raw: string | undefined, min: number, max: number, fallback: number): number {
+  const value = Number(raw);
+  if (raw === undefined || raw.trim() === '' || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+export function resolveRequestLimits(env: NodeJS.ProcessEnv = process.env): RequestLimits {
+  return {
+    standardJsonMb: clampedInt(env.STUDIO_JSON_LIMIT_MB, 1, 200, 10),
+    mediaJsonMb: clampedInt(env.STUDIO_MEDIA_JSON_LIMIT_MB, 1, 1024, 50),
+    accountJsonKb: ACCOUNT_JSON_LIMIT_KB,
+    videoUploadMb: Math.round(getMaxVideoUploadBytes() / (1024 * 1024)),
+  };
+}
+
+export function bodyLimitErrorHandler(limits: RequestLimits): ErrorRequestHandler {
+  return (err, req, res, next) => {
+    const type = (err as { type?: unknown } | null)?.type;
+    if (res.headersSent || (type !== 'entity.too.large' && type !== 'entity.parse.failed')) {
+      next(err);
+      return;
+    }
+    const kind = classifyBodyLimit(req.path);
+    let status: number;
+    let error: string;
+    let limit: string;
+    if (type === 'entity.parse.failed') {
+      status = 400;
+      error = 'The request body is not valid JSON.';
+      limit = 'n/a';
+    } else {
+      status = 413;
+      if (kind === 'account') {
+        error = `This sign-in or Admin request is larger than the ${limits.accountJsonKb} KB limit.`;
+        limit = `${limits.accountJsonKb} KB`;
+      } else if (kind === 'media') {
+        error = `This media request is larger than the ${limits.mediaJsonMb} MB limit for browser-recorded masters. Use Master MP4 (FFmpeg) instead, or ask an operator to raise STUDIO_MEDIA_JSON_LIMIT_MB.`;
+        limit = `${limits.mediaJsonMb} MB`;
+      } else {
+        error = `This request is larger than the studio's ${limits.standardJsonMb} MB limit. Remove large inline media from the request, or ask an operator to raise STUDIO_JSON_LIMIT_MB.`;
+        limit = `${limits.standardJsonMb} MB`;
+      }
+    }
+    // body-parser runs error middleware outside the request's async context, so pass the ID explicitly.
+    getLogger().warn({ correlationId: res.locals.correlationId, kind, limit, status }, 'request body rejected');
+    res.status(status).json({ error });
+  };
+}
+
+export function installBodyParsers(app: Express, limits: RequestLimits = resolveRequestLimits()): void {
+  const standardJson = express.json({ limit: `${limits.standardJsonMb}mb` });
+  const mediaJson = express.json({ limit: `${limits.mediaJsonMb}mb` });
+  const accountJson = express.json({ limit: `${limits.accountJsonKb}kb` });
+  app.use((req, res, next) => {
+    switch (classifyBodyLimit(req.path)) {
+      case 'upload':
+        next();
+        break;
+      case 'account':
+        accountJson(req, res, next);
+        break;
+      case 'media':
+        mediaJson(req, res, next);
+        break;
+      default:
+        standardJson(req, res, next);
+    }
+  });
+  app.use(rebindRequestContext);
+  app.use(bodyLimitErrorHandler(limits));
+}
