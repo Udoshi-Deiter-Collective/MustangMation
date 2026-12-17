@@ -4,6 +4,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { handleMcpJsonRpc, MCP_PROTOCOL_VERSION } from './mcpServer';
+import { runWithContext } from './requestContext';
+import { setLogDestination } from './logger';
 import { loadWorkspaceFromDisk, saveWorkspaceToDisk } from './storage';
 
 test('MCP JSON-RPC initialize, tools/list, resources/list, and resources/read work end-to-end', async () => {
@@ -119,14 +121,27 @@ test('provider failures come back as tool errors with a category the agent can a
   context.after(() => { delete process.env.GEMINI_RETRY_ATTEMPTS; });
 
   const started = Date.now();
-  const response = await handleMcpJsonRpc(
+  const CID = '22222222-2222-4222-8222-222222222222';
+  const lines: string[] = [];
+  setLogDestination({ write: (m: string) => { lines.push(m); } }, 'debug');
+  context.after(() => setLogDestination('stdout'));
+  const response = await runWithContext({ correlationId: CID, user: 'mcp-stdio' }, () => handleMcpJsonRpc(
     { jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'generate_script', arguments: { topicId: 1, format: 'rapid-30s' } } },
     { dataDir: tempDir },
-  );
+  ));
   const result = response?.result as { isError?: boolean; content: { text: string }[] };
   assert.equal(result?.isError, true, JSON.stringify(response));
   const payload = JSON.parse(result.content[0].text);
   assert.equal(payload.category, 'overloaded');
+  assert.equal(payload.correlationId, CID);
+  const toolLine = lines.map((l) => JSON.parse(l) as Record<string, unknown>).find((l) => l.msg === 'mcp tool call');
+  assert.ok(toolLine, 'tool call line logged');
+  assert.equal(toolLine.tool, 'generate_script');
+  assert.equal(toolLine.status, 'error');
+  assert.equal(typeof toolLine.durationMs, 'number');
+  assert.equal(toolLine.user, 'mcp-stdio');
+  assert.equal(toolLine.correlationId, CID);
+  assert.ok(!('route' in toolLine));
   assert.equal(payload.retryable, true);
   assert.match(payload.error, /Overloaded/);
   assert.ok(!payload.error.includes('RAW-PROVIDER-DETAIL'), 'raw provider text must not reach the caller');
@@ -178,6 +193,22 @@ test('MCP list_topics and pull_next_topic exclude archived topics by default unl
     );
     const allInPillar = JSON.parse((withArchived?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(allInPillar.count, 12);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('MCP inline tool errors are JSON bodies carrying the correlationId', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mustangmation-mcp-inline-'));
+  try {
+    const CID = '33333333-3333-4333-8333-333333333333';
+    const response = await runWithContext({ correlationId: CID, user: 'mcp-bearer' }, () => handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 30, method: 'tools/call', params: { name: 'run_qa_gate', arguments: { topicId: 99999 } } },
+      { dataDir: tempDir },
+    ));
+    const result = response?.result as { isError?: boolean; content: { text: string }[] };
+    assert.equal(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text), { error: 'No production run found for topic 99999.', correlationId: CID });
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

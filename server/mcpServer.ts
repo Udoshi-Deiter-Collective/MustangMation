@@ -25,6 +25,8 @@ import {
   runStage5FeedbackGeneration,
   runStage5PackageGeneration,
 } from './pipelineService';
+import { getLogger } from './logger';
+import { getCorrelationId, getRequestContext, newCorrelationId, setContextTool } from './requestContext';
 
 export interface JsonRpcRequest {
   jsonrpc: '2.0';
@@ -218,12 +220,22 @@ export const MCP_RESOURCES = [
   },
 ] as const;
 
+function withCorrelation(payload: unknown): unknown {
+  const correlationId = getCorrelationId() ?? newCorrelationId();
+  if (typeof payload === 'string') return { error: payload, correlationId };
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    return 'correlationId' in payload ? payload : { ...payload, correlationId };
+  }
+  return { error: payload, correlationId };
+}
+
 function textResult(payload: unknown, isError = false) {
+  const body = isError ? withCorrelation(payload) : payload;
   return {
     content: [
       {
         type: 'text',
-        text: typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2),
+        text: typeof body === 'string' ? body : JSON.stringify(body, null, 2),
       },
     ],
     ...(isError ? { isError: true } : {}),
@@ -337,12 +349,27 @@ export async function handleMcpJsonRpc(
       case 'tools/call': {
         const toolName = String(req.params?.name ?? '');
         const args = (req.params?.arguments ?? {}) as Record<string, unknown>;
+        setContextTool(toolName);
+        const started = performance.now();
+        // Tool arguments are editorial content and are never logged.
+        const logToolCall = (isError: boolean) =>
+          getLogger()[isError ? 'warn' : 'info'](
+            {
+              tool: toolName,
+              status: isError ? 'error' : 'ok',
+              durationMs: Number((performance.now() - started).toFixed(1)),
+              user: getRequestContext()?.user ?? null,
+            },
+            'mcp tool call',
+          );
         try {
           const result = await executeMcpTool(toolName, args, options?.dataDir);
+          logToolCall((result as { isError?: boolean }).isError === true);
           return { jsonrpc: '2.0', id, result };
         } catch (toolError) {
           // MCP reports tool failures as results so the agent can read them; the category says whether to retry.
           const { status: _status, ...body } = formatApiError(toolError);
+          logToolCall(true);
           return { jsonrpc: '2.0', id, result: textResult(body, true) };
         }
       }
@@ -355,14 +382,8 @@ export async function handleMcpJsonRpc(
         };
     }
   } catch (err) {
-    return {
-      jsonrpc: '2.0',
-      id,
-      error: {
-        code: -32603,
-        message: err instanceof Error ? err.message : 'Internal MCP server error',
-      },
-    };
+    const { error, correlationId } = formatApiError(err);
+    return { jsonrpc: '2.0', id, error: { code: -32603, message: error, data: { correlationId } } };
   }
 }
 

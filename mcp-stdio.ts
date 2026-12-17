@@ -1,6 +1,11 @@
 import 'dotenv/config';
 import readline from 'readline';
 import { handleMcpJsonRpc, type JsonRpcRequest } from './server/mcpServer';
+import { getLogger, setLogDestination } from './server/logger';
+import { getCorrelationId, newCorrelationId, runWithContext } from './server/requestContext';
+
+// stdout is the JSON-RPC transport and must stay clean.
+setLogDestination('stderr');
 
 /**
  * Stdio MCP entrypoint for Claude Desktop, Codex CLI, Cursor, and local agent runners.
@@ -12,27 +17,30 @@ const rl = readline.createInterface({
   crlfDelay: Infinity,
 });
 
-process.stderr.write('[mustangmation-mcp] stdio server ready\n');
+getLogger().info({ transport: 'stdio' }, 'Mustangmation MCP stdio server ready');
 
 rl.on('line', async (line) => {
   const trimmed = line.trim();
   if (!trimmed) return;
 
-  try {
-    const req = JSON.parse(trimmed) as JsonRpcRequest;
-    const response = await handleMcpJsonRpc(req);
-    if (response) {
-      process.stdout.write(`${JSON.stringify(response)}\n`);
+  await runWithContext({ correlationId: newCorrelationId(), user: 'mcp-stdio' }, async () => {
+    try {
+      const req = JSON.parse(trimmed) as JsonRpcRequest;
+      const response = await handleMcpJsonRpc(req);
+      if (response) {
+        process.stdout.write(`${JSON.stringify(response)}\n`);
+      }
+    } catch (err) {
+      const errorResponse = {
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: -32700,
+          message: err instanceof Error ? `Parse error: ${err.message}` : 'Parse error',
+          data: { correlationId: getCorrelationId() },
+        },
+      };
+      process.stdout.write(`${JSON.stringify(errorResponse)}\n`);
     }
-  } catch (err) {
-    const errorResponse = {
-      jsonrpc: '2.0',
-      id: null,
-      error: {
-        code: -32700,
-        message: err instanceof Error ? `Parse error: ${err.message}` : 'Parse error',
-      },
-    };
-    process.stdout.write(`${JSON.stringify(errorResponse)}\n`);
-  }
+  });
 });
