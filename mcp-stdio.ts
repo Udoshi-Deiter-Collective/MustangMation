@@ -6,6 +6,7 @@ import { getLogger, setLogDestination } from './server/logger';
 import { closeSql, getSql } from './server/db/pool';
 import { assertSchemaCurrent } from './server/db/migrate';
 import { bootstrapStorage } from './server/db/firstStart';
+import { resolveStdioIdentity } from './server/auth/mcpAuth';
 import { initAdminSettings, stopAdminSettingsRefresh } from './server/adminSettingsStore';
 
 // stdout is the JSON-RPC transport and must stay clean.
@@ -18,8 +19,12 @@ try {
   await assertSchemaCurrent(sql);
   await bootstrapStorage(sql);
   await initAdminSettings(sql);
+  if (process.env.STUDIO_MCP_TOKEN) await resolveStdioIdentity();
 } catch (err) {
-  process.stderr.write(`Mustangmation MCP stdio server cannot start: ${err instanceof Error ? err.message : String(err)}\n`);
+  const message = process.env.STUDIO_MCP_TOKEN && err instanceof Error && err.message.startsWith('STUDIO_MCP_TOKEN')
+    ? 'STUDIO_MCP_TOKEN is not an active personal MCP token.'
+    : err instanceof Error ? err.message : String(err);
+  process.stderr.write(`Mustangmation MCP stdio server cannot start: ${message}\n`);
   process.exit(1);
 }
 
@@ -33,13 +38,16 @@ const rl = readline.createInterface({
   crlfDelay: Infinity,
 });
 
-getLogger().info({ transport: 'stdio' }, 'MustangMation MCP stdio server ready');
+getLogger().info(
+  { transport: 'stdio', identity: process.env.STUDIO_MCP_TOKEN ? 'personal token' : 'Service' },
+  'MustangMation MCP stdio server ready',
+);
 
 const inFlight = new Set<Promise<void>>();
 
 rl.on('line', (line) => {
   // handleMcpStdioLine never rejects: parse failures are -32700, everything else -32600/-32603.
-  const task = handleMcpStdioLine(line).then((response) => {
+  const task = handleMcpStdioLine(line, { resolveIdentity: resolveStdioIdentity }).then((response) => {
     if (response) process.stdout.write(`${JSON.stringify(response)}\n`);
   });
   inFlight.add(task);
