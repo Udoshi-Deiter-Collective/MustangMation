@@ -3,6 +3,8 @@ import { parseArgs } from 'node:util';
 import { AccountError } from '../server/auth/errors';
 import { assertSchemaCurrent } from '../server/db/migrate';
 import {
+  describeOperatorTarget,
+  linkOriginSource,
   openOperatorSql,
   operatorCreateUser,
   operatorDisableUser,
@@ -53,6 +55,11 @@ async function main(): Promise<number> {
 
   const sql = openOperatorSql();
   try {
+    // stderr, so the link lines on stdout stay machine-readable.
+    console.error(describeOperatorTarget());
+    if ((command === 'create' || command === 'reset') && linkOriginSource(values.origin) === 'default') {
+      console.error('Link origin is the local default; pass --origin https://<studio host> if the recipient is not on this machine.');
+    }
     await assertSchemaCurrent(sql);
     if (command === 'create') {
       if (Boolean(values.admin) === Boolean(values.editor)) throw new UsageError('Pass exactly one of --admin <email> or --editor <email>.');

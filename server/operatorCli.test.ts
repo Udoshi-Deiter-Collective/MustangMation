@@ -146,6 +146,16 @@ test('resolveLinkOrigin precedence and validation', () => {
     assert.throws(() => resolveLinkOrigin('ftp://x.example.net'));
     assert.throws(() => resolveLinkOrigin('https://x.example.net/path'));
     assert.throws(() => resolveLinkOrigin('not a url'));
+    // IN-A07: production never silently prints a localhost link.
+    delete process.env.STUDIO_ORIGIN;
+    const savedEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      assert.throws(() => resolveLinkOrigin(), /--origin/);
+      assert.equal(resolveLinkOrigin('https://flag.example.net'), 'https://flag.example.net');
+    } finally {
+      if (savedEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = savedEnv;
+    }
   } finally {
     if (saved.o === undefined) delete process.env.STUDIO_ORIGIN; else process.env.STUDIO_ORIGIN = saved.o;
     if (saved.p === undefined) delete process.env.PORT; else process.env.PORT = saved.p;
@@ -156,6 +166,10 @@ test('CLI create/reset/disable/list end to end against a scratch database', () =
   withDb(async (db) => {
     const created = await cli(db, ['create', '--admin', 'owner@example.test', '--name', 'Owner', '--origin', ORIGIN]);
     assert.equal(created.code, 0, created.stderr);
+    // IN-A07: the target database is named (never the password) before anything changes.
+    const target = new URL(db.url);
+    assert.ok(created.stderr.includes(`Target: ${target.hostname}:${target.port || '5432'}/${db.name} as ${target.username} (from DATABASE_URL)`), created.stderr);
+    if (target.password) assert.equal(created.stderr.includes(target.password), false);
     const lines = created.stdout.trim().split('\n');
     assert.match(lines[0], /^One-time setup link \(expires \d{4}-.*\):$/);
     assert.match(lines[1], /^https:\/\/studio\.example\.net\/invite\/[A-Za-z0-9_-]{43}$/);

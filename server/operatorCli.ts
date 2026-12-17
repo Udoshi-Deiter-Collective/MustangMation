@@ -11,14 +11,48 @@ import type { Sql } from './db/pool';
 
 const OPERATOR = { kind: 'operator' } as const;
 
+function operatorUrl(): { url: string; source: 'DATABASE_MIGRATION_URL' | 'DATABASE_URL' } | null {
+  const migration = process.env.DATABASE_MIGRATION_URL?.trim();
+  if (migration) return { url: migration, source: 'DATABASE_MIGRATION_URL' };
+  const runtime = process.env.DATABASE_URL?.trim();
+  return runtime ? { url: runtime, source: 'DATABASE_URL' } : null;
+}
+
 /** Same inline privileged URL as db:migrate (D-06); callers run assertSchemaCurrent(sql) first. */
 export function openOperatorSql(): Sql {
-  const url = process.env.DATABASE_MIGRATION_URL?.trim() || process.env.DATABASE_URL?.trim();
-  if (!url) throw new Error('Set DATABASE_MIGRATION_URL (or DATABASE_URL) to run operator commands.');
-  return postgres(url, { max: 1, onnotice: () => {}, connection: { application_name: 'mustangmation-operator' } });
+  const target = operatorUrl();
+  if (!target) throw new Error('Set DATABASE_MIGRATION_URL (or DATABASE_URL) to run operator commands.');
+  return postgres(target.url, { max: 1, onnotice: () => {}, connection: { application_name: 'mustangmation-operator' } });
+}
+
+/**
+ * "Target: host:port/database as role (from VAR)" without the password, so an operator running from the wrong checkout
+ * or with a stray .env sees which database is about to change (IN-A07).
+ */
+export function describeOperatorTarget(): string {
+  const target = operatorUrl();
+  if (!target) return 'Target: no database configured';
+  try {
+    const u = new URL(target.url);
+    const host = u.hostname || new URLSearchParams(u.search).get('host') || 'localhost';
+    const db = decodeURIComponent(u.pathname.replace(/^\//, '')) || '(default)';
+    const role = decodeURIComponent(u.username) || '(default role)';
+    return `Target: ${host}:${u.port || '5432'}/${db} as ${role} (from ${target.source})`;
+  } catch {
+    return `Target: unparseable URL (from ${target.source})`;
+  }
+}
+
+/** Where a printed link's origin came from; a localhost default only works on this machine. */
+export function linkOriginSource(flag?: string): 'flag' | 'STUDIO_ORIGIN' | 'default' {
+  if (flag?.trim()) return 'flag';
+  return process.env.STUDIO_ORIGIN?.trim() ? 'STUDIO_ORIGIN' : 'default';
 }
 
 export function resolveLinkOrigin(flag?: string): string {
+  if (linkOriginSource(flag) === 'default' && process.env.NODE_ENV === 'production') {
+    throw new Error('Pass --origin https://<studio host>: STUDIO_ORIGIN is not set here, and a localhost link would not work for the recipient.');
+  }
   const raw = flag?.trim() || process.env.STUDIO_ORIGIN?.trim() || `http://localhost:${process.env.PORT?.trim() || 3000}`;
   let url: URL;
   try {
