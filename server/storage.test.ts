@@ -6,6 +6,7 @@ import path from 'path';
 import {
   assertSafeFilename,
   assertSafeTopicCode,
+  deleteTopicArtifacts,
   getWorkspaceRevision,
   listAllTopicArtifacts,
   loadWorkspaceFromDisk,
@@ -273,5 +274,57 @@ test('saveWorkspaceFromClient accepts activeStage catalogue and stage5 publish r
     assert.equal(saved.activeStage, 'catalogue');
     assert.equal(saved.runs[13].stage5?.receipts?.length, 1);
     assert.equal(saved.runs[13].stage5?.receipts?.[0].externalPostId, 'dQw4w9WgXcQ');
+  });
+});
+
+test('deleteTopicArtifacts removes only the confined topic render folder and blocks traversal', () => {
+  withTempDataDir('mustangmation-delete-artifacts-', (dir) => {
+    const p13 = resolveArtifactFilePath('013', 'VID_013_master.mp4', dir);
+    const p13Wav = resolveArtifactFilePath('013', 'VID_013_voiceover.wav', dir);
+    const p01 = resolveArtifactFilePath('001', 'VID_001_voiceover.wav', dir);
+    fs.writeFileSync(p13, 'mp4-bytes');
+    fs.writeFileSync(p13Wav, 'wav-bytes');
+    fs.writeFileSync(p01, 'keep-bytes');
+
+    assert.throws(() => deleteTopicArtifacts('../013', dir), /Invalid topic code/);
+
+    const removed = deleteTopicArtifacts('013', dir);
+    assert.equal(removed.removedFiles, 2);
+    assert.equal(fs.existsSync(path.dirname(p13)), false);
+    assert.equal(fs.existsSync(p01), true, 'sibling topic artifacts must remain untouched');
+    assert.equal(deleteTopicArtifacts('013', dir).removedFiles, 0);
+  });
+});
+
+test('saveWorkspaceFromClient persists archived pillars and topics and rejects duplicate pillar IDs', () => {
+  withTempDataDir('mustangmation-archive-schema-', (dir) => {
+    const current = loadWorkspaceFromDisk(dir);
+    const revision = getWorkspaceRevision(current);
+    const now = '2026-12-16T21:00:00.000Z';
+
+    const archivedPayload = {
+      ...current,
+      pillars: current.pillars.map((p) =>
+        p.id === 12 ? { ...p, archived: true, archivedAt: now } : p,
+      ),
+      topics: current.topics.map((t) =>
+        t.pillarId === 12 ? { ...t, archived: true, archivedAt: now } : t,
+      ),
+    };
+
+    const saved = saveWorkspaceFromClient(archivedPayload, revision, dir);
+    assert.equal(saved.pillars.find((p) => p.id === 12)?.archived, true);
+    assert.equal(saved.topics.filter((t) => t.archived).length, 12);
+
+    const nextRev = getWorkspaceRevision(loadWorkspaceFromDisk(dir));
+    assert.throws(
+      () =>
+        saveWorkspaceFromClient(
+          { ...saved, pillars: [...saved.pillars, { ...saved.pillars[0] }] },
+          nextRev,
+          dir,
+        ),
+      /duplicate pillar id/,
+    );
   });
 });

@@ -4,6 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { handleMcpJsonRpc, MCP_PROTOCOL_VERSION } from './mcpServer';
+import { loadWorkspaceFromDisk, saveWorkspaceToDisk } from './storage';
 
 test('MCP JSON-RPC initialize, tools/list, resources/list, and resources/read work end-to-end', async () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mustangmation-mcp-'));
@@ -131,4 +132,53 @@ test('provider failures come back as tool errors with a category the agent can a
   assert.ok(!payload.error.includes('RAW-PROVIDER-DETAIL'), 'raw provider text must not reach the caller');
   assert.equal(calls, 2, 'one retry with GEMINI_RETRY_ATTEMPTS=2');
   assert.ok(Date.now() - started < 12_000, 'Retry-After is capped by the backoff maximum');
+});
+
+test('MCP list_topics and pull_next_topic exclude archived topics by default unless includeArchived is true', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mustangmation-mcp-archived-'));
+  try {
+    const ws = loadWorkspaceFromDisk(tempDir);
+    saveWorkspaceToDisk(
+      {
+        ...ws,
+        topics: ws.topics.map((t) =>
+          t.id === 1 ? { ...t, archived: true, archivedAt: '2026-12-16T20:00:00.000Z' } : t,
+        ),
+      },
+      tempDir,
+    );
+
+    const pull = await handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 30, method: 'tools/call', params: { name: 'pull_next_topic', arguments: {} } },
+      { dataDir: tempDir },
+    );
+    const seed = JSON.parse((pull?.result as { content: { text: string }[] }).content[0].text);
+    assert.equal(seed.topic_id, '002');
+
+    const defaultList = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 31,
+        method: 'tools/call',
+        params: { name: 'list_topics', arguments: { pillarId: 1, limit: 20 } },
+      },
+      { dataDir: tempDir },
+    );
+    const activeOnly = JSON.parse((defaultList?.result as { content: { text: string }[] }).content[0].text);
+    assert.equal(activeOnly.count, 11);
+
+    const withArchived = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 32,
+        method: 'tools/call',
+        params: { name: 'list_topics', arguments: { pillarId: 1, includeArchived: true, limit: 20 } },
+      },
+      { dataDir: tempDir },
+    );
+    const allInPillar = JSON.parse((withArchived?.result as { content: { text: string }[] }).content[0].text);
+    assert.equal(allInPillar.count, 12);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
 });

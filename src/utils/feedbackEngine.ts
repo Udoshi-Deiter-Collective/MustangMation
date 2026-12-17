@@ -32,25 +32,31 @@ export function reorderTopicsByBump(
   reason: string,
 ): TopicItem[] {
   if (!bumpTopicIds.length) return topics;
-  const bumpSet = new Set(bumpTopicIds);
+  const bumpSet = new Set<number>();
 
-  // Keep bumped topics in the exact order requested at the top of queued topics
+  // Keep bumped active topics in the exact order requested at the top of queued topics
   const bumpedOrdered: TopicItem[] = [];
   for (const id of bumpTopicIds) {
-    const found = topics.find((t) => t.id === id);
-    if (found) {
+    const found = topics.find((t) => t.id === id && !t.archived);
+    if (found && !bumpSet.has(found.id)) {
+      bumpSet.add(found.id);
       bumpedOrdered.push({
         ...found,
         bumpedReason: reason,
       });
     }
   }
+  if (!bumpedOrdered.length) return topics;
 
-  const remaining = topics
-    .filter((t) => !bumpSet.has(t.id))
+  const remainingActive = topics
+    .filter((t) => !t.archived && !bumpSet.has(t.id))
     .sort((a, b) => a.priority - b.priority);
 
-  const combined = [...bumpedOrdered, ...remaining];
+  const remainingArchived = topics
+    .filter((t) => Boolean(t.archived))
+    .sort((a, b) => a.priority - b.priority);
+
+  const combined = [...bumpedOrdered, ...remainingActive, ...remainingArchived];
   return combined.map((t, index) => ({
     ...t,
     priority: index + 1,
@@ -135,6 +141,6 @@ export function applyFeedbackActionToWorkspace(
 
 export function getNextQueuedTopic(topics: TopicItem[]): TopicItem | undefined {
   return [...topics]
-    .filter((t) => t.status === 'queued')
+    .filter((t) => !t.archived && t.status === 'queued')
     .sort((a, b) => a.priority - b.priority)[0];
 }

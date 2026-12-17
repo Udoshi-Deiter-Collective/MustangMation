@@ -14,6 +14,7 @@ import { getCredential } from './server/adminSettings';
 import {
   assertSafeFilename,
   assertSafeTopicCode,
+  deleteTopicArtifacts,
   getTopicRenderDir,
   getWorkspaceRevision,
   listAllTopicArtifacts,
@@ -468,6 +469,17 @@ async function createApp() {
       const safeCode = assertSafeTopicCode(req.params.topicCode);
       const artifacts = listTopicArtifacts(safeCode);
       res.json({ topicCode: safeCode, artifacts });
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  app.delete('/api/media/artifacts/:topicCode', (req, res) => {
+    try {
+      const safeCode = assertSafeTopicCode(req.params.topicCode);
+      const result = deleteTopicArtifacts(safeCode);
+      res.json({ ok: true, topicCode: safeCode, ...result });
     } catch (err) {
       const { status, ...body } = formatApiError(err);
       res.status(status).json(body);

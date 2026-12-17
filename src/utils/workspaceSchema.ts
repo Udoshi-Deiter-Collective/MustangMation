@@ -30,14 +30,18 @@ const topic = z.looseObject({
   priority: z.number().finite(),
   isSampleRun: z.boolean().optional(),
   bumpedReason: text.optional(),
+  archived: z.boolean().optional(),
+  archivedAt: timestamp.optional(),
 });
 
 const pillar = z.looseObject({
   id,
-  code: shortText,
-  name: shortText,
+  code: z.string().min(1).max(SHORT),
+  name: z.string().min(1).max(SHORT),
   topicRange: shortText,
   weight: z.number().finite().min(0).max(100),
+  archived: z.boolean().optional(),
+  archivedAt: timestamp.optional(),
 });
 
 const scriptBeat = z.looseObject({
@@ -179,6 +183,11 @@ export const workspaceSchema = z.object({
   })).max(500),
   monetization: z.looseObject({}),
 }).superRefine((workspace, context) => {
+  const pillarIds = new Set<number>();
+  for (const [index, item] of workspace.pillars.entries()) {
+    if (pillarIds.has(item.id)) context.addIssue({ code: 'custom', path: ['pillars', index, 'id'], message: 'duplicate pillar id' });
+    pillarIds.add(item.id);
+  }
   const topicIds = new Set<number>();
   for (const [index, item] of workspace.topics.entries()) {
     if (topicIds.has(item.id)) context.addIssue({ code: 'custom', path: ['topics', index, 'id'], message: 'duplicate topic id' });

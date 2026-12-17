@@ -64,6 +64,10 @@ export const MCP_TOOLS = [
           type: 'string',
           enum: ['queued', 'scripting', 'storyboard', 'producing', 'published'],
         },
+        includeArchived: {
+          type: 'boolean',
+          description: 'Include archived topics (default false).',
+        },
         query: { type: 'string', description: 'Optional substring match on title or pearl.' },
         limit: { type: 'integer', description: 'Max topics to return (default 20).' },
       },
@@ -283,9 +287,14 @@ export async function handleMcpJsonRpc(
           };
         }
         if (uri === 'mustangmation://workspace/summary') {
+          const activeTopics = workspace.topics.filter((t) => !t.archived);
+          const activePillars = workspace.pillars.filter((p) => !p.archived);
           const summary = {
-            totalTopics: workspace.topics.length,
-            publishedCount: workspace.topics.filter((t) => t.status === 'published').length,
+            totalTopics: activeTopics.length,
+            archivedTopics: workspace.topics.length - activeTopics.length,
+            totalPillars: activePillars.length,
+            archivedPillars: workspace.pillars.length - activePillars.length,
+            publishedCount: activeTopics.filter((t) => t.status === 'published').length,
             activeTopicId: workspace.activeTopicId,
             nextQueuedTopic: getNextQueuedTopic(workspace.topics),
             learnedHooksCount: workspace.learnedHooks.length,
@@ -305,7 +314,7 @@ export async function handleMcpJsonRpc(
         }
         if (uri === 'mustangmation://topics/queue') {
           const queued = [...workspace.topics]
-            .filter((t) => t.status === 'queued')
+            .filter((t) => !t.archived && t.status === 'queued')
             .sort((a, b) => a.priority - b.priority)
             .slice(0, 25);
           return {
@@ -368,12 +377,14 @@ async function executeMcpTool(
     case 'list_topics': {
       const pillarId = typeof args.pillarId === 'number' ? args.pillarId : undefined;
       const status = typeof args.status === 'string' ? args.status : undefined;
+      const includeArchived = Boolean(args.includeArchived);
       const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
       const limit =
         typeof args.limit === 'number' && args.limit > 0 ? args.limit : 20;
 
       const filtered = [...workspace.topics]
         .sort((a, b) => a.priority - b.priority)
+        .filter((t) => (includeArchived ? true : !t.archived))
         .filter((t) => (pillarId ? t.pillarId === pillarId : true))
         .filter((t) => (status ? t.status === status : true))
         .filter((t) =>
@@ -663,7 +674,7 @@ async function executeMcpTool(
 
       if (mode === 'analyze_with_ai') {
         const candidates = workspace.topics
-          .filter((t) => t.status === 'queued' && t.id !== topic.id)
+          .filter((t) => !t.archived && t.status === 'queued' && t.id !== topic.id)
           .map((t) => ({ id: t.id, title: t.title, learningPearl: t.learningPearl }));
         const generated = await runStage5FeedbackGeneration({
           topic,

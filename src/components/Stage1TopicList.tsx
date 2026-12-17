@@ -1,5 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowUp, Plus, Search, ArrowRight, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Archive, ArrowUp, Plus, Search, ArrowRight, X } from 'lucide-react';
 import type { ContentPillar, ProductionRun, TopicItem, TopicStatus } from '../types/pipeline';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { pushToast } from '../utils/toast';
@@ -13,6 +13,7 @@ interface Stage1TopicListProps {
   onPromoteTopic: (topicId: number) => void;
   onAddTopic: (input: { pillarId: number; title: string; learningPearl: string }) => void;
   onPullNextQueued: () => void;
+  onOpenTaxonomyAdmin?: () => void;
 }
 
 const STATUS_META: Record<TopicStatus, { text: string; badgeClass: string }> = {
@@ -32,16 +33,38 @@ export function Stage1TopicList({
   onPromoteTopic,
   onAddTopic,
   onPullNextQueued,
+  onOpenTaxonomyAdmin,
 }: Stage1TopicListProps) {
+  const activeTopics = useMemo(() => topics.filter((t) => !t.archived), [topics]);
+  const archivedTopicsCount = topics.length - activeTopics.length;
+  const activePillars = useMemo(() => pillars.filter((p) => !p.archived), [pillars]);
+  const archivedPillarsCount = pillars.length - activePillars.length;
+  const selectablePillars = activePillars.length > 0 ? activePillars : pillars;
+
   const [selectedPillarId, setSelectedPillarId] = useState<number | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<TopicStatus | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
 
-  const [newPillarId, setNewPillarId] = useState<number>(1);
+  const [newPillarId, setNewPillarId] = useState<number>(selectablePillars[0]?.id ?? 1);
   const [newTitle, setNewTitle] = useState('');
   const [newPearl, setNewPearl] = useState('');
   const [formError, setFormError] = useState('');
+
+  useEffect(() => {
+    if (selectablePillars.length > 0 && !selectablePillars.some((p) => p.id === newPillarId)) {
+      setNewPillarId(selectablePillars[0].id);
+    }
+  }, [selectablePillars, newPillarId]);
+
+  useEffect(() => {
+    if (
+      selectedPillarId !== 'all' &&
+      !pillars.some((p) => p.id === selectedPillarId && (!p.archived || activeTopics.some((t) => t.pillarId === p.id)))
+    ) {
+      setSelectedPillarId('all');
+    }
+  }, [pillars, activeTopics, selectedPillarId]);
 
   const addModalRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
@@ -63,9 +86,18 @@ export function Stage1TopicList({
     [pillars],
   );
 
+  // Visible pillars: all active pillars, plus any archived pillar that still holds an active topic
+  const visiblePillars = useMemo(
+    () =>
+      pillars.filter(
+        (p) => !p.archived || activeTopics.some((t) => t.pillarId === p.id),
+      ),
+    [pillars, activeTopics],
+  );
+
   const sortedTopics = useMemo(
-    () => [...topics].sort((a, b) => a.priority - b.priority),
-    [topics],
+    () => [...activeTopics].sort((a, b) => a.priority - b.priority),
+    [activeTopics],
   );
 
   const nextQueued = useMemo(
@@ -86,15 +118,15 @@ export function Stage1TopicList({
     });
   }, [sortedTopics, selectedPillarId, statusFilter, searchQuery]);
 
-  // One row per pillar, sorted by ID; past 12 topics the grid wraps onto more lines
+  // One row per visible pillar, sorted by ID; past 12 topics the grid wraps onto more lines
   const matrixRows = useMemo(() => {
-    return pillars.map((pillar) => ({
+    return visiblePillars.map((pillar) => ({
       pillar,
-      cells: topics
+      cells: activeTopics
         .filter((t) => t.pillarId === pillar.id)
         .sort((a, b) => a.id - b.id),
     }));
-  }, [pillars, topics]);
+  }, [visiblePillars, activeTopics]);
 
   const handleCreateTopic = (e: React.FormEvent) => {
     e.preventDefault();
@@ -126,7 +158,7 @@ export function Stage1TopicList({
             Topic Production Queue
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            12 content pillars engineered for global ages 17–27. Select any topic to inspect or run the five-stage pipeline, or pull the highest-priority queued seed.
+            {activePillars.length} active content {activePillars.length === 1 ? 'pillar' : 'pillars'} engineered for global ages 17–27. Select any topic to inspect or run the five-stage pipeline, or pull the highest-priority queued seed.
           </p>
         </div>
 
@@ -151,6 +183,30 @@ export function Stage1TopicList({
           )}
         </div>
       </div>
+
+      {(archivedTopicsCount > 0 || archivedPillarsCount > 0) && (
+        <div role="status" className="ember-alert ember-alert-info items-center justify-between gap-3 py-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Archive className="size-4 shrink-0" />
+            <p className="text-xs sm:text-sm">
+              Hidden from active queue:{' '}
+              <span className="ember-data font-semibold">{archivedPillarsCount}</span> archived{' '}
+              {archivedPillarsCount === 1 ? 'pillar' : 'pillars'} and{' '}
+              <span className="ember-data font-semibold">{archivedTopicsCount}</span> archived{' '}
+              {archivedTopicsCount === 1 ? 'topic' : 'topics'}.
+            </p>
+          </div>
+          {onOpenTaxonomyAdmin && (
+            <button
+              type="button"
+              onClick={onOpenTaxonomyAdmin}
+              className="btn btn-outline btn-sm shrink-0"
+            >
+              Manage in Admin
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Topic Library Matrix + Active JSON Seed */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
@@ -188,59 +244,71 @@ export function Stage1TopicList({
           </div>
 
           <div className="space-y-3">
-            {matrixRows.map(({ pillar, cells }) => (
-              <div key={pillar.id} className="flex items-start gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSelectedPillarId(selectedPillarId === pillar.id ? 'all' : pillar.id)
-                  }
-                  className={`w-7 text-left ember-data text-xs leading-5 transition-colors cursor-pointer ${
-                    selectedPillarId === pillar.id
-                      ? 'text-[var(--color-primary-strong)] font-semibold'
-                      : 'text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]'
-                  }`}
-                  title={`Filter Pillar ${pillar.code}: ${pillar.name}`}
-                >
-                  {pillar.code}
-                </button>
-                <div className="grid grid-cols-12 gap-1.5 flex-1">
-                  {cells.map((topic) => {
-                    const isActive = topic.id === activeTopicId;
-                    const isPublished = topic.status === 'published';
-                    const hasRun = Boolean(runs[topic.id]?.stage2);
-                    const isBumped = Boolean(topic.bumpedReason);
-
-                    let cellColor =
-                      'bg-[var(--color-surface-container-high)] border-[var(--color-outline-variant)] hover:border-[var(--color-outline)]';
-                    if (isActive) {
-                      cellColor =
-                        'bg-[var(--color-primary)] border-[var(--color-on-surface)] ring-1 ring-[var(--color-on-surface)]';
-                    } else if (isPublished) {
-                      cellColor =
-                        'bg-[var(--color-success)] border-transparent hover:opacity-85';
-                    } else if (hasRun) {
-                      cellColor =
-                        'bg-[var(--color-tertiary)] border-transparent hover:opacity-85';
-                    } else if (isBumped) {
-                      cellColor =
-                        'bg-[var(--color-warning-container)] border-[var(--color-on-warning-container)]';
+            {matrixRows.length === 0 ? (
+              <p className="text-xs text-[var(--color-on-surface-variant)] py-6 text-center">
+                No active pillars to display. Restore or create a pillar in Admin → Pillars and Topics.
+              </p>
+            ) : (
+              matrixRows.map(({ pillar, cells }) => (
+                <div key={pillar.id} className="flex items-start gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedPillarId(selectedPillarId === pillar.id ? 'all' : pillar.id)
                     }
+                    className={`w-7 text-left ember-data text-xs leading-5 transition-colors cursor-pointer ${
+                      selectedPillarId === pillar.id
+                        ? 'text-[var(--color-primary-strong)] font-semibold'
+                        : 'text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]'
+                    }`}
+                    title={`Filter Pillar ${pillar.code}: ${pillar.name}${pillar.archived ? ' (Archived)' : ''}`}
+                  >
+                    {pillar.code}
+                  </button>
+                  <div className="grid grid-cols-12 gap-1.5 flex-1">
+                    {cells.length === 0 ? (
+                      <span className="col-span-12 text-xs text-[var(--color-on-surface-variant)] leading-5 italic">
+                        No active topics
+                      </span>
+                    ) : (
+                      cells.map((topic) => {
+                        const isActive = topic.id === activeTopicId;
+                        const isPublished = topic.status === 'published';
+                        const hasRun = Boolean(runs[topic.id]?.stage2);
+                        const isBumped = Boolean(topic.bumpedReason);
 
-                    return (
-                      <button
-                        key={topic.id}
-                        type="button"
-                        onClick={() => onSelectTopic(topic.id, false)}
-                        aria-label={`Topic ${topic.topicCode}: ${topic.title}`}
-                        title={`#${topic.topicCode} · ${topic.title} (${STATUS_META[topic.status].text})`}
-                        className={`h-5 rounded-[var(--radius-sm)] border transition-transform hover:scale-105 cursor-pointer ${cellColor}`}
-                      />
-                    );
-                  })}
+                        let cellColor =
+                          'bg-[var(--color-surface-container-high)] border-[var(--color-outline-variant)] hover:border-[var(--color-outline)]';
+                        if (isActive) {
+                          cellColor =
+                            'bg-[var(--color-primary)] border-[var(--color-on-surface)] ring-1 ring-[var(--color-on-surface)]';
+                        } else if (isPublished) {
+                          cellColor =
+                            'bg-[var(--color-success)] border-transparent hover:opacity-85';
+                        } else if (hasRun) {
+                          cellColor =
+                            'bg-[var(--color-tertiary)] border-transparent hover:opacity-85';
+                        } else if (isBumped) {
+                          cellColor =
+                            'bg-[var(--color-warning-container)] border-[var(--color-on-warning-container)]';
+                        }
+
+                        return (
+                          <button
+                            key={topic.id}
+                            type="button"
+                            onClick={() => onSelectTopic(topic.id, false)}
+                            aria-label={`Topic ${topic.topicCode}: ${topic.title}`}
+                            title={`#${topic.topicCode} · ${topic.title} (${STATUS_META[topic.status].text})`}
+                            className={`h-5 rounded-[var(--radius-sm)] border transition-transform hover:scale-105 cursor-pointer ${cellColor}`}
+                          />
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </section>
 
@@ -250,11 +318,33 @@ export function Stage1TopicList({
           className="xl:col-span-5 ember-card p-6 flex flex-col justify-between"
         >
           {(() => {
-            const active = topics.find((t) => t.id === activeTopicId) ?? topics[0];
+            const active =
+              activeTopics.find((t) => t.id === activeTopicId) ?? activeTopics[0];
+            if (!active) {
+              return (
+                <div className="flex flex-col items-start justify-center flex-1 gap-3 py-6">
+                  <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+                    No active topic selected
+                  </h2>
+                  <p className="text-sm text-[var(--color-on-surface-variant)]">
+                    All topics are currently archived. Add a new topic or restore archived topics in Admin → Pillars and Topics.
+                  </p>
+                  {onOpenTaxonomyAdmin && (
+                    <button
+                      type="button"
+                      onClick={onOpenTaxonomyAdmin}
+                      className="btn btn-secondary btn-sm"
+                    >
+                      Open Pillars and Topics
+                    </button>
+                  )}
+                </div>
+              );
+            }
             const pillar = pillarMap.get(active.pillarId);
             const seedObj = {
               topic_id: active.topicCode,
-              pillar: `Pillar ${pillar?.code}: ${pillar?.name}`,
+              pillar: pillar ? `Pillar ${pillar.code}: ${pillar.name}` : 'Unassigned pillar',
               title: active.title,
               target_demographic: 'Global, Ages 17–27',
               format:
@@ -326,10 +416,12 @@ export function Stage1TopicList({
             aria-label="Filter by content pillar"
             className="field-select w-full sm:w-auto sm:max-w-[260px]"
           >
-            <option value="all">All 12 Pillars ({topics.length})</option>
-            {pillars.map((p) => (
+            <option value="all">
+              All {visiblePillars.length} {visiblePillars.length === 1 ? 'Pillar' : 'Pillars'} ({activeTopics.length})
+            </option>
+            {visiblePillars.map((p) => (
               <option key={p.id} value={p.id}>
-                Pillar {p.code} · {p.name}
+                Pillar {p.code} · {p.name}{p.archived ? ' (Archived)' : ''}
               </option>
             ))}
           </select>
@@ -519,9 +611,9 @@ export function Stage1TopicList({
                   onChange={(e) => setNewPillarId(Number(e.target.value))}
                   className="field-select mt-1"
                 >
-                  {pillars.map((p) => (
+                  {selectablePillars.map((p) => (
                     <option key={p.id} value={p.id}>
-                      Pillar {p.code} · {p.name}
+                      Pillar {p.code} · {p.name}{p.archived ? ' (Archived)' : ''}
                     </option>
                   ))}
                 </select>
