@@ -142,7 +142,14 @@ export async function createBackup(params: {
   const { databaseUrl, dataDir, settingsKey } = params;
   const outDir = path.resolve(params.outDir);
   if (fs.existsSync(outDir)) throw new Error('The backup output directory already exists. Choose a new directory.');
-  const dataReal = realOrResolved(dataDir);
+  // A missing DATA_DIR would otherwise produce a "successful" backup with no renders, uploads or clips (D-23).
+  let dataReal: string;
+  try {
+    dataReal = fs.realpathSync(dataDir);
+  } catch {
+    throw new Error(`DATA_DIR ${path.resolve(dataDir)} does not exist. Set DATA_DIR to the studio's data directory (the same value as the studio service).`);
+  }
+  if (!fs.statSync(dataReal).isDirectory()) throw new Error(`DATA_DIR ${path.resolve(dataDir)} is not a directory.`);
   const parentReal = realOrResolved(path.dirname(outDir));
   const outReal = path.join(parentReal, path.basename(outDir));
   if (outReal === dataReal || outReal.startsWith(dataReal + path.sep)) {
@@ -178,20 +185,23 @@ export async function createBackup(params: {
 
   const dataOut = path.join(outDir, DATA_SUBDIR);
   fs.mkdirSync(dataOut, { mode: 0o700 });
-  if (fs.existsSync(dataDir)) {
-    fs.cpSync(dataDir, dataOut, {
-      recursive: true,
-      filter: (src) => {
-        if (isExcludedName(dataReal, path.resolve(src))) return false;
-        return !fs.lstatSync(src).isSymbolicLink();
-      },
-    });
-  }
+  // Copy from the resolved root: a symlinked DATA_DIR (relocated volume) is followed once; links inside it are not.
+  fs.cpSync(dataReal, dataOut, {
+    recursive: true,
+    filter: (src) => {
+      const abs = path.resolve(src);
+      if (abs === dataReal) return true;
+      if (isExcludedName(dataReal, abs)) return false;
+      const st = fs.lstatSync(abs);
+      return st.isDirectory() || st.isFile();
+    },
+  });
   const files: ManifestFile[] = walkFiles(dataOut).map((rel) => {
     const abs = path.join(dataOut, ...rel.split('/'));
     fs.chmodSync(abs, 0o600);
     return { path: rel, sha256: sha256File(abs), size: fs.statSync(abs).size };
   });
+  if (files.length === 0) warnings.push(`DATA_DIR ${dataReal} contains no files to back up (renders, uploads, scene clips). Check DATA_DIR.`);
   for (const dir of [dataOut, ...fs.readdirSync(dataOut, { recursive: true, withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(e.parentPath, e.name))]) {
     fs.chmodSync(dir, 0o700);
   }

@@ -67,6 +67,7 @@ async function main(): Promise<void> {
     const manifest = await createBackup({ databaseUrl: databaseUrl as string, dataDir: getDataDir(), outDir: values.out, settingsKey: key });
     const bytes = manifest.files.reduce((n, f) => n + f.size, 0) + manifest.database.size;
     console.log(`Backup written to ${path.resolve(values.out)}`);
+    console.log(`  data directory: ${path.resolve(getDataDir())}`);
     console.log(`  files: ${manifest.files.length}, bytes: ${bytes}, schema version: ${manifest.schemaVersion ?? 'unknown'}`);
     console.log(`  settings key fingerprint: ${manifest.keyFingerprint ?? 'not recorded (no key available)'}`);
     for (const w of manifest.warnings) console.log(`  warning: ${w}`);

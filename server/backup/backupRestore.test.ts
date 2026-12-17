@@ -193,6 +193,35 @@ test('backup then restore into a clean database and empty directory reproduces t
   }
 });
 
+test('backup refuses a missing DATA_DIR and follows a symlinked DATA_DIR', { skip }, async () => {
+  const source = await createTestDatabase();
+  const base = tmpDir('dd');
+  try {
+    await assert.rejects(
+      () => createBackup({ databaseUrl: source.url, dataDir: path.join(base, 'missing'), outDir: path.join(base, 'out-missing'), settingsKey: null }),
+      /DATA_DIR .*missing does not exist\. Set DATA_DIR/,
+    );
+    assert.equal(fs.existsSync(path.join(base, 'out-missing')), false, 'no partial backup directory is left behind');
+
+    const realData = path.join(base, 'volume');
+    seedDataDir(realData);
+    fs.symlinkSync('/etc/hostname', path.join(realData, 'uploads', 'link-inside'));
+    const linked = path.join(base, 'data-link');
+    fs.symlinkSync(realData, linked);
+    const outDir = path.join(base, 'out');
+    const manifest = await createBackup({ databaseUrl: source.url, dataDir: linked, outDir, settingsKey: null });
+    assert.deepEqual(manifest.files.map((f) => f.path), ['renders/topic_T001/master.mp4', 'scene-clips/clip1.mp4', 'uploads/broll.png']);
+    assert.equal(manifest.warnings.some((w) => /no files/.test(w)), false);
+    await assert.rejects(
+      () => createBackup({ databaseUrl: source.url, dataDir: linked, outDir: path.join(realData, 'inside'), settingsKey: null }),
+      /outside DATA_DIR/,
+    );
+  } finally {
+    await source.drop();
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test('restore with the wrong settings key fails loudly naming the credential; a different fingerprint with a decrypting key only warns', { skip }, async () => {
   const key = randomBytes(32);
   const source = await createTestDatabase();
@@ -201,7 +230,10 @@ test('restore with the wrong settings key fails loudly naming the credential; a 
   const outDir = path.join(base, 'backup');
   try {
     await seedSource(source, key);
-    await createBackup({ databaseUrl: source.url, dataDir: path.join(base, 'no-data'), outDir, settingsKey: key });
+    const emptyData = path.join(base, 'empty-data');
+    fs.mkdirSync(emptyData);
+    const created = await createBackup({ databaseUrl: source.url, dataDir: emptyData, outDir, settingsKey: key });
+    assert.ok(created.warnings.some((w) => /contains no files to back up/.test(w)), 'an empty DATA_DIR is called out');
     await assert.rejects(
       () => restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: path.join(base, 'dst'), settingsKey: randomBytes(32) }),
       /Credential "geminiApiKey" does not decrypt with the supplied key/,
