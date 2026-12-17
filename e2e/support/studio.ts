@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
 export type StageName =
   | 'The List'
@@ -9,21 +9,32 @@ export type StageName =
   | 'Video Catalogue'
   | 'Playbook & QA Rules';
 
-export function studioCredentials(): { username: string; password: string } {
-  const username = process.env.E2E_ADMIN_USERNAME;
-  const password = process.env.E2E_ADMIN_PASSWORD;
-  if (!username || !password) throw new Error('E2E_ADMIN_USERNAME / E2E_ADMIN_PASSWORD are not set.');
-  return { username, password };
+export type E2eRole = 'admin' | 'editor';
+
+export function studioCredentials(role: E2eRole = 'admin'): { email: string; password: string } {
+  const prefix = role === 'admin' ? 'E2E_ADMIN' : 'E2E_EDITOR';
+  const email = process.env[`${prefix}_EMAIL`];
+  const password = process.env[`${prefix}_PASSWORD`];
+  if (!email || !password) throw new Error(`${prefix}_EMAIL / ${prefix}_PASSWORD are not set.`);
+  return { email, password };
 }
 
-export async function signIn(page: Page): Promise<void> {
-  const { username, password } = studioCredentials();
+export async function signIn(page: Page, role: E2eRole = 'admin'): Promise<void> {
+  const { email, password } = studioCredentials(role);
   await page.goto('/');
-  await page.locator('input[name="username"]').fill(username);
+  await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   // The workspace restores the last-open stage, so the landing heading is not always Stage 1.
   await expect(page.locator('header button[aria-label="Sign out"]')).toBeVisible();
+}
+
+/** A new isolated browser context signed in as `role`; caller closes the context. */
+export async function signInFresh(browser: Browser, role: E2eRole = 'admin'): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await signIn(page, role);
+  return { context, page };
 }
 
 export async function openStage(page: Page, name: StageName): Promise<void> {

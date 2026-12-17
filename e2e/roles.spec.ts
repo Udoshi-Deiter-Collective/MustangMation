@@ -1,0 +1,39 @@
+import { expect, test } from '@playwright/test';
+import { signIn } from './support/studio';
+
+const STUDIO = { 'X-Studio-Request': '1' };
+
+test.describe('roles', () => {
+  test('an editor cannot see or call admin-only surfaces', async ({ page }) => {
+    await signIn(page, 'editor');
+    await expect(page.locator('header button[aria-label="Admin"]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Export JSON' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
+
+    await page.getByRole('button', { name: /^Account: / }).click();
+    await expect(page.getByRole('menu', { name: 'Account menu' }).getByText('Editor', { exact: true })).toBeVisible();
+
+    const exported = await page.request.get('/api/workspace/export');
+    expect(exported.status()).toBe(403);
+    expect(await exported.text()).toContain('FORBIDDEN');
+
+    const imported = await page.request.post('/api/workspace/import', { headers: STUDIO, data: {} });
+    expect(imported.status()).toBe(403);
+
+    const settings = await page.request.put('/api/admin/settings', { headers: STUDIO, data: {} });
+    expect(settings.status()).toBe(403);
+
+    const summary = await page.request.get('/api/settings/summary');
+    expect(summary.status()).toBe(200);
+    expect(Object.keys((await summary.json()) as Record<string, unknown>)).not.toContain('credentials');
+  });
+
+  test('an admin sees the admin surfaces and both seeded accounts', async ({ page }) => {
+    await signIn(page, 'admin');
+    await expect(page.getByRole('button', { name: 'Export JSON' })).toBeVisible();
+    await page.locator('header button[aria-label="Admin"]').click();
+    await page.locator('aside[aria-label="Admin categories"]').getByRole('button', { name: 'Users & access' }).click();
+    await expect(page.getByText('E2E Admin').first()).toBeVisible();
+    await expect(page.getByText('E2E Editor').first()).toBeVisible();
+  });
+});
