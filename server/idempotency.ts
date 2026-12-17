@@ -64,6 +64,13 @@ function resolveSettings(over: IdempotentOptions['settings']): IdempotencySettin
 }
 
 // The lock only lapses for a crashed process: a live handler keeps pushing locked_until forward.
+// Scoped per account id (SEC-04): one user can never replay another user's stored response.
+// The built-in Service identity has no id and scopes as 'Service'.
+function idempotencyOwner(): string {
+  const ctx = getRequestContext();
+  return ctx?.userId ?? ctx?.user ?? 'anonymous';
+}
+
 function startHeartbeat(lease: IdempotencyLease, settings: IdempotencySettings & { heartbeatMs: number }, scope: string): () => void {
   const timer = setInterval(() => {
     extendIdempotentLock(getSql(), lease, settings).then((owned) => {
@@ -140,7 +147,7 @@ function idempotentHandler(scopeName: string, options: IdempotentOptions): (req:
     try {
       settings = resolveSettings(options.settings);
       ref = {
-        scope: `${scopeName}|${getRequestContext()?.user ?? 'anonymous'}`,
+        scope: `${scopeName}|${idempotencyOwner()}`,
         key,
         requestHash: hashRequest(req.method, req.originalUrl, req.body),
       };
@@ -273,7 +280,7 @@ export async function runIdempotentTool<T>(
   const settings = resolveSettings(options.settings);
   const { idempotencyKey: _ignored, ...rest } = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
   const ref: IdempotencyRef = {
-    scope: `${scopeName}|${getRequestContext()?.user ?? 'anonymous'}`,
+    scope: `${scopeName}|${idempotencyOwner()}`,
     key,
     requestHash: hashRequest('MCP', scopeName, rest),
   };
