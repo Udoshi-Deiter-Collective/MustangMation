@@ -601,3 +601,57 @@ test('IN-01: a stale replayed result never resurrects an item deleted meanwhile 
   assert.equal(topicOf(second.sync, victim), undefined);
   assert.equal(second.server.items.get(`topic:${victim}`)!.deleted, true);
 });
+
+test('WR-07: an unexpected throw inside the sync queue clears "saving" and surfaces an error', async () => {
+  const { sync, server, timers } = setup();
+  await sync.start();
+  const realPost = server.postBatch.bind(server);
+  let poison = true;
+  server.postBatch = async (writes, key) => {
+    const res = await realPost(writes, key);
+    if (!poison) return res;
+    poison = false;
+    const hostile = { get title(): string { throw new Error('boom'); } };
+    return { ...res, results: res.results.map((r) => ({ ...r, value: hostile })) as ItemWriteResult[] };
+  };
+  editTopic(sync, 13, { title: 'Survives' });
+  await sync.flush();
+  const state = sync.getState();
+  assert.ok(state.lastError, 'an error is shown instead of a silent stall');
+  assert.equal(titleOf(sync, 13), 'Survives');
+  assert.deepEqual(timers.pendingDelays(), [2000], 'a retry is scheduled');
+  await timers.runAll();
+  assert.equal(sync.getState().status, 'ready');
+  assert.equal(sync.getState().lastError, null);
+  assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'Survives');
+});
+
+test('WR-07: a snapshot that is not a workspace is a load error with retry, never endless loading', async () => {
+  const { sync, server } = setup();
+  server.fetchSnapshot = async () => ({}) as WorkspaceSnapshot;
+  await sync.start();
+  const state = sync.getState();
+  assert.equal(state.status, 'error');
+  assert.equal(state.data, null);
+  assert.ok(state.lastError?.message);
+});
+
+test('WR-07: an unreadable batch response is retried with the same key', async () => {
+  const { sync, server, timers } = setup();
+  await sync.start();
+  const realPost = server.postBatch.bind(server);
+  let garbage = true;
+  server.postBatch = async (writes, key) => {
+    const res = await realPost(writes, key);
+    if (!garbage) return res;
+    garbage = false;
+    return {} as BatchResponse;
+  };
+  editTopic(sync, 13, { title: 'Retry after garbage' });
+  await sync.flush();
+  assert.equal(sync.getState().status, 'offline');
+  await timers.runAll();
+  assert.equal(sync.getState().status, 'ready');
+  assert.deepEqual(server.batches.map((b) => b.key), ['key-1', 'key-1']);
+  assert.equal(titleOf(sync, 13), 'Retry after garbage');
+});

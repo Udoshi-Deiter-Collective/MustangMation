@@ -4,6 +4,7 @@ import {
 } from './itemFields';
 import { rebaseItem } from './itemMerge';
 import { applyWriteOptimistic, rollbackWrite, sentBase } from './syncReconcile';
+import { parseBatchResponse, parseChangeFeed, parseSnapshot } from './syncSchemas';
 import { applyChanges, diffWorkspace, itemKeyString, itemValue, setItemValue } from './workspaceDiff';
 import type {
   BatchResponse, ChangeFeed, FieldConflict, ItemChange, ItemId, ItemKind, ItemVersions, ItemWrite,
@@ -135,7 +136,7 @@ export class WorkspaceSync {
     this.drafts = this.loadDrafts();
     this.emit();
     try {
-      const snapshot = await this.transport.fetchSnapshot();
+      const snapshot = parseSnapshot(await this.transport.fetchSnapshot());
       this.baseline = { data: snapshot.workspace, versions: snapshot.versions, cursor: snapshot.cursor };
       this.tombstones = new Map();
       this.local = snapshot.workspace;
@@ -283,8 +284,19 @@ export class WorkspaceSync {
 
   private enqueue(task: () => Promise<void>): Promise<void> {
     const run = this.chain.then(task, task);
-    this.chain = run.catch(() => undefined);
+    this.chain = run.catch((err: unknown) => this.onQueueError(err));
     return this.chain;
+  }
+
+  /** A bug or an unexpected server value must never leave the editor stuck on "saving" with no message. */
+  private onQueueError(err: unknown): void {
+    this.inFlight = false;
+    this.lastError = {
+      message: 'Something went wrong while saving. Your changes are kept in this tab and will be retried.',
+      correlationId: errorReference(err),
+    };
+    this.scheduleRetry();
+    this.emit();
   }
 
   private scheduleFlush(): void {
@@ -339,7 +351,7 @@ export class WorkspaceSync {
     this.emit();
     let response: BatchResponse;
     try {
-      response = await this.transport.postBatch(batch.writes, batch.key);
+      response = parseBatchResponse(await this.transport.postBatch(batch.writes, batch.key));
     } catch (err) {
       this.inFlight = false;
       if (isRetryable(err)) {
@@ -467,7 +479,7 @@ export class WorkspaceSync {
     try {
       let more = true;
       while (more && this.baseline) {
-        const feed = await this.transport.fetchChanges(this.baseline.cursor);
+        const feed = parseChangeFeed(await this.transport.fetchChanges(this.baseline.cursor));
         this.applyRemoteChanges(feed.changes, feed.cursor);
         more = feed.hasMore;
       }
