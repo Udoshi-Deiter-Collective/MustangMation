@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createLoginLimiter } from './loginLimiter';
+import { createLoginLimiter, UNKNOWN_ACCOUNT_PREFIX } from './loginLimiter';
 
 function setup(extra: { maxTracked?: number } = {}) {
   let t = 1_000_000;
@@ -68,4 +68,26 @@ test('perAccount 0 disables the account counter; reset clears all', () => {
   assert.ok(l.check('c', null).blocked);
   l.reset();
   assert.deepEqual(l.check('c', null), { blocked: false });
+});
+
+test('verdicts name their scope; the client limit wins when both trip', () => {
+  const { limiter } = setup();
+  for (let i = 0; i < 20; i += 1) limiter.recordFailure(`client-${i}`, 'X');
+  assert.deepEqual(limiter.check('fresh', 'X'), { blocked: true, retryAfterSeconds: 900, scope: 'account' });
+  for (let i = 0; i < 8; i += 1) limiter.recordFailure('c1', null);
+  const both = limiter.check('c1', 'X');
+  assert.ok(both.blocked && both.scope === 'client');
+  assert.equal(limiter.clientFailures('c1'), 8);
+  assert.equal(limiter.clientFailures('nobody'), 0);
+});
+
+test('unknown-email keys count like accounts but are evictable', () => {
+  const { limiter } = setup({ maxTracked: 3 });
+  const unknown = `${UNKNOWN_ACCOUNT_PREFIX}abc`;
+  for (let i = 0; i < 20; i += 1) limiter.recordFailure(`c${i % 2}`, unknown);
+  assert.ok(limiter.check('fresh', unknown).blocked);
+  limiter.recordFailure('d', null); // the map is full: the oldest non-account key goes first
+  limiter.recordFailure('e', null);
+  limiter.recordFailure('f', null);
+  assert.deepEqual(limiter.check('fresh', unknown), { blocked: false });
 });

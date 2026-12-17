@@ -26,6 +26,8 @@ before(async () => {
   setSqlForTests(sql);
   setLogDestination({ write: (m) => { lines.push(m); } }, 'debug');
   const app = express();
+  // Lets a test choose its client address with X-Forwarded-For; requests without the header keep 127.0.0.1.
+  app.set('trust proxy', 'loopback');
   app.use(correlationMiddleware);
   app.use(express.json());
   app.use(rebindRequestContext);
@@ -63,12 +65,13 @@ interface Reply {
   headers: Headers;
 }
 
-async function call(path: string, opts: { method?: string; body?: unknown; cookie?: string | null; studio?: boolean } = {}): Promise<Reply> {
+async function call(path: string, opts: { method?: string; body?: unknown; cookie?: string | null; studio?: boolean; from?: string } = {}): Promise<Reply> {
   const method = opts.method ?? (opts.body === undefined ? 'GET' : 'POST');
   const res = await fetch(`${base}${path}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
+      ...(opts.from ? { 'X-Forwarded-For': opts.from } : {}),
       ...(opts.studio === false ? {} : { 'X-Studio-Request': '1' }),
       ...(opts.cookie ? { Cookie: opts.cookie } : {}),
     },
@@ -173,6 +176,33 @@ test('9th failure from one client is rate limited with Retry-After', async () =>
   assert.equal(res.body.error, 'Too many sign-in attempts. Wait 15 minutes and try again.');
   assert.ok(((res.body.details as { retryAfterSeconds: number }).retryAfterSeconds) > 0);
   assert.ok(Number(res.headers.get('retry-after')) > 0);
+});
+
+test('a tripped account counter answers like a wrong password, for known and unknown emails alike (WR-A02)', async () => {
+  const { user } = await createTestUser(sql, { password: STRONG });
+  const unknown = `nobody-${Date.now()}@example.test`;
+  const attempt = (email: string, password: string, from: string) => call('/api/auth/login', { body: { email, password }, from });
+  // 21 failures spread over three addresses stay under the per-client limit (8) but trip the account limit (20).
+  for (const [n, email] of [user.email, unknown].entries()) {
+    for (let i = 0; i < 21; i += 1) {
+      const res = await attempt(email, 'wrong password here', `198.51.10${n}.${Math.floor(i / 7) + 1}`);
+      assert.equal(res.status, 401, `${email} attempt ${i}`);
+    }
+  }
+  for (const email of [user.email, unknown]) {
+    const res = await attempt(email, 'wrong password here', '203.0.113.50');
+    assert.equal(res.status, 401, `${email} after the account limit`);
+    assert.equal(res.body.code, 'INVALID_CREDENTIALS');
+    assert.equal(res.headers.get('retry-after'), null);
+  }
+  // The right password from an address that has been guessing is refused like a wrong one...
+  const guesser = await attempt(user.email, STRONG, '198.51.100.2');
+  assert.equal(guesser.status, 401);
+  assert.equal(guesser.body.code, 'INVALID_CREDENTIALS');
+  // ...but the owner, on an address with no recent failures, still gets in: the account cannot be locked out remotely.
+  const owner = await attempt(user.email, STRONG, '203.0.113.99');
+  assert.equal(owner.status, 200);
+  assert.ok(owner.cookie);
 });
 
 test('login without X-Studio-Request is refused', async () => {

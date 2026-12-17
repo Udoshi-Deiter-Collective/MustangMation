@@ -7,7 +7,7 @@ import { limiterClientKey } from './clientKey';
 import { getPrincipal } from './context';
 import { normalizeEmail } from './email';
 import { ACCOUNT_MESSAGES, AccountError } from './errors';
-import { createLoginLimiter, type LoginLimiter } from './loginLimiter';
+import { createLoginLimiter, UNKNOWN_ACCOUNT_PREFIX, type LoginLimiter } from './loginLimiter';
 import { consumeLink, inspectLink } from './oneTimeLinks';
 import { checkPasswordPolicy, hashPassword, needsRehash, PASSWORD_POLICY_MESSAGES, verifyPassword } from './passwords';
 import { sessionEndedReason } from './sessionMiddleware';
@@ -20,6 +20,7 @@ import {
   revokeUserSessions,
   setSessionCookie,
 } from './sessions';
+import { hashToken } from './tokens';
 import { findUserByEmail, findUserById, setUserPassword, toSessionUser } from './users';
 
 export interface AuthRouteDeps {
@@ -98,12 +99,21 @@ export function registerAuthRoutes(app: Express, deps: AuthRouteDeps): void {
       const password = rawPassword.slice(0, MAX_LOGIN_PASSWORD);
       const clientKey = limiterClientKey(req.ip);
       const user = email ? await findUserByEmail(sql, email) : null;
-      enforce(loginLimiter, res, clientKey, user?.id ?? null);
+      // Unknown emails get a counter too (bounded, evictable), so a known and an unknown address behave alike.
+      const accountKey = user?.id ?? (email ? `${UNKNOWN_ACCOUNT_PREFIX}${hashToken(email)}` : null);
+      const verdict = loginLimiter.check(clientKey, accountKey);
+      // Only the per-client limit answers 429. A per-account block that answered 429 would reveal which emails have
+      // accounts, so it answers exactly like a wrong password instead (WR-A02).
+      if (verdict.blocked && verdict.scope === 'client') enforce(loginLimiter, res, clientKey, accountKey);
+      const accountBlocked = verdict.blocked && verdict.scope === 'account';
 
       // Oversized input still pays one KDF run (against null) so timing matches a normal failure.
-      const ok = tooLong ? (await verifyPassword(password, null), false) : await verifyPassword(password, user?.passwordHash ?? null);
+      const verified = tooLong ? (await verifyPassword(password, null), false) : await verifyPassword(password, user?.passwordHash ?? null);
+      // While the account counter is tripped, the correct password still works from a client with no recent failures,
+      // so a remote attacker spreading guesses across addresses cannot lock the owner out.
+      const ok = verified && (!accountBlocked || loginLimiter.clientFailures(clientKey) === 0);
       if (!ok || !user) {
-        loginLimiter.recordFailure(clientKey, user?.id ?? null);
+        loginLimiter.recordFailure(clientKey, accountKey);
         // Never record the attempted email: people paste passwords into the email field.
         await recordAuditBestEffort({
           action: 'auth.sign_in',

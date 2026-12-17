@@ -7,19 +7,28 @@ export interface LoginLimiterOptions {
   now?: () => number;
 }
 
+export type LimitVerdict = { blocked: false } | { blocked: true; retryAfterSeconds: number; scope: 'client' | 'account' };
+
 export interface LoginLimiter {
-  check(clientKey: string, accountId: string | null): { blocked: false } | { blocked: true; retryAfterSeconds: number };
+  /**
+   * accountId is a real account id, or an `unknown:<digest>` key for an email with no account. Unknown keys count
+   * like real ones (so the two cases behave alike) but are evictable, so a flood of made-up emails cannot pin memory.
+   */
+  check(clientKey: string, accountId: string | null): LimitVerdict;
   recordFailure(clientKey: string, accountId: string | null): void;
   recordSuccess(clientKey: string): void;
+  clientFailures(clientKey: string): number;
   reset(): void;
 }
+
+export const UNKNOWN_ACCOUNT_PREFIX = 'unknown:';
 
 const DEFAULT_WINDOW_MS = 15 * 60 * 1000;
 const DEFAULT_MAX_TRACKED = 10_000;
 
 /**
- * Failure counters per client address and per real account. Callers pass an account id only for emails that
- * exist, so unknown emails never create account entries: they cannot fill memory or lock out real accounts.
+ * Failure counters per client address and per account. Real account counters are never evicted; counters for
+ * unknown emails are, so they cannot fill memory, and they can never lock out a real account.
  */
 export function createLoginLimiter(opts: LoginLimiterOptions): LoginLimiter {
   const windowMs = opts.windowMs ?? DEFAULT_WINDOW_MS;
@@ -33,7 +42,10 @@ export function createLoginLimiter(opts: LoginLimiterOptions): LoginLimiter {
 
   const limits = (clientKey: string, accountId: string | null) => {
     const list = [{ key: `ip:${clientKey}`, limit: opts.perClient }];
-    if (accountId && opts.perAccount > 0) list.push({ key: `account:${accountId}`, limit: opts.perAccount });
+    if (accountId && opts.perAccount > 0) {
+      const key = accountId.startsWith(UNKNOWN_ACCOUNT_PREFIX) ? accountId : `account:${accountId}`;
+      list.push({ key, limit: opts.perAccount });
+    }
     return list;
   };
 
@@ -42,11 +54,15 @@ export function createLoginLimiter(opts: LoginLimiterOptions): LoginLimiter {
       const at = now();
       purge(at);
       let worst = 0;
+      let scope: 'client' | 'account' = 'account';
       for (const { key, limit } of limits(clientKey, accountId)) {
         const entry = failures.get(key);
-        if (entry && entry.count >= limit) worst = Math.max(worst, Math.ceil((entry.expires - at) / 1000));
+        if (entry && entry.count >= limit) {
+          worst = Math.max(worst, Math.ceil((entry.expires - at) / 1000));
+          if (key.startsWith('ip:')) scope = 'client';
+        }
       }
-      return worst > 0 ? { blocked: true, retryAfterSeconds: worst } : { blocked: false };
+      return worst > 0 ? { blocked: true, retryAfterSeconds: worst, scope } : { blocked: false };
     },
     recordFailure(clientKey, accountId) {
       const at = now();
@@ -67,6 +83,10 @@ export function createLoginLimiter(opts: LoginLimiterOptions): LoginLimiter {
     },
     recordSuccess(clientKey) {
       failures.delete(`ip:${clientKey}`);
+    },
+    clientFailures(clientKey) {
+      purge(now());
+      return failures.get(`ip:${clientKey}`)?.count ?? 0;
     },
     reset() {
       failures.clear();
