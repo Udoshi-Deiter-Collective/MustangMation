@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
   Check,
@@ -23,6 +23,7 @@ import type {
 } from '../types/pipeline';
 import {
   fetchTopicArtifacts,
+  newIdempotencyKey,
   publishToAllPlatforms,
   publishToPlatform,
   type RenderArtifactInfo,
@@ -30,7 +31,7 @@ import {
 import { computeTelemetryRates } from '../utils/feedbackEngine';
 import { evaluateMonetizationReadiness } from '../utils/qaValidator';
 import { pushToast } from '../utils/toast';
-import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
 
@@ -121,22 +122,49 @@ export function Stage5PublisherMonitor({
     [platformReadiness],
   );
 
+  // One idempotency key per publish attempt, kept across retryable failures so a manual
+  // retry replays/completes the original publication instead of posting twice.
+  const attemptKeys = useRef(new Map<string, string>());
+  const keyFor = (attempt: string): string => {
+    const existing = attemptKeys.current.get(attempt);
+    if (existing) return existing;
+    const created = newIdempotencyKey();
+    attemptKeys.current.set(attempt, created);
+    return created;
+  };
+  const settleAttempt = (attempt: string, err?: unknown) => {
+    if (err === undefined || (err instanceof StudioApiError && err.status < 500)) {
+      attemptKeys.current.delete(attempt);
+    }
+  };
+
   const handlePublishSingle = async (platformId: PublishPlatformId) => {
     if (!stage5 || !masterMp4Filename) return;
     setPublishingPlatform(platformId);
     setPublishFeedback(null);
+    const attempt = `${topic.id}:${platformId}:${masterMp4Filename}`;
     try {
-      const { receipt } = await publishToPlatform(platformId, {
-        topicCode: topic.topicCode,
-        filename: masterMp4Filename,
-        package: stage5.package,
-        durationSec: run?.stage4?.manifest.duration_sec,
-      });
+      const { receipt, receiptsRecorded } = await publishToPlatform(
+        platformId,
+        {
+          topicCode: topic.topicCode,
+          filename: masterMp4Filename,
+          package: stage5.package,
+          durationSec: run?.stage4?.manifest.duration_sec,
+          topicId: topic.id,
+        },
+        { idempotencyKey: keyFor(attempt) },
+      );
+      settleAttempt(attempt);
+      if (receiptsRecorded === false) {
+        pushToast('Published, but the studio could not save the receipt. Tell an operator and quote this correlation id.', 'default');
+      }
       onRecordReceipts([receipt]);
       const msg = `${receipt.platform}: ${receipt.message ?? 'Upload completed.'}`;
       setPublishFeedback({ message: msg, error: false });
       pushToast(msg, 'success');
     } catch (err) {
+      settleAttempt(attempt, err);
       const notice = toErrorNotice(err, `Could not publish to ${PLATFORM_LABELS[platformId]}.`);
       setPublishFeedback({ message: notice.message, error: true, correlationId: notice.correlationId });
       pushToast(notice.message, 'error', { correlationId: notice.correlationId });
@@ -149,14 +177,25 @@ export function Stage5PublisherMonitor({
     if (!stage5 || !masterMp4Filename || readyPlatforms.length === 0) return;
     setPublishingPlatform('all');
     setPublishFeedback(null);
+    const attempt = `${topic.id}:all:${[...readyPlatforms].sort().join(',')}:${masterMp4Filename}`;
     try {
-      const { results } = await publishToAllPlatforms({
-        topicCode: topic.topicCode,
-        filename: masterMp4Filename,
-        package: stage5.package,
-        durationSec: run?.stage4?.manifest.duration_sec,
-        platforms: readyPlatforms,
-      });
+      const { results, receiptsRecorded } = await publishToAllPlatforms(
+        {
+          topicCode: topic.topicCode,
+          filename: masterMp4Filename,
+          package: stage5.package,
+          durationSec: run?.stage4?.manifest.duration_sec,
+          platforms: readyPlatforms,
+          topicId: topic.id,
+        },
+        { idempotencyKey: keyFor(attempt) },
+      );
+      settleAttempt(attempt);
+      if (receiptsRecorded === false) {
+        pushToast('Published, but the studio could not save the receipt. Tell an operator and quote this correlation id.', 'default', {
+          correlationId: results.find((r) => r.correlationId)?.correlationId,
+        });
+      }
       const succeeded = results.flatMap((r) => (r.ok && r.receipt ? [r.receipt] : []));
       const failed = results.filter((r) => !r.ok);
       if (succeeded.length > 0) {
@@ -174,6 +213,7 @@ export function Stage5PublisherMonitor({
         pushToast(msg, succeeded.length > 0 ? 'default' : 'error', { correlationId: reference });
       }
     } catch (err) {
+      settleAttempt(attempt, err);
       const notice = toErrorNotice(err, 'Multi-platform upload failed.');
       setPublishFeedback({ message: notice.message, error: true, correlationId: notice.correlationId });
       pushToast(notice.message, 'error', { correlationId: notice.correlationId });
