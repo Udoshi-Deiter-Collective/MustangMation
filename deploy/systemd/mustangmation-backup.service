@@ -1,17 +1,27 @@
 # Daily studio backup (SEC-03). Installed by the operator during rollout step 6 (HANDOFF.md, "Phase 3 rollout
-# runbook"); nothing installs it automatically. Retention pruning is a separate find -mtime job documented in HANDOFF.
+# runbook"); nothing installs it automatically. Retention is built in: --keep removes the oldest stamped backups
+# under /var/backups/mustangmation beyond the newest BACKUP_KEEP (default 14), only after a successful run.
 # Before installing, uncomment User= and WorkingDirectory= and copy the two values from the existing
-# mustangmation.service unit.
+# mustangmation.service unit. Without WorkingDirectory= the run fails (scripts/backup.ts is not found from /).
 [Unit]
 Description=MustangMation Studio backup (database dump, data directory, manifest)
+AssertPathIsDirectory=/var/backups/mustangmation
 
 [Service]
 Type=oneshot
 #User=
 #WorkingDirectory=
-# Root-only (0600): DATABASE_MIGRATION_URL (owner role, needed by pg_dump) and STUDIO_SETTINGS_KEY (fingerprint only).
+# The directory holding the same node binary the main unit runs (e.g. /usr/bin, or an nvm/opt install's bin/).
+# No secrets here: they come only from the root-only EnvironmentFile below.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=BACKUP_KEEP=14
+# Root-only (0600): DATABASE_MIGRATION_URL (owner role, needed by pg_dump), STUDIO_SETTINGS_KEY (fingerprint only)
+# and DATA_DIR (absolute; copy it from the main unit, e.g. /home/smudoshi/Github/UDC/Mustangmation/data/production).
+# Without DATA_DIR the CLI falls back to <WorkingDirectory>/data; a missing DATA_DIR makes the run fail (non-zero).
+# May also set BACKUP_KEEP (overrides the default above).
 EnvironmentFile=/etc/mustangmation/backup.env
-ExecStart=/bin/sh -c 'exec npm run backup:create -- --out /var/backups/mustangmation/$(date -u +%%Y%%m%%dT%%H%%M%%SZ)'
+# No shell: the CLI names the run <UTC stamp> itself (--out-root) and prunes after success (--keep).
+ExecStart=/usr/bin/env node --import tsx scripts/backup.ts create --out-root /var/backups/mustangmation --keep ${BACKUP_KEEP}
 Nice=10
 IOSchedulingClass=idle
 PrivateTmp=true

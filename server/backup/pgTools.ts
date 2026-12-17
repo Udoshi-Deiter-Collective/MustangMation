@@ -13,11 +13,42 @@ export function resolvePgTool(name: PgToolName): string {
   return override?.trim() || name;
 }
 
-/** Connection settings as libpq environment variables; the password therefore never lands on a command line. */
+/** libpq URI query parameters passed through as their environment variables (https://www.postgresql.org/docs/current/libpq-envars.html). */
+const LIBPQ_QUERY_ENV: Record<string, string> = {
+  host: 'PGHOST',
+  hostaddr: 'PGHOSTADDR',
+  port: 'PGPORT',
+  sslmode: 'PGSSLMODE',
+  sslrootcert: 'PGSSLROOTCERT',
+  sslcert: 'PGSSLCERT',
+  sslkey: 'PGSSLKEY',
+  sslcrl: 'PGSSLCRL',
+  sslnegotiation: 'PGSSLNEGOTIATION',
+  sslcompression: 'PGSSLCOMPRESSION',
+  requiressl: 'PGREQUIRESSL',
+  channel_binding: 'PGCHANNELBINDING',
+  gssencmode: 'PGGSSENCMODE',
+  krbsrvname: 'PGKRBSRVNAME',
+  options: 'PGOPTIONS',
+  connect_timeout: 'PGCONNECT_TIMEOUT',
+  target_session_attrs: 'PGTARGETSESSIONATTRS',
+  passfile: 'PGPASSFILE',
+  service: 'PGSERVICE',
+};
+
+/**
+ * Connection settings as libpq environment variables; the password therefore never lands on a command line.
+ * Query parameters libpq understands (sslrootcert, options, a Unix-socket `host=/var/run/postgresql`, ...) are
+ * passed through, so pg_dump/pg_restore connect exactly as the URL says. postgres.js's `ssl=` maps to PGSSLMODE.
+ * Unknown parameters are refused (by name only, never value) rather than silently dropped.
+ */
+/** WHATWG URL rejects `postgres://user@/db` (credentials with an empty host); libpq accepts it for socket URLs. */
+const EMPTY_HOST_PLACEHOLDER = 'empty-host.invalid';
+
 export function pgEnvFromUrl(url: string): Record<string, string> {
   let parsed: URL;
   try {
-    parsed = new URL(url);
+    parsed = new URL(url.replace(/^(postgres(?:ql)?:\/\/(?:[^@/?#]*@)?)(?=[/?#]|$)/i, `$1${EMPTY_HOST_PLACEHOLDER}`));
   } catch {
     throw new Error('The database URL is not a valid postgres:// URL.');
   }
@@ -25,13 +56,23 @@ export function pgEnvFromUrl(url: string): Record<string, string> {
     throw new Error('The database URL must use the postgres:// scheme.');
   }
   const database = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
-  if (!parsed.hostname || !database) throw new Error('The database URL must include a host and a database name.');
-  const env: Record<string, string> = { PGHOST: decodeURIComponent(parsed.hostname), PGDATABASE: database };
+  const env: Record<string, string> = {};
+  if (parsed.hostname && parsed.hostname !== EMPTY_HOST_PLACEHOLDER) env.PGHOST = decodeURIComponent(parsed.hostname);
   if (parsed.port) env.PGPORT = parsed.port;
   if (parsed.username) env.PGUSER = decodeURIComponent(parsed.username);
   if (parsed.password) env.PGPASSWORD = decodeURIComponent(parsed.password);
-  const sslmode = parsed.searchParams.get('sslmode');
-  if (sslmode) env.PGSSLMODE = sslmode;
+  for (const [name, value] of parsed.searchParams) {
+    if (name === 'ssl') {
+      // postgres.js spelling: ssl=true|require|prefer|verify-full|...
+      if (value) env.PGSSLMODE = value === 'true' ? 'require' : value === 'false' ? 'disable' : value;
+      continue;
+    }
+    const variable = LIBPQ_QUERY_ENV[name];
+    if (!variable) throw new Error(`The database URL has a query parameter pg_dump/pg_restore cannot use: ${name}.`);
+    if (value) env[variable] = value;
+  }
+  if (!env.PGHOST || !database) throw new Error('The database URL must include a host (or ?host=<socket dir>) and a database name.');
+  env.PGDATABASE = database;
   return env;
 }
 

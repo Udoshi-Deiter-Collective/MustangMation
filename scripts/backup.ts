@@ -3,13 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { parseSettingsKeyFile } from '../server/adminSettings';
-import { createBackup, restoreBackup } from '../server/backup/backupArchive';
+import { backupStamp, createBackup, pruneBackups, restoreBackup } from '../server/backup/backupArchive';
 import { getDataDir } from '../server/storage';
 
 const USAGE = `Usage:
   npm run backup:create -- --out <new-dir>
+  npm run backup:create -- --out-root <dir> [--keep <n>]
   npm run backup:restore -- --from <backup-dir> [--key-file <path>]
 create  writes database.dump, data/ and manifest.json into a new directory outside DATA_DIR.
+        --out-root writes into <dir>/<UTC stamp>. --keep (or BACKUP_KEEP) then removes the oldest stamped
+        backups in <dir> beyond the newest n, only after this backup succeeded. Without either nothing is pruned.
 restore needs an empty DATA_DIR, a database whose studio schema has no tables, and the settings key
         (--key-file, or STUDIO_SETTINGS_KEY). The key is never part of a backup.`;
 
@@ -28,7 +31,7 @@ const parsed = (() => {
     return parseArgs({
       allowPositionals: true,
       options: {
-        out: { type: 'string' }, from: { type: 'string' }, 'key-file': { type: 'string' }, help: { type: 'boolean', default: false },
+        out: { type: 'string' }, 'out-root': { type: 'string' }, keep: { type: 'string' }, from: { type: 'string' }, 'key-file': { type: 'string' }, help: { type: 'boolean', default: false },
       },
       strict: true,
     });
@@ -62,15 +65,29 @@ function keyForCreate(): Buffer | null {
 
 async function main(): Promise<void> {
   if (command === 'create') {
-    if (!values.out) fail(2, `--out is required.\n${USAGE}`);
+    if (Boolean(values.out) === Boolean(values['out-root'])) fail(2, `Give exactly one of --out or --out-root.\n${USAGE}`);
+    // BACKUP_KEEP only applies to --out-root runs; an explicit --keep with --out is an operator error.
+    const keepRaw = values.keep ?? (values['out-root'] ? process.env.BACKUP_KEEP?.trim() : undefined);
+    let keep: number | null = null;
+    if (keepRaw) {
+      if (!values['out-root']) fail(2, `--keep needs --out-root (retention prunes stamped backups in that directory).\n${USAGE}`);
+      if (!/^[1-9]\d*$/.test(keepRaw)) fail(2, '--keep / BACKUP_KEEP must be a whole number of at least 1.');
+      keep = Number(keepRaw);
+    }
+    const outDir = values.out ?? path.join(values['out-root'] as string, backupStamp());
     const key = keyForCreate();
-    const manifest = await createBackup({ databaseUrl: databaseUrl as string, dataDir: getDataDir(), outDir: values.out, settingsKey: key });
+    const manifest = await createBackup({ databaseUrl: databaseUrl as string, dataDir: getDataDir(), outDir, settingsKey: key });
     const bytes = manifest.files.reduce((n, f) => n + f.size, 0) + manifest.database.size;
-    console.log(`Backup written to ${path.resolve(values.out)}`);
+    console.log(`Backup written to ${path.resolve(outDir)}`);
+    console.log(`  data directory: ${path.resolve(getDataDir())}`);
     console.log(`  files: ${manifest.files.length}, bytes: ${bytes}, schema version: ${manifest.schemaVersion ?? 'unknown'}`);
     console.log(`  settings key fingerprint: ${manifest.keyFingerprint ?? 'not recorded (no key available)'}`);
     for (const w of manifest.warnings) console.log(`  warning: ${w}`);
     console.log('The settings key is not in this backup. Keep it in /etc/mustangmation/ (or your secret store); restore needs it.');
+    if (keep !== null) {
+      const removed = pruneBackups(path.resolve(values['out-root'] as string), keep);
+      console.log(`Retention: keeping the newest ${keep}; removed ${removed.length} older backup(s)${removed.length ? `: ${removed.join(', ')}` : ''}.`);
+    }
     return;
   }
   if (!values.from) fail(2, `--from is required.\n${USAGE}`);

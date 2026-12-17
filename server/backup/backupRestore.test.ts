@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +12,7 @@ import { replaceWorkspaceData } from '../db/replaceWorkspace';
 import { createTestDatabase, databaseUrlFor, testAdminUrl, type TestDatabase } from '../db/testDb';
 import { readSnapshot } from '../db/workspaceRepository';
 import { createSeedWorkspace } from '../storage';
-import { createBackup, restoreBackup, verifyBackupManifest } from './backupArchive';
+import { BACKUP_STAMP_RE, backupStamp, createBackup, pruneBackups, restoreBackup, verifyBackupManifest } from './backupArchive';
 import { assertPgToolVersion, pgEnvFromUrl, pgToolHooks, resolvePgTool } from './pgTools';
 
 function pgToolsAvailable(): boolean {
@@ -33,6 +33,23 @@ test('pgEnvFromUrl maps a URL to libpq variables and never echoes the password o
     PGHOST: 'db.example', PGPORT: '5433', PGUSER: 'u', PGPASSWORD: 'p@ss', PGDATABASE: 'studio', PGSSLMODE: 'require',
   });
   assert.throws(() => pgEnvFromUrl('mysql://u:hunter2secret@h/db'), (err: Error) => !err.message.includes('hunter2secret'));
+  // IN-B06: Unix-socket URLs and the libpq TLS/option parameters reach pg_dump/pg_restore instead of being dropped.
+  assert.deepEqual(pgEnvFromUrl('postgres://owner@/mustangmation?host=/var/run/postgresql'), {
+    PGHOST: '/var/run/postgresql', PGUSER: 'owner', PGDATABASE: 'mustangmation',
+  });
+  assert.deepEqual(pgEnvFromUrl('postgres://owner@%2Fvar%2Frun%2Fpostgresql/mustangmation'), {
+    PGHOST: '/var/run/postgresql', PGUSER: 'owner', PGDATABASE: 'mustangmation',
+  });
+  assert.deepEqual(
+    pgEnvFromUrl('postgresql://o:pw@db:5432/s?sslmode=verify-full&sslrootcert=/etc/ssl/ca.pem&sslcert=/c.pem&sslkey=/k.pem&options=-c%20search_path%3Dstudio&connect_timeout=10'),
+    {
+      PGHOST: 'db', PGPORT: '5432', PGUSER: 'o', PGPASSWORD: 'pw', PGDATABASE: 's', PGSSLMODE: 'verify-full',
+      PGSSLROOTCERT: '/etc/ssl/ca.pem', PGSSLCERT: '/c.pem', PGSSLKEY: '/k.pem', PGOPTIONS: '-c search_path=studio', PGCONNECT_TIMEOUT: '10',
+    },
+  );
+  assert.equal(pgEnvFromUrl('postgres://u@h/d?ssl=true').PGSSLMODE, 'require');
+  assert.throws(() => pgEnvFromUrl('postgres://u@h/d?password=hunter2secret'), (err: Error) => /cannot use: password/.test(err.message) && !err.message.includes('hunter2secret'));
+  assert.throws(() => pgEnvFromUrl('postgres://u@/d'), /must include a host/);
 });
 
 test('assertPgToolVersion refuses a client older than the server', { skip }, async () => {
@@ -142,6 +159,7 @@ test('backup then restore into a clean database and empty directory reproduces t
     const result = await restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: dstData, settingsKey: key });
     assert.equal(result.credentials, 1);
     assert.equal(result.fingerprintMatches, true);
+    assert.deepEqual(result.warnings, [], 'restored as the schema owner with runtime default privileges: no grant warning');
 
     const a = await readSnapshot(source.sql);
     const b = await readSnapshot(target.sql);
@@ -193,6 +211,39 @@ test('backup then restore into a clean database and empty directory reproduces t
   }
 });
 
+test('backup refuses a missing DATA_DIR and follows a symlinked DATA_DIR', { skip }, async () => {
+  const source = await createTestDatabase();
+  const base = tmpDir('dd');
+  try {
+    await assert.rejects(
+      () => createBackup({ databaseUrl: source.url, dataDir: path.join(base, 'missing'), outDir: path.join(base, 'out-missing'), settingsKey: null }),
+      /DATA_DIR .*missing does not exist\. Set DATA_DIR/,
+    );
+    assert.equal(fs.existsSync(path.join(base, 'out-missing')), false, 'no partial backup directory is left behind');
+
+    const realData = path.join(base, 'volume');
+    seedDataDir(realData);
+    fs.symlinkSync('/etc/hostname', path.join(realData, 'uploads', 'link-inside'));
+    const linked = path.join(base, 'data-link');
+    fs.symlinkSync(realData, linked);
+    const outDir = path.join(base, 'out');
+    const manifest = await createBackup({ databaseUrl: source.url, dataDir: linked, outDir, settingsKey: null });
+    assert.deepEqual(manifest.files.map((f) => f.path), ['renders/topic_T001/master.mp4', 'scene-clips/clip1.mp4', 'uploads/broll.png']);
+    assert.equal(manifest.warnings.some((w) => /no files/.test(w)), false);
+    const emptyData = path.join(base, 'empty-data');
+    fs.mkdirSync(emptyData);
+    const empty = await createBackup({ databaseUrl: source.url, dataDir: emptyData, outDir: path.join(base, 'out-empty'), settingsKey: null });
+    assert.ok(empty.warnings.some((w) => /contains no files to back up/.test(w)), 'an empty DATA_DIR is called out');
+    await assert.rejects(
+      () => createBackup({ databaseUrl: source.url, dataDir: linked, outDir: path.join(realData, 'inside'), settingsKey: null }),
+      /outside DATA_DIR/,
+    );
+  } finally {
+    await source.drop();
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test('restore with the wrong settings key fails loudly naming the credential; a different fingerprint with a decrypting key only warns', { skip }, async () => {
   const key = randomBytes(32);
   const source = await createTestDatabase();
@@ -201,28 +252,182 @@ test('restore with the wrong settings key fails loudly naming the credential; a 
   const outDir = path.join(base, 'backup');
   try {
     await seedSource(source, key);
-    await createBackup({ databaseUrl: source.url, dataDir: path.join(base, 'no-data'), outDir, settingsKey: key });
+    const srcData = path.join(base, 'src-data');
+    seedDataDir(srcData);
+    await createBackup({ databaseUrl: source.url, dataDir: srcData, outDir, settingsKey: key });
+    const studioRelations = async () => (await target.sql`
+      select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'studio'`).length;
+    const dst = path.join(base, 'dst');
+
+    // WR-B03: the key is proven against the dump before anything is written, so the same target can be reused.
     await assert.rejects(
-      () => restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: path.join(base, 'dst'), settingsKey: randomBytes(32) }),
-      /Credential "geminiApiKey" does not decrypt with the supplied key/,
+      () => restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: dst, settingsKey: randomBytes(32) }),
+      /Credential "geminiApiKey" does not decrypt with the supplied key.*Nothing was written\./,
     );
+    assert.equal(await studioRelations(), 0, 'wrong key: target database untouched');
+    assert.equal(fs.existsSync(dst), false, 'wrong key: target data directory untouched');
+
+    // A pg_restore failure after the data copy removes the copied files and leaves the database unchanged.
+    pgToolHooks.onSpawn = (_bin, args) => {
+      if (args.includes('--single-transaction')) throw new Error('simulated pg_restore failure');
+    };
+    try {
+      await assert.rejects(
+        () => restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: dst, settingsKey: key }),
+        /Restore failed: simulated pg_restore failure Files this run copied into DATA_DIR were removed\. The target database was not changed\./,
+      );
+    } finally {
+      pgToolHooks.onSpawn = undefined;
+    }
+    assert.equal(await studioRelations(), 0, 'pg_restore failure: target database untouched');
+    assert.equal(fs.existsSync(dst), false, 'pg_restore failure: copied files removed');
 
     // Same key, manifest fingerprint rewritten (checksums cover files, not the manifest fields): warning only.
-    const target2 = await createTestDatabase('test', { migrate: false });
-    try {
-      const mp = path.join(outDir, 'manifest.json');
-      const m = JSON.parse(fs.readFileSync(mp, 'utf8')) as { keyFingerprint: string };
-      m.keyFingerprint = '0000000000000000';
-      fs.writeFileSync(mp, JSON.stringify(m));
-      const result = await restoreBackup({ databaseUrl: target2.url, fromDir: outDir, dataDir: path.join(base, 'dst2'), settingsKey: key });
-      assert.equal(result.fingerprintMatches, false);
-      assert.equal(result.warnings.length, 1);
-    } finally {
-      await target2.drop();
-    }
+    // The re-run goes into the very target the failed attempts used.
+    const mp = path.join(outDir, 'manifest.json');
+    const m = JSON.parse(fs.readFileSync(mp, 'utf8')) as { keyFingerprint: string };
+    m.keyFingerprint = '0000000000000000';
+    fs.writeFileSync(mp, JSON.stringify(m));
+    const result = await restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: dst, settingsKey: key });
+    assert.equal(result.fingerprintMatches, false);
+    // Fingerprint warning, plus IN-B07: this target has no default privileges, so the runtime-grant gap is reported.
+    assert.equal(result.warnings.length, 2);
+    assert.match(result.warnings[0], /differs from the key recorded in the backup/);
+    assert.match(result.warnings[1], /grant no privileges to any role other than .*Re-run deploy\/postgres\/provision\.sql/);
+    assert.equal(result.credentials, 1);
+    assert.deepEqual(listFiles(dst), listFiles(path.join(outDir, 'data')));
   } finally {
     await source.drop();
     await target.drop();
     fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+/** A hand-built backup directory: a dummy dump and a manifest over whatever `data/` holds, checksums made to match. */
+function craftBackup(base: string, files: { path: string; sha256?: string }[]): string {
+  const dir = path.join(base, 'crafted');
+  fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'database.dump'), 'not a real dump');
+  const sha = (p: string) => createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+  const manifest = {
+    version: 1, createdAt: new Date().toISOString(), schemaVersion: null, keyFingerprint: null,
+    database: { file: 'database.dump', sha256: sha(path.join(dir, 'database.dump')), size: 15 },
+    files: files.map((f) => ({ path: f.path, sha256: f.sha256 ?? '0'.repeat(64), size: 0 })),
+    excluded: { tableData: [], paths: [] }, warnings: [],
+  };
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
+  return dir;
+}
+
+test('restore rejects symlinks, hard links, special files, ../ and absolute paths before touching the target', async () => {
+  // Never contacted: every case must be refused during verification, before any connection.
+  const unreachableDb = 'postgres://nobody@127.0.0.1:1/mustangmation_test_never';
+  const cases: { name: string; build: (base: string) => string; error: RegExp }[] = [
+    {
+      name: 'unlisted symlink to a host file',
+      build: (base) => {
+        const dir = craftBackup(base, []);
+        fs.symlinkSync('/etc/hostname', path.join(dir, 'data', 'evil'));
+        return dir;
+      },
+      error: /Unsupported entry in backup \(symlink or special file\): data\/evil/,
+    },
+    {
+      name: 'listed symlink whose target checksum matches',
+      build: (base) => {
+        const outside = path.join(base, 'outside.txt');
+        fs.writeFileSync(outside, 'host secret');
+        const sha = createHash('sha256').update('host secret').digest('hex');
+        const dir = craftBackup(base, [{ path: 'leak.txt', sha256: sha }]);
+        fs.symlinkSync(outside, path.join(dir, 'data', 'leak.txt'));
+        return dir;
+      },
+      error: /Unsupported entry in backup \(symlink or special file\): data\/leak\.txt/,
+    },
+    {
+      name: 'symlinked directory',
+      build: (base) => {
+        const dir = craftBackup(base, []);
+        fs.symlinkSync('/', path.join(dir, 'data', 'renders'));
+        return dir;
+      },
+      error: /Unsupported entry in backup \(symlink or special file\): data\/renders/,
+    },
+    {
+      name: 'data root is a symlink',
+      build: (base) => {
+        const dir = craftBackup(base, []);
+        fs.rmdirSync(path.join(dir, 'data'));
+        fs.symlinkSync('/etc', path.join(dir, 'data'));
+        return dir;
+      },
+      error: /Unsupported entry in backup \(symlink or special file\): data$/,
+    },
+    {
+      name: 'hard link',
+      build: (base) => {
+        const outside = path.join(base, 'outside-hl.txt');
+        fs.writeFileSync(outside, 'linked');
+        const sha = createHash('sha256').update('linked').digest('hex');
+        const dir = craftBackup(base, [{ path: 'hl.txt', sha256: sha }]);
+        fs.linkSync(outside, path.join(dir, 'data', 'hl.txt'));
+        return dir;
+      },
+      error: /Unsupported entry in backup \(hard link\): data\/hl\.txt/,
+    },
+    {
+      name: 'FIFO',
+      build: (base) => {
+        const dir = craftBackup(base, [{ path: 'pipe' }]);
+        execFileSync('mkfifo', [path.join(dir, 'data', 'pipe')]);
+        return dir;
+      },
+      error: /Unsupported entry in backup \(symlink or special file\): data\/pipe/,
+    },
+    { name: '../ entry', build: (base) => craftBackup(base, [{ path: '../escape.txt' }]), error: /Unsafe path in manifest: \.\.\/escape\.txt/ },
+    { name: 'nested ../ entry', build: (base) => craftBackup(base, [{ path: 'renders/../../escape.txt' }]), error: /Unsafe path in manifest/ },
+    { name: 'absolute path', build: (base) => craftBackup(base, [{ path: '/etc/cron.d/evil' }]), error: /Unsafe path in manifest: \/etc\/cron\.d\/evil/ },
+    { name: 'dot segment', build: (base) => craftBackup(base, [{ path: './x' }]), error: /Unsafe path in manifest/ },
+  ];
+  for (const c of cases) {
+    const base = tmpDir('evil');
+    try {
+      const fromDir = c.build(base);
+      const dataDir = path.join(base, 'restore-target');
+      assert.throws(() => verifyBackupManifest(fromDir), c.error, c.name);
+      await assert.rejects(() => restoreBackup({ databaseUrl: unreachableDb, fromDir, dataDir, settingsKey: randomBytes(32) }), c.error, c.name);
+      assert.equal(fs.existsSync(dataDir), false, `${c.name}: nothing written to the target`);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  }
+});
+
+test('pruneBackups keeps the newest N stamped backups and never touches anything else (IN-B05)', () => {
+  const root = tmpDir('prune');
+  try {
+    assert.match(backupStamp(new Date('2026-12-17T03:30:05.123Z')), BACKUP_STAMP_RE);
+    assert.equal(backupStamp(new Date('2026-12-17T03:30:05.123Z')), '20261217T033005Z');
+    const stamps = ['20261210T033000Z', '20261211T033000Z', '20261212T033000Z', '20261213T033000Z'];
+    for (const s of stamps) {
+      fs.mkdirSync(path.join(root, s));
+      fs.writeFileSync(path.join(root, s, 'manifest.json'), JSON.stringify({ version: 1, database: { file: 'database.dump' }, files: [] }));
+    }
+    fs.mkdirSync(path.join(root, '20261201T000000Z')); // half-written run: no manifest
+    fs.mkdirSync(path.join(root, 'manual-copy'));
+    fs.writeFileSync(path.join(root, 'manual-copy', 'manifest.json'), JSON.stringify({ version: 1, database: {}, files: [] }));
+    const outside = tmpDir('prune-outside');
+    fs.symlinkSync(outside, path.join(root, '20261101T000000Z'));
+    try {
+      assert.throws(() => pruneBackups(root, 0), /at least one/);
+      assert.deepEqual(pruneBackups(root, 2), ['20261210T033000Z', '20261211T033000Z']);
+      assert.deepEqual(fs.readdirSync(root).sort(), ['20261101T000000Z', '20261201T000000Z', '20261212T033000Z', '20261213T033000Z', 'manual-copy']);
+      assert.ok(fs.existsSync(outside), 'a symlinked entry is never followed');
+      assert.deepEqual(pruneBackups(root, 14), []);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
