@@ -4,6 +4,7 @@ import type { MasterRenderResult } from '../../src/types/media';
 import type { PublishReceipt } from '../../src/types/pipeline';
 import type { ItemWrite } from '../../src/types/storage';
 import { diffItem } from '../../src/utils/itemFields';
+import { parseItemValue } from '../../src/utils/workspaceSchema';
 import { stripView } from '../../src/utils/workspaceDiff';
 import { formatApiError } from '../pipelineService';
 import { createSeedWorkspace } from '../storage';
@@ -319,5 +320,30 @@ test('section writes merge by member and no-op writes report unchanged', async (
     assert.equal(same.results[0].status, 'unchanged');
     const after = await readSnapshot(db.sql);
     assert.ok(after.workspace.banList.includes('zzz new phrase'));
+  } finally { await done(db); }
+});
+
+test('SEC-02-02: the repository refuses __proto__ changes and persists only schema-validated values', async () => {
+  const db = await seeded();
+  try {
+    const snap = await readSnapshot(db.sql);
+    const topic = snap.workspace.topics.find((t) => t.id === 13)!;
+    // The audit reproduction, sent straight to the repository (no route schema in front of it).
+    const res = await applyWriteBatch(db.sql, [{
+      op: 'update', kind: 'topic', id: 13, baseVersion: 1,
+      changes: [{ field: '__proto__', next: { ...topic } }, { field: 'title', base: topic.title }],
+    }]);
+    assert.equal(res.results[0].status, 'rejected');
+    const stored = await readItem(db.sql, 'topic', 13);
+    assert.equal(parseItemValue('topic', 13, stored?.value).ok, true);
+    assert.equal((stored?.value as { title?: string }).title, topic.title);
+
+    // A value whose required field is only inherited must never be stored without it.
+    const { title, ...rest } = { ...topic, id: 901, topicCode: '901' };
+    const inherited = Object.assign(Object.create({ title }) as Record<string, unknown>, rest);
+    const created = await applyWriteBatch(db.sql, [{ op: 'create', kind: 'topic', id: 901, value: inherited }]);
+    assert.equal(created.results[0].status, 'applied');
+    const row = await readItem(db.sql, 'topic', 901);
+    assert.equal(parseItemValue('topic', 901, row?.value).ok, true, 'the stored item must satisfy the schema');
   } finally { await done(db); }
 });

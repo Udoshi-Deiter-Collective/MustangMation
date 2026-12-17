@@ -151,3 +151,29 @@ test('rebaseItem handles server deletes and local deletes', () => {
   assert.deepEqual(rebaseItem('topic', 13, topic13, null, topic13), { value: null, conflicts: [] });
   assert.equal(rebaseItem('topic', 13, topic13, null, { ...topic13, title: 'x' }).conflicts[0].field, '$item');
 });
+
+test('SEC-02-02: prototype-bearing field names are rejected before any merge', () => {
+  const run = structuredClone(SAMPLE_RUN_TOPIC_13) as ProductionRun;
+  for (const [kind, id, value, field] of [
+    ['topic', 13, topic13, '__proto__'],
+    ['topic', 13, topic13, 'constructor'],
+    ['topic', 13, topic13, 'prototype'],
+    ['run', 13, run, 'stage2.__proto__'],
+    ['run', 13, run, 'stage3.constructor'],
+    ['section', 'learnedHooks', [], 'id:__proto__'],
+  ] as const) {
+    const out = mergeItem(kind, id, live(value), update(kind, id, [{ field, next: { title: 'inherited' } }]));
+    assert.equal(out.status, 'rejected', `${kind} ${field}`);
+    if (out.status === 'rejected') assert.match(out.error, /not allowed/);
+  }
+  const expectOnly = mergeItem('topic', 13, live(topic13), update('topic', 13, [{ field: 'title', base: topic13.title, next: 'Mine' }], 3, [{ field: '__proto__' }]));
+  assert.equal(expectOnly.status, 'rejected');
+});
+
+test('SEC-02-02: the audit reproduction cannot produce an item without its title', () => {
+  const out = mergeItem('topic', 13, live(topic13), update('topic', 13, [
+    { field: '__proto__', next: { ...topic13 } },
+    { field: 'title', base: topic13.title },
+  ]));
+  assert.equal(out.status, 'rejected');
+});

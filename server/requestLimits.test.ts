@@ -11,7 +11,7 @@ import { apiErrorHandler } from './errorHandler';
 import { handleMediaUpload } from './mediaUpload';
 import { correlationMiddleware } from './requestContext';
 import {
-  MAX_JSON_BODY_DEPTH, classifyBodyLimit, installBodyParsers, jsonDepthExceeds, resolveRequestLimits, type RequestLimits,
+  MAX_JSON_BODY_DEPTH, classifyBodyLimit, hasPrototypeKey, installBodyParsers, jsonDepthExceeds, resolveRequestLimits, type RequestLimits,
 } from './requestLimits';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-limits-'));
@@ -225,6 +225,18 @@ test('SEC-02-01: jsonDepthExceeds walks iteratively and counts containers only',
   assert.equal(jsonDepthExceeds({ a: 'x'.repeat(1000), b: [1, 2, { c: [] }] }, 3), true);
   assert.equal(jsonDepthExceeds('scalar', 0), false);
   assert.equal(jsonDepthExceeds(undefined, 0), false);
+});
+
+test('SEC-02-02: a "__proto__" key anywhere in a JSON body is refused with JSON 400', async () => {
+  await withApp(undefined, async (port) => {
+    const res = await post(port, '/api/pipeline/echo', '{"writes":[{"value":{"__proto__":{"title":"x"}}}]}');
+    await assertJsonError(res, 400, '"__proto__"');
+    const ok = await post(port, '/api/pipeline/echo', '{"constructor":"a","prototype":"b","note":"__proto__"}');
+    assert.equal(ok.status, 200);
+  });
+  assert.equal(hasPrototypeKey(JSON.parse('[{"a":[{"__proto__":1}]}]')), true);
+  assert.equal(hasPrototypeKey({ __proto__: { a: 1 } }), false);
+  assert.equal(hasPrototypeKey(JSON.parse('{"a":"__proto__"}')), false);
 });
 
 test('under-limit body passes through to the route', async () => {

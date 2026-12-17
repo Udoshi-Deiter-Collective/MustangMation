@@ -9,6 +9,8 @@ import { exportWorkspace, serializeWorkspaceExport } from './db/workspaceExport'
 import { importWorkspaceDocument } from './db/workspaceImport';
 import { applyWriteBatch, listChangesSince, readSnapshot, reserveId } from './db/workspaceRepository';
 import { idempotent } from './idempotency';
+import { hasPrototypeKey } from './requestLimits';
+import { RUN_STAGE_KEYS, UNSAFE_FIELD_KEYS, isUnsafeFieldName } from '../src/utils/itemFields';
 import { formatApiError } from './pipelineService';
 import { getCorrelationId } from './requestContext';
 import { getDataDir } from './storage';
@@ -19,13 +21,28 @@ const ITEM_KINDS = ['topic', 'pillar', 'run', 'section'] as const;
 
 const numericId = z.number().int().min(0).max(MAX_ID);
 const itemId = z.union([numericId, z.enum(SECTION_NAMES)]);
+/** A created item's keys become its field names, so they follow the same rule (top level and run stages). */
+function unsafeValueKey(value: Record<string, unknown>): string | null {
+  for (const [key, entry] of Object.entries(value)) {
+    if (UNSAFE_FIELD_KEYS.has(key)) return key;
+    if ((RUN_STAGE_KEYS as readonly string[]).includes(key) && entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const sub = Object.keys(entry).find((name) => UNSAFE_FIELD_KEYS.has(name));
+      if (sub) return `${key}.${sub}`;
+    }
+  }
+  return null;
+}
+
+// "__proto__", "constructor" and "prototype" would reach Object.prototype when merged (SEC-02-02).
+const fieldName = z.string().min(1).max(300)
+  .refine((field) => !isUnsafeFieldName(field), { error: (issue) => `The field name "${String(issue.input)}" is not allowed.` });
 const fieldChange = z.strictObject({
-  field: z.string().min(1).max(300),
+  field: fieldName,
   base: z.unknown().optional(),
   next: z.unknown().optional(),
   after: z.union([z.string().max(300), z.null()]).optional(),
 });
-const fieldExpectation = z.strictObject({ field: z.string().min(1).max(300), base: z.unknown().optional() });
+const fieldExpectation = z.strictObject({ field: fieldName, base: z.unknown().optional() });
 const changes = z.array(fieldChange).max(500, 'An item write can contain at most 500 field changes.');
 const expectations = z.array(fieldExpectation).max(50, 'An item write can contain at most 50 expectations.');
 const baseVersion = z.number().int().min(0).max(MAX_ID);
@@ -33,7 +50,11 @@ const baseVersion = z.number().int().min(0).max(MAX_ID);
 const writeSchema = z.discriminatedUnion('op', [
   z.strictObject({
     op: z.literal('create'), kind: z.enum(['topic', 'pillar', 'run']), id: numericId,
-    value: z.record(z.string(), z.unknown()), placement: z.enum(['start', 'end']).optional(),
+    value: z.record(z.string(), z.unknown()).superRefine((value, ctx) => {
+      const unsafe = unsafeValueKey(value);
+      if (unsafe) ctx.addIssue({ code: 'custom', message: `The field name "${unsafe}" is not allowed.` });
+    }),
+    placement: z.enum(['start', 'end']).optional(),
   }),
   z.strictObject({
     op: z.literal('update'), kind: z.enum(ITEM_KINDS), id: itemId, baseVersion,
@@ -61,6 +82,10 @@ function invalid(error: z.ZodError): Error {
 }
 
 function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
+  // Zod silently drops an own "__proto__" key, so it is refused on the raw body before parsing (SEC-02-02).
+  if (hasPrototypeKey(body)) {
+    throw Object.assign(new Error('The change request is not valid: the field name "__proto__" is not allowed.'), { statusCode: 400 });
+  }
   const parsed = schema.safeParse(body ?? {});
   if (!parsed.success) throw invalid(parsed.error);
   return parsed.data;

@@ -4,7 +4,7 @@ import { SAMPLE_RUN_TOPIC_13 } from '../data/sampleRun';
 import { createInitialTopics } from '../data/topics';
 import type { ProductionRun } from '../types/pipeline';
 import {
-  JsonTooDeepError, LWW_FIELDS, MAX_CANONICAL_DEPTH, applyFieldUpdates, canonicalJson, describeField, describeItem, diffItem,
+  JsonTooDeepError, LWW_FIELDS, MAX_CANONICAL_DEPTH, applyFieldUpdates, canonicalJson, describeField, describeItem, diffItem, isUnsafeFieldName,
   fieldsOf, stableEqual, stripStrippedFields,
 } from './itemFields';
 
@@ -162,4 +162,28 @@ test('stripStrippedFields removes embedded audio only', () => {
   const stripped = stripStrippedFields('run', run);
   assert.equal('ttsAudioBase64' in stripped.stage4!, false);
   assert.equal(run.stage4.ttsAudioBase64, 'AAAA');
+});
+
+test('SEC-02-02: isUnsafeFieldName flags prototype-bearing names in every field form', () => {
+  for (const name of ['__proto__', 'constructor', 'prototype', 'stage2.__proto__', 'stage4.prototype', 'has:__proto__', 'id:constructor']) {
+    assert.equal(isUnsafeFieldName(name), true, name);
+  }
+  for (const name of ['title', 'stage2.beats', 'has:get rich quick', 'id:hook-1', 'constructorNotes', '$item', '$list']) {
+    assert.equal(isUnsafeFieldName(name), false, name);
+  }
+});
+
+test('SEC-02-02: applyFieldUpdates never rewrites the prototype of the merged item', () => {
+  const merged = applyFieldUpdates('topic', 13, clone(topic13), [
+    { field: '__proto__', next: { injected: true } },
+  ]) as Record<string, unknown>;
+  assert.equal(Object.getPrototypeOf(merged), Object.prototype);
+  assert.equal('injected' in merged, false);
+  assert.equal(merged.title, topic13.title);
+  const run = applyFieldUpdates('run', 13, clone(SAMPLE_RUN_TOPIC_13), [
+    { field: 'stage2.__proto__', next: { injected: true } },
+  ]) as { stage2: Record<string, unknown> };
+  assert.equal(Object.getPrototypeOf(run.stage2), Object.prototype);
+  assert.equal('injected' in run.stage2, false);
+  assert.equal(({} as Record<string, unknown>).injected, undefined);
 });

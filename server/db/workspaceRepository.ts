@@ -195,8 +195,10 @@ export async function applyWriteBatch(sql: Sql, writes: ItemWrite[], opts: { ato
             continue;
           }
           const placement = write.op === 'create' ? (write.placement ?? 'end') : 'end';
-          const version = await persistItem(tx, write, kind, id, outcome.value, false, placement);
-          const stored = kind === 'run' ? (await readItem(tx, kind, id))?.value ?? null : outcome.value;
+          // Persist what the schema accepted, never the pre-validation object: Zod reads inherited properties, but
+          // only own properties reach jsonb, so the two can differ (SEC-02-02).
+          const version = await persistItem(tx, write, kind, id, parsed.value, false, placement);
+          const stored = kind === 'run' ? (await readItem(tx, kind, id))?.value ?? null : parsed.value;
           out.push({ status: 'applied', kind, id, version, deleted: false, value: stored });
         }
       }

@@ -107,6 +107,34 @@ export function jsonDepthExceeds(value: unknown, maxDepth: number): boolean {
   return false;
 }
 
+/**
+ * True when any object in the value has an own "__proto__" key. JSON.parse creates such keys as plain own
+ * properties, but any later `target[key] = value` copy would swap the target's prototype instead (SEC-02-02).
+ * No studio body ever needs one. Iterative, like jsonDepthExceeds.
+ */
+export function hasPrototypeKey(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false;
+  const stack: object[] = [value];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (!Array.isArray(node) && Object.prototype.hasOwnProperty.call(node, '__proto__')) return true;
+    const children = Array.isArray(node) ? node : Object.values(node);
+    for (const child of children) {
+      if (child !== null && typeof child === 'object') stack.push(child as object);
+    }
+  }
+  return false;
+}
+
+export class JsonBodyPrototypeKeyError extends Error {
+  readonly statusCode = 400;
+  readonly code = 'JSON_PROTOTYPE_KEY';
+  constructor() {
+    super('The request body uses the key "__proto__", which is not allowed.');
+    this.name = 'JsonBodyPrototypeKeyError';
+  }
+}
+
 export class JsonBodyTooDeepError extends Error {
   readonly statusCode = 400;
   readonly code = 'JSON_TOO_DEEP';
@@ -116,12 +144,15 @@ export class JsonBodyTooDeepError extends Error {
   }
 }
 
-export const jsonDepthGuard: RequestHandler = (req, res, next) => {
-  if (!jsonDepthExceeds(req.body, MAX_JSON_BODY_DEPTH)) {
+/** Refuses JSON bodies that are nested too deeply (SEC-02-01) or carry a "__proto__" key (SEC-02-02). */
+export const jsonBodyGuard: RequestHandler = (req, res, next) => {
+  const problem = jsonDepthExceeds(req.body, MAX_JSON_BODY_DEPTH) ? new JsonBodyTooDeepError()
+    : hasPrototypeKey(req.body) ? new JsonBodyPrototypeKeyError() : null;
+  if (!problem) {
     next();
     return;
   }
-  const { status, ...body } = formatApiError(new JsonBodyTooDeepError());
+  const { status, ...body } = formatApiError(problem);
   if (normalizeRoutePath(req.path) === '/api/mcp') {
     // MCP clients expect a JSON-RPC envelope; -32600 is "Invalid Request".
     res.status(status).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: body.error } });
@@ -150,6 +181,6 @@ export function installBodyParsers(app: Express, limits: RequestLimits = resolve
     }
   });
   app.use(rebindRequestContext);
-  app.use(jsonDepthGuard);
+  app.use(jsonBodyGuard);
   app.use(bodyLimitErrorHandler(limits));
 }

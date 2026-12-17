@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import express from 'express';
 import type { BatchResponse, ChangeFeed, IdReservation, ImportResponse, ItemWrite, WorkspaceSnapshot } from '../src/types/storage';
-import { parseWorkspacePayload } from '../src/utils/workspaceSchema';
+import { parseItemValue, parseWorkspacePayload } from '../src/utils/workspaceSchema';
 import { stripView } from '../src/utils/workspaceDiff';
 import { setSqlForTests } from './db/pool';
 import { replaceWorkspaceData } from './db/replaceWorkspace';
@@ -238,5 +238,42 @@ test('PUT /api/workspace is gone', async () => {
     const body = (await res.json()) as { error: string; correlationId: string };
     assert.match(body.error, /item by item/);
     assert.ok(body.correlationId);
+  });
+});
+
+test('SEC-02-02: batch, patch and create refuse prototype-bearing field names; valid writes still apply', async () => {
+  await withHarness(async (h) => {
+    const snap = await snapshot(h);
+    const topic = snap.workspace.topics.find((t) => t.id === 13)!;
+    const assertRefused = async (res: Response) => {
+      assert.equal(res.status, 400);
+      const body = (await res.json()) as { error: string; correlationId: string };
+      assert.match(body.error, /not allowed/);
+      assert.ok(body.correlationId);
+    };
+    for (const field of ['__proto__', 'constructor', 'prototype', 'stage2.__proto__', 'id:__proto__']) {
+      await assertRefused(await send(h, 'POST', '/api/workspace/batch', {
+        writes: [{ op: 'update', kind: 'topic', id: 13, baseVersion: 1, changes: [{ field, next: { ...topic } }, { field: 'title', base: topic.title }] }],
+      }));
+    }
+    await assertRefused(await send(h, 'PATCH', '/api/workspace/items/topic/13', {
+      baseVersion: 1, changes: [{ field: 'title', base: topic.title, next: 'x' }], expect: [{ field: 'constructor' }],
+    }));
+    // A literal "__proto__" key can only be sent as raw JSON (JSON.stringify drops it from object literals).
+    const created = { ...topic, id: 900, topicCode: '900' };
+    const rawCreate = JSON.stringify({ writes: [{ op: 'create', kind: 'topic', id: 900, value: created }] })
+      .replace('"value":{', '"value":{"__proto__":{"title":"inherited"},');
+    assert.match(rawCreate, /"__proto__"/);
+    await assertRefused(await fetch(`${h.base}/api/workspace/batch`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: rawCreate }));
+
+    const after = await snapshot(h);
+    const stored = after.workspace.topics.find((t) => t.id === 13)!;
+    assert.equal(stored.title, topic.title);
+    assert.equal(after.versions.topic[13], 1);
+    assert.equal(parseItemValue('topic', 13, stored).ok, true);
+
+    const ok = await send(h, 'POST', '/api/workspace/batch', { writes: [titleUpdate(1, topic.title, 'Still writable')] });
+    assert.equal(ok.status, 200);
+    assert.equal(((await ok.json()) as BatchResponse).results[0].status, 'applied');
   });
 });

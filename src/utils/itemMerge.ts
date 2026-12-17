@@ -1,7 +1,7 @@
 import type { FieldChange, FieldConflict, ItemId, ItemKind, ItemWrite } from '../types/storage';
 import {
-  IDENTITY_FIELDS, ITEM_FIELD, LWW_FIELDS, SERVER_OWNED_FIELDS, STRIPPED_FIELDS, applyFieldUpdates, diffItem, readField,
-  stableEqual, stripStrippedFields,
+  IDENTITY_FIELDS, ITEM_FIELD, LWW_FIELDS, SERVER_OWNED_FIELDS, STRIPPED_FIELDS, applyFieldUpdates, diffItem, isUnsafeFieldName,
+  readField, stableEqual, stripStrippedFields,
 } from './itemFields';
 
 /** What the store currently holds for an item. A deleted item keeps a tombstone (value null). */
@@ -17,7 +17,10 @@ function isLive(current: StoredItemState | null): current is StoredItemState {
   return current !== null && !current.deleted && current.value !== null && current.value !== undefined;
 }
 
-function rejectionFor(kind: ItemKind, changes: FieldChange[]): string | null {
+function rejectionFor(kind: ItemKind, changes: FieldChange[], expect: ReadonlyArray<{ field: string }>): string | null {
+  for (const { field } of [...changes, ...expect]) {
+    if (isUnsafeFieldName(field)) return `The field name "${field}" is not allowed.`;
+  }
   for (const change of changes) {
     if (change.field === ITEM_FIELD) return 'Use create or delete to add or remove an item.';
     if (IDENTITY_FIELDS[kind].includes(change.field)) return 'The item identity cannot be changed.';
@@ -35,7 +38,7 @@ function mergeFields(
   changes: FieldChange[],
   expect: ReadonlyArray<{ field: string; base?: unknown }>,
 ): MergeOutcome {
-  const rejected = rejectionFor(kind, changes);
+  const rejected = rejectionFor(kind, changes, expect);
   if (rejected) return { status: 'rejected', error: rejected };
   const lww = LWW_FIELDS[kind];
   const stripped = STRIPPED_FIELDS[kind];
@@ -87,8 +90,10 @@ export function mergeItem(kind: ItemKind, id: ItemId, current: StoredItemState |
 
   if (write.op === 'create') {
     const value = stripStrippedFields(kind, write.value);
-    const owned = diffItem(kind, id, null, value, { includeServerOwned: true })
-      .filter((change) => SERVER_OWNED_FIELDS[kind].includes(change.field));
+    const created = diffItem(kind, id, null, value, { includeServerOwned: true });
+    const unsafe = created.find((change) => isUnsafeFieldName(change.field));
+    if (unsafe) return { status: 'rejected', error: `The field name "${unsafe.field}" is not allowed.` };
+    const owned = created.filter((change) => SERVER_OWNED_FIELDS[kind].includes(change.field));
     if (owned.length > 0) {
       return { status: 'rejected', error: `"${owned[0].field}" is recorded by the server and cannot be written directly.` };
     }

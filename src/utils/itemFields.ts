@@ -34,6 +34,20 @@ export const LWW_FIELDS: Record<ItemKind, readonly string[]> = {
 
 export type ListMode = 'member' | 'keyed' | 'whole';
 
+/** Names that reach Object.prototype when used as a property key (SEC-02-02). Never valid in a field name. */
+export const UNSAFE_FIELD_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** True when any part of a field name (`a`, `stage.sub`, `has:phrase`, `id:key`) is a prototype-bearing key. */
+export function isUnsafeFieldName(field: string): boolean {
+  const body = field.startsWith('has:') ? field.slice(4) : field.startsWith('id:') ? field.slice(3) : field;
+  return body.split('.').some((segment) => UNSAFE_FIELD_KEYS.has(segment));
+}
+
+/** Defines an own property, so even a "__proto__" key can never swap the target's prototype. */
+function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -65,7 +79,7 @@ function canonicalize(value: unknown, depth: number): unknown {
   if (isPlainObject(value)) {
     const out: Record<string, unknown> = {};
     for (const key of Object.keys(value).sort()) {
-      if (value[key] !== undefined) out[key] = canonicalize(value[key], depth + 1);
+      if (value[key] !== undefined) setOwn(out, key, canonicalize(value[key], depth + 1));
     }
     return out;
   }
@@ -211,13 +225,13 @@ export function applyFieldUpdates(kind: ItemKind, id: ItemId, current: unknown |
       const sub = update.field.slice(dot + 1);
       const stage: Record<string, unknown> = isPlainObject(result[stageKey]) ? { ...(result[stageKey] as Record<string, unknown>) } : {};
       if (update.next === undefined) delete stage[sub];
-      else stage[sub] = update.next;
+      else setOwn(stage, sub, update.next);
       if (Object.keys(stage).length === 0) delete result[stageKey];
-      else result[stageKey] = stage;
+      else setOwn(result, stageKey, stage);
     } else if (update.next === undefined) {
       delete result[update.field];
     } else {
-      result[update.field] = update.next;
+      setOwn(result, update.field, update.next);
     }
   }
   return result;
