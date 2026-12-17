@@ -67,7 +67,12 @@ function knownVersion(versions: ItemVersions, tombstones: ReadonlyMap<string, nu
   return live ?? tombstones.get(itemKeyString(kind, id));
 }
 
+const isCode = (err: unknown, status: number, code: string): boolean =>
+  err instanceof StudioApiError && err.status === status && err.code === code;
+
 function isRetryable(err: unknown): boolean {
+  // The original request with this key is still running on the server: wait for it, never re-key (would double-apply).
+  if (isCode(err, 409, 'IDEMPOTENCY_IN_PROGRESS')) return true;
   if (err instanceof StudioApiError) {
     // 401: the session expired; the edits wait for the editor to sign in again instead of becoming "rejected" drafts.
     return err.status >= 500 || err.status === 401 || err.status === 408 || err.status === 429;
@@ -95,6 +100,8 @@ export class WorkspaceSync {
   /** Versions of items seen deleted, so an older copy (a replayed result, a late feed page) never brings them back. */
   private tombstones = new Map<string, number>();
   private needsRefresh = false;
+  /** Writes of a committed batch whose results never arrived; the next feed page for those items is reconciled against them. */
+  private sentHints = new Map<string, ItemWrite>();
   private chain: Promise<void> = Promise.resolve();
   private inFlight = false;
   private loading = true;
@@ -272,7 +279,10 @@ export class WorkspaceSync {
       const server = change.deleted ? null : change.value;
       const baseItem = itemValue(baseData, change.kind, change.id);
       const localItem = itemValue(local, change.kind, change.id);
-      const rebased = rebaseItem(change.kind, change.id, baseItem, localItem, server);
+      const hint = this.sentHints.get(itemKeyString(change.kind, change.id));
+      if (hint) this.sentHints.delete(itemKeyString(change.kind, change.id));
+      const agreed = hint ? sentBase(hint, baseItem, server) : baseItem;
+      const rebased = rebaseItem(change.kind, change.id, agreed, localItem, server);
       local = setItemValue(local, change.kind, change.id, rebased.value, 'end');
       for (const conflict of rebased.conflicts) {
         created.push(this.makeDraft(local, change.kind, change.id, conflict, rebased.value === null ? 'deleted' : 'conflict'));
@@ -425,6 +435,15 @@ export class WorkspaceSync {
       response = parseBatchResponse(await this.transport.postBatch(batch.writes, batch.key));
     } catch (err) {
       this.inFlight = false;
+      if (isCode(err, 409, 'IDEMPOTENCY_RESULT_UNAVAILABLE')) {
+        // The batch committed but its stored result is too large to replay: learn the outcome from the change feed.
+        this.dequeue(batch);
+        this.offline = false;
+        this.retryAttempt = 0;
+        this.lastError = null;
+        await this.reconcileViaFeed(batch);
+        return 'done';
+      }
       if (isRetryable(err)) {
         this.offline = true;
         this.lastError = {
@@ -548,6 +567,17 @@ export class WorkspaceSync {
   }
 
   // ---- refresh -----------------------------------------------------------------------------------------------
+
+  private async reconcileViaFeed(batch: PendingBatch): Promise<void> {
+    this.sentHints = new Map(batch.writes.map((write) => [itemKeyString(write.kind, write.id), write]));
+    try {
+      await this.runRefresh();
+    } finally {
+      // Writes the feed did not mention were refused or left nothing to change: they are still in the local copy and
+      // the next batch re-sends them, where the server decides again (and drafts) with a full result.
+      this.sentHints = new Map();
+    }
+  }
 
   private async runRefresh(): Promise<void> {
     if (!this.baseline || this.stopped) return;

@@ -888,3 +888,58 @@ test('WR-05: a failed-batch notice survives later successful saves until the edi
   sync.dismissAlert(alerts[0].id);
   assert.deepEqual(sync.getState().alerts, []);
 });
+
+/** The batch commits, but the stored replay is too large to return (server/idempotency.ts RESULT_UNAVAILABLE). */
+function resultUnavailableOnce(server: FakeServer): void {
+  const realPost = server.postBatch.bind(server);
+  let armed = true;
+  server.postBatch = async (writes, key) => {
+    const res = await realPost(writes, key);
+    if (!armed) return res;
+    armed = false;
+    throw new StudioApiError('The stored result is unavailable.', { status: 409, code: 'IDEMPOTENCY_RESULT_UNAVAILABLE' });
+  };
+}
+
+test('IN-06: a committed batch whose stored result is unavailable is reconciled by refresh, not drafted', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  resultUnavailableOnce(server);
+  editTopic(sync, 13, { title: 'Committed' });
+  await sync.flush();
+  const state = sync.getState();
+  assert.equal(state.drafts.length, 0);
+  assert.deepEqual(state.alerts, []);
+  assert.equal(titleOf(sync, 13), 'Committed');
+  assert.equal(state.pendingCount, 0);
+  assert.equal(server.batches.length, 1, 'nothing needed re-sending');
+});
+
+test('IN-06: result-unavailable while the editor keeps typing keeps the newer text and sends it', async () => {
+  const { sync, server } = setup();
+  await sync.start();
+  resultUnavailableOnce(server);
+  const open = gate(server);
+  editTopic(sync, 13, { title: 'Com' });
+  const flushing = sync.flush();
+  await settle();
+  editTopic(sync, 13, { title: 'Committed' });
+  open();
+  await flushing;
+  await sync.flush();
+  assert.equal(sync.getState().drafts.length, 0);
+  assert.equal(titleOf(sync, 13), 'Committed');
+  assert.equal((server.items.get('topic:13')!.value as { title: string }).title, 'Committed');
+});
+
+test('IN-06: 409 IDEMPOTENCY_IN_PROGRESS keeps the batch and retries with the same key', async () => {
+  const { sync, server, timers } = setup();
+  await sync.start();
+  server.failures.push(new StudioApiError('Still running.', { status: 409, code: 'IDEMPOTENCY_IN_PROGRESS' }));
+  editTopic(sync, 13, { title: 'Eventually' });
+  await sync.flush();
+  assert.equal(sync.getState().drafts.length, 0);
+  await timers.runAll();
+  assert.deepEqual(server.batches.map((b) => b.key), ['key-1', 'key-1']);
+  assert.equal(titleOf(sync, 13), 'Eventually');
+});
