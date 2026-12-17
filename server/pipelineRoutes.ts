@@ -1,0 +1,452 @@
+import type { Express } from 'express';
+import fs from 'fs';
+import type { PublishPlatformId } from '../src/types/admin';
+import type { ProductionRun, PublishingPackage, TopicItem, VideoFormat } from '../src/types/pipeline';
+import { readItem } from './db/workspaceRepository';
+import { getSql } from './db/pool';
+import { renderHeadlessMaster, renderWorkspaceMaster } from './headlessRenderer';
+import { idempotent } from './idempotency';
+import { handleMediaUpload } from './mediaUpload';
+import { probeMediaFile, transcodeMasterMp4 } from './mediaEngine';
+import {
+  formatApiError,
+  runStage2ScriptGeneration,
+  runStage3CriticAudit,
+  runStage3StoryboardGeneration,
+  runStage4TtsSynthesis,
+  runStage5FeedbackGeneration,
+  runStage5PackageGeneration,
+} from './pipelineService';
+import { isPublishPlatformId, publishEpisodeToAll, publishEpisodeToPlatform, type PublishMode } from './publishers';
+import { recordArtifactOrFail, recordReceiptsWithRetry, ttsReplayHooks } from './routeRecording';
+import { getSceneClip, startSceneClip } from './sceneClips';
+import {
+  assertSafeFilename,
+  assertSafeTopicCode,
+  deleteTopicArtifacts,
+  listAllTopicArtifacts,
+  listTopicArtifacts,
+  resolveArtifactFilePath,
+} from './storage';
+
+/**
+ * Every paid or expensive provider the pipeline routes call. Production uses the real implementations; route-level
+ * tests inject stubs to prove each idempotency key reaches its provider at most once.
+ */
+export const defaultPipelineProviders = {
+  runStage2ScriptGeneration,
+  runStage3StoryboardGeneration,
+  runStage3CriticAudit,
+  runStage4TtsSynthesis,
+  runStage5PackageGeneration,
+  runStage5FeedbackGeneration,
+  transcodeMasterMp4,
+  probeMediaFile,
+  renderHeadlessMaster,
+  renderWorkspaceMaster,
+  getSceneClip,
+  startSceneClip,
+  publishEpisodeToAll,
+  publishEpisodeToPlatform,
+};
+
+export type PipelineProviders = typeof defaultPipelineProviders;
+
+/** Pipeline, media and publish routes. Mount after the session, same-origin and body-parser middleware. */
+export function registerPipelineRoutes(app: Express, providers: Partial<PipelineProviders> = {}): void {
+  const d: PipelineProviders = { ...defaultPipelineProviders, ...providers };
+
+  // STAGE 2: AI Script Writer
+  app.post('/api/pipeline/script', idempotent('pipeline.script'), async (req, res) => {
+    try {
+      const { topic, pillarName, format = 'crosspost-65s', learnedHooks = [], banList = [] } =
+        req.body ?? {};
+      if (!topic?.title || !topic?.learningPearl) {
+        res.status(400).json({ error: 'Missing required topic title or learningPearl.' });
+        return;
+      }
+      const result = await d.runStage2ScriptGeneration({
+        topic,
+        pillarName: String(pillarName ?? ''),
+        format,
+        learnedHooks,
+        banList,
+      });
+      res.json(result);
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  // STAGE 3A: AI Animator Storyboard Generator
+  app.post('/api/pipeline/storyboard', idempotent('pipeline.storyboard'), async (req, res) => {
+    try {
+      const { topic, script, learnedTemplates = [] } = req.body ?? {};
+      if (!topic || !script?.beats?.length) {
+        res.status(400).json({ error: 'Missing topic or Stage 2 script beats.' });
+        return;
+      }
+      const result = await d.runStage3StoryboardGeneration({
+        topic,
+        script,
+        learnedTemplates,
+      });
+      res.json(result);
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  // STAGE 3B: Critic Verification & Refinement Gate
+  app.post('/api/pipeline/critic', idempotent('pipeline.critic'), async (req, res) => {
+    try {
+      const { topic, scenes, format = 'crosspost-65s', banList = [] } = req.body ?? {};
+      if (!scenes?.length) {
+        res.status(400).json({ error: 'Missing storyboard scenes to audit.' });
+        return;
+      }
+      const result = await d.runStage3CriticAudit({
+        topic,
+        scenes,
+        format,
+        banList,
+      });
+      res.json(result);
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  // STAGE 4: Gemini TTS Voiceover Synthesis (also saves WAV to disk when topicCode is provided)
+  app.post('/api/pipeline/tts', idempotent('pipeline.tts', ttsReplayHooks), async (req, res) => {
+    try {
+      const { text, voice = 'Kore', style, topicCode } = req.body ?? {};
+      if (!text || typeof text !== 'string' || !text.trim()) {
+        res.status(400).json({ error: 'Missing voiceover script text for TTS.' });
+        return;
+      }
+      const result = await d.runStage4TtsSynthesis({ text, voice, style });
+
+      let savedFilename: string | undefined;
+      if (typeof topicCode === 'string' && topicCode.trim()) {
+        const safeCode = assertSafeTopicCode(topicCode);
+        savedFilename = `VID_${safeCode}_voiceover.wav`;
+        const wavPath = resolveArtifactFilePath(safeCode, savedFilename);
+        fs.writeFileSync(wavPath, Buffer.from(result.audioBase64, 'base64'));
+      }
+
+      res.json({
+        ...result,
+        savedFilename,
+      });
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  // STAGE 4B: Server-Side FFmpeg Master MP4 Transcode + FFprobe QA Audit
+  app.post('/api/media/upload', idempotent('media.upload'), handleMediaUpload);
+
+  app.post('/api/media/transcode', idempotent('media.transcode'), async (req, res) => {
+    try {
+      const { topicCode, videoBase64, audioWavBase64, format = 'crosspost-65s' } = req.body ?? {};
+      if (typeof topicCode !== 'string' || typeof videoBase64 !== 'string' || !videoBase64) {
+        res.status(400).json({ error: 'topicCode and videoBase64 are required.' });
+        return;
+      }
+      const safeFormat: VideoFormat = format === 'rapid-30s' ? 'rapid-30s' : 'crosspost-65s';
+      const result = await d.transcodeMasterMp4({
+        topicCode,
+        videoBase64,
+        audioWavBase64: typeof audioWavBase64 === 'string' ? audioWavBase64 : undefined,
+        format: safeFormat,
+      });
+      await recordArtifactOrFail({
+        topicCode,
+        source: 'browser-transcode',
+        result: { ...result, narration: typeof audioWavBase64 === 'string' && audioWavBase64 ? 'saved-voiceover' : 'local-synthesis' },
+      });
+      res.json(result);
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  app.post('/api/media/render-headless', idempotent('media.render-headless'), async (req, res) => {
+    try {
+      const { topicId, topicCode, title, storyboard, format, includeBrandMark, useSavedVoiceover, voiceoverProvider } = req.body ?? {};
+      if (Number.isInteger(topicId)) {
+        const sql = getSql();
+        const topic = await readItem(sql, 'topic', topicId);
+        const run = await readItem(sql, 'run', topicId);
+        if (!topic || topic.deleted || !run || run.deleted) {
+          res.status(404).json({ error: 'No production run found for this topic.' });
+          return;
+        }
+        // renderWorkspaceMaster records its own artifact and persists the run.
+        res.json(await d.renderWorkspaceMaster(topic.value as TopicItem, run.value as ProductionRun));
+        return;
+      }
+      if (typeof topicCode !== 'string' || typeof title !== 'string' ||
+          (format !== 'rapid-30s' && format !== 'crosspost-65s')) {
+        res.status(400).json({ error: 'A topic ID or topic code, title, and video format is required.' });
+        return;
+      }
+      const rendered = await d.renderHeadlessMaster({
+        topicCode, title, storyboard, format,
+        includeBrandMark: includeBrandMark === true,
+        useSavedVoiceover: useSavedVoiceover === true,
+        voiceoverProvider: ['studio', 'gemini', 'elevenlabs'].includes(voiceoverProvider) ? voiceoverProvider : undefined,
+      });
+      await recordArtifactOrFail({ topicCode, source: 'studio-render', result: rendered });
+      res.json(rendered);
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  app.get('/api/media/scene-clips/:topicCode/:sceneNumber', async (req, res) => {
+    try {
+      res.json(await d.getSceneClip(req.params.topicCode, Number(req.params.sceneNumber)));
+    } catch (error) {
+      const { status, ...body } = formatApiError(error);
+      res.status(status).json(body);
+    }
+  });
+
+  app.post('/api/media/scene-clips/:topicCode/:sceneNumber', idempotent('media.scene-clips'), async (req, res) => {
+    try {
+      const { topicCode, sceneNumber } = req.params;
+      const clip = req.body?.refresh === true
+        ? await d.getSceneClip(topicCode, Number(sceneNumber), true)
+        : await d.startSceneClip(topicCode, Number(sceneNumber), req.body?.prompt);
+      res.json(clip);
+    } catch (error) {
+      const { status, ...body } = formatApiError(error);
+      res.status(status).json(body);
+    }
+  });
+
+  app.post('/api/media/probe', async (req, res) => {
+    try {
+      const { topicCode, filename, format = 'crosspost-65s' } = req.body ?? {};
+      if (typeof topicCode !== 'string' || typeof filename !== 'string') {
+        res.status(400).json({ error: 'topicCode and filename are required.' });
+        return;
+      }
+      const filePath = resolveArtifactFilePath(topicCode, filename);
+      if (!fs.existsSync(filePath)) {
+        res.status(404).json({ error: 'Media artifact not found on disk.' });
+        return;
+      }
+      const safeFormat: VideoFormat = format === 'rapid-30s' ? 'rapid-30s' : 'crosspost-65s';
+      const report = await d.probeMediaFile({
+        filePath,
+        filename: assertSafeFilename(filename),
+        format: safeFormat,
+      });
+      res.json(report);
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  app.get('/api/media/artifacts', (_req, res) => {
+    try {
+      res.json({ artifactsByTopic: listAllTopicArtifacts() });
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  app.get('/api/media/artifacts/:topicCode', (req, res) => {
+    try {
+      const safeCode = assertSafeTopicCode(req.params.topicCode);
+      const artifacts = listTopicArtifacts(safeCode);
+      res.json({ topicCode: safeCode, artifacts });
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  app.delete('/api/media/artifacts/:topicCode', (req, res) => {
+    try {
+      const safeCode = assertSafeTopicCode(req.params.topicCode);
+      const result = deleteTopicArtifacts(safeCode);
+      res.json({ ok: true, topicCode: safeCode, ...result });
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  app.get('/api/media/download/:topicCode/:filename', (req, res) => {
+    try {
+      const safeCode = assertSafeTopicCode(req.params.topicCode);
+      const safeName = assertSafeFilename(req.params.filename);
+      const filePath = resolveArtifactFilePath(safeCode, safeName);
+      if (!fs.existsSync(filePath)) {
+        res.status(404).json({ error: 'Artifact not found.' });
+        return;
+      }
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+      res.sendFile(filePath);
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  // STAGE 5A: Multi-Platform Publishing Package Generator
+  app.post('/api/pipeline/publish-package', idempotent('pipeline.publish-package'), async (req, res) => {
+    try {
+      const { topic, pillarName, script } = req.body ?? {};
+      if (!topic || !script) {
+        res.status(400).json({ error: 'Missing topic or script for publishing package.' });
+        return;
+      }
+      const result = await d.runStage5PackageGeneration({
+        topic,
+        pillarName: String(pillarName ?? ''),
+        script,
+      });
+      res.json(result);
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  // STAGE 5C: Automated Telemetry Feedback Loop Generator
+  app.post('/api/pipeline/feedback', idempotent('pipeline.feedback'), async (req, res) => {
+    try {
+      const { topic, telemetry, candidateTopics = [] } = req.body ?? {};
+      if (!topic || !telemetry?.length) {
+        res.status(400).json({ error: 'Missing topic or telemetry rows.' });
+        return;
+      }
+      const result = await d.runStage5FeedbackGeneration({
+        topic,
+        telemetry,
+        candidateTopics,
+      });
+      res.json(result);
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  // STAGE 5D: One-Click Official Platform Publishing (YouTube Shorts, TikTok, Instagram Reels, Facebook Reels)
+  function parsePublishBody(body: unknown): {
+    topicCode: string;
+    filename: string;
+    filePath: string;
+    pkg: PublishingPackage;
+    durationSec?: number;
+    mode?: PublishMode;
+    platforms?: PublishPlatformId[];
+    topicId?: number;
+  } {
+    const raw = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+    if (typeof raw.topicCode !== 'string' || typeof raw.filename !== 'string') {
+      throw Object.assign(new Error('topicCode and filename are required to publish.'), { statusCode: 400 });
+    }
+    const safeCode = assertSafeTopicCode(raw.topicCode);
+    const safeName = assertSafeFilename(raw.filename);
+    const filePath = resolveArtifactFilePath(safeCode, safeName);
+    if (!fs.existsSync(filePath)) {
+      throw Object.assign(new Error('Master video artifact not found on disk. Render or upload an MP4 first.'), { statusCode: 404 });
+    }
+
+    const rawPkg = (raw.package && typeof raw.package === 'object' ? raw.package : {}) as Record<string, unknown>;
+    const pickObj = (value: unknown) => (value && typeof value === 'object' ? (value as Record<string, unknown>) : {});
+    const pickStr = (obj: Record<string, unknown>, key: string) => (typeof obj[key] === 'string' ? (obj[key] as string) : '');
+    const tt = pickObj(rawPkg.tiktok);
+    const yt = pickObj(rawPkg.youtubeShorts);
+    const ig = pickObj(rawPkg.instagramReels);
+    const fb = pickObj(rawPkg.facebookReels);
+    const pkg: PublishingPackage = {
+      tiktok: { caption: pickStr(tt, 'caption'), pinnedComment: pickStr(tt, 'pinnedComment') },
+      youtubeShorts: {
+        title: pickStr(yt, 'title'),
+        description: pickStr(yt, 'description'),
+        relatedVideoLink: pickStr(yt, 'relatedVideoLink'),
+      },
+      instagramReels: { caption: pickStr(ig, 'caption'), coverFrameSpec: pickStr(ig, 'coverFrameSpec') },
+      facebookReels: {
+        caption: pickStr(fb, 'caption'),
+        fastTrackSlotDay: typeof fb.fastTrackSlotDay === 'number' ? fb.fastTrackSlotDay : 1,
+      },
+    };
+
+    const mode: PublishMode | undefined =
+      raw.mode === 'default' || raw.mode === 'draft' || raw.mode === 'unlisted' || raw.mode === 'publish'
+        ? raw.mode
+        : undefined;
+    const durationSec =
+      typeof raw.durationSec === 'number' && Number.isFinite(raw.durationSec) && raw.durationSec > 0
+        ? raw.durationSec
+        : undefined;
+    const platforms = Array.isArray(raw.platforms)
+      ? raw.platforms.filter((p): p is PublishPlatformId => typeof p === 'string' && isPublishPlatformId(p))
+      : undefined;
+
+    let topicId: number | undefined;
+    if (raw.topicId !== undefined && raw.topicId !== null) {
+      if (typeof raw.topicId !== 'number' || !Number.isInteger(raw.topicId) || raw.topicId < 0 || raw.topicId > 2147483647) {
+        throw Object.assign(new Error('topicId must be a whole number.'), { statusCode: 400 });
+      }
+      topicId = raw.topicId;
+    }
+
+    return { topicCode: safeCode, filename: safeName, filePath, pkg, durationSec, mode, platforms, topicId };
+  }
+
+  app.post('/api/publish/all', idempotent('publish.all'), async (req, res) => {
+    try {
+      const input = parsePublishBody(req.body);
+      const { topicId, ...publishInput } = input;
+      const results = await d.publishEpisodeToAll(publishInput);
+      const receipts = results.flatMap((outcome) => (outcome.ok && outcome.receipt ? [outcome.receipt] : []));
+      const body: { results: typeof results; receiptsRecorded?: boolean } = { results };
+      if (topicId !== undefined && receipts.length > 0) {
+        body.receiptsRecorded = (await recordReceiptsWithRetry(topicId, receipts)).recorded;
+      }
+      res.json(body);
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  app.post('/api/publish/:platform', idempotent('publish.platform'), async (req, res) => {
+    try {
+      const platform = req.params.platform;
+      if (!isPublishPlatformId(platform)) {
+        res.status(404).json({ error: 'Unknown publishing platform.' });
+        return;
+      }
+      const input = parsePublishBody(req.body);
+      const { topicId, ...publishInput } = input;
+      const receipt = await d.publishEpisodeToPlatform(platform, publishInput);
+      const body: { receipt: typeof receipt; receiptsRecorded?: boolean } = { receipt };
+      if (topicId !== undefined) {
+        body.receiptsRecorded = (await recordReceiptsWithRetry(topicId, [receipt])).recorded;
+      }
+      res.json(body);
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+}
