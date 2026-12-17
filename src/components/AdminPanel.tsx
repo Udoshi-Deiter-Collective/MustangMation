@@ -311,7 +311,7 @@ export function AdminPanel({
   workspace,
   onUpdateWorkspace,
   syncNotice,
-  mode = 'admin',
+  mode,
   pendingReauthReveal = null,
   onReauthRevealConsumed,
 }: {
@@ -323,7 +323,7 @@ export function AdminPanel({
   onUpdateWorkspace: Dispatch<SetStateAction<PipelineWorkspaceState>>;
   syncNotice?: string | null;
   /** Editors only see Pillars and Topics and never call /api/admin/*; the server stays authoritative. */
-  mode?: 'admin' | 'editor';
+  mode: 'admin' | 'editor';
   /** Credential to reveal automatically after an SSO re-authentication round trip. */
   pendingReauthReveal?: CredentialId | null;
   /** The reauth marker is single-use server-side: clear the pending reveal once it is sent (WR-C03). */

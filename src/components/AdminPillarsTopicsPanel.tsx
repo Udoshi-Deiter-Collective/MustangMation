@@ -68,8 +68,8 @@ interface AdminPillarsTopicsPanelProps {
   workspace: PipelineWorkspaceState;
   onUpdateWorkspace: Dispatch<SetStateAction<PipelineWorkspaceState>>;
   syncNotice?: string | null;
-  /** Render-artifact deletion is admin-only on the server; editors never see the option. */
-  canDeleteArtifacts?: boolean;
+  /** Render-artifact deletion is admin-only on the server; editors never see the option. Required: no allow default. */
+  canDeleteArtifacts: boolean;
 }
 
 type TaxonomyView = 'pillars' | 'topics';
@@ -189,7 +189,7 @@ export function AdminPillarsTopicsPanel({
   workspace,
   onUpdateWorkspace,
   syncNotice,
-  canDeleteArtifacts = true,
+  canDeleteArtifacts,
 }: AdminPillarsTopicsPanelProps) {
   const [view, setView] = useState<TaxonomyView>('pillars');
   // Awaiting an id reservation lets other edits land; validate against the latest workspace.
