@@ -59,8 +59,8 @@ Plans:
 - [x] 02-04-PLAN.md — Idempotency keys: storage, heartbeat, Express middleware, MCP wrapper (wave 2)
 - [x] 02-05-PLAN.md — Admin settings and encrypted credentials in PostgreSQL with one-time file migration (wave 2)
 - [x] 02-06-PLAN.md — Browser sync engine, idempotent requests, drafts, background refresh, view state (wave 2)
-- [ ] 02-07-PLAN.md — First-start migration, Export/Import core, backup writer, db:import CLI (wave 3)
-- [ ] 02-08-PLAN.md — Client components: reserved ids, functional updates, idempotent publish (wave 3)
+- [x] 02-07-PLAN.md — First-start migration, Export/Import core, backup writer, db:import CLI (wave 3)
+- [x] 02-08-PLAN.md — Client components: reserved ids, functional updates, idempotent publish (wave 3)
 - [ ] 02-09-PLAN.md — Workspace HTTP endpoints, boot order, health, shutdown, scheduled backups (wave 4)
 - [ ] 02-10-PLAN.md — Idempotent pipeline/media/publish routes, receipt + artifact recording, TTS replay hooks (wave 5)
 - [ ] 02-11-PLAN.md — MCP (pipeline + zero-API authoring tools) and renderer on the repository with merge + idempotency (wave 4)
@@ -152,7 +152,7 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Observability, Acceptance Harness & Housekeeping | 8/8 | Complete    | 2026-12-17 |
-| 2. Transactional Storage | 6/15 | In Progress|  |
+| 2. Transactional Storage | 8/15 | In Progress|  |
 | 3. Identity, Secrets & Access Control | 0/TBD | Not started | - |
 | 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
 | 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |
