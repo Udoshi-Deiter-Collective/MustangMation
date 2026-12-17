@@ -26,27 +26,37 @@ const toSummary = (r: TokenRow): McpTokenSummary => ({
   lastUsedAt: r.last_used_at ? r.last_used_at.toISOString() : null,
 });
 
+export const MAX_TOKEN_NAME_LENGTH = 60;
+
+/**
+ * The cap is counted under a lock on the owner's row, inside a transaction (or a savepoint when the caller already
+ * holds one), so concurrent creates cannot exceed it (IN-A06).
+ */
 export async function createMcpToken(sql: Db, userId: string, rawName: unknown): Promise<McpTokenCreated> {
   const name = typeof rawName === 'string' ? rawName.trim() : '';
-  if (name.length < 1 || name.length > 60) {
-    throw new AccountError(400, 'DUPLICATE_TOKEN_NAME', ACCOUNT_MESSAGES.TOKEN_NAME_REQUIRED);
+  if (name.length < 1 || name.length > MAX_TOKEN_NAME_LENGTH) {
+    throw new AccountError(400, 'INVALID_TOKEN_NAME', ACCOUNT_MESSAGES.INVALID_TOKEN_NAME);
   }
-  const [{ n }] = await sql<{ n: number }[]>`
-    select count(*)::int as n from studio.mcp_tokens where user_id = ${userId} and revoked_at is null`;
-  if (n >= MAX_ACTIVE_TOKENS) {
-    throw new AccountError(409, 'TOO_MANY_TOKENS', 'You have too many active tokens. Revoke one you no longer use first.');
-  }
-  const { secret, prefix } = newMcpToken();
-  try {
-    const [row] = await sql<TokenRow[]>`
-      insert into studio.mcp_tokens (user_id, name, prefix, token_hash)
-      values (${userId}, ${name}, ${prefix}, ${hashToken(secret)})
-      returning id, name, prefix, created_at, last_used_at`;
-    return { token: toSummary(row), secret };
-  } catch (err) {
-    if (isUniqueViolation(err)) throw new AccountError(409, 'DUPLICATE_TOKEN_NAME', ACCOUNT_MESSAGES.DUPLICATE_TOKEN_NAME);
-    throw err;
-  }
+  const created = await (sql as Sql).begin(async (tx) => {
+    await tx`select id from studio.users where id = ${userId} for update`;
+    const [{ n }] = await tx<{ n: number }[]>`
+      select count(*)::int as n from studio.mcp_tokens where user_id = ${userId} and revoked_at is null`;
+    if (n >= MAX_ACTIVE_TOKENS) {
+      throw new AccountError(409, 'TOO_MANY_TOKENS', 'You have too many active tokens. Revoke one you no longer use first.');
+    }
+    const { secret, prefix } = newMcpToken();
+    try {
+      const [row] = await tx<TokenRow[]>`
+        insert into studio.mcp_tokens (user_id, name, prefix, token_hash)
+        values (${userId}, ${name}, ${prefix}, ${hashToken(secret)})
+        returning id, name, prefix, created_at, last_used_at`;
+      return { token: toSummary(row), secret };
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new AccountError(409, 'DUPLICATE_TOKEN_NAME', ACCOUNT_MESSAGES.DUPLICATE_TOKEN_NAME);
+      throw err;
+    }
+  });
+  return created as McpTokenCreated;
 }
 
 export async function listMcpTokens(sql: Db, userId: string): Promise<McpTokenSummary[]> {

@@ -184,7 +184,7 @@ export function registerAccountRoutes(app: Express): void {
     wrap(async (req, res) => {
       const principal = requireUserPrincipal(res);
       const body = tokenBody.safeParse(req.body);
-      if (!body.success) throw new AccountError(400, 'DUPLICATE_TOKEN_NAME', ACCOUNT_MESSAGES.TOKEN_NAME_REQUIRED);
+      if (!body.success) throw new AccountError(400, 'INVALID_TOKEN_NAME', ACCOUNT_MESSAGES.INVALID_TOKEN_NAME);
       const created = await getSql().begin(async (tx) => {
         const result = await createMcpToken(tx, principal.userId, body.data.name);
         await recordAudit(tx, {

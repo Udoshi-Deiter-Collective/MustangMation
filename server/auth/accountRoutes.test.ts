@@ -205,7 +205,14 @@ test('tokens: create shows secret once, list hides it, audit carries no secret, 
   assert.equal(dump.includes(created.secret), false);
   assert.equal(dump.includes(created.token.prefix), false);
 
-  assert.equal((await call('POST', '/api/account/tokens', { name: '  ' })).status, 400);
+  for (const body of [{ name: '  ' }, { name: 'n'.repeat(61) }, { name: 'n'.repeat(201) }, { label: 'x' }]) {
+    const bad = await call('POST', '/api/account/tokens', body);
+    assert.equal(bad.status, 400, JSON.stringify(body).slice(0, 40));
+    assert.equal(((await bad.json()) as { code: string }).code, 'INVALID_TOKEN_NAME');
+  }
+  const dup = await call('POST', '/api/account/tokens', { name: 'desktop' });
+  assert.equal(dup.status, 409);
+  assert.equal(((await dup.json()) as { code: string }).code, 'DUPLICATE_TOKEN_NAME');
 
   currentPrincipal = b.principal;
   const idor = await call('DELETE', `/api/account/tokens/${created.token.id}`);

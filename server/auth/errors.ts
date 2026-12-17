@@ -1,9 +1,15 @@
 import type { AuthErrorCode } from '../../src/types/auth';
 
+/**
+ * Server error codes. INVALID_TOKEN_NAME is server-introduced (WR-C06) so the client can tell a bad name from a
+ * duplicate one.
+ */
+export type AccountErrorCode = AuthErrorCode | 'INVALID_TOKEN_NAME';
+
 export class AccountError extends Error {
   constructor(
     readonly statusCode: number,
-    readonly code: AuthErrorCode,
+    readonly code: AccountErrorCode,
     message: string,
   ) {
     super(message);
@@ -26,5 +32,5 @@ export const ACCOUNT_MESSAGES = {
   REVEAL_WRONG_PASSWORD: "Your password isn't right. Try again.",
   REAUTH_FAILED: "We couldn't confirm it's you. Try again.",
   DUPLICATE_TOKEN_NAME: 'You already have a token with that name.',
-  TOKEN_NAME_REQUIRED: 'Give the token a name.',
+  INVALID_TOKEN_NAME: 'Give the token a name of 1 to 60 characters.',
 } as const;
