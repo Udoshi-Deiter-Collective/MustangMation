@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Loader2 } from 'lucide-react';
 import type { ErrorNotice } from '../utils/apiError';
 import { useFocusTrap } from '../utils/useFocusTrap';
@@ -27,6 +27,16 @@ export function ImportConfirmDialog({ open, fileName, counts, busy, error, onCon
     initialFocusRef: cancelRef,
   });
 
+  // Both buttons are disabled while importing, which drops focus to <body>; keep it on the dialog instead.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!open || !busy || !dialog) return;
+    const active = document.activeElement;
+    // The browser drops focus from a control that just became disabled a moment later, so do not wait for that.
+    const stranded = !dialog.contains(active) || (active instanceof HTMLButtonElement && active.disabled);
+    if (stranded) dialog.focus();
+  }, [open, busy]);
+
   if (!open) return null;
 
   return (
@@ -40,7 +50,7 @@ export function ImportConfirmDialog({ open, fileName, counts, busy, error, onCon
         if (event.target === event.currentTarget && !busy) onCancel();
       }}
     >
-      <div ref={dialogRef} className="ember-modal w-full max-w-[480px] space-y-4">
+      <div ref={dialogRef} tabIndex={-1} aria-busy={busy} className="ember-modal w-full max-w-[480px] space-y-4 outline-none">
         <h2 id="import-confirm-title" className="text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
           Replace all workspace data?
         </h2>
