@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: executing
-stopped_at: Phase 3 UI-SPEC approved
-last_updated: "2026-12-17T15:27:30.705Z"
-last_activity: 2026-12-17 -- Phase 3 execution started
+status: phase_complete
+stopped_at: Phase 3 complete (PR #14 open; human UAT pending)
+last_updated: "2026-12-17T19:29:54.359Z"
+last_activity: 2026-12-17
 progress:
   total_phases: 8
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 43
-  completed_plans: 23
-  percent: 53
+  completed_plans: 43
+  percent: 100
 ---
 
 # Project State
@@ -21,22 +21,22 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** An editor can take any topic from the queue to a policy-compliant, QA-passing master and a publication record, repeatably and without losing work.
-**Current focus:** Phase 3 — Identity, Secrets & Access Control
+**Current focus:** Phase 4 — Durable Jobs & Artifact Provenance (Phase 3 PR #14 awaiting merge)
 
 ## Current Position
 
-Phase: 3 (Identity, Secrets & Access Control) — EXECUTING
-Plan: 1 of 20
-Status: Executing Phase 3
-Last activity: 2026-12-17 -- Phase 3 execution started
+Phase: 4
+Plan: Not started
+Status: Phase 3 complete — ready to discuss Phase 4
+Last activity: 2026-12-17
 
-Progress: [██████████] 100% (Phase 2 incl. production cutover)
+Progress: 3/8 phases (Phase 3 on PR #14; kylo-ren still on Phase 2 until the D-24 rollout)
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 23
+- Total plans completed: 43
 - Average duration: -
 - Total execution time: 0 hours
 
@@ -46,6 +46,7 @@ Progress: [██████████] 100% (Phase 2 incl. production cutove
 |-------|-------|-------|----------|
 | 1 | 8 | - | - |
 | 2 | 15 | - | - |
+| 3 | 20 | - | - |
 
 ## Accumulated Context
 
