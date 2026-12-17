@@ -1,4 +1,4 @@
-import { newIdempotencyKey, studioRequest } from './studioRequest';
+import { studioRequest, type StudioRequestOptions } from './studioRequest';
 import type {
   AccessState,
   AuditActorOption,
@@ -28,15 +28,17 @@ export function listUsers(params: ListUsersParams = {}): Promise<UserListRespons
   return studioRequest<UserListResponse>(`/api/admin/users${suffix ? `?${suffix}` : ''}`);
 }
 
-// Link-issuing writes carry an idempotency key so a network retry can never mint a second credential.
+// Link-issuing writes are sent exactly once and carry no idempotency key: the server does not replay them (a stored
+// replay would keep the link at rest), and a key would enable network retries that could mint a second link or turn a
+// committed invite into DUPLICATE_EMAIL (WR-C02).
+const SEND_ONCE: StudioRequestOptions = { networkRetries: 0 };
+
 export function createInvite(req: InviteRequest): Promise<UserLinkResponse> {
-  return studioRequest<UserLinkResponse>('/api/admin/invites', 'POST', req, { idempotencyKey: newIdempotencyKey() });
+  return studioRequest<UserLinkResponse>('/api/admin/invites', 'POST', req, SEND_ONCE);
 }
 
 export function reissueInvite(userId: string): Promise<UserLinkResponse> {
-  return studioRequest<UserLinkResponse>(`/api/admin/users/${encodeURIComponent(userId)}/invite`, 'POST', undefined, {
-    idempotencyKey: newIdempotencyKey(),
-  });
+  return studioRequest<UserLinkResponse>(`/api/admin/users/${encodeURIComponent(userId)}/invite`, 'POST', undefined, SEND_ONCE);
 }
 
 export async function revokeInvite(userId: string): Promise<void> {
@@ -66,9 +68,7 @@ export function revokeUserSessions(userId: string): Promise<{ revoked: number }>
 }
 
 export function createResetLink(userId: string): Promise<UserLinkResponse> {
-  return studioRequest<UserLinkResponse>(`/api/admin/users/${encodeURIComponent(userId)}/reset`, 'POST', undefined, {
-    idempotencyKey: newIdempotencyKey(),
-  });
+  return studioRequest<UserLinkResponse>(`/api/admin/users/${encodeURIComponent(userId)}/reset`, 'POST', undefined, SEND_ONCE);
 }
 
 export interface AuditQuery {

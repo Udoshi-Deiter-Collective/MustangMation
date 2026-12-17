@@ -1,4 +1,4 @@
-import { newIdempotencyKey, studioRequest, type StudioRequestOptions } from './studioRequest';
+import { studioRequest, type StudioRequestOptions } from './studioRequest';
 import type {
   AccountPreferences,
   AccountSession,
@@ -37,9 +37,13 @@ export function listTokens(): Promise<McpTokenSummary[]> {
   return studioRequest<McpTokenSummary[]>('/api/account/tokens');
 }
 
-/** Request tuple for creating a token; the idempotency key stops a network retry from minting two tokens. */
+/**
+ * Request tuple for creating a token. Sent exactly once, with no idempotency key: the server does not replay token
+ * creation (a stored replay would keep the secret at rest), and a key would turn on studioRequest's network retries,
+ * so a lost response could mint a second token whose secret the user never sees (WR-C02).
+ */
 export function createTokenRequest(name: string): [string, string, { name: string }, StudioRequestOptions] {
-  return ['/api/account/tokens', 'POST', { name }, { idempotencyKey: newIdempotencyKey() }];
+  return ['/api/account/tokens', 'POST', { name }, { networkRetries: 0 }];
 }
 
 export async function createToken(name: string): Promise<McpTokenCreated> {

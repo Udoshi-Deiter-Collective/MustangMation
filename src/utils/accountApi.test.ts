@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTokenRequest, relativeTime, signInMethodLabel, sortSessions, tokenPrefixLabel } from './accountApi';
+import { createToken, createTokenRequest, relativeTime, signInMethodLabel, sortSessions, tokenPrefixLabel } from './accountApi';
 import type { AccountSession } from '../types/auth';
 
 test('signInMethodLabel', () => {
@@ -32,11 +32,27 @@ test('tokenPrefixLabel does not truncate', () => {
   assert.equal(tokenPrefixLabel('mm_a1b2c3'), 'mm_a1b2c3');
 });
 
-test('createTokenRequest carries an idempotency key and fresh keys per call', () => {
+test('createTokenRequest is sent once: no idempotency key and no network retries', () => {
   const [url, method, body, options] = createTokenRequest('Claude Desktop');
   assert.equal(url, '/api/account/tokens');
   assert.equal(method, 'POST');
   assert.deepEqual(body, { name: 'Claude Desktop' });
-  assert.ok(options.idempotencyKey && options.idempotencyKey.length > 10);
-  assert.notEqual(createTokenRequest('x')[3].idempotencyKey, options.idempotencyKey);
+  assert.equal(options.idempotencyKey, undefined);
+  assert.equal(options.networkRetries, 0);
+});
+
+test('createToken is never re-sent after a network failure', async () => {
+  const realFetch = globalThis.fetch;
+  const seen: Array<Record<string, string>> = [];
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    seen.push(init.headers as Record<string, string>);
+    throw new TypeError('fetch failed');
+  }) as typeof fetch;
+  try {
+    await assert.rejects(createToken('Claude Desktop'), /could not be reached/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]['Idempotency-Key'], undefined);
 });

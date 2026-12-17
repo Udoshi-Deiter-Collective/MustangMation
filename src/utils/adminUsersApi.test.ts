@@ -6,8 +6,10 @@ import {
   canDemote,
   canDisable,
   createInvite,
+  createResetLink,
   formatAuditTime,
   listUsers,
+  reissueInvite,
 } from './adminUsersApi';
 
 const now = new Date('2026-12-17T12:00:00Z');
@@ -51,19 +53,27 @@ test('formatAuditTime renders local month, day and time', () => {
   assert.equal(formatAuditTime(d.toISOString()), 'Dec 17, 14:32');
 });
 
-test('link-issuing calls send an idempotency key; listUsers builds the query', async () => {
+test('link-issuing calls are sent once without an idempotency key; listUsers builds the query', async () => {
   const realFetch = globalThis.fetch;
   const seen: Array<{ url: string; headers: Record<string, string> }> = [];
+  let failNetwork = true;
   globalThis.fetch = (async (url: string, init: RequestInit) => {
     seen.push({ url: String(url), headers: init.headers as Record<string, string> });
+    if (failNetwork) throw new TypeError('fetch failed');
     return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
   }) as typeof fetch;
   try {
-    await createInvite({ displayName: 'A', email: 'a@b.co', role: 'editor' });
+    // A lost response must never be re-sent: each call reaches the network exactly once.
+    await assert.rejects(createInvite({ displayName: 'A', email: 'a@b.co', role: 'editor' }), /could not be reached/);
+    await assert.rejects(reissueInvite('u1'), /could not be reached/);
+    await assert.rejects(createResetLink('u1'), /could not be reached/);
+    failNetwork = false;
     await listUsers({ query: ' ann ', filter: 'active' });
   } finally {
     globalThis.fetch = realFetch;
   }
-  assert.ok(seen[0].headers['Idempotency-Key']);
-  assert.equal(seen[1].url, '/api/admin/users?query=ann&filter=active');
+  assert.deepEqual(seen.map((c) => c.url), [
+    '/api/admin/invites', '/api/admin/users/u1/invite', '/api/admin/users/u1/reset', '/api/admin/users?query=ann&filter=active',
+  ]);
+  for (const call of seen.slice(0, 3)) assert.equal(call.headers['Idempotency-Key'], undefined, call.url);
 });
