@@ -311,8 +311,9 @@ export function AdminPanel({
   workspace,
   onUpdateWorkspace,
   syncNotice,
-  mode = 'admin',
+  mode,
   pendingReauthReveal = null,
+  onReauthRevealConsumed,
 }: {
   onClose: () => void;
   onSignOut: () => Promise<void>;
@@ -322,9 +323,11 @@ export function AdminPanel({
   onUpdateWorkspace: Dispatch<SetStateAction<PipelineWorkspaceState>>;
   syncNotice?: string | null;
   /** Editors only see Pillars and Topics and never call /api/admin/*; the server stays authoritative. */
-  mode?: 'admin' | 'editor';
+  mode: 'admin' | 'editor';
   /** Credential to reveal automatically after an SSO re-authentication round trip. */
   pendingReauthReveal?: CredentialId | null;
+  /** The reauth marker is single-use server-side: clear the pending reveal once it is sent (WR-C03). */
+  onReauthRevealConsumed?: () => void;
 }) {
   const { theme, toggleTheme } = useTheme();
   const isAdminMode = mode === 'admin';
@@ -730,6 +733,7 @@ export function AdminPanel({
     revealMode: (sessionUser && !sessionUser.signInMethods.password ? 'sso' : 'password') as 'sso' | 'password',
     returnSection: section,
     autoReveal: pendingReauthReveal === id,
+    onAutoRevealStarted: onReauthRevealConsumed,
   });
 
   const allNavItems: Array<{
@@ -956,7 +960,7 @@ export function AdminPanel({
                     <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[var(--color-outline-variant)]">
                       <div>
                         <p className="ember-overline text-[var(--color-primary-strong)]">Overview & Routing</p>
-                        <h1 className="mt-1 text-[28px] leading-[36px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+                        <h1 className="mt-1 text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
                           Service health & provider routing
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
@@ -1500,7 +1504,7 @@ export function AdminPanel({
                     <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[var(--color-outline-variant)]">
                       <div>
                         <p className="ember-overline text-[var(--color-primary-strong)]">AI & Media Services</p>
-                        <h1 className="mt-1 text-[28px] leading-[36px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+                        <h1 className="mt-1 text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
                           Generation, voice &amp; caption keys
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
@@ -1912,7 +1916,7 @@ export function AdminPanel({
                     <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[var(--color-outline-variant)]">
                       <div>
                         <p className="ember-overline text-[var(--color-primary-strong)]">Publishing Platforms</p>
-                        <h1 className="mt-1 text-[28px] leading-[36px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+                        <h1 className="mt-1 text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
                           One-click official social accounts
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
@@ -2171,11 +2175,11 @@ export function AdminPanel({
                     <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-[var(--color-outline-variant)]">
                       <div>
                         <p className="ember-overline text-[var(--color-primary-strong)]">Studio &amp; Automation</p>
-                        <h1 className="mt-1 text-[28px] leading-[36px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+                        <h1 className="mt-1 text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
                           MCP access &amp; local media engine
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
-                          Configure Bearer authentication for external Model Context Protocol (MCP) agents and inspect local FFmpeg/FFprobe media binaries.
+                          MCP agents connect with personal tokens that each person creates in Account settings. This section holds the legacy shared MCP token and the local FFmpeg/FFprobe media binaries.
                         </p>
                       </div>
                       <button

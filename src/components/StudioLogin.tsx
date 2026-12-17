@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import App from '../App';
 import { AuthCardShell } from './AuthCardShell';
@@ -19,7 +19,8 @@ import {
   signOut,
   ssoMessage,
 } from '../utils/authApi';
-import { onForbidden, onSessionEnded, type SessionEndedReason } from '../utils/sessionEvents';
+import { onForbidden, onSessionEnded, onSessionStale, type SessionEndedReason } from '../utils/sessionEvents';
+import { setExpectedUser } from '../utils/studioRequest';
 import { pushToast } from '../utils/toast';
 import type { LinkPurpose, SessionResponse, SessionUser } from '../types/auth';
 
@@ -55,18 +56,25 @@ function readLinkRoute(): { purpose: LinkPurpose; token: string } | null {
 }
 
 export function StudioLogin() {
-  const [linkRoute] = useState(readLinkRoute);
+  const [linkRoute, setLinkRoute] = useState(readLinkRoute);
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<ErrorNotice | null>(null);
   const [banner, setBanner] = useState<Banner | null>(null);
   const [busy, setBusy] = useState(false);
+  // Read by the session-ended listener, which outlives renders; updated eagerly so back-to-back events see the change.
+  const sessionRef = useRef<SessionResponse | null>(null);
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
 
   useEffect(() => {
     let alive = true;
     fetchSession().then((state) => {
       if (!alive) return;
+      // Bound before App mounts so its first requests already carry the identity (WR-C01).
+      if (state.authenticated && state.user) setExpectedUser(state.user.id);
       setSession(state);
       if (state.endedReason) setBanner(bannerFor(state.endedReason));
     }).catch(() => {
@@ -83,24 +91,68 @@ export function StudioLogin() {
     return () => { alive = false; };
   }, []);
 
+  // A one-time link opened in a signed-in browser is never applied, so its token must not stay in the address bar,
+  // history or screenshots for the rest of the session (WR-C04). Tell the user why nothing happened.
+  const signedIn = Boolean(session?.authenticated);
   useEffect(() => {
+    if (!linkRoute || !signedIn) return;
+    history.replaceState(null, '', '/');
+    setLinkRoute(null);
+    pushToast('You opened a one-time link while signed in. Sign out, then open the link again.');
+  }, [linkRoute, signedIn]);
+
+  useEffect(() => {
+    // Re-read the session when the role may have changed (own demotion, or a 403 that suggests another admin changed
+    // it). Only a same-user answer is applied; an ended or swapped session is left to the 401 flow (IN-C07).
+    let refreshing = false;
+    const refreshSessionUser = () => {
+      if (refreshing || !sessionRef.current?.authenticated) return;
+      refreshing = true;
+      fetchSession().then((state) => {
+        const current = sessionRef.current;
+        if (!current?.authenticated || !current.user || !state.authenticated || !state.user) return;
+        if (state.user.id !== current.user.id) return;
+        if (JSON.stringify(state.user) === JSON.stringify(current.user)) return;
+        const next: SessionResponse = { ...current, user: state.user };
+        sessionRef.current = next;
+        setSession(next);
+      }).catch(() => {}).finally(() => { refreshing = false; });
+    };
+    const offStale = onSessionStale(refreshSessionUser);
     const offForbidden = onForbidden((correlationId) => {
       pushToast(FORBIDDEN_MESSAGE, 'error', { correlationId });
+      refreshSessionUser();
     });
     const offEnded = onSessionEnded((reason) => {
-      setSession((current) => {
-        if (current?.user) setEmail(current.user.email);
-        return current?.authenticated ? { ...current, authenticated: false, user: null, endedReason: reason } : current;
-      });
+      const current = sessionRef.current;
+      if (!current?.authenticated) {
+        // Already signed out: a late 401 (a poll or outbox flush after a deliberate sign-out, or SIGN_IN_REQUIRED after
+        // the cookie was cleared) must not add a banner or downgrade "account disabled" to "session ended" (IN-C01).
+        if (reason === 'ACCOUNT_DISABLED' && current?.endedReason === 'SESSION_ENDED') {
+          const next = { ...current, endedReason: reason };
+          sessionRef.current = next;
+          setSession(next);
+          setBanner(bannerFor(reason));
+        }
+        return;
+      }
+      if (current.user) setEmail(current.user.email);
+      const next: SessionResponse = { ...current, authenticated: false, user: null, endedReason: reason };
+      sessionRef.current = next;
+      setSession(next);
       setBanner(bannerFor(reason));
     });
     return () => {
+      offStale();
       offForbidden();
       offEnded();
     };
   }, []);
 
   function enterApp(user: SessionUser) {
+    setExpectedUser(user.id);
+    // The link page already consumed and scrubbed its token; it must not be reported as "opened while signed in".
+    setLinkRoute(null);
     setBanner(null);
     setError(null);
     setSession((current) => ({ ...(current ?? SIGNED_OUT), authenticated: true, user, endedReason: null }));
@@ -129,14 +181,17 @@ export function StudioLogin() {
 
   async function handleSignOut() {
     await signOut();
-    setSession((current) => ({ ...(current ?? SIGNED_OUT), authenticated: false, user: null, endedReason: null }));
+    const next: SessionResponse = { ...(sessionRef.current ?? SIGNED_OUT), authenticated: false, user: null, endedReason: null };
+    sessionRef.current = next;
+    setSession(next);
   }
 
   if (session?.authenticated && session.user) {
     return (
       <>
         <SessionUserProvider user={session.user}>
-          <App onSignOut={handleSignOut} />
+          {/* Keyed by user: another identity always gets a fresh sync engine bound to its own storage namespace. */}
+          <App key={session.user.id} onSignOut={handleSignOut} />
         </SessionUserProvider>
         <ToastRegion />
       </>
@@ -156,7 +211,7 @@ export function StudioLogin() {
     <>
       <AuthCardShell>
         <form onSubmit={handleSignIn}>
-          <h1 className="text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+          <h1 className="text-[32px] leading-[40px] font-semibold tracking-[-0.015em] text-[var(--color-on-surface)]">
             Sign in
           </h1>
           <p className="mt-2 text-sm text-[var(--color-on-surface-variant)]">

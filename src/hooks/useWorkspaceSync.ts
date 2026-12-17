@@ -31,10 +31,13 @@ const PREFERENCE_DEBOUNCE_MS = 1000;
 
 export function useWorkspaceSync(user: { id: string; role: Role }): UseWorkspaceSync {
   // The outbox and remembered view live in this user's own namespace; the server copy is the cross-device source (D-17).
-  const storage = useMemo(() => {
+  // Fixed for the life of this hook: the sync engine below captures it once, so a different user must mean a fresh
+  // mount (StudioLogin keys App by user id). Legacy adoption is a one-time side effect, so it lives in the initialiser
+  // rather than a memo React may re-run (IN-C13).
+  const [storage] = useState(() => {
     adoptLegacyKeys(window.localStorage, user.id, { role: user.role });
     return namespacedStorage(window.localStorage, user.id);
-  }, [user.id, user.role]);
+  });
 
   const [syncState, setSyncState] = useState<SyncState>(INITIAL_STATE);
   const [view, setViewState] = useState<ViewState>(() => loadViewState(storage));
@@ -83,6 +86,10 @@ export function useWorkspaceSync(user: { id: string; role: Role }): UseWorkspace
     }, PREFERENCE_DEBOUNCE_MS);
   }, [storage]);
 
+  // Precedence is deliberate (IN-C10): this browser's cache wins when it has a position, and is pushed to the server;
+  // the server preference is adopted only by a browser with no cache (a new device). The preference save is debounced
+  // and dropped on unload, so after a quick reload the server copy can be older than the cache; letting it win would
+  // jump the editor back. A timestamped preference would let the newer copy win, but needs a server field.
   useEffect(() => {
     let alive = true;
     const cached = viewRef.current;

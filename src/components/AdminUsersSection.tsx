@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { AlertTriangle, Copy, Loader2, MoreHorizontal } from 'lucide-react';
 import type { OneTimeLinkIssued, Role, UserSummary } from '../types/auth';
 import {
@@ -18,6 +18,7 @@ import {
   type UserListFilter,
 } from '../utils/adminUsersApi';
 import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { emitSessionStale } from '../utils/sessionEvents';
 import { pushToast } from '../utils/toast';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { ErrorReference } from './ErrorReference';
@@ -110,6 +111,8 @@ function ModalShell({
   alert,
   children,
   role = 'dialog',
+  dismissible = true,
+  initialFocusRef,
 }: {
   titleId: string;
   title: string;
@@ -117,9 +120,12 @@ function ModalShell({
   alert?: boolean;
   children: ReactNode;
   role?: 'dialog' | 'alertdialog';
+  /** False when closing would lose something unrecoverable: Esc and scrim clicks are inert, only explicit buttons close. */
+  dismissible?: boolean;
+  initialFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useFocusTrap({ active: true, containerRef: ref, onEscape: onClose });
+  useFocusTrap({ active: true, containerRef: ref, onEscape: dismissible ? onClose : () => undefined, initialFocusRef });
   return (
     <div
       role={alert ? 'alertdialog' : role}
@@ -127,7 +133,7 @@ function ModalShell({
       aria-labelledby={titleId}
       className="fixed inset-0 z-50 flex items-center justify-center ember-modal-scrim p-4"
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (dismissible && event.target === event.currentTarget) onClose();
       }}
     >
       <div ref={ref} className="ember-modal w-full max-w-[480px] max-h-[calc(100vh-32px)] overflow-y-auto space-y-4">
@@ -169,12 +175,11 @@ function SegmentedRole({ value, onChange, disabled, labelledBy }: { value: Role;
   );
 }
 
-function LinkReadyPanel({ ready, onDone }: { ready: LinkReady; onDone: () => void }) {
+function LinkReadyPanel({ ready, onDone, copyRef }: { ready: LinkReady; onDone: () => void; copyRef: RefObject<HTMLButtonElement | null> }) {
   const fieldRef = useRef<HTMLInputElement>(null);
-  const copyRef = useRef<HTMLButtonElement>(null);
   const [hours, setHours] = useState(() => Math.max(1, Math.round((new Date(ready.link.expiresAt).getTime() - Date.now()) / 3_600_000)));
   useEffect(() => {
-    copyRef.current?.focus();
+    // Initial focus on the Copy button is set by the modal's focus trap (initialFocusRef), which runs after this.
     setHours(Math.max(1, Math.round((new Date(ready.link.expiresAt).getTime() - Date.now()) / 3_600_000)));
   }, [ready.link.expiresAt]);
   const expires = new Date(ready.link.expiresAt).toLocaleString(undefined, {
@@ -347,6 +352,8 @@ function ActionDialog({
     },
   }[dialog.kind];
 
+  const self = useSessionUser();
+
   async function confirm() {
     setBusy(true);
     setError(null);
@@ -370,6 +377,8 @@ function ActionDialog({
         case 'role':
           await changeRole(user.id, role);
           pushToast('Role updated.', 'success');
+          // Own role changed: the session's role is fixed at sign-in, so re-read it to drop admin controls now (IN-C07).
+          if (user.id === self.id) emitSessionStale();
           break;
         case 'disable':
           await disableUser(user.id);
@@ -444,13 +453,21 @@ function MoreMenu({ user, items }: { user: UserSummary; items: MenuItem[] }) {
 
   useEffect(() => {
     if (!open) return;
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (rect) setPos({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
+    const place = () => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (rect) setPos({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
+    };
+    place();
     menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
     const onDown = (e: MouseEvent) => {
       if (!menuRef.current?.contains(e.target as Node) && !triggerRef.current?.contains(e.target as Node)) close(false);
     };
-    const onScroll = () => close(false);
+    // Follow the trigger instead of closing: the browser's own scroll clamp (when a filtered list shrinks) fires a
+    // scroll event the user never made, which used to snap the menu shut under them.
+    const onScroll = () => {
+      if (!triggerRef.current?.isConnected) close(false);
+      else place();
+    };
     document.addEventListener('mousedown', onDown);
     window.addEventListener('scroll', onScroll, true);
     return () => {
@@ -579,6 +596,7 @@ export function AdminUsersSection() {
   const [debounced, setDebounced] = useState('');
   const [filter, setFilter] = useState<UserListFilter>('all');
   const [users, setUsers] = useState<UserSummary[] | null>(null);
+  const linkCopyRef = useRef<HTMLButtonElement>(null);
   const [activeAdminCount, setActiveAdminCount] = useState(0);
   const [loadError, setLoadError] = useState<ErrorNotice | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -807,8 +825,11 @@ export function AdminUsersSection() {
           titleId="link-ready-title"
           title={linkReady.kind === 'invite' ? 'Invite link ready' : 'Reset link ready'}
           onClose={closeLinkReady}
+          // The link exists only in this state and cannot be fetched again: only Done closes it (IN-C04).
+          dismissible={false}
+          initialFocusRef={linkCopyRef}
         >
-          <LinkReadyPanel ready={linkReady} onDone={closeLinkReady} />
+          <LinkReadyPanel ready={linkReady} onDone={closeLinkReady} copyRef={linkCopyRef} />
         </ModalShell>
       )}
     </div>

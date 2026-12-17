@@ -34,7 +34,7 @@ function ProfileSection() {
         {rows.map(([label, value]) => (
           <div key={label} className="py-3 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-1 sm:gap-4">
             <dt className="text-sm text-[var(--color-on-surface-variant)]">{label}</dt>
-            <dd className="text-sm font-semibold text-[var(--color-on-surface)] break-all">{value}</dd>
+            <dd className="text-sm font-normal text-[var(--color-on-surface)] break-all">{value}</dd>
           </div>
         ))}
       </dl>

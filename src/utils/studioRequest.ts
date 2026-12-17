@@ -16,12 +16,50 @@ export interface StudioRequestOptions {
 // Credential failures are not session loss: a wrong password must not bounce the user to a session-ended banner.
 const CREDENTIAL_ENDPOINTS = ['/api/auth/login', '/api/auth/links/accept', '/api/auth/links/inspect', '/api/account/password'];
 
-function notifySessionEvents(url: string, status: number, code: unknown, correlationId: string | null): void {
-  if (status !== 401 && status !== 403) return;
-  let path: string;
+export const STUDIO_USER_HEADER = 'X-Studio-User';
+// Calls made before (or to establish) an identity: binding them to the previous user would block a fresh sign-in.
+const IDENTITY_FREE_ENDPOINTS = ['/api/auth/login', '/api/auth/logout', '/api/auth/session', '/api/auth/links/inspect', '/api/auth/links/accept'];
+
+/**
+ * The account this tab believes it is acting as. The session cookie is shared by every tab, so another tab signing in
+ * as someone else silently swaps the identity under this one; the server refuses a request whose cookie user differs
+ * (WR-C01). Deliberately never cleared on sign-out or session end: a late outbox flush from the old user must keep
+ * carrying the old id so it fails closed instead of landing under whoever signs in next.
+ */
+let expectedUserId: string | null = null;
+
+export function setExpectedUser(id: string | null): void {
+  expectedUserId = id;
+}
+
+export function getExpectedUser(): string | null {
+  return expectedUserId;
+}
+
+function pathOf(url: string): string | null {
   try {
-    path = new URL(url, 'http://local').pathname;
+    return new URL(url, 'http://local').pathname;
   } catch {
+    return null;
+  }
+}
+
+/** The identity-binding header for a request to `url`, or an empty object when none applies. */
+export function studioUserHeaders(url: string): Record<string, string> {
+  if (!expectedUserId) return {};
+  const path = pathOf(url);
+  if (path === null || !path.startsWith('/api/') || IDENTITY_FREE_ENDPOINTS.includes(path)) return {};
+  return { [STUDIO_USER_HEADER]: expectedUserId };
+}
+
+export function notifySessionEvents(url: string, status: number, code: unknown, correlationId: string | null): void {
+  if (status !== 401 && status !== 403) return;
+  const path = pathOf(url);
+  if (path === null) return;
+  // Another account now owns the shared cookie: end this tab's session even on credential endpoints, so nothing more
+  // (the outbox included) is sent under the new identity.
+  if (status === 401 && code === 'SESSION_USER_CHANGED') {
+    emitSessionEnded('SESSION_ENDED');
     return;
   }
   if (CREDENTIAL_ENDPOINTS.includes(path)) return;
@@ -57,6 +95,7 @@ export async function studioRequest<T>(
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Studio-Request': '1',
+    ...studioUserHeaders(url),
     ...(options.headers ?? {}),
   };
   if (options.idempotencyKey) headers[IDEMPOTENCY_HEADER] = options.idempotencyKey;

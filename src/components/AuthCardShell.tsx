@@ -30,7 +30,7 @@ export function AuthCardShell({ children }: { children: ReactNode }) {
             />
           </div>
           <div>
-            <p className="text-xl md:text-[24px] md:leading-[32px] font-semibold tracking-[-0.01em] text-[var(--color-on-surface)]">
+            <p className="text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
               MustangMation Studio
             </p>
             <p className="mt-1 text-sm text-[var(--color-on-surface-variant)]">

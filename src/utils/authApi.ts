@@ -47,14 +47,21 @@ export interface SsoResult {
   email: string | null;
 }
 
+// Anyone can craft a sign-in URL, so the email is shown and prefilled only when it is plausibly an address (IN-C05).
+const SSO_EMAIL_SHAPE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+
+function plausibleEmail(raw: string | null): string | null {
+  if (!raw || raw.length > 254 || !SSO_EMAIL_SHAPE.test(raw)) return null;
+  return raw;
+}
+
 export function parseSsoResult(search: string): SsoResult | null {
   const params = new URLSearchParams(search);
   const raw = params.get('sso');
   if (raw === null) return null;
   const known = (OIDC_RESULT_CODES as readonly string[]).includes(raw);
   if (!known) return { code: 'failed', email: null };
-  const email = params.get('email');
-  return { code: raw as OidcResultCode, email: email ? email.slice(0, 254) : null };
+  return { code: raw as OidcResultCode, email: plausibleEmail(params.get('email')) };
 }
 
 export function ssoMessage(result: SsoResult): string {

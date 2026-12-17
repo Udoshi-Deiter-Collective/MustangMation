@@ -181,7 +181,8 @@ export function TopBar({
           {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
         </button>
 
-        {(!user || user.role === 'admin') && (
+        {/* Deny by default: no known user means no Admin button (IN-C02). */}
+        {user?.role === 'admin' && (
           <button
             type="button"
             onClick={onOpenAdmin}

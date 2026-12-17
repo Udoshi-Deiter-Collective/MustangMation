@@ -28,7 +28,6 @@ test('invite, accept once, reuse refused, disable ends the session', async ({ pa
   await invitee.locator('input[name="confirm-password"]').fill(password);
   await invitee.getByRole('button', { name: 'Set password and sign in' }).click();
   await expect(invitee.locator('header button[aria-label="Sign out"]')).toBeVisible();
-  expect(invitee.url()).not.toContain(link.split('#')[0].split('?')[1] ?? 'no-token-marker');
   expect(invitee.url()).not.toMatch(/invite|token/i);
 
   // The link is single use.
@@ -40,19 +39,24 @@ test('invite, accept once, reuse refused, disable ends the session', async ({ pa
 
   // Admin disables the invitee.
   await page.getByRole('searchbox').or(page.locator('#users-search')).first().fill(email);
-  // The list re-renders after filtering, which can close a menu opened too early; retry the open.
-  await expect(async () => {
-    await page.getByRole('button', { name: 'More actions for E2E Invitee' }).first().click();
-    await expect(page.getByRole('menuitem', { name: 'Disable account' })).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 15_000 });
+  // Wait for the filtered list (header row + the invitee) before opening the menu; no retry loop masking a closing menu.
+  await expect(page.getByRole('row')).toHaveCount(2);
+  await page.getByRole('button', { name: 'More actions for E2E Invitee' }).first().click();
+  await expect(page.getByRole('menuitem', { name: 'Disable account' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Disable account' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Disable account' }).click();
-  await expect(page.getByText('Disabled', { exact: true }).first()).toBeVisible();
+  // Scoped to the invitee's row: the toolbar's "Disabled" filter is always visible, so an unscoped match can't fail.
+  await expect(page.getByText('E2E Invitee disabled.')).toBeVisible();
+  const inviteeRow = page.getByRole('row').filter({ hasText: email });
+  await expect(inviteeRow.getByText('Disabled', { exact: true })).toBeVisible();
+  await expect(inviteeRow.getByText('Active', { exact: true })).toHaveCount(0);
 
   // The invitee's very next request is refused.
   await invitee.reload();
   await expect(invitee.locator('input[name="email"]')).toBeVisible();
-  await expect(invitee.getByText(/This account is disabled|Your session ended/).first()).toBeVisible();
+  // A disabled account gets the disabled outcome, not the generic session-ended one (UI-SPEC: account disabled mid-session).
+  await expect(invitee.getByText('This account is disabled. Ask a studio admin to re-enable it.')).toBeVisible();
+  await expect(invitee.getByText('Your session ended.', { exact: false })).toHaveCount(0);
   await inviteeCtx.close();
 
   // Audit trail records it.

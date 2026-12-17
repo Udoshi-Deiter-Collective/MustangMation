@@ -44,6 +44,8 @@ test('a saved credential never appears in assets or API responses except the rev
     const paths = ['/api/health', '/api/auth/session', '/api/settings/summary', '/api/workspace', '/api/account'];
     for (const p of [...paths, '/api/admin/settings', '/api/admin/audit']) {
       const res = await page.request.get(p);
+      // A renamed or failing endpoint would pass the canary check without testing anything.
+      expect(res.ok(), `${p} (admin) status ${res.status()}`).toBe(true);
       expect(await res.text(), `${p} (admin) leaks the canary`).not.toContain(canary);
     }
 
@@ -52,6 +54,7 @@ test('a saved credential never appears in assets or API responses except the rev
     await signIn(ep, 'editor');
     for (const p of paths) {
       const res = await ep.request.get(p);
+      expect(res.ok(), `${p} (editor) status ${res.status()}`).toBe(true);
       expect(await res.text(), `${p} (editor) leaks the canary`).not.toContain(canary);
     }
     await editor.close();

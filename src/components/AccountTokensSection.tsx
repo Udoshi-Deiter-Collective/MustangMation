@@ -9,6 +9,9 @@ import { useSessionUser } from './SessionUserContext';
 
 type Dialog = 'none' | 'create' | 'secret';
 
+/** Matches the server limit on trimmed token names (server/auth/mcpTokens.ts). */
+const TOKEN_NAME_MAX_LENGTH = 60;
+
 export function AccountTokensSection() {
   const user = useSessionUser();
   const [tokens, setTokens] = useState<McpTokenSummary[] | null>(null);
@@ -28,6 +31,10 @@ export function AccountTokensSection() {
   const secretFieldRef = useRef<HTMLInputElement>(null);
   const revokeDialogRef = useRef<HTMLDivElement>(null);
   const revokeCancelRef = useRef<HTMLButtonElement>(null);
+  const createButtonRef = useRef<HTMLButtonElement>(null);
+  // The focus trap focuses the secret field on open; only a focus the user makes counts towards "I've saved it" (IN-C03).
+  const secretAutoFocusPending = useRef(false);
+  const [returnFocusToCreate, setReturnFocusToCreate] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -51,7 +58,16 @@ export function AccountTokensSection() {
     setSecret('');
     setCopied(false);
     setDialog('none');
+    // The trap would return focus to the Generate button, which no longer exists; land on the page's Create token.
+    setReturnFocusToCreate(true);
   };
+
+  useEffect(() => {
+    if (!returnFocusToCreate || dialog !== 'none') return;
+    setReturnFocusToCreate(false);
+    const frame = requestAnimationFrame(() => createButtonRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [returnFocusToCreate, dialog]);
 
   useFocusTrap({ active: dialog === 'create', containerRef: createRef, onEscape: closeCreate, initialFocusRef: createNameRef });
   // Esc is intentionally inert while the one-time secret is visible.
@@ -72,12 +88,14 @@ export function AccountTokensSection() {
       setSecret(created.secret);
       setCopied(false);
       setName('');
+      secretAutoFocusPending.current = true;
       setDialog('secret');
       await refresh();
     } catch (err) {
-      const code = (err as { code?: string }).code;
-      if (code === 'DUPLICATE_TOKEN_NAME') setNameError('You already have a token with that name.');
-      else if (code === 'VALIDATION' || (err as { status?: number }).status === 400) setNameError('Give the token a name.');
+      // Only a 409 is a real duplicate; an invalid name is a 400 (INVALID_TOKEN_NAME, or VALIDATION from the schema).
+      const { code, status } = err as { code?: string; status?: number };
+      if (status === 409 && code === 'DUPLICATE_TOKEN_NAME') setNameError('You already have a token with that name.');
+      else if (status === 400 || code === 'INVALID_TOKEN_NAME' || code === 'VALIDATION') setNameError('Give the token a name.');
       else setNameError(toErrorNotice(err, 'Could not create the token.').message);
     } finally {
       setCreating(false);
@@ -125,7 +143,7 @@ export function AccountTokensSection() {
           </p>
         </div>
         {tokens !== null && tokens.length > 0 && (
-          <button type="button" className="btn btn-primary" onClick={() => setDialog('create')}>
+          <button ref={createButtonRef} type="button" className="btn btn-primary" onClick={() => setDialog('create')}>
             Create token
           </button>
         )}
@@ -162,8 +180,8 @@ export function AccountTokensSection() {
                 <tr key={t.id} className="border-b border-[var(--color-outline-variant)] last:border-0">
                   <td className="py-3 pr-4 font-semibold text-[var(--color-on-surface)]">{t.name}</td>
                   <td className="py-3 pr-4"><code className="ember-data">{tokenPrefixLabel(t.prefix)}</code></td>
-                  <td className="py-3 pr-4 text-[var(--color-on-surface-variant)]">{new Date(t.createdAt).toLocaleDateString()}</td>
-                  <td className="py-3 pr-4 text-[var(--color-on-surface-variant)]">
+                  <td className="py-3 pr-4 tabular-nums text-[var(--color-on-surface-variant)]">{new Date(t.createdAt).toLocaleDateString()}</td>
+                  <td className="py-3 pr-4 tabular-nums text-[var(--color-on-surface-variant)]">
                     {t.lastUsedAt ? relativeTime(t.lastUsedAt) : 'Never used'}
                   </td>
                   <td className="py-3 text-right">
@@ -196,7 +214,7 @@ export function AccountTokensSection() {
                 ref={createNameRef}
                 className="field-input mt-1"
                 value={name}
-                maxLength={80}
+                maxLength={TOKEN_NAME_MAX_LENGTH}
                 autoComplete="off"
                 aria-invalid={nameError ? true : undefined}
                 aria-describedby={nameError ? 'token-name-error' : 'token-name-help'}
@@ -242,8 +260,14 @@ export function AccountTokensSection() {
               className="field-input ember-data w-full"
               onFocus={(e) => {
                 e.currentTarget.select();
+                if (secretAutoFocusPending.current) {
+                  secretAutoFocusPending.current = false;
+                  return;
+                }
                 setCopied(true);
               }}
+              onPointerDown={() => setCopied(true)}
+              onCopy={() => setCopied(true)}
             />
             <div className="flex items-center justify-between gap-2 pt-2">
               <button type="button" className="btn btn-ghost" onClick={() => void copySecret()}>

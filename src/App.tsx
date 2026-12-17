@@ -909,6 +909,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       <AdminPanel
         mode={isAdmin ? 'admin' : 'editor'}
         pendingReauthReveal={pendingReauthReveal}
+        onReauthRevealConsumed={() => setPendingReauthReveal(null)}
         initialSection={adminSection}
         onClose={() => setAdminOpen(false)}
         onSignOut={onSignOut}

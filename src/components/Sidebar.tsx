@@ -24,8 +24,8 @@ interface SidebarProps {
   generatedCount: number;
   onExportWorkspace: () => void;
   onImportWorkspace: (file: File) => void;
-  /** Export/Import are admin-only; editors get no Workspace actions group. */
-  canTransferWorkspace?: boolean;
+  /** Export/Import are admin-only; editors get no Workspace actions group. Required so a caller cannot forget it. */
+  canTransferWorkspace: boolean;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -54,7 +54,7 @@ export function Sidebar({
   generatedCount,
   onExportWorkspace,
   onImportWorkspace,
-  canTransferWorkspace = true,
+  canTransferWorkspace,
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {

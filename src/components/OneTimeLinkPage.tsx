@@ -8,7 +8,22 @@ import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiErr
 import { pushToast } from '../utils/toast';
 import type { LinkInspection, LinkPurpose, SessionResponse, SessionUser } from '../types/auth';
 
-type Phase = 'validating' | 'form' | 'expired' | 'used' | 'invalid';
+type Phase = 'validating' | 'form' | 'expired' | 'used' | 'invalid' | 'unavailable';
+
+const UNAVAILABLE_COPY = 'The studio server is unavailable. Try again when it is running.';
+
+/**
+ * Only a definitive answer about the link ends the flow. A network failure, 5xx, 408 or 429 says nothing about the
+ * link, so it must not tell the invitee a valid link is invalid (and push the admin into re-issuing it) (WR-C05).
+ */
+function inspectFailurePhase(failure: unknown): 'expired' | 'used' | 'invalid' | 'unavailable' {
+  if (!(failure instanceof StudioApiError)) return 'unavailable';
+  if (failure.code === 'LINK_EXPIRED') return 'expired';
+  if (failure.code === 'LINK_USED') return 'used';
+  if (failure.code === 'LINK_INVALID') return 'invalid';
+  const { status } = failure;
+  return status >= 400 && status < 500 && status !== 408 && status !== 429 ? 'invalid' : 'unavailable';
+}
 
 const TERMINAL_COPY: Record<'expired' | 'used' | 'invalid', string> = {
   expired: 'This link has expired. Ask a studio admin to send you a new one.',
@@ -33,8 +48,11 @@ export function OneTimeLinkPage({ purpose, token, oidc, onSignedIn }: OneTimeLin
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<ErrorNotice | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [inspectError, setInspectError] = useState<ErrorNotice | null>(null);
+  const [inspectAttempt, setInspectAttempt] = useState(0);
   const passwordRef = useRef<HTMLInputElement>(null);
   const errorId = useId();
+  const mismatchId = useId();
 
   useEffect(() => {
     let alive = true;
@@ -48,11 +66,22 @@ export function OneTimeLinkPage({ purpose, token, oidc, onSignedIn }: OneTimeLin
       })
       .catch((failure: unknown) => {
         if (!alive) return;
-        const code = failure instanceof StudioApiError ? failure.code : undefined;
-        setPhase(code === 'LINK_EXPIRED' ? 'expired' : code === 'LINK_USED' ? 'used' : 'invalid');
+        const next = inspectFailurePhase(failure);
+        if (next === 'unavailable') {
+          const rateLimited = failure instanceof StudioApiError && failure.status === 429;
+          const notice = toErrorNotice(failure, UNAVAILABLE_COPY);
+          setInspectError({ message: rateLimited ? notice.message : UNAVAILABLE_COPY, correlationId: notice.correlationId });
+        }
+        setPhase(next);
       });
     return () => { alive = false; };
-  }, [token]);
+  }, [token, inspectAttempt]);
+
+  function retryInspect() {
+    setInspectError(null);
+    setPhase('validating');
+    setInspectAttempt((attempt) => attempt + 1);
+  }
 
   useEffect(() => {
     if (phase === 'form') passwordRef.current?.focus();
@@ -70,6 +99,23 @@ export function OneTimeLinkPage({ purpose, token, oidc, onSignedIn }: OneTimeLin
           <Loader2 className="size-4 animate-spin" />
           Checking your link…
         </p>
+      </AuthCardShell>
+    );
+  }
+
+  if (phase === 'unavailable') {
+    return (
+      <AuthCardShell>
+        <div role="alert" className="ember-alert ember-alert-error">
+          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm">{inspectError?.message ?? UNAVAILABLE_COPY}</p>
+            <ErrorReference correlationId={inspectError?.correlationId} className="mt-1" />
+          </div>
+        </div>
+        <button type="button" className="btn btn-outline mt-6" onClick={retryInspect}>
+          Try again
+        </button>
       </AuthCardShell>
     );
   }
@@ -121,7 +167,7 @@ export function OneTimeLinkPage({ purpose, token, oidc, onSignedIn }: OneTimeLin
   return (
     <AuthCardShell>
       <form onSubmit={submit} noValidate>
-        <h1 className="text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+        <h1 className="text-[32px] leading-[40px] font-semibold tracking-[-0.015em] text-[var(--color-on-surface)]">
           {isInvite ? `Welcome, ${info.displayName}` : 'Set a new password'}
         </h1>
         <p className="mt-2 text-sm text-[var(--color-on-surface-variant)]">
@@ -163,9 +209,9 @@ export function OneTimeLinkPage({ purpose, token, oidc, onSignedIn }: OneTimeLin
               </button>
             </div>
             <p className="field-helper mt-1">{PASSWORD_HELPER}</p>
-            <p role="status" className="mt-1 text-xs text-[var(--color-on-surface-variant)]">{lengthStatus(debounced)}</p>
+            <p role="status" aria-live="polite" className="mt-1 text-xs text-[var(--color-on-surface-variant)]">{lengthStatus(debounced)}</p>
             {passwordError && (
-              <p id={errorId} className="mt-1 text-sm text-[var(--color-error)]">{passwordError}</p>
+              <p id={errorId} role="alert" className="mt-1 text-sm text-[var(--color-error)]">{passwordError}</p>
             )}
           </div>
 
@@ -180,9 +226,12 @@ export function OneTimeLinkPage({ purpose, token, oidc, onSignedIn }: OneTimeLin
               value={confirm}
               onChange={(event) => setConfirm(event.target.value)}
               aria-invalid={mismatch ? true : undefined}
+              aria-describedby={mismatch ? mismatchId : undefined}
               className="field-input mt-1"
             />
-            {mismatch && <p className="mt-1 text-sm text-[var(--color-error)]">The two passwords don&apos;t match.</p>}
+            {mismatch && (
+              <p id={mismatchId} role="alert" className="mt-1 text-sm text-[var(--color-error)]">The two passwords don&apos;t match.</p>
+            )}
           </div>
         </div>
 
