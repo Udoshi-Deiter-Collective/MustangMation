@@ -5,9 +5,9 @@ import { getCorrelationId } from '../requestContext';
 import { normalizeWorkspaceDocument } from '../storage';
 import { toStorageError } from './errors';
 import { FIRST_START_LOCK } from './locks';
-import type { Sql } from './pool';
+import { type Sql, withWriterLock } from './pool';
 import { RecordWriteError, replaceWorkspaceData, type ReplaceCounts } from './replaceWorkspace';
-import { writeWorkspaceBackup } from './workspaceExport';
+import { writeWorkspaceBackupIn } from './workspaceExport';
 import { isWorkspaceInitialized } from './workspaceRepository';
 
 export interface PreparedWorkspace {
@@ -40,17 +40,21 @@ export async function importWorkspaceDocument(
     throw Object.assign(new Error('The workspace file is not valid: ' + prepared.problems.join('; ')), { statusCode: 400 });
   }
   let preImportBackup: string | null = null;
-  if (await isWorkspaceInitialized(sql)) {
-    try {
-      preImportBackup = (await writeWorkspaceBackup(sql, dataDir, 'pre-import')).filename;
-    } catch (err) {
-      getLogger().error({ correlationId: getCorrelationId(), err: err instanceof Error ? err.message : 'unknown' }, 'pre-import snapshot failed');
-      throw Object.assign(new Error('The pre-import safety snapshot could not be written, so nothing was imported.'), { statusCode: 503 });
-    }
-  }
   try {
     const counts = await sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(${FIRST_START_LOCK})`;
+      // The safety snapshot is read under the same writer lock as the replace (D-17): no write can commit between
+      // the two, so whatever the import replaces is in the snapshot. If the import then rolls back, the extra
+      // backup file is harmless.
+      await withWriterLock(tx);
+      if (await isWorkspaceInitialized(tx)) {
+        try {
+          preImportBackup = (await writeWorkspaceBackupIn(tx, dataDir, 'pre-import')).filename;
+        } catch (err) {
+          getLogger().error({ correlationId: getCorrelationId(), err: err instanceof Error ? err.message : 'unknown' }, 'pre-import snapshot failed');
+          throw Object.assign(new Error('The pre-import safety snapshot could not be written, so nothing was imported.'), { statusCode: 503 });
+        }
+      }
       const result = await replaceWorkspaceData(tx, prepared.data, { extras: prepared.extras, artifactSource: 'imported' });
       const meta = { source: opts.source, at: new Date().toISOString() };
       await tx`insert into studio.studio_meta (key, value) values ('workspace_initialized', ${tx.json(meta)})

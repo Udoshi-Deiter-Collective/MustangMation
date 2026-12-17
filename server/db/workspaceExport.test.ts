@@ -10,6 +10,7 @@ import {
   PREIMPORT_BACKUP_RE, exportWorkspace, serializeWorkspaceExport, writeWorkspaceBackup,
 } from './workspaceExport';
 import { importWorkspaceDocument } from './workspaceImport';
+import { WRITER_LOCK } from './locks';
 
 interface Env { db: TestDatabase; dataDir: string }
 
@@ -124,6 +125,39 @@ test('scheduled backups sort chronologically, never overwrite and match the back
     assert.notEqual(p1.filename, p2.filename);
     assert.match(p2.filename, PREIMPORT_BACKUP_RE);
     assert.equal(JSON.parse(fs.readFileSync(a.path, 'utf-8')).topics.length, createSeedWorkspace().topics.length);
+  } finally {
+    await teardown(env);
+  }
+});
+
+test('the pre-import snapshot is taken under the writer lock, so a write committed just before the import is in it', async () => {
+  const env = await setup();
+  try {
+    const doc = JSON.parse(serializeWorkspaceExport(await exportWorkspace(env.db.sql, view))) as Record<string, unknown>;
+    const backups = (): string[] => {
+      const dir = path.join(env.dataDir, 'backups');
+      return fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => PREIMPORT_BACKUP_RE.test(n)) : [];
+    };
+    let releaseWriter: () => void = () => {};
+    const writerHeld = new Promise<void>((held) => {
+      void env.db.sql.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(${WRITER_LOCK})`;
+        await tx`update studio.topics set value = jsonb_set(value, '{title}', '"Committed while the import waited"') where id = 13`;
+        held();
+        await new Promise<void>((release) => { releaseWriter = release; });
+      });
+    });
+    await writerHeld;
+    const importing = importWorkspaceDocument(env.db.sql, env.dataDir, doc, { source: 'import' });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.deepEqual(backups(), [], 'no snapshot may be taken while another writer holds the lock');
+    releaseWriter();
+    const result = await importing;
+    assert.ok(result.preImportBackup);
+    const snapshot = JSON.parse(fs.readFileSync(path.join(env.dataDir, 'backups', result.preImportBackup!), 'utf8')) as {
+      topics: Array<{ id: number; title: string }>;
+    };
+    assert.equal(snapshot.topics.find((t) => t.id === 13)?.title, 'Committed while the import waited');
   } finally {
     await teardown(env);
   }
