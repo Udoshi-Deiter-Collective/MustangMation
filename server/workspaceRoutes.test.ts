@@ -208,6 +208,29 @@ test('POST /import needs confirmation, validates, snapshots and replaces', async
   });
 });
 
+test('a replayed import error returns the original error body, not a compacted snapshot', async () => {
+  await withHarness(async (h) => {
+    const key = { 'Idempotency-Key': 'import-error-key-01' };
+    const first = await send(h, 'POST', '/api/workspace/import', { workspace: {} }, key);
+    assert.equal(first.status, 428);
+    const firstBody = (await first.json()) as Record<string, unknown>;
+    const again = await send(h, 'POST', '/api/workspace/import', { workspace: {} }, key);
+    assert.equal(again.status, 428);
+    assert.equal(again.headers.get('Idempotent-Replayed'), 'true');
+    const againBody = (await again.json()) as Record<string, unknown>;
+    assert.equal(againBody.error, firstBody.error);
+    assert.equal('snapshot' in againBody, false);
+
+    const badKey = { 'Idempotency-Key': 'import-error-key-02' };
+    const invalid = await send(h, 'POST', '/api/workspace/import', { confirm: 'replace-all', workspace: { topics: 'nope' } }, badKey);
+    assert.equal(invalid.status, 400);
+    const invalidBody = (await invalid.json()) as { error: string };
+    const replayed = await send(h, 'POST', '/api/workspace/import', { confirm: 'replace-all', workspace: { topics: 'nope' } }, badKey);
+    assert.equal(replayed.status, 400);
+    assert.equal(((await replayed.json()) as { error: string }).error, invalidBody.error);
+  });
+});
+
 test('PUT /api/workspace is gone', async () => {
   await withHarness(async (h) => {
     const res = await send(h, 'PUT', '/api/workspace', {});

@@ -128,7 +128,8 @@ export function idempotent(scopeName: string, options: IdempotentOptions = {}): 
     }
     if (result.state === 'replay') {
       try {
-        const body = options.expand ? await options.expand(result.body, req) : result.body;
+        // compact/expand only ever apply to successful bodies; a stored error replays exactly as it was sent.
+        const body = options.expand && result.status < 300 ? await options.expand(result.body, req) : result.body;
         res.status(result.status).set('Idempotent-Replayed', 'true').json(body);
       } catch (err) {
         next(err);
@@ -158,7 +159,7 @@ export function idempotent(scopeName: string, options: IdempotentOptions = {}): 
       try {
         // After a paid step (markIdempotencySpent) every outcome is stored, failures included: see idempotencySpend.ts.
         if (outcome && (!isTransient(outcome.status) || spend.spent)) {
-          const stored = options.compact ? options.compact(outcome.body, req) : outcome.body;
+          const stored = options.compact && outcome.status < 300 ? options.compact(outcome.body, req) : outcome.body;
           const owned = await withBookkeepingRetry(() => completeIdempotent(getSql(), lease, outcome.status, stored, settings));
           if (!owned) getLogger().warn({ scope: scopeName }, 'idempotency result not stored: the key was taken over');
         } else {
