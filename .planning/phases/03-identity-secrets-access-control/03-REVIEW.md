@@ -8,7 +8,7 @@ findings:
   warning: 21
   info: 30
   total: 52
-status: issues_found
+status: fixed
 parts:
   - 03-REVIEW-A.md (auth/authz core, DB, operator CLIs — 1 critical, 6 warnings, 10 info)
   - 03-REVIEW-B.md (server wiring, credentials, MCP, backup/restore, CI — 1 critical, 6 warnings, 7 info)
