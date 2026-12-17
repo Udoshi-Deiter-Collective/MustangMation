@@ -1,7 +1,7 @@
 ---
 phase: 01-observability-acceptance-harness-housekeeping
 verified: 2026-12-16T00:00:00Z
-status: human_needed
+status: passed
 score: 5/5 roadmap success criteria verified (plan must-haves all verified in code)
 overrides_applied: 0
 gaps: []
@@ -9,6 +9,7 @@ human_verification:
   - test: "Open a PR and confirm the 'E2E acceptance (Playwright)' job passes on GitHub Actions"
     expected: "verify, render, e2e, docker jobs green; playwright-report artifact only on failure"
     why_human: "Only provable on GitHub Actions; local e2e 11/11 observed by orchestrator"
+    resolved: "2026-12-17 PR #8, Actions run 49954566375: verify, render, e2e (E2E acceptance (Playwright)) and docker all SUCCESS"
   - test: "Trigger a real server error in the UI and grep the server stdout for the shown Reference ID"
     expected: "Chip shows first 8 chars; copy gives full UUID; the log line at level error carries the same correlationId with stack"
     why_human: "End-to-end visual and log search flow"

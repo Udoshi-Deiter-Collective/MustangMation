@@ -17,7 +17,7 @@
 ### Automated Acceptance
 
 - [x] **TEST-01**: A Playwright test signs in, opens Topic 013, renders the master, reloads, and asserts the six file checks are visible and passing
-- [ ] **TEST-02**: The Playwright acceptance test runs in CI on every pull request alongside lint, test, build and render
+- [x] **TEST-02**: The Playwright acceptance test runs in CI on every pull request alongside lint, test, build and render
 - [x] **TEST-03**: A Playwright test confirms a failing input (unset manual approval or invalid render) shows a clear failure message in the UI
 
 ### Identity & Sessions
@@ -153,7 +153,7 @@ Deferred. Tracked but not in the current roadmap.
 | OBS-03 | Phase 1 | Complete |
 | OBS-04 | Phase 1 | Complete |
 | TEST-01 | Phase 1 | Complete |
-| TEST-02 | Phase 1 | Built — awaiting first green CI run |
+| TEST-02 | Phase 1 | Complete |
 | TEST-03 | Phase 1 | Complete |
 | AUTH-01 | Phase 3 | Pending |
 | AUTH-02 | Phase 3 | Pending |

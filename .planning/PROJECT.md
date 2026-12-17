@@ -29,7 +29,7 @@ An editor can take any topic from the queue to a policy-compliant, QA-passing ma
 - ✓ Video Catalogue, external video upload (`POST /api/media/upload`, FFprobe validated, optional normalize), categorized Admin connectivity probes — commit 29c2bb0
 - ✓ Publishing adapters (code complete, **not live-verified**): YouTube Data API v3 (refresh-token OAuth, privacy by mode), TikTok Content Posting API v2, Meta Graph resumable Reels upload for IG and FB; `POST /api/publish/:platform` and `/api/publish/all`; receipts stored — commit 29c2bb0
 - ✓ Correlation IDs on every non-2xx API/MCP response + UI "Reference" chip; pino JSON logs with recursive secret scrubbing; provider/publisher call logs — Phase 1
-- ✓ Playwright acceptance + failure-path + visual suite, run in CI (`e2e` job) — Phase 1 (first green CI run pending)
+- ✓ Playwright acceptance + failure-path + visual suite, run in CI (`e2e` job) — Phase 1
 - ✓ Centralized, env-configurable body/upload limits with JSON 413s; single npm lockfile (bun.lock removed, CI guard); docs reconciled with 29c2bb0 — Phase 1
 
 ### Active
