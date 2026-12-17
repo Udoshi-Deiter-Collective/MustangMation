@@ -47,6 +47,7 @@ test('createUser lowercases email and rejects case-insensitive duplicates', () =
     await rejects(createUser(db.sql, { email: 'c@example.com', displayName: '  ', role: 'editor', status: 'active' }), 400);
     assert.equal((await findUserByEmail(db.sql, 'A@EXAMPLE.com'))?.id, a.id);
     assert.equal(await findUserById(db.sql, 'not-a-uuid'), null);
+    assert.equal(await findUserById(db.sql, '-'.repeat(36)), null); // IN-A02: was a 22P02 cast error
   }));
 
 test('last active admin cannot be demoted or disabled', () =>

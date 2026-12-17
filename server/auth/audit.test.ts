@@ -72,6 +72,19 @@ test('listAudit paginates, filters and validates', () =>
     await assert.rejects(listAudit(db.sql, { before: "1; drop" }), (e: { statusCode: number }) => e.statusCode === 400);
     await assert.rejects(listAudit(db.sql, { from: 'yesterday' }), (e: { statusCode: number }) => e.statusCode === 400);
     await assert.rejects(listAudit(db.sql, { userId: "x' or 1=1" }), (e: { statusCode: number }) => e.statusCode === 400);
+    // IN-A02: inputs that passed the old shape checks but failed in PostgreSQL (a 500) are now a 400.
+    const bad400 = (e: { statusCode: number }) => e.statusCode === 400;
+    for (const group of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+      await assert.rejects(listAudit(db.sql, { group: group as never }), bad400, group);
+    }
+    for (const date of ['2026-13-45', '2026-02-30', '0000-00-00']) {
+      await assert.rejects(listAudit(db.sql, { from: date }), bad400, date);
+      await assert.rejects(listAudit(db.sql, { to: date }), bad400, date);
+    }
+    await assert.rejects(listAudit(db.sql, { before: '9223372036854775808' }), bad400);
+    await assert.rejects(listAudit(db.sql, { after: '9999999999999999999' }), bad400);
+    await assert.rejects(listAudit(db.sql, { userId: '-'.repeat(36) }), bad400);
+    await listAudit(db.sql, { before: '9223372036854775807', from: '2024-02-29', to: '2026-12-31' });
 
     const actors = await listAuditActors(db.sql);
     assert.deepEqual(actors.slice(-2).map((a) => a.id), ['operator', 'service']);

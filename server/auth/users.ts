@@ -60,7 +60,7 @@ function mapUser(row: DbUser): UserRow {
 }
 
 const badRequest = (message: string) => Object.assign(new Error(message), { statusCode: 400 });
-const UUID_RE = /^[0-9a-f-]{36}$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface MutationOpts {
   /** Runs inside the transaction just before commit so the caller can write its audit row atomically (fail closed). */

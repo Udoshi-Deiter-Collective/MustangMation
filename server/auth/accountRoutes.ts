@@ -11,7 +11,7 @@ import { checkPasswordPolicy, hashPassword, PASSWORD_POLICY_MESSAGES, verifyPass
 import { listUserSessions, revokeSession, revokeUserSessions, clearSessionCookie } from './sessions';
 import { findUserById, getPreferences, setPreferences, setUserPassword, toSessionUser } from './users';
 
-const UUID_RE = /^[0-9a-f-]{36}$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const WRONG_PASSWORD_LIMIT = 8;
 const WRONG_PASSWORD_WINDOW_MS = 15 * 60 * 1000;
 const MAX_LIMITER_ENTRIES = 10_000;
