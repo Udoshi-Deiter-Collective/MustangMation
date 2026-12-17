@@ -61,10 +61,10 @@ Plans:
 - [x] 02-06-PLAN.md — Browser sync engine, idempotent requests, drafts, background refresh, view state (wave 2)
 - [x] 02-07-PLAN.md — First-start migration, Export/Import core, backup writer, db:import CLI (wave 3)
 - [x] 02-08-PLAN.md — Client components: reserved ids, functional updates, idempotent publish (wave 3)
-- [ ] 02-09-PLAN.md — Workspace HTTP endpoints, boot order, health, shutdown, scheduled backups (wave 4)
+- [x] 02-09-PLAN.md — Workspace HTTP endpoints, boot order, health, shutdown, scheduled backups (wave 4)
 - [ ] 02-10-PLAN.md — Idempotent pipeline/media/publish routes, receipt + artifact recording, TTS replay hooks (wave 5)
-- [ ] 02-11-PLAN.md — MCP (pipeline + zero-API authoring tools) and renderer on the repository with merge + idempotency (wave 4)
-- [ ] 02-12-PLAN.md — useWorkspaceSync hook, App/StudioWorkspace cutover, per-browser view state (wave 4)
+- [x] 02-11-PLAN.md — MCP (pipeline + zero-API authoring tools) and renderer on the repository with merge + idempotency (wave 4)
+- [x] 02-12-PLAN.md — useWorkspaceSync hook, App/StudioWorkspace cutover, per-browser view state (wave 4)
 - [ ] 02-13-PLAN.md — Conflict drafts panel, server-side Export/Import UI with replace-all confirmation (wave 5)
 - [ ] 02-14-PLAN.md — Per-run e2e databases, acceptance + two-editor specs, legacy storage removal (wave 6)
 - [ ] 02-15-PLAN.md — Compose Postgres, least-privilege provisioning + rehearsal, docs, kylo-ren cutover checkpoint (wave 6)
@@ -152,7 +152,7 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Observability, Acceptance Harness & Housekeeping | 8/8 | Complete    | 2026-12-17 |
-| 2. Transactional Storage | 8/15 | In Progress|  |
+| 2. Transactional Storage | 11/15 | In Progress|  |
 | 3. Identity, Secrets & Access Control | 0/TBD | Not started | - |
 | 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
 | 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |
