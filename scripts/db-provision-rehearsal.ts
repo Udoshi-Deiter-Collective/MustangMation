@@ -1,0 +1,153 @@
+/**
+ * Local proof that deploy/postgres/provision.sql gives the studio runtime role DML but no DDL.
+ * Runs against the local test PostgreSQL (TEST_DATABASE_ADMIN_URL, default claude_dev on localhost) only,
+ * using a throwaway database and two throwaway roles that are dropped (and verified gone) at the end.
+ * Never point TEST_DATABASE_ADMIN_URL at a production server.
+ */
+import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import postgres from 'postgres';
+import { runMigrations } from '../server/db/migrate';
+import { replaceWorkspaceData } from '../server/db/replaceWorkspace';
+import { applyWriteBatch, recordRenderArtifact } from '../server/db/workspaceRepository';
+import { TEST_DB_NAME_RE, dropTestDatabase, sweepStaleTestDatabases, testAdminUrl } from '../server/db/testDb';
+import { createSeedWorkspace } from '../server/storage';
+import { stripView } from '../src/utils/workspaceDiff';
+import type { MasterRenderResult } from '../src/types/media';
+
+const run = promisify(execFile);
+const ROLE_RE = /^mm_rehearse_(\d{10})_([a-f0-9]{8})_(owner|app)$/;
+const STALE_MS = 6 * 60 * 60 * 1000;
+const PROVISION_SQL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../deploy/postgres/provision.sql');
+
+let failures = 0;
+function report(name: string, ok: boolean, detail = ''): void {
+  if (!ok) failures += 1;
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`);
+}
+
+async function expectSqlState(name: string, code: string, fn: () => Promise<unknown>): Promise<void> {
+  try {
+    await fn();
+    report(name, false, 'statement succeeded');
+  } catch (err) {
+    const state = (err as { code?: string }).code;
+    report(name, state === code, `SQLSTATE ${state ?? 'none'}`);
+  }
+}
+
+function urlAs(role: string, password: string, db: string): string {
+  const url = new URL(testAdminUrl());
+  url.username = role;
+  url.password = password;
+  url.pathname = '/' + db;
+  return url.toString();
+}
+
+async function sweepStaleRoles(): Promise<void> {
+  const admin = postgres(testAdminUrl(), { max: 1, onnotice: () => {} });
+  try {
+    const rows = await admin<{ rolname: string }[]>`select rolname from pg_roles where rolname like 'mm\\_rehearse\\_%'`;
+    for (const { rolname } of rows) {
+      const m = ROLE_RE.exec(rolname);
+      if (!m || Number(m[1]) * 1000 >= Date.now() - STALE_MS) continue;
+      try {
+        await admin.unsafe(`drop role if exists "${rolname}"`);
+        console.log(`swept stale rehearsal role ${rolname}`);
+      } catch {
+        console.log(`could not drop stale rehearsal role ${rolname}; continuing`);
+      }
+    }
+  } finally {
+    await admin.end({ timeout: 5 });
+  }
+}
+
+async function main(): Promise<void> {
+  const epoch = Math.floor(Date.now() / 1000);
+  const suffix = randomBytes(4).toString('hex');
+  const db = `mustangmation_test_${epoch}_${suffix}`;
+  const owner = `mm_rehearse_${epoch}_${suffix}_owner`;
+  const app = `mm_rehearse_${epoch}_${suffix}_app`;
+  if (!TEST_DB_NAME_RE.test(db) || !ROLE_RE.test(owner) || !ROLE_RE.test(app)) throw new Error('Generated rehearsal names failed validation.');
+  const ownerPassword = randomBytes(16).toString('hex');
+  const appPassword = randomBytes(16).toString('hex');
+
+  await sweepStaleTestDatabases('test');
+  await sweepStaleRoles();
+
+  let ownerSql: postgres.Sql | undefined;
+  let appSql: postgres.Sql | undefined;
+  try {
+    await run('psql', [
+      testAdminUrl(), '-X', '-q', '-v', 'ON_ERROR_STOP=1',
+      '-v', `db=${db}`, '-v', `owner=${owner}`, '-v', `owner_password=${ownerPassword}`,
+      '-v', `app=${app}`, '-v', `app_password=${appPassword}`, '-f', PROVISION_SQL,
+    ]);
+    report('provision.sql applies', true);
+
+    ownerSql = postgres(urlAs(owner, ownerPassword, db), { max: 1, onnotice: () => {} });
+    const { applied } = await runMigrations(ownerSql);
+    report('owner role runs migrations', applied.length > 0, `${applied.length} applied`);
+
+    appSql = postgres(urlAs(app, appPassword, db), { max: 2, onnotice: () => {} });
+    const sql = appSql;
+
+    await sql`insert into studio.studio_meta (key, value) values ('rehearsal', '{"n":1}'::jsonb)`;
+    await sql`update studio.studio_meta set value = '{"n":2}'::jsonb where key = 'rehearsal'`;
+    const [meta] = await sql<{ value: { n: number } }[]>`select value from studio.studio_meta where key = 'rehearsal'`;
+    report('runtime role can insert/update/select studio_meta', meta?.value.n === 2);
+    const [{ seq }] = await sql<{ seq: string }[]>`select nextval('studio.change_seq')::text as seq`;
+    report('runtime role can use change_seq', Number(seq) > 0);
+
+    await expectSqlState('runtime role cannot CREATE TABLE in studio', '42501', () => sql`create table studio.x (id int)`);
+    await expectSqlState('runtime role cannot DROP studio.topics', '42501', () => sql`drop table studio.topics`);
+    await expectSqlState('runtime role cannot ALTER studio.topics', '42501', () => sql`alter table studio.topics add column x int`);
+    await expectSqlState('runtime role cannot CREATE TABLE in public', '42501', () => sql`create table public.x (id int)`);
+
+    const seed = stripView(createSeedWorkspace());
+    await sql.begin((tx) => replaceWorkspaceData(tx, seed));
+    report('runtime role seeds the workspace', true);
+
+    const topic13 = seed.topics.find((t) => t.id === 13);
+    if (!topic13) throw new Error('Seed workspace has no topic 13.');
+    const batch = await applyWriteBatch(sql, [
+      { op: 'update', kind: 'topic', id: 13, baseVersion: 1, changes: [{ field: 'title', base: topic13.title, next: 'Rehearsal title' }] },
+    ]);
+    report('runtime role applies a write batch', batch.results[0]?.status === 'applied', batch.results[0]?.status);
+
+    const result = {
+      filename: 'master_013.mp4', downloadUrl: '/x', narration: 'local-synthesis',
+      report: { checks: [], passedAllHardChecks: true },
+    } as unknown as MasterRenderResult;
+    await recordRenderArtifact(sql, { topicCode: '013', source: 'studio-render', result });
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from studio.render_artifacts`;
+    report('runtime role records a render artifact (identity sequence)', n === 1);
+  } catch (err) {
+    report('rehearsal ran to completion', false, err instanceof Error ? err.message : 'unknown error');
+  } finally {
+    await appSql?.end({ timeout: 5 }).catch(() => undefined);
+    await ownerSql?.end({ timeout: 5 }).catch(() => undefined);
+    const admin = postgres(testAdminUrl(), { max: 1, onnotice: () => {} });
+    try {
+      await dropTestDatabase(db);
+      for (const role of [owner, app]) {
+        if (!ROLE_RE.test(role)) throw new Error('Refusing to drop an unexpected role name.');
+        await admin.unsafe(`drop role if exists "${role}"`);
+      }
+      const dbs = await admin`select 1 from pg_database where datname = ${db}`;
+      const roles = await admin`select 1 from pg_roles where rolname in ${admin([owner, app])}`;
+      report('throwaway database and roles are gone', dbs.length === 0 && roles.length === 0);
+    } catch (err) {
+      report('cleanup', false, err instanceof Error ? err.message : 'unknown error');
+    } finally {
+      await admin.end({ timeout: 5 });
+    }
+  }
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+await main();
