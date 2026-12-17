@@ -28,6 +28,7 @@ import { listTopicArtifacts, resolveArtifactFilePath } from './storage';
 import { getSql } from './db/pool';
 import { commitWorkspaceEdit, readSnapshot } from './db/workspaceRepository';
 import { runIdempotentTool } from './idempotency';
+import { markIdempotencySpent } from './idempotencySpend';
 import { stripView } from '../src/utils/workspaceDiff';
 import { renderWorkspaceMaster } from './headlessRenderer';
 import { probeMediaFile } from './mediaEngine';
@@ -744,6 +745,7 @@ async function executeMcpTool(
         learnedHooks: workspace.learnedHooks,
         banList: workspace.banList,
       });
+      markIdempotencySpent();
 
       const updated = {
         ...workspace,
@@ -783,6 +785,7 @@ async function executeMcpTool(
         script: run.stage2,
         learnedTemplates: workspace.learnedTemplates,
       });
+      markIdempotencySpent();
 
       const updated = {
         ...workspace,
@@ -820,6 +823,7 @@ async function executeMcpTool(
         format: run.format,
         banList: workspace.banList,
       });
+      markIdempotencySpent();
 
       const approvedStoryboard = {
         ...run.stage3,
@@ -856,6 +860,7 @@ async function executeMcpTool(
       const voice = typeof args.voice === 'string' ? args.voice : 'Kore';
 
       const tts = await runStage4TtsSynthesis({ text: combinedText, voice });
+      markIdempotencySpent();
       const filename = `VID_${topic.topicCode}_voiceover.wav`;
       const wavPath = resolveArtifactFilePath(topic.topicCode, filename, dataDir);
       fs.writeFileSync(wavPath, Buffer.from(tts.audioBase64, 'base64'));
@@ -948,6 +953,7 @@ async function executeMcpTool(
         pillarName: `Pillar ${pillar.code}: ${pillar.name}`,
         script: run.stage2,
       });
+      markIdempotencySpent();
 
       const updated = {
         ...workspace,
@@ -989,6 +995,7 @@ async function executeMcpTool(
           telemetry: run.stage5.telemetry,
           candidateTopics: candidates,
         });
+        markIdempotencySpent();
         nextWorkspace = {
           ...workspace,
           runs: {

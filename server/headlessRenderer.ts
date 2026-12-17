@@ -21,6 +21,7 @@ import { detectMediaBinaries, finalizeMasterArtifact } from './mediaEngine';
 import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath } from './storage';
 import { getSql } from './db/pool';
 import { applyWriteBatch, readItem, recordRenderArtifact } from './db/workspaceRepository';
+import { markIdempotencySpent } from './idempotencySpend';
 import { diffItem, fieldsOf, stableEqual, stripStrippedFields } from '../src/utils/itemFields';
 
 // Only these fields feed a render; edits to anything else mid-render must not discard it.
@@ -140,6 +141,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     if (routing.captions !== 'studio') requireCredential(routing.captions, routing.captions === 'deepgram' ? 'Deepgram' : 'ElevenLabs');
     if (!narration && routing.voiceover !== 'studio') {
       const generated = await runStage4TtsSynthesis({ text: scenes.map((scene) => scene.voiceover).join(' ') });
+      markIdempotencySpent();
       narration = path.join(workDir, 'generated.wav');
       await writeFile(narration, Buffer.from(generated.audioBase64, 'base64'));
       voiceoverProvider = generated.provider;
@@ -154,6 +156,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     const captionWords = routing.captions !== 'studio' && dryNarration
       ? await transcribeCaptions(routing.captions, dryNarration)
       : undefined;
+    if (captionWords) markIdempotencySpent();
 
     const canvas = createCanvas(WIDTH, HEIGHT);
     const context = canvas.getContext('2d') as unknown as CanvasRenderingContext2D;
@@ -174,6 +177,8 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     const temporaryMaster = path.join(workDir, 'master.mp4');
     await encodeFrames(frames(), audioPath, temporaryMaster, frameCount);
     const result = await finalizeMasterArtifact({ temporaryMaster, topicCode: code, format, dataDir });
+    // A finished master is irreversible work; later bookkeeping failures must not let a retry render (and pay) again.
+    markIdempotencySpent();
     return {
       ...result,
       narration: savedVoiceover ? 'saved-voiceover' : narration ? 'generated-voiceover' : 'local-synthesis',

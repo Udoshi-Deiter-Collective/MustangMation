@@ -9,7 +9,7 @@ import type { PublishReceipt } from '../src/types/pipeline';
 import { setSqlForTests } from './db/pool';
 import { replaceWorkspaceData } from './db/replaceWorkspace';
 import { createTestDatabase, databaseExists, type TestDatabase } from './db/testDb';
-import { recordArtifactOrFail, recordReceiptsWithRetry, ttsReplayHooks } from './routeRecording';
+import { recordArtifactOrFail, recordArtifactWithRetry, recordReceiptsWithRetry, ttsReplayHooks } from './routeRecording';
 import { createSeedWorkspace, resolveArtifactFilePath } from './storage';
 import { stripView } from '../src/utils/workspaceDiff';
 
@@ -101,5 +101,24 @@ test('recordArtifactOrFail inserts a row and maps DB failure to 503', async () =
       () => recordArtifactOrFail({ topicCode: '013', source: 'studio-render', result }),
       (err: Error & { statusCode?: number }) => err.statusCode === 503,
     );
+  });
+});
+
+test('recordArtifactWithRetry records, retries, and reports instead of throwing after a paid render', async () => {
+  await withDb(async (db) => {
+    const result = {
+      filename: 'master_013.mp4', downloadUrl: '/x', narration: 'generated-voiceover',
+      report: { checks: [], passedAllHardChecks: true },
+    } as unknown as MasterRenderResult;
+    assert.deepEqual(await recordArtifactWithRetry({ topicCode: '013', source: 'studio-render', result }, { sleep: noSleep }), { recorded: true });
+    const [{ n }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.render_artifacts`;
+    assert.equal(n, 1);
+    let attempts = 0;
+    const failing = async (): Promise<never> => { attempts += 1; throw new Error('down'); };
+    assert.deepEqual(
+      await recordArtifactWithRetry({ topicCode: '013', source: 'studio-render', result }, { store: failing, sleep: noSleep }),
+      { recorded: false },
+    );
+    assert.equal(attempts, 3);
   });
 });

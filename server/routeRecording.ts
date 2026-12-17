@@ -81,6 +81,33 @@ export async function recordReceiptsWithRetry(
   return { recorded: false };
 }
 
+/**
+ * For artifacts that already cost money (a rendered master that may carry paid narration or captions): retries the
+ * metadata row briefly and reports instead of throwing, so the caller can still return the master (B-WR-01).
+ */
+export async function recordArtifactWithRetry(
+  input: { topicCode: string; source: 'studio-render' | 'external-upload' | 'browser-transcode'; result: MasterRenderResult },
+  opts: { store?: typeof recordRenderArtifact; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<{ recorded: boolean }> {
+  const store = opts.store ?? recordRenderArtifact;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= RETRY_WAITS_MS.length; attempt += 1) {
+    try {
+      await store(getSql(), input);
+      return { recorded: true };
+    } catch (err) {
+      lastError = err;
+      if (attempt < RETRY_WAITS_MS.length) await sleep(RETRY_WAITS_MS[attempt]);
+    }
+  }
+  getLogger().error(
+    { correlationId: getCorrelationId(), topicCode: input.topicCode, sqlstate: sqlstateOf(lastError) },
+    'render artifact could not be recorded',
+  );
+  return { recorded: false };
+}
+
 export async function recordArtifactOrFail(input: {
   topicCode: string;
   source: 'studio-render' | 'external-upload' | 'browser-transcode';

@@ -6,6 +6,7 @@ import {
 import { toStorageError } from './db/errors';
 import { getSql } from './db/pool';
 import { getLogger, logSwallowedError } from './logger';
+import { runWithSpendTracking, type SpendState } from './idempotencySpend';
 import { getCorrelationId, getRequestContext, newCorrelationId } from './requestContext';
 
 export class IdempotencyInProgressError extends Error {
@@ -144,6 +145,7 @@ export function idempotent(scopeName: string, options: IdempotentOptions = {}): 
     const stopHeartbeat = startHeartbeat(lease, settings, scopeName);
     let settled = false;
     let jsonHandled = false;
+    const spend: SpendState = { spent: false };
 
     // The key's lifetime follows the handler, never the socket. When the client or a proxy drops the connection,
     // Node emits 'close' while the handler is still awaiting the provider; releasing the key then would let a
@@ -154,7 +156,8 @@ export function idempotent(scopeName: string, options: IdempotentOptions = {}): 
       settled = true;
       stopHeartbeat();
       try {
-        if (outcome && !isTransient(outcome.status)) {
+        // After a paid step (markIdempotencySpent) every outcome is stored, failures included: see idempotencySpend.ts.
+        if (outcome && (!isTransient(outcome.status) || spend.spent)) {
           const stored = options.compact ? options.compact(outcome.body, req) : outcome.body;
           const owned = await withBookkeepingRetry(() => completeIdempotent(getSql(), lease, outcome.status, stored, settings));
           if (!owned) getLogger().warn({ scope: scopeName }, 'idempotency result not stored: the key was taken over');
@@ -171,10 +174,12 @@ export function idempotent(scopeName: string, options: IdempotentOptions = {}): 
     res.json = ((body?: unknown) => {
       if (jsonHandled) return originalJson(body);
       jsonHandled = true;
-      const outcome = { status: res.statusCode, body };
+      // A failure after the spend is final for this key (a retry replays it), so it must not invite a same-key retry.
+      const sent = spend.spent && isTransient(res.statusCode) ? notRetryable(body) : body;
+      const outcome = { status: res.statusCode, body: sent };
       void settle(outcome).finally(() => {
         try {
-          originalJson(body);
+          originalJson(sent);
         } catch (err) {
           logSwallowedError(err, 'idempotent response could not be sent', { scope: scopeName });
         }
@@ -196,13 +201,19 @@ export function idempotent(scopeName: string, options: IdempotentOptions = {}): 
         getLogger().info({ scope: scopeName }, 'client disconnected; the request keeps running and its result is kept for a same-key retry');
       }
     });
-    next();
+    runWithSpendTracking(spend, () => next());
   };
 }
 
-interface StoredToolError {
-  __error: { statusCode: number; message: string; code?: string };
+function notRetryable(body: unknown): unknown {
+  return body && typeof body === 'object' && !Array.isArray(body) ? { ...(body as Record<string, unknown>), retryable: false } : body;
 }
+
+interface StoredToolError {
+  __error: { statusCode: number; message: string; code?: string; retryable?: boolean };
+}
+
+const SPENT_FAILURE_MESSAGE = 'The paid step finished, but its result could not be saved. Details are in the server log.';
 
 function isStoredToolError(body: unknown): body is StoredToolError {
   return typeof body === 'object' && body !== null && '__error' in body;
@@ -227,8 +238,8 @@ export async function runIdempotentTool<T>(
   const result = await beginIdempotent(getSql(), ref, settings);
   if (result.state === 'replay') {
     if (isStoredToolError(result.body)) {
-      const { statusCode, message, code } = result.body.__error;
-      throw Object.assign(new Error(message), { statusCode, ...(code ? { code } : {}) });
+      const { statusCode, message, code, retryable } = result.body.__error;
+      throw Object.assign(new Error(message), { statusCode, ...(code ? { code } : {}), ...(retryable === false ? { retryable } : {}) });
     }
     return result.body as T;
   }
@@ -237,12 +248,15 @@ export async function runIdempotentTool<T>(
   const lease: IdempotencyLease = { ...ref, owner: result.owner };
 
   const stopHeartbeat = startHeartbeat(lease, settings, scopeName);
+  const bookkeeping = (work: () => Promise<unknown>): Promise<void> =>
+    withBookkeepingRetry(work).then(() => undefined, (storeErr: unknown) =>
+      logSwallowedError(storeErr, 'idempotency bookkeeping failed', { scope: scopeName }));
+  const spend: SpendState = { spent: false };
+  const running = runWithSpendTracking(spend, () => fn());
   try {
-    const value = await fn();
+    const value = await running;
     stopHeartbeat();
-    await withBookkeepingRetry(() => completeIdempotent(getSql(), lease, 200, value, settings)).catch((storeErr: unknown) =>
-      logSwallowedError(storeErr, 'idempotency bookkeeping failed', { scope: scopeName }),
-    );
+    await bookkeeping(() => completeIdempotent(getSql(), lease, 200, value, settings));
     return value;
   } catch (err) {
     stopHeartbeat();
@@ -252,13 +266,21 @@ export async function runIdempotentTool<T>(
       const stored: StoredToolError = {
         __error: { statusCode: status, message: String(e.message ?? ''), ...(typeof e.code === 'string' ? { code: e.code } : {}) },
       };
-      await withBookkeepingRetry(() => completeIdempotent(getSql(), lease, status, stored, settings)).catch((storeErr: unknown) =>
-        logSwallowedError(storeErr, 'idempotency bookkeeping failed', { scope: scopeName }),
-      );
+      await bookkeeping(() => completeIdempotent(getSql(), lease, status, stored, settings));
+    } else if (spend.spent) {
+      // Paid work already happened: keep the key and store the failure so a same-key retry cannot pay again.
+      const stored: StoredToolError = {
+        __error: {
+          statusCode: status || 500,
+          message: status ? String(e.message ?? '') : SPENT_FAILURE_MESSAGE,
+          ...(typeof e.code === 'string' ? { code: e.code } : {}),
+          retryable: false,
+        },
+      };
+      await bookkeeping(() => completeIdempotent(getSql(), lease, stored.__error.statusCode, stored, settings));
+      if (status) Object.assign(err as object, { retryable: false });
     } else {
-      await withBookkeepingRetry(() => releaseIdempotent(getSql(), lease)).catch((storeErr: unknown) =>
-        logSwallowedError(storeErr, 'idempotency bookkeeping failed', { scope: scopeName }),
-      );
+      await bookkeeping(() => releaseIdempotent(getSql(), lease));
     }
     throw err;
   }

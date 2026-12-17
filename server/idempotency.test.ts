@@ -6,6 +6,7 @@ import express from 'express';
 import { setSqlForTests } from './db/pool';
 import { createTestDatabase, databaseExists, type TestDatabase } from './db/testDb';
 import { IdempotencyInProgressError, idempotent, runIdempotentTool } from './idempotency';
+import { markIdempotencySpent } from './idempotencySpend';
 import { correlationMiddleware } from './requestContext';
 
 let db: TestDatabase;
@@ -50,6 +51,13 @@ before(async () => {
     const n = bump('abortable');
     await sleep(700);
     res.json({ done: true, n });
+  });
+  app.post('/spent-then-503', idempotent('test.spent'), async (_req, res) => {
+    const n = bump('spent');
+    await sleep(10);
+    markIdempotencySpent();
+    await sleep(10);
+    res.status(503).json({ error: 'database blip after the provider was paid', retryable: true, n });
   });
   server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
@@ -138,6 +146,18 @@ test('transient failures release the key; 409 and 4xx are stored', async () => {
     assert.equal(again.json.n, first.json.n);
     assert.equal(calls['status' + code], 1);
   }
+});
+
+test('a 5xx after the paid step is stored (not released) and marked not retryable', async () => {
+  const first = await post('/spent-then-503', {}, 'spent-key-00001');
+  assert.equal(first.status, 503);
+  assert.equal(first.json.retryable, false);
+  const again = await post('/spent-then-503', {}, 'spent-key-00001');
+  assert.equal(again.status, 503);
+  assert.equal(again.replayed, 'true');
+  assert.equal(again.json.n, 1);
+  assert.equal(again.json.retryable, false);
+  assert.equal(calls.spent, 1);
 });
 
 test('compact and expand hooks round-trip large bodies', async () => {
@@ -245,4 +265,26 @@ test('runIdempotentTool keeps long tools locked and replays stored 4xx errors', 
   await assert.rejects(runIdempotentTool('mcp.t', 'tool-trans-0001', {}, transient));
   await assert.rejects(runIdempotentTool('mcp.t', 'tool-trans-0001', {}, transient));
   assert.equal(fails, 3);
+});
+
+test('runIdempotentTool stores a failure that happens after the paid step instead of releasing the key', async () => {
+  let paid = 0;
+  const paidThenFail = async () => {
+    paid += 1;
+    markIdempotencySpent();
+    throw Object.assign(new Error('The studio database is unavailable. Try again shortly.'), { statusCode: 503 });
+  };
+  await assert.rejects(runIdempotentTool('mcp.paid', 'tool-paid-00001', {}, paidThenFail), { statusCode: 503, retryable: false });
+  await assert.rejects(runIdempotentTool('mcp.paid', 'tool-paid-00001', {}, paidThenFail), { statusCode: 503, retryable: false });
+  assert.equal(paid, 1);
+
+  const paidThenRaw = async () => {
+    paid += 1;
+    markIdempotencySpent();
+    throw new Error('ENOSPC /secret/path');
+  };
+  await assert.rejects(runIdempotentTool('mcp.paid', 'tool-paid-00002', {}, paidThenRaw), /ENOSPC/);
+  await assert.rejects(runIdempotentTool('mcp.paid', 'tool-paid-00002', {}, paidThenRaw),
+    (err: Error & { statusCode?: number }) => err.statusCode === 500 && !err.message.includes('/secret/path'));
+  assert.equal(paid, 2);
 });

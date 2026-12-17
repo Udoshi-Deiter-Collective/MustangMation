@@ -6,8 +6,11 @@ import { readItem } from './db/workspaceRepository';
 import { getSql } from './db/pool';
 import { renderHeadlessMaster, renderWorkspaceMaster } from './headlessRenderer';
 import { idempotent } from './idempotency';
+import { markIdempotencySpent } from './idempotencySpend';
 import { handleMediaUpload } from './mediaUpload';
 import { probeMediaFile, transcodeMasterMp4 } from './mediaEngine';
+import { getLogger } from './logger';
+import { getCorrelationId } from './requestContext';
 import {
   formatApiError,
   runStage2ScriptGeneration,
@@ -18,7 +21,7 @@ import {
   runStage5PackageGeneration,
 } from './pipelineService';
 import { isPublishPlatformId, publishEpisodeToAll, publishEpisodeToPlatform, type PublishMode } from './publishers';
-import { recordArtifactOrFail, recordReceiptsWithRetry, ttsReplayHooks } from './routeRecording';
+import { recordArtifactOrFail, recordArtifactWithRetry, recordReceiptsWithRetry, ttsReplayHooks } from './routeRecording';
 import { getSceneClip, startSceneClip } from './sceneClips';
 import {
   assertSafeFilename,
@@ -72,6 +75,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         learnedHooks,
         banList,
       });
+      markIdempotencySpent();
       res.json(result);
     } catch (err) {
       const { status, ...body } = formatApiError(err);
@@ -92,6 +96,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         script,
         learnedTemplates,
       });
+      markIdempotencySpent();
       res.json(result);
     } catch (err) {
       const { status, ...body } = formatApiError(err);
@@ -113,6 +118,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         format,
         banList,
       });
+      markIdempotencySpent();
       res.json(result);
     } catch (err) {
       const { status, ...body } = formatApiError(err);
@@ -128,14 +134,26 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         res.status(400).json({ error: 'Missing voiceover script text for TTS.' });
         return;
       }
+      // Validate the target before paying for synthesis, so a bad topic code never costs credits.
+      const safeCode = typeof topicCode === 'string' && topicCode.trim() ? assertSafeTopicCode(topicCode) : undefined;
       const result = await d.runStage4TtsSynthesis({ text, voice, style });
+      markIdempotencySpent();
 
       let savedFilename: string | undefined;
-      if (typeof topicCode === 'string' && topicCode.trim()) {
-        const safeCode = assertSafeTopicCode(topicCode);
-        savedFilename = `VID_${safeCode}_voiceover.wav`;
-        const wavPath = resolveArtifactFilePath(safeCode, savedFilename);
-        fs.writeFileSync(wavPath, Buffer.from(result.audioBase64, 'base64'));
+      if (safeCode) {
+        const filename = `VID_${safeCode}_voiceover.wav`;
+        try {
+          fs.writeFileSync(resolveArtifactFilePath(safeCode, filename), Buffer.from(result.audioBase64, 'base64'));
+          savedFilename = filename;
+        } catch (writeErr) {
+          // The audio is paid for: hand it back rather than fail, and say it was not saved on the server.
+          getLogger().error(
+            { correlationId: getCorrelationId(), code: (writeErr as NodeJS.ErrnoException).code },
+            'voiceover synthesized but the WAV could not be written',
+          );
+          res.json({ ...result, audioSaved: false });
+          return;
+        }
       }
 
       res.json({
@@ -203,8 +221,9 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         useSavedVoiceover: useSavedVoiceover === true,
         voiceoverProvider: ['studio', 'gemini', 'elevenlabs'].includes(voiceoverProvider) ? voiceoverProvider : undefined,
       });
-      await recordArtifactOrFail({ topicCode, source: 'studio-render', result: rendered });
-      res.json(rendered);
+      // The master exists on disk and may include paid narration/captions: a metadata failure must not fail the render.
+      const { recorded } = await recordArtifactWithRetry({ topicCode, source: 'studio-render', result: rendered });
+      res.json(recorded ? rendered : { ...rendered, artifactRecorded: false });
     } catch (err) {
       const { status, ...body } = formatApiError(err);
       res.status(status).json(body);
@@ -226,6 +245,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       const clip = req.body?.refresh === true
         ? await d.getSceneClip(topicCode, Number(sceneNumber), true)
         : await d.startSceneClip(topicCode, Number(sceneNumber), req.body?.prompt);
+      markIdempotencySpent();
       res.json(clip);
     } catch (error) {
       const { status, ...body } = formatApiError(error);
@@ -319,6 +339,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         pillarName: String(pillarName ?? ''),
         script,
       });
+      markIdempotencySpent();
       res.json(result);
     } catch (err) {
       const { status, ...body } = formatApiError(err);
@@ -339,6 +360,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         telemetry,
         candidateTopics,
       });
+      markIdempotencySpent();
       res.json(result);
     } catch (err) {
       const { status, ...body } = formatApiError(err);
@@ -417,6 +439,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       const input = parsePublishBody(req.body);
       const { topicId, ...publishInput } = input;
       const results = await d.publishEpisodeToAll(publishInput);
+      markIdempotencySpent();
       const receipts = results.flatMap((outcome) => (outcome.ok && outcome.receipt ? [outcome.receipt] : []));
       const body: { results: typeof results; receiptsRecorded?: boolean } = { results };
       if (topicId !== undefined && receipts.length > 0) {
@@ -439,6 +462,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       const input = parsePublishBody(req.body);
       const { topicId, ...publishInput } = input;
       const receipt = await d.publishEpisodeToPlatform(platform, publishInput);
+      markIdempotencySpent();
       const body: { receipt: typeof receipt; receiptsRecorded?: boolean } = { receipt };
       if (topicId !== undefined) {
         body.receiptsRecorded = (await recordReceiptsWithRetry(topicId, [receipt])).recorded;
