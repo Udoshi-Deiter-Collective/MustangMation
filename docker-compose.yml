@@ -32,7 +32,8 @@ services:
       NODE_ENV: production
       PORT: 3000
       DATA_DIR: /app/data
-      # Compose uses one owner role. The least-privilege split (deploy/postgres/provision.sql) is for host PostgreSQL.
+      # This is the image's POSTGRES_USER, a database superuser (self-hosting/development only). For least privilege,
+      # use host PostgreSQL with deploy/postgres/provision.sql (owner + DML-only runtime role).
       DATABASE_URL: postgres://mustangmation:${POSTGRES_PASSWORD}@postgres:5432/mustangmation
     depends_on:
       postgres:

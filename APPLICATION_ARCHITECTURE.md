@@ -1,6 +1,6 @@
 # Application data model and backend
 
-Mustangmation is a React/Vite studio with a TypeScript Express server and a shared MCP tool router. Express serves the production bundle or embeds Vite for local development. Workspace records and admin settings live in PostgreSQL (schema `studio`); renders, backups and the settings key file live in a file-backed data directory. The Compose stack runs a `postgres:16` service on a named volume and mounts the data directory on a second named volume.
+Mustangmation is a React/Vite studio with a TypeScript Express server and a shared MCP tool router. Express serves the production bundle or embeds Vite for local development. Workspace records and admin settings live in PostgreSQL (schema `studio`); renders, backups and the settings key file live in a file-backed data directory. The Compose stack runs a `postgres:16` service on a named volume and mounts the data directory on a second named volume. In Compose the studio connects as the image's `POSTGRES_USER`, a database superuser, which suits self-hosting and development; host PostgreSQL deployments use `deploy/postgres/provision.sql` to split a schema owner from a least-privilege runtime role.
 
 ## Workspace records
 

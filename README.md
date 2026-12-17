@@ -17,7 +17,7 @@ npm run dev
 
 Open `http://localhost:3000` and sign in with `admin` / `admin`. This default is for local use only; set `STUDIO_ADMIN_USERNAME` and `STUDIO_ADMIN_PASSWORD` before anyone else can reach the studio. Open Topic 013, then select **Video Producer → Master MP4 (FFmpeg)**.
 
-To run in Docker instead, set `POSTGRES_PASSWORD` in `.env` (URL-safe characters; copy `.env.example` first), then `docker compose up --build -d`. Compose starts a `postgres:16` service, applies migrations and then starts the studio. Host PostgreSQL deployments use `deploy/postgres/provision.sql` for a least-privilege runtime role (see HANDOFF.md, Storage operations).
+To run in Docker instead, set `POSTGRES_PASSWORD` in `.env` (URL-safe characters; copy `.env.example` first), then `docker compose up --build -d`. Compose starts a `postgres:16` service, applies migrations and then starts the studio. The studio connects as the image's `POSTGRES_USER`, which is a database superuser: this is meant for self-hosting and development. Host PostgreSQL deployments use `deploy/postgres/provision.sql` for a least-privilege runtime role (see HANDOFF.md, Storage operations).
 
 ## Checks
 
