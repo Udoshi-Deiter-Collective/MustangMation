@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DEFAULT_BAN_LIST, SAMPLE_RUN_TOPIC_13 } from '../data/sampleRun';
+import type { MasterRenderResult } from '../types/media';
+import type { ProductionRun } from '../types/pipeline';
+import { canRecordPublication, publicationBlockers, renderBlocker } from './productionRun';
+
+function passingMaster(): MasterRenderResult {
+  return {
+    filename: 'master.mp4',
+    downloadUrl: '/media/master.mp4',
+    narration: 'local-synthesis',
+    report: {
+      filename: 'master.mp4', sizeBytes: 1, durationSec: 30, width: 1080, height: 1920, fps: 30,
+      videoCodec: 'h264', audioCodec: 'aac', videoBitrateMbps: 6, maxSilenceSec: 0,
+      qaChecks: [], passedAllHardChecks: true,
+    },
+  };
+}
+
+function readyRun(): ProductionRun {
+  return {
+    ...SAMPLE_RUN_TOPIC_13,
+    stage3: { ...SAMPLE_RUN_TOPIC_13.stage3!, verificationStatus: 'approved' },
+    stage4: { ...SAMPLE_RUN_TOPIC_13.stage4!, youtubeUnlistedVerified: true, masterRender: passingMaster() },
+  };
+}
+
+test('renderBlocker is null for an approved storyboard', () => {
+  assert.equal(renderBlocker(readyRun()), null);
+});
+
+test('renderBlocker explains an unapproved storyboard', () => {
+  const run: ProductionRun = { ...readyRun(), stage3: { ...readyRun().stage3!, verificationStatus: 'revision_requested' } };
+  assert.match(renderBlocker(run) ?? '', /Approve the storyboard in Stage 3/);
+});
+
+test('renderBlocker explains a missing storyboard', () => {
+  const run: ProductionRun = { ...readyRun(), stage3: undefined };
+  assert.equal(renderBlocker(run), 'Compile and approve a storyboard in Stage 3 before rendering the master MP4.');
+});
+
+test('publicationBlockers is empty for a ready run', () => {
+  const run = readyRun();
+  assert.deepEqual(publicationBlockers(run, DEFAULT_BAN_LIST), []);
+  assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST), true);
+});
+
+test('publicationBlockers names the YouTube unlisted check', () => {
+  const run: ProductionRun = { ...readyRun(), stage4: { ...readyRun().stage4!, youtubeUnlistedVerified: false } };
+  assert.ok(publicationBlockers(run, DEFAULT_BAN_LIST).includes('YouTube Unlisted Copyright Pre-Check'));
+  assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST), false);
+});
+
+test('publicationBlockers names a missing master render', () => {
+  const run: ProductionRun = { ...readyRun(), stage4: { ...readyRun().stage4!, masterRender: undefined } };
+  assert.ok(publicationBlockers(run, DEFAULT_BAN_LIST).includes('Render a master MP4 that passes all six file checks.'));
+  assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST), false);
+});
+
+test('publicationBlockers names a draft storyboard', () => {
+  const run: ProductionRun = { ...readyRun(), stage3: { ...readyRun().stage3!, verificationStatus: 'draft' } };
+  assert.ok(publicationBlockers(run, DEFAULT_BAN_LIST).includes('Approve the storyboard in Stage 3.'));
+  assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST), false);
+});

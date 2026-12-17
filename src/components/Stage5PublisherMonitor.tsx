@@ -30,6 +30,8 @@ import {
 import { computeTelemetryRates } from '../utils/feedbackEngine';
 import { evaluateMonetizationReadiness } from '../utils/qaValidator';
 import { pushToast } from '../utils/toast';
+import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { ErrorReference } from './ErrorReference';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
 
 const RECEIPT_STATUS_META: Record<PublishReceipt['status'], { label: string; cls: string }> = {
@@ -55,7 +57,7 @@ interface Stage5PublisherMonitorProps {
   onUpdateMonetization: (profile: MonetizationProfile) => void;
   isGeneratingPackage: boolean;
   isGeneratingFeedback: boolean;
-  error: string | null;
+  error: ErrorNotice | null;
   onGeneratePackage: () => void;
   onInitializeManualStage5: () => void;
   onUpdateTelemetry: (rows: PlatformTelemetryRow[]) => void;
@@ -93,7 +95,7 @@ export function Stage5PublisherMonitor({
   const [monetizationModalOpen, setMonetizationModalOpen] = useState(false);
   const [diskArtifacts, setDiskArtifacts] = useState<RenderArtifactInfo[]>([]);
   const [publishingPlatform, setPublishingPlatform] = useState<PublishPlatformId | 'all' | null>(null);
-  const [publishFeedback, setPublishFeedback] = useState<{ message: string; error: boolean } | null>(null);
+  const [publishFeedback, setPublishFeedback] = useState<{ message: string; error: boolean; correlationId?: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -135,9 +137,9 @@ export function Stage5PublisherMonitor({
       setPublishFeedback({ message: msg, error: false });
       pushToast(msg, 'success');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : `Could not publish to ${PLATFORM_LABELS[platformId]}.`;
-      setPublishFeedback({ message: msg, error: true });
-      pushToast(msg, 'error');
+      const notice = toErrorNotice(err, `Could not publish to ${PLATFORM_LABELS[platformId]}.`);
+      setPublishFeedback({ message: notice.message, error: true, correlationId: notice.correlationId });
+      pushToast(notice.message, 'error', { correlationId: notice.correlationId });
     } finally {
       setPublishingPlatform(null);
     }
@@ -167,13 +169,14 @@ export function Stage5PublisherMonitor({
       } else {
         const failList = failed.map((f) => `${PLATFORM_LABELS[f.platformId]} (${f.error ?? 'failed'})`).join('; ');
         const msg = `${succeeded.length}/${results.length} uploaded. Failed: ${failList}`;
-        setPublishFeedback({ message: msg, error: true });
-        pushToast(msg, succeeded.length > 0 ? 'default' : 'error');
+        const reference = failed.find((f) => f.correlationId)?.correlationId;
+        setPublishFeedback({ message: msg, error: true, correlationId: reference });
+        pushToast(msg, succeeded.length > 0 ? 'default' : 'error', { correlationId: reference });
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Multi-platform upload failed.';
-      setPublishFeedback({ message: msg, error: true });
-      pushToast(msg, 'error');
+      const notice = toErrorNotice(err, 'Multi-platform upload failed.');
+      setPublishFeedback({ message: notice.message, error: true, correlationId: notice.correlationId });
+      pushToast(notice.message, 'error', { correlationId: notice.correlationId });
     } finally {
       setPublishingPlatform(null);
     }
@@ -263,11 +266,12 @@ export function Stage5PublisherMonitor({
       </div>
 
       {error && (
-        <div role="alert" className="ember-alert ember-alert-error">
+        <div role="alert" data-testid="stage-error" className="ember-alert ember-alert-error">
           <AlertTriangle className="size-4 shrink-0 mt-0.5" />
           <div>
             <p className="font-semibold">Publisher request failed</p>
-            <p className="text-xs mt-0.5">{error}</p>
+            <p className="text-xs mt-0.5">{error.message}</p>
+            <ErrorReference correlationId={error.correlationId} className="mt-1" />
           </div>
         </div>
       )}
@@ -539,7 +543,12 @@ export function Stage5PublisherMonitor({
                 ) : (
                   <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
                 )}
-                <p className="text-sm">{publishFeedback.message}</p>
+                <div className="min-w-0">
+                  <p className="text-sm">{publishFeedback.message}</p>
+                  {publishFeedback.error && (
+                    <ErrorReference correlationId={publishFeedback.correlationId} className="mt-1" />
+                  )}
+                </div>
               </div>
             )}
 
