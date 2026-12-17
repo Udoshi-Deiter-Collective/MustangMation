@@ -1,6 +1,6 @@
 ---
 phase: 02-transactional-storage
-status: issues_found
+status: fixed
 reviewed_at: 2026-12-17
 base: 2120d43
 head: 3253713
