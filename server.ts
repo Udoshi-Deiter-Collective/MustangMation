@@ -8,9 +8,11 @@ import { fileURLToPath } from 'url';
 import type { PublishingPackage, VideoFormat } from './src/types/pipeline';
 import type { PublishPlatformId } from './src/types/admin';
 import { registerAdminRoutes, requireSession, sameOriginMutation, sessionUser } from './server/adminAuth';
+import { installBodyParsers } from './server/requestLimits';
+import { handleMediaUpload } from './server/mediaUpload';
 import { apiErrorHandler } from './server/errorHandler';
 import { getLogger } from './server/logger';
-import { correlationMiddleware, rebindRequestContext, setContextUser } from './server/requestContext';
+import { correlationMiddleware, setContextUser } from './server/requestContext';
 import { isPublishPlatformId, publishEpisodeToAll, publishEpisodeToPlatform, type PublishMode } from './server/publishers';
 import { resolveTrustProxy } from './server/trustProxy';
 import { getCredential } from './server/adminSettings';
@@ -18,20 +20,15 @@ import {
   assertSafeFilename,
   assertSafeTopicCode,
   deleteTopicArtifacts,
-  getTopicRenderDir,
   getWorkspaceRevision,
   listAllTopicArtifacts,
   listTopicArtifacts,
   loadWorkspaceFromDisk,
   resolveArtifactFilePath,
-  resolveConfinedPath,
   saveWorkspaceFromClient,
 } from './server/storage';
 import {
-  assertAllowedUploadExtension,
   detectMediaBinaries,
-  getMaxVideoUploadBytes,
-  ingestExternalVideo,
   probeMediaFile,
   transcodeMasterMp4,
 } from './server/mediaEngine';
@@ -109,22 +106,7 @@ async function createApp() {
     next();
   }, requireSession, sameOriginMutation);
 
-  const standardJson = express.json({ limit: '10mb' });
-  const mediaJson = express.json({ limit: '50mb' });
-
-  const accountJson = express.json({ limit: '16kb' });
-  app.use((req, res, next) => {
-    if (req.path === '/api/media/upload') {
-      next();
-    } else if (/^\/api\/(auth|admin)(?:\/|$)/.test(req.path)) {
-      accountJson(req, res, next);
-    } else if (req.path === '/api/media/transcode') {
-      mediaJson(req, res, next);
-    } else {
-      standardJson(req, res, next);
-    }
-  });
-  app.use(rebindRequestContext);
+  installBodyParsers(app);
 
   registerAdminRoutes(app);
   // Health & runtime capability probe (used by Docker HEALTHCHECK and Studio UI)
@@ -257,113 +239,7 @@ async function createApp() {
   });
 
   // STAGE 4B: Server-Side FFmpeg Master MP4 Transcode + FFprobe QA Audit
-  app.post('/api/media/upload', async (req, res) => {
-    let workDir: string | null = null;
-    try {
-      const rawTopicCode = typeof req.query.topicCode === 'string' ? req.query.topicCode : '';
-      const rawFilename = typeof req.query.filename === 'string' ? req.query.filename : '';
-      const rawFormat = typeof req.query.format === 'string' ? req.query.format : 'auto';
-      const normalize = req.query.normalize === 'true';
-      const sourceTool = typeof req.query.sourceTool === 'string' ? req.query.sourceTool : undefined;
-
-      if (!rawTopicCode || !rawFilename) {
-        res.status(400).json({ error: 'topicCode and filename query parameters are required.' });
-        return;
-      }
-
-      let safeCode: string;
-      try {
-        safeCode = assertSafeTopicCode(rawTopicCode);
-      } catch (err) {
-        res.status(400).json({ error: (err as Error).message });
-        return;
-      }
-      const ext = assertAllowedUploadExtension(rawFilename);
-      const maxBytes = getMaxVideoUploadBytes();
-      const maxMb = Math.round(maxBytes / (1024 * 1024));
-
-      const declaredLength = Number(req.headers['content-length']);
-      if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-        res.status(413).json({ error: `Video exceeds the ${maxMb} MB upload limit.` });
-        return;
-      }
-
-      const topicDir = getTopicRenderDir(safeCode);
-      workDir = fs.mkdtempSync(resolveConfinedPath(topicDir, '.upload-'));
-      const tempFilePath = resolveConfinedPath(workDir, `source${ext}`);
-
-      const bytesWritten = await new Promise<number>((resolve, reject) => {
-        const out = fs.createWriteStream(tempFilePath);
-        let total = 0;
-        let settled = false;
-
-        const fail = (err: Error) => {
-          if (settled) return;
-          settled = true;
-          out.destroy();
-          reject(err);
-        };
-
-        req.on('data', (chunk: Buffer) => {
-          total += chunk.length;
-          if (total > maxBytes) {
-            req.pause();
-            fail(
-              Object.assign(new Error(`Video exceeds the ${maxMb} MB upload limit.`), {
-                statusCode: 413,
-              }),
-            );
-            return;
-          }
-          if (!out.write(chunk)) {
-            req.pause();
-            out.once('drain', () => req.resume());
-          }
-        });
-
-        req.on('end', () => {
-          if (!settled) out.end();
-        });
-        req.on('aborted', () => fail(Object.assign(new Error('Upload was cancelled.'), { statusCode: 499 })));
-        req.on('error', (err) => fail(err));
-        out.on('error', (err) => fail(err));
-        out.on('finish', () => {
-          if (!settled) {
-            settled = true;
-            resolve(total);
-          }
-        });
-      });
-
-      if (bytesWritten === 0) {
-        res.status(400).json({ error: 'Uploaded video file is empty.' });
-        return;
-      }
-
-      const formatParam: VideoFormat | 'auto' =
-        rawFormat === 'crosspost-65s' || rawFormat === 'rapid-30s' ? rawFormat : 'auto';
-
-      const result = await ingestExternalVideo({
-        tempFilePath,
-        topicCode: safeCode,
-        originalFilename: rawFilename,
-        format: formatParam,
-        normalize,
-        sourceTool,
-      });
-
-      res.json(result);
-    } catch (err) {
-      if (!res.headersSent) {
-        const { status, ...body } = formatApiError(err);
-        res.status(status).json(body);
-      }
-    } finally {
-      if (workDir) {
-        fs.rmSync(workDir, { force: true, recursive: true });
-      }
-    }
-  });
+  app.post('/api/media/upload', handleMediaUpload);
 
   app.post('/api/media/transcode', async (req, res) => {
     try {
