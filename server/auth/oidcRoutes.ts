@@ -85,13 +85,19 @@ interface HandshakeRow {
 
 function failSignIn(res: Response, reason: FailReason, extra = ''): void {
   getLogger().warn({ reason }, 'oidc sign-in refused');
-  void recordAuditBestEffort({ action: 'auth.sign_in', outcome: 'failure', actor: { kind: 'anonymous' }, method: 'oidc', details: { reason } });
+  void recordAuditBestEffort({
+    action: 'auth.sign_in', outcome: 'failure', actor: { kind: 'anonymous' }, method: 'oidc', details: { reason },
+    clientAddress: limiterClientKey(res.req.ip),
+  });
   res.redirect(302, `/?sso=${reason}${extra}`);
 }
 
 function failReauth(res: Response, reason: string): void {
   getLogger().warn({ reason }, 'oidc re-authentication refused');
-  void recordAuditBestEffort({ action: 'auth.sign_in', outcome: 'failure', actor: { kind: 'anonymous' }, method: 'oidc', details: { reason: `reauth_${reason}` } });
+  void recordAuditBestEffort({
+    action: 'auth.sign_in', outcome: 'failure', actor: { kind: 'anonymous' }, method: 'oidc', details: { reason: `reauth_${reason}` },
+    clientAddress: limiterClientKey(res.req.ip),
+  });
   res.redirect(302, '/?reauth=failed');
 }
 
@@ -205,6 +211,7 @@ export function registerOidcRoutes(app: Express): void {
           action: 'user.oidc_linked', outcome: 'success', method: 'oidc',
           actor: { kind: 'user', userId: user.id, displayName: user.displayName, role: user.role },
           target: { type: 'user', id: user.id, label: user.email },
+          clientAddress: limiterClientKey(req.ip),
         });
       }
       const { token } = await createSession(sql, { userId: user.id, method: 'oidc', userAgent: req.get('user-agent') });
@@ -213,6 +220,7 @@ export function registerOidcRoutes(app: Express): void {
         action: 'auth.sign_in', outcome: 'success', method: 'oidc',
         actor: { kind: 'user', userId: user.id, displayName: user.displayName, role: user.role },
         target: { type: 'user', id: user.id, label: user.email },
+        clientAddress: limiterClientKey(req.ip),
       });
       res.redirect(302, '/');
     } catch (err) {

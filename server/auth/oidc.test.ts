@@ -177,6 +177,10 @@ test('invited user with verified email is linked, activated and signed in; later
   const actions = (await db.sql<{ action: string; method: string | null }[]>`
     select action, method from studio.audit_events where actor_user_id = ${u.id} order by id`).map((a) => a.action);
   assert.ok(actions.includes('user.oidc_linked') && actions.includes('auth.sign_in'));
+  // IN-A08: SSO audit rows carry the client address like every other sign-in row.
+  const addresses = await db.sql<{ client_address: string | null }[]>`
+    select client_address from studio.audit_events where actor_user_id = ${u.id} and action in ('user.oidc_linked', 'auth.sign_in')`;
+  assert.ok(addresses.length >= 2 && addresses.every((a) => a.client_address === '127.0.0.1'));
   const [sess] = await db.sql`select method from studio.sessions where user_id = ${u.id}`;
   assert.equal(sess.method, 'oidc');
 

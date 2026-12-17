@@ -240,6 +240,8 @@ test('logout revokes the session, clears the cookie, audits, and later requests 
   assert.equal(row.revoked_reason, 'sign_out');
   const [audit] = await sql<{ n: string }[]>`select count(*)::text as n from studio.audit_events where action = 'auth.sign_out' and actor_user_id = ${user.id}`;
   assert.equal(audit.n, '1');
+  const [outRow] = await sql<{ method: string }[]>`select method from studio.audit_events where action = 'auth.sign_out' and actor_user_id = ${user.id}`;
+  assert.equal(outRow.method, 'session');
   const after = await call('/api/probe/editor', { cookie });
   assert.equal(after.status, 401);
   assert.equal(after.body.code, 'SESSION_ENDED');

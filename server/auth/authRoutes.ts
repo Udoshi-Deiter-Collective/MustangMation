@@ -179,7 +179,7 @@ export function registerAuthRoutes(app: Express, deps: AuthRouteDeps): void {
           action: 'auth.sign_out',
           outcome: 'success',
           actor: { kind: 'user', userId: principal.userId, displayName: principal.displayName, role: principal.role },
-          method: 'password',
+          method: 'session', // the session ends whatever way it was opened (password, link or SSO): IN-A08
           clientAddress: limiterClientKey(req.ip),
         });
       }
