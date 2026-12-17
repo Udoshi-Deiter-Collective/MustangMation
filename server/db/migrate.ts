@@ -98,6 +98,34 @@ async function restrictMigrationBookkeeping(tx: TxSql): Promise<void> {
     $restrict$`);
 }
 
+/**
+ * D-20: the runtime role keeps INSERT and SELECT only on studio.audit_events; default privileges (provision.sql)
+ * would otherwise grant UPDATE/DELETE on the table when 0003 creates it. Runs on every runMigrations call, so a
+ * restored or re-provisioned database is corrected by db:migrate.
+ */
+export async function restrictAuditAppendOnly(tx: TxSql): Promise<void> {
+  const [{ present }] = await tx<{ present: boolean }[]>`select to_regclass('studio.audit_events') is not null as present`;
+  if (!present) return;
+  await tx.unsafe(`
+    do $restrict$
+    declare
+      grantee_name text;
+    begin
+      for grantee_name in
+        select distinct case when acl.grantee = 0 then 'public' else quote_ident(r.rolname) end
+        from pg_class c
+        cross join lateral aclexplode(c.relacl) acl
+        left join pg_roles r on r.oid = acl.grantee
+        where c.oid = 'studio.audit_events'::regclass
+          and acl.grantee <> c.relowner
+          and acl.privilege_type in ('UPDATE', 'DELETE', 'TRUNCATE')
+      loop
+        execute format('revoke update, delete, truncate on studio.audit_events from %s', grantee_name);
+      end loop;
+    end
+    $restrict$`);
+}
+
 export async function runMigrations(sql: Sql, opts: { dir?: string } = {}): Promise<{ applied: string[] }> {
   const files = loadMigrationFiles(opts.dir);
   const applied: string[] = [];
@@ -132,6 +160,7 @@ export async function runMigrations(sql: Sql, opts: { dir?: string } = {}): Prom
       await tx`insert into studio.schema_migrations (version, name, checksum) values (${file.version}, ${file.name}, ${file.checksum})`;
       applied.push(file.version);
     }
+    await restrictAuditAppendOnly(tx);
   });
   return { applied };
 }

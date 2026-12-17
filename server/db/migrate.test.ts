@@ -7,9 +7,9 @@ import { MIGRATIONS_DIR, assertSchemaCurrent, getSchemaStatus, runMigrations } f
 import { createTestDatabase, createdTestDatabaseNames, databaseExists, dropTestDatabase } from './testDb';
 
 const EXPECTED_TABLES = [
-  'admin_credentials', 'admin_settings', 'id_reservations', 'idempotency_keys', 'pillars', 'publish_receipts',
-  'render_artifacts', 'run_feedback_actions', 'run_telemetry', 'runs', 'schema_migrations', 'studio_meta',
-  'topics', 'workspace_sections',
+  'admin_credentials', 'admin_settings', 'audit_events', 'id_reservations', 'idempotency_keys', 'mcp_tokens',
+  'oidc_handshakes', 'one_time_links', 'pillars', 'publish_receipts', 'render_artifacts', 'run_feedback_actions',
+  'run_telemetry', 'runs', 'schema_migrations', 'sessions', 'studio_meta', 'topics', 'users', 'workspace_sections',
 ];
 
 after(async () => {
@@ -86,7 +86,7 @@ test('an unmigrated database reports pending and assertSchemaCurrent points at d
   try {
     const status = await getSchemaStatus(db.sql);
     assert.equal(status.initialized, false);
-    assert.deepEqual(status.pending, ['0001', '0002']);
+    assert.deepEqual(status.pending, ['0001', '0002', '0003']);
     await assert.rejects(assertSchemaCurrent(db.sql), /npm run db:migrate/);
   } finally {
     await db.drop();
@@ -97,4 +97,19 @@ test('an unmigrated database reports pending and assertSchemaCurrent points at d
 test('dropTestDatabase refuses non-test names', async () => {
   await assert.rejects(dropTestDatabase('postgres'), /Refusing to drop/);
   await assert.rejects(dropTestDatabase('mustangmation'), /Refusing to drop/);
+});
+
+test('0003 is applied and the audit trigger rejects updates even for the owner', async () => {
+  const db = await createTestDatabase();
+  try {
+    await db.sql`insert into studio.audit_events (actor_label, action, outcome) values ('test', 'auth.sign_in', 'success')`;
+    await assert.rejects(
+      () => db.sql`update studio.audit_events set actor_label = 'x'`,
+      (err: unknown) => (err as { code?: string }).code === '42501',
+    );
+    const rows = await db.sql<{ actor_label: string }[]>`select actor_label from studio.audit_events`;
+    assert.deepEqual(rows.map((r) => r.actor_label), ['test']);
+  } finally {
+    await db.drop();
+  }
 });

@@ -11,7 +11,8 @@
 --          -f deploy/postgres/provision.sql
 --
 -- Migrations run as the owner role (DATABASE_MIGRATION_URL); the studio runs as the app role (DATABASE_URL), which can
--- read and write studio data but cannot run DDL, rewind sequences (no setval) or write the migration bookkeeping.
+-- read and write studio data but cannot run DDL, rewind sequences (no setval) or write the migration bookkeeping, and
+-- can append to but never change or remove the audit trail (studio.audit_events).
 -- Safe to re-run after migrations: existing roles and the database are left as they are (passwords are not reset)
 -- and the grants below are re-applied, including the schema_migrations and sequence restrictions.
 
@@ -78,4 +79,11 @@ select to_regclass('studio.schema_migrations') is not null as has_schema_migrati
 \if :has_schema_migrations
   revoke insert, update, delete, truncate on studio.schema_migrations from :"app";
   grant select on studio.schema_migrations to :"app";
+\endif
+
+-- D-20: the audit trail is append-only for the runtime. runMigrations also revokes this on every run.
+select to_regclass('studio.audit_events') is not null as has_audit_events \gset
+\if :has_audit_events
+  revoke update, delete, truncate on studio.audit_events from :"app";
+  grant select, insert on studio.audit_events to :"app";
 \endif
