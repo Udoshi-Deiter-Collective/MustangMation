@@ -159,6 +159,7 @@ test('backup then restore into a clean database and empty directory reproduces t
     const result = await restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: dstData, settingsKey: key });
     assert.equal(result.credentials, 1);
     assert.equal(result.fingerprintMatches, true);
+    assert.deepEqual(result.warnings, [], 'restored as the schema owner with runtime default privileges: no grant warning');
 
     const a = await readSnapshot(source.sql);
     const b = await readSnapshot(target.sql);
@@ -289,7 +290,10 @@ test('restore with the wrong settings key fails loudly naming the credential; a 
     fs.writeFileSync(mp, JSON.stringify(m));
     const result = await restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: dst, settingsKey: key });
     assert.equal(result.fingerprintMatches, false);
-    assert.equal(result.warnings.length, 1);
+    // Fingerprint warning, plus IN-B07: this target has no default privileges, so the runtime-grant gap is reported.
+    assert.equal(result.warnings.length, 2);
+    assert.match(result.warnings[0], /differs from the key recorded in the backup/);
+    assert.match(result.warnings[1], /grant no privileges to any role other than .*Re-run deploy\/postgres\/provision\.sql/);
     assert.equal(result.credentials, 1);
     assert.deepEqual(listFiles(dst), listFiles(path.join(outDir, 'data')));
   } finally {

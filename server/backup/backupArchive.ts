@@ -379,10 +379,32 @@ export async function restoreBackup(params: {
         : 'The target database was not changed.';
       throw new Error(`Restore failed: ${reason} ${files} ${database}`);
     }
+    warnings.push(...await runtimeGrantWarnings(sql));
     return { credentials: credentials.length, fingerprintMatches, warnings };
   } finally {
     await sql.end({ timeout: 5 });
   }
+}
+
+/**
+ * `--no-owner --no-privileges` makes the connecting role own every restored table, and the runtime role's DML comes
+ * only from `ALTER DEFAULT PRIVILEGES FOR ROLE <owner>` (deploy/postgres/provision.sql). Restoring through any other
+ * role (e.g. a superuser URL) therefore leaves tables the runtime cannot read; say so instead of failing at boot.
+ */
+async function runtimeGrantWarnings(sql: postgres.Sql): Promise<string[]> {
+  const [{ restorer, schema_owner, ungranted }] = await sql<{ restorer: string; schema_owner: string; ungranted: number }[]>`
+    select current_user::text as restorer,
+           (select pg_get_userbyid(nspowner) from pg_namespace where nspname = 'studio') as schema_owner,
+           (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
+             where n.nspname = 'studio' and c.relkind in ('r', 'p') and c.relacl is null) as ungranted`;
+  const fix = 'Re-run deploy/postgres/provision.sql against this database (it re-applies the runtime role\'s grants on existing tables), or restore again into a fresh database with the owner role\'s DATABASE_MIGRATION_URL.';
+  if (restorer !== schema_owner) {
+    return [`The restore connected as "${restorer}", but the studio schema is owned by "${schema_owner}": the restored tables belong to "${restorer}", so the runtime role's default privileges (granted for "${schema_owner}") do not apply and the studio may fail with permission errors. ${fix}`];
+  }
+  if (ungranted > 0) {
+    return [`${ungranted} restored table(s) grant no privileges to any role other than "${restorer}". If the studio runs as a separate runtime role (DATABASE_URL), it cannot use them yet. ${fix}`];
+  }
+  return [];
 }
 
 /** Directory names written by `backup:create --out-root` (UTC, sortable). */
