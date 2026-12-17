@@ -1,5 +1,6 @@
 /**
- * Local proof that deploy/postgres/provision.sql gives the studio runtime role DML but no DDL.
+ * Local proof that deploy/postgres/provision.sql gives the studio runtime role DML but no DDL, no setval/ALTER on
+ * sequences and no writes to the migration bookkeeping, and that re-running it after migrations keeps it that way.
  * Runs against the local test PostgreSQL (TEST_DATABASE_ADMIN_URL, default claude_dev on localhost) only,
  * using a throwaway database and two throwaway roles that are dropped (and verified gone) at the end.
  * Never point TEST_DATABASE_ADMIN_URL at a production server.
@@ -10,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import postgres from 'postgres';
-import { runMigrations } from '../server/db/migrate';
+import { getSchemaStatus, runMigrations } from '../server/db/migrate';
 import { replaceWorkspaceData } from '../server/db/replaceWorkspace';
 import { applyWriteBatch, recordRenderArtifact } from '../server/db/workspaceRepository';
 import { TEST_DB_NAME_RE, dropTestDatabase, sweepStaleTestDatabases, testAdminUrl } from '../server/db/testDb';
@@ -72,7 +73,14 @@ async function main(): Promise<void> {
   const db = `mustangmation_test_${epoch}_${suffix}`;
   const owner = `mm_rehearse_${epoch}_${suffix}_owner`;
   const app = `mm_rehearse_${epoch}_${suffix}_app`;
-  if (!TEST_DB_NAME_RE.test(db) || !ROLE_RE.test(owner) || !ROLE_RE.test(app)) throw new Error('Generated rehearsal names failed validation.');
+  // A second, never-provisioned set of names for the "no passwords" refusal check; also cleaned up if anything leaks.
+  const probeSuffix = randomBytes(4).toString('hex');
+  const probeDb = `mustangmation_test_${epoch}_${probeSuffix}`;
+  const probeOwner = `mm_rehearse_${epoch}_${probeSuffix}_owner`;
+  const probeApp = `mm_rehearse_${epoch}_${probeSuffix}_app`;
+  if (![db, probeDb].every((n) => TEST_DB_NAME_RE.test(n)) || ![owner, app, probeOwner, probeApp].every((n) => ROLE_RE.test(n))) {
+    throw new Error('Generated rehearsal names failed validation.');
+  }
   const ownerPassword = randomBytes(16).toString('hex');
   const appPassword = randomBytes(16).toString('hex');
 
@@ -82,11 +90,12 @@ async function main(): Promise<void> {
   let ownerSql: postgres.Sql | undefined;
   let appSql: postgres.Sql | undefined;
   try {
-    await run('psql', [
-      testAdminUrl(), '-X', '-q', '-v', 'ON_ERROR_STOP=1',
-      '-v', `db=${db}`, '-v', `owner=${owner}`, '-v', `owner_password=${ownerPassword}`,
-      '-v', `app=${app}`, '-v', `app_password=${appPassword}`, '-f', PROVISION_SQL,
-    ]);
+    // Passwords travel in the environment, never as psql arguments (A-IN-07); role and database names are not secret.
+    const provision = () => run('psql', [
+      testAdminUrl(), '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-v', `db=${db}`, '-v', `owner=${owner}`, '-v', `app=${app}`,
+      '-f', PROVISION_SQL,
+    ], { env: { ...process.env, MM_OWNER_PASSWORD: ownerPassword, MM_APP_PASSWORD: appPassword } });
+    await provision();
     report('provision.sql applies', true);
 
     ownerSql = postgres(urlAs(owner, ownerPassword, db), { max: 1, onnotice: () => {} });
@@ -107,6 +116,45 @@ async function main(): Promise<void> {
     await expectSqlState('runtime role cannot DROP studio.topics', '42501', () => sql`drop table studio.topics`);
     await expectSqlState('runtime role cannot ALTER studio.topics', '42501', () => sql`alter table studio.topics add column x int`);
     await expectSqlState('runtime role cannot CREATE TABLE in public', '42501', () => sql`create table public.x (id int)`);
+
+    const assertBookkeepingDenied = async (when: string): Promise<void> => {
+      await expectSqlState(`runtime role cannot setval change_seq (${when})`, '42501', () => sql`select setval('studio.change_seq', 1)`);
+      await expectSqlState(`runtime role cannot ALTER change_seq (${when})`, '42501', () => sql`alter sequence studio.change_seq restart with 1`);
+      await expectSqlState(`runtime role cannot insert into schema_migrations (${when})`, '42501',
+        () => sql`insert into studio.schema_migrations (version, name, checksum) values ('9999', 'forged', ${'a'.repeat(64)})`);
+      await expectSqlState(`runtime role cannot update schema_migrations (${when})`, '42501', () => sql`update studio.schema_migrations set name = name`);
+      await expectSqlState(`runtime role cannot delete from schema_migrations (${when})`, '42501', () => sql`delete from studio.schema_migrations`);
+      const status = await getSchemaStatus(sql);
+      report(`runtime role reads schema_migrations and sees a current schema (${when})`, status.current);
+    };
+    await assertBookkeepingDenied('after migrations');
+
+    // Re-running provision.sql after migrations re-grants table DML; the schema_migrations and sequence limits must survive.
+    await provision();
+    report('provision.sql re-runs after migrations', true);
+    await assertBookkeepingDenied('after re-provisioning');
+
+    {
+      const env = { ...process.env };
+      delete env.MM_OWNER_PASSWORD;
+      delete env.MM_APP_PASSWORD;
+      let refused = false;
+      try {
+        await run('psql', [
+          testAdminUrl(), '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-v', `db=${probeDb}`, '-v', `owner=${probeOwner}`, '-v', `app=${probeApp}`,
+          '-f', PROVISION_SQL,
+        ], { env });
+      } catch {
+        refused = true;
+      }
+      const admin = postgres(testAdminUrl(), { max: 1, onnotice: () => {} });
+      try {
+        const leaked = await admin`select 1 from pg_roles where rolname in ${admin([probeOwner, probeApp])}`;
+        report('provision.sql refuses to create roles without passwords in the environment', refused && leaked.length === 0);
+      } finally {
+        await admin.end({ timeout: 5 });
+      }
+    }
 
     const seed = stripView(createSeedWorkspace());
     await sql.begin((tx) => replaceWorkspaceData(tx, seed));
@@ -134,12 +182,13 @@ async function main(): Promise<void> {
     const admin = postgres(testAdminUrl(), { max: 1, onnotice: () => {} });
     try {
       await dropTestDatabase(db);
-      for (const role of [owner, app]) {
+      await dropTestDatabase(probeDb);
+      for (const role of [owner, app, probeOwner, probeApp]) {
         if (!ROLE_RE.test(role)) throw new Error('Refusing to drop an unexpected role name.');
         await admin.unsafe(`drop role if exists "${role}"`);
       }
-      const dbs = await admin`select 1 from pg_database where datname = ${db}`;
-      const roles = await admin`select 1 from pg_roles where rolname in ${admin([owner, app])}`;
+      const dbs = await admin`select 1 from pg_database where datname in ${admin([db, probeDb])}`;
+      const roles = await admin`select 1 from pg_roles where rolname in ${admin([owner, app, probeOwner, probeApp])}`;
       report('throwaway database and roles are gone', dbs.length === 0 && roles.length === 0);
     } catch (err) {
       report('cleanup', false, err instanceof Error ? err.message : 'unknown error');

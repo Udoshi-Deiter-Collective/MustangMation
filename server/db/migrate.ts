@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StartupRefusal } from './errors';
 import { MIGRATION_LOCK } from './locks';
-import type { Sql } from './pool';
+import type { Sql, TxSql } from './pool';
 
 export const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'migrations');
 
@@ -71,6 +71,33 @@ function compare(files: MigrationFile[], applied: AppliedRow[]) {
   };
 }
 
+/**
+ * Only the migration role may write studio.schema_migrations: a runtime role that could insert a row would make
+ * db:migrate skip a migration while assertSchemaCurrent reports the schema current. Default privileges (see
+ * deploy/postgres/provision.sql) grant DML on every new studio table, so every other grantee's write privileges are
+ * revoked here, each time migrations run. SELECT stays: the runtime reads the table at boot.
+ */
+async function restrictMigrationBookkeeping(tx: TxSql): Promise<void> {
+  await tx.unsafe(`
+    do $restrict$
+    declare
+      grantee_name text;
+    begin
+      for grantee_name in
+        select distinct case when acl.grantee = 0 then 'public' else quote_ident(r.rolname) end
+        from pg_class c
+        cross join lateral aclexplode(c.relacl) acl
+        left join pg_roles r on r.oid = acl.grantee
+        where c.oid = 'studio.schema_migrations'::regclass
+          and acl.grantee <> c.relowner
+          and acl.privilege_type in ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE')
+      loop
+        execute format('revoke insert, update, delete, truncate on studio.schema_migrations from %s', grantee_name);
+      end loop;
+    end
+    $restrict$`);
+}
+
 export async function runMigrations(sql: Sql, opts: { dir?: string } = {}): Promise<{ applied: string[] }> {
   const files = loadMigrationFiles(opts.dir);
   const applied: string[] = [];
@@ -85,6 +112,7 @@ export async function runMigrations(sql: Sql, opts: { dir?: string } = {}): Prom
       checksum text not null check (checksum ~ '^[a-f0-9]{64}$'),
       applied_at timestamptz not null default now()
     )`;
+    await restrictMigrationBookkeeping(tx);
     const rows = await tx<AppliedRow[]>`select version, checksum from studio.schema_migrations order by version`;
     const { pending, unknown, checksumMismatch } = compare(files, rows);
     if (checksumMismatch.length > 0) {
