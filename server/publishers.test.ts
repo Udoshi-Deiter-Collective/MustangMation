@@ -6,6 +6,7 @@ import test from 'node:test';
 import type { PublishingPackage } from '../src/types/pipeline';
 import { getAdminSettings, updateCredential, updatePublishingSettings } from './adminSettings';
 import { checkMultipleServices, checkServiceConnectivity } from './connectivityChecker';
+import { runWithContext } from './requestContext';
 import { publishEpisodeToAll, publishEpisodeToPlatform, type FetchLike } from './publishers';
 
 const SAMPLE_PACKAGE: PublishingPackage = {
@@ -371,5 +372,22 @@ test('publishers reject untrusted upload redirect hosts to prevent SSRF', async 
       ),
       /unexpected upload host/i,
     );
+  });
+});
+
+test('failed publish outcomes carry the request correlationId', async () => {
+  await withIsolatedAdminEnv(async (_dir, mp4Path) => {
+    updateCredential('youtubeClientId', 'yt-cid-12345678');
+    updateCredential('youtubeClientSecret', 'yt-sec-12345678');
+    updateCredential('youtubeRefreshToken', 'yt-ref-12345678');
+    const CID = '44444444-4444-4444-8444-444444444444';
+    const failingFetch: FetchLike = async () => { throw new Error('network down'); };
+    const outcomes = await runWithContext({ correlationId: CID, user: 'tester' }, () =>
+      publishEpisodeToAll(
+        { topicCode: '013', filename: 'VID_013_master.mp4', filePath: mp4Path, pkg: SAMPLE_PACKAGE, platforms: ['youtube'] },
+        failingFetch,
+      ));
+    assert.equal(outcomes[0].ok, false);
+    assert.equal(outcomes[0].correlationId, CID);
   });
 });

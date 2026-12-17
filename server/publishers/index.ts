@@ -5,6 +5,8 @@ import { publishToFacebookReels, publishToInstagramReels, type MetaPollOptions }
 import { publishToTikTok } from './tiktok';
 import { publishError, type FetchLike, type PlatformPublishInput, type PublishAllOutcome } from './types';
 import { publishToYouTube } from './youtube';
+import { getCorrelationId } from '../requestContext';
+import { instrumentFetch, trackProviderCall } from '../providerLog';
 
 export const PUBLISH_PLATFORM_IDS: readonly PublishPlatformId[] = ['youtube', 'tiktok', 'instagram', 'facebook'];
 
@@ -18,16 +20,20 @@ export async function publishEpisodeToPlatform(
   fetchFn: FetchLike = fetch,
   metaPollOptions?: MetaPollOptions,
 ): Promise<PublishReceipt> {
-  switch (platformId) {
-    case 'youtube':
-      return publishToYouTube(input, fetchFn);
-    case 'tiktok':
-      return publishToTikTok(input, fetchFn);
-    case 'instagram':
-      return publishToInstagramReels(input, fetchFn, metaPollOptions);
-    case 'facebook':
-      return publishToFacebookReels(input, fetchFn);
-  }
+  const tracedFetch = instrumentFetch(platformId, fetchFn);
+  const publish = (): Promise<PublishReceipt> => {
+    switch (platformId) {
+      case 'youtube':
+        return publishToYouTube(input, tracedFetch);
+      case 'tiktok':
+        return publishToTikTok(input, tracedFetch);
+      case 'instagram':
+        return publishToInstagramReels(input, tracedFetch, metaPollOptions);
+      case 'facebook':
+        return publishToFacebookReels(input, tracedFetch);
+    }
+  };
+  return trackProviderCall({ provider: platformId, operation: 'publish' }, publish, (receipt) => ({ taskId: receipt.externalPostId }));
 }
 
 export async function publishEpisodeToAll(
@@ -62,7 +68,7 @@ export async function publishEpisodeToAll(
       err && typeof err.statusCode === 'number' && typeof err.message === 'string'
         ? err.message
         : `Could not publish to ${platformId}.`;
-    return { platformId, ok: false, error: safeMessage };
+    return { platformId, ok: false, error: safeMessage, correlationId: getCorrelationId() };
   });
 }
 

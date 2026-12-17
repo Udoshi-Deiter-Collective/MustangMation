@@ -2,7 +2,8 @@ import { getLogger } from './logger';
 import { getCorrelationId, newCorrelationId } from './requestContext';
 import { getCredential, getProductionSettings, resolveGeminiModel } from './adminSettings';
 import { synthesizeLocalSpeech } from './headlessAudio';
-import { geminiRequestOptions, type GeminiFailureCategory } from './geminiPolicy';
+import { geminiRequestOptions, geminiRetryAttempts, type GeminiFailureCategory } from './geminiPolicy';
+import { trackProviderCall } from './providerLog';
 import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, isProviderError, providerError } from './providerClient';
 import { cleanGraphicLabels, describeVisualTemplatesForPrompt, GRAPHIC_LABEL_MAX_LENGTH, GRAPHIC_LABEL_SLOTS } from '../src/data/visualTemplates';
 import type {
@@ -455,7 +456,9 @@ export async function runStage4TtsSynthesis(params: {
   const voice = params.voice || 'Kore';
 
   const ttsModel = geminiTtsModel();
-  const interaction = await geminiClient().interactions.create({
+  const interaction = await trackProviderCall(
+    { provider: 'gemini', operation: 'interactions.create:tts', model: ttsModel, maxAttempts: geminiRetryAttempts() },
+    () => geminiClient().interactions.create({
     model: ttsModel,
     input: [
       {
@@ -481,7 +484,8 @@ export async function runStage4TtsSynthesis(params: {
       ],
     },
     store: false,
-  }, geminiRequestOptions('generate')).catch((error) => { throw geminiError(error, ttsModel); });
+  }, geminiRequestOptions('generate')),
+  ).catch((error) => { throw geminiError(error, ttsModel); });
 
   const audio = interaction.output_audio;
   if (!audio?.data) {

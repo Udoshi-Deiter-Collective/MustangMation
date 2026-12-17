@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { SceneClip } from '../src/types/media';
 import { getProductionSettings } from './adminSettings';
 import { providerError, providerFetch, requireCredential } from './providerClient';
+import { trackProviderCall } from './providerLog';
 import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath } from './storage';
 
 interface StoredClip extends SceneClip {
@@ -65,17 +66,20 @@ export async function startSceneClip(topicCode: string, sceneNumber: number, pro
   try {
     const existing = await readClip(file);
     if (existing?.status === 'pending') return publicClip(existing);
-    const response = await providerFetch('Runway', 'https://api.dev.runwayml.com/v1/text_to_video', {
-      method: 'POST',
-      headers: runwayHeaders(),
-      body: JSON.stringify({
-        model: provider === 'veo' ? 'veo3.1_fast' : 'gen4.5',
-        ratio: '720:1280',
-        duration: provider === 'veo' ? 4 : 5,
-        promptText: prompt.trim().slice(0, 1000),
-      }),
-    });
-    const { id } = await response.json() as { id?: string };
+    const model = provider === 'veo' ? 'veo3.1_fast' : 'gen4.5';
+    const { id } = await trackProviderCall({ provider: 'runway', operation: 'text_to_video', model }, async () => {
+      const response = await providerFetch('Runway', 'https://api.dev.runwayml.com/v1/text_to_video', {
+        method: 'POST',
+        headers: runwayHeaders(),
+        body: JSON.stringify({
+          model,
+          ratio: '720:1280',
+          duration: provider === 'veo' ? 4 : 5,
+          promptText: prompt.trim().slice(0, 1000),
+        }),
+      });
+      return await response.json() as { id?: string };
+    }, (r) => ({ taskId: r.id }));
     if (!id || !/^[0-9a-f-]{36}$/i.test(id)) throw providerError(502, 'Runway did not return a valid clip task.');
     const clip: StoredClip = {
       taskId: id, sceneNumber, provider, status: 'pending', filename: `VID_${code}_scene_${sceneNumber}_${id}.mp4`,
@@ -87,13 +91,13 @@ export async function startSceneClip(topicCode: string, sceneNumber: number, pro
   }
 }
 
-async function downloadOutput(output: string, filename: string, code: string) {
+async function downloadOutput(output: string, filename: string, code: string, taskId: string) {
   const source = new URL(output);
   if (source.protocol !== 'https:' || source.username || source.password || source.port ||
       !/(?:^|\.)(?:cloudfront\.net|runwayml\.com|runwaycdn\.com)$/i.test(source.hostname)) {
     throw providerError(502, 'The clip output host is outside the supported Runway delivery domains.');
   }
-  const response = await providerFetch('Runway clip delivery', source.href, {});
+  const response = await trackProviderCall({ provider: 'runway', operation: 'clip_download' }, () => providerFetch('Runway clip delivery', source.href, {}), () => ({ taskId }));
   const reader = response.body?.getReader();
   if (!reader) throw providerError(502, 'Runway returned an empty clip.');
   let size = 0;
@@ -128,11 +132,13 @@ export async function getSceneClip(topicCode: string, sceneNumber: number, refre
 
   locks.add(file);
   try {
-    const response = await providerFetch('Runway', `https://api.dev.runwayml.com/v1/tasks/${encodeURIComponent(clip.taskId)}`, { headers: runwayHeaders() });
-    const progress = await response.json() as { status?: string; output?: string[] };
+    const progress = await trackProviderCall({ provider: 'runway', operation: 'task_status' }, async () => {
+      const response = await providerFetch('Runway', `https://api.dev.runwayml.com/v1/tasks/${encodeURIComponent(clip.taskId)}`, { headers: runwayHeaders() });
+      return await response.json() as { status?: string; output?: string[] };
+    }, () => ({ taskId: clip.taskId }));
     if (progress.status === 'SUCCEEDED') {
       if (typeof progress.output?.[0] !== 'string') throw providerError(502, 'Runway did not return a clip download.');
-      await downloadOutput(progress.output[0], clip.filename, code);
+      await downloadOutput(progress.output[0], clip.filename, code, clip.taskId);
       clip.status = 'ready';
       clip.downloadUrl = `/api/media/download/${encodeURIComponent(code)}/${encodeURIComponent(clip.filename)}`;
     } else if (progress.status === 'FAILED' || progress.status === 'CANCELLED') {

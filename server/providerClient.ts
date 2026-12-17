@@ -2,7 +2,8 @@ import { GoogleGenAI } from '@google/genai';
 import { GEMINI_MODEL_ID_RE, type CredentialId, type GeminiModelCheck, type GeminiModelKind } from '../src/types/admin';
 import type { CaptionWord } from '../src/types/media';
 import { getCredential, getProductionSettings } from './adminSettings';
-import { classifyGeminiFailure, geminiRequestOptions, type GeminiFailureCategory } from './geminiPolicy';
+import { classifyGeminiFailure, geminiRequestOptions, geminiRetryAttempts, type GeminiFailureCategory } from './geminiPolicy';
+import { logProviderCall, trackProviderCall } from './providerLog';
 
 const PROVIDER_ERROR = Symbol('providerError');
 
@@ -53,12 +54,14 @@ export interface GeminiModelListing {
 export async function listGeminiModels(): Promise<GeminiModelListing[]> {
   const models: GeminiModelListing[] = [];
   try {
-    const pager = await geminiCheckClient().models.list({ config: { pageSize: 200 } });
-    for await (const model of pager) {
-      const id = (model.name ?? '').replace(/^models\//, '');
-      if (!id.startsWith('gemini-') || !GEMINI_MODEL_ID_RE.test(id)) continue;
-      models.push({ id, kind: id.includes('tts') ? 'tts' : 'text' });
-    }
+    await trackProviderCall({ provider: 'gemini', operation: 'models.list' }, async () => {
+      const pager = await geminiCheckClient().models.list({ config: { pageSize: 200 } });
+      for await (const model of pager) {
+        const id = (model.name ?? '').replace(/^models\//, '');
+        if (!id.startsWith('gemini-') || !GEMINI_MODEL_ID_RE.test(id)) continue;
+        models.push({ id, kind: id.includes('tts') ? 'tts' : 'text' });
+      }
+    });
   } catch (error) {
     if (isProviderError(error)) throw error;
     throw geminiError(error);
@@ -78,19 +81,23 @@ export async function checkGeminiModel(kind: GeminiModelKind, model: string): Pr
   if (!GEMINI_MODEL_ID_RE.test(model)) throw providerError(400, 'Enter a valid Gemini model ID.');
   const client = geminiCheckClient();
   const started = Date.now();
+  const logCheck = (category: Parameters<typeof logProviderCall>[0]['category']) =>
+    logProviderCall({ provider: 'gemini', operation: 'model_check', model, category, latencyMs: Date.now() - started });
   try {
     if (kind === 'tts') {
       const answer = await client.interactions.create({
         model, store: false, input: [{ type: 'text', text: 'OK' }], response_format: { type: 'audio' },
         generation_config: { speech_config: [{ language: 'en-US', voice: 'Kore' }] },
       }, geminiRequestOptions('check'));
-      if (!answer.output_audio?.data) return { model, ok: false, latencyMs: Date.now() - started, message: 'Responded without audio. Choose a TTS model.' };
+      if (!answer.output_audio?.data) { logCheck('failed'); return { model, ok: false, latencyMs: Date.now() - started, message: 'Responded without audio. Choose a TTS model.' }; }
     } else {
       const answer = await client.interactions.create({ model, store: false, input: 'Reply with the single word OK.' }, geminiRequestOptions('check'));
-      if (!answer.output_text?.trim()) return { model, ok: false, latencyMs: Date.now() - started, message: 'Responded without text. Choose a text model.' };
+      if (!answer.output_text?.trim()) { logCheck('failed'); return { model, ok: false, latencyMs: Date.now() - started, message: 'Responded without text. Choose a text model.' }; }
     }
+    logCheck('ok');
     return { model, ok: true, latencyMs: Date.now() - started, message: 'Responded.' };
   } catch (error) {
+    logCheck(classifyGeminiFailure(error).category);
     return { model, ok: false, latencyMs: Date.now() - started, message: describeGeminiFailure(error) };
   }
 }
@@ -151,27 +158,32 @@ export async function createTextInteraction(task: 'script' | 'storyboard' | 'pub
   let output: string | undefined;
   if (choice === 'gemini') {
     try {
-      const answer = await geminiClient().interactions.create({ ...request, store: false }, geminiRequestOptions('generate'));
+      const answer = await trackProviderCall(
+        { provider: 'gemini', operation: `interactions.create:${task}`, model: request.model, maxAttempts: geminiRetryAttempts() },
+        () => geminiClient().interactions.create({ ...request, store: false }, geminiRequestOptions('generate')),
+      );
       output = answer.output_text;
     } catch (error) {
       if (isProviderError(error)) throw error;
       throw geminiError(error, request.model);
     }
   } else {
-    const response = await providerFetch('OpenAI', 'https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${requireCredential('openai', 'OpenAI')}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'gpt-4.1-mini',
-        store: false,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: `${request.system_instruction}\nReturn only JSON matching this schema: ${JSON.stringify(request.response_format.schema)}` },
-          { role: 'user', content: request.input },
-        ],
-      }),
+    const answer = await trackProviderCall({ provider: 'openai', operation: 'chat.completions', model: 'gpt-4.1-mini' }, async () => {
+      const response = await providerFetch('OpenAI', 'https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${requireCredential('openai', 'OpenAI')}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gpt-4.1-mini',
+          store: false,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: `${request.system_instruction}\nReturn only JSON matching this schema: ${JSON.stringify(request.response_format.schema)}` },
+            { role: 'user', content: request.input },
+          ],
+        }),
+      });
+      return await response.json() as { choices?: Array<{ message?: { content?: string } }> };
     });
-    const answer = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
     output = answer.choices?.[0]?.message?.content;
   }
 
@@ -214,12 +226,14 @@ export function pcmToWav(pcm: Buffer, sampleRate: number) {
 }
 
 export async function elevenLabsVoiceover(text: string, voiceId: string) {
-  const response = await providerFetch('ElevenLabs', `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=pcm_24000`, {
-    method: 'POST',
-    headers: { 'xi-api-key': requireCredential('elevenlabs', 'ElevenLabs'), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
+  const pcm = await trackProviderCall({ provider: 'elevenlabs', operation: 'text_to_speech', model: 'eleven_multilingual_v2' }, async () => {
+    const response = await providerFetch('ElevenLabs', `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=pcm_24000`, {
+      method: 'POST',
+      headers: { 'xi-api-key': requireCredential('elevenlabs', 'ElevenLabs'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
+    });
+    return Buffer.from(await response.arrayBuffer());
   });
-  const pcm = Buffer.from(await response.arrayBuffer());
   if (!pcm.length || pcm.length % 2) throw providerError(502, 'ElevenLabs returned incomplete narration.');
   return pcmToWav(pcm, 24000);
 }
@@ -228,12 +242,14 @@ export async function transcribeCaptions(provider: 'deepgram' | 'elevenlabs', wa
   type Transcribed = { word?: string; punctuated_word?: string; text?: string; type?: string; start?: number; end?: number };
   let words: Transcribed[] | undefined;
   if (provider === 'deepgram') {
-    const response = await providerFetch('Deepgram', 'https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true', {
-      method: 'POST',
-      headers: { Authorization: `Token ${requireCredential('deepgram', 'Deepgram')}`, 'Content-Type': 'audio/wav' },
-      body: new Uint8Array(wav),
+    const transcript = await trackProviderCall({ provider: 'deepgram', operation: 'listen', model: 'nova-3' }, async () => {
+      const response = await providerFetch('Deepgram', 'https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true', {
+        method: 'POST',
+        headers: { Authorization: `Token ${requireCredential('deepgram', 'Deepgram')}`, 'Content-Type': 'audio/wav' },
+        body: new Uint8Array(wav),
+      });
+      return await response.json() as { results?: { channels?: Array<{ alternatives?: Array<{ words?: Transcribed[] }> }> } };
     });
-    const transcript = await response.json() as { results?: { channels?: Array<{ alternatives?: Array<{ words?: Transcribed[] }> }> } };
     words = transcript.results?.channels?.[0]?.alternatives?.[0]?.words;
   } else {
     const form = new FormData();
@@ -241,10 +257,12 @@ export async function transcribeCaptions(provider: 'deepgram' | 'elevenlabs', wa
     form.set('model_id', 'scribe_v2');
     form.set('timestamps_granularity', 'word');
     form.set('tag_audio_events', 'false');
-    const response = await providerFetch('ElevenLabs', 'https://api.elevenlabs.io/v1/speech-to-text', {
-      method: 'POST', headers: { 'xi-api-key': requireCredential('elevenlabs', 'ElevenLabs') }, body: form,
+    const transcript = await trackProviderCall({ provider: 'elevenlabs', operation: 'speech_to_text', model: 'scribe_v2' }, async () => {
+      const response = await providerFetch('ElevenLabs', 'https://api.elevenlabs.io/v1/speech-to-text', {
+        method: 'POST', headers: { 'xi-api-key': requireCredential('elevenlabs', 'ElevenLabs') }, body: form,
+      });
+      return await response.json() as { words?: Transcribed[] };
     });
-    const transcript = await response.json() as { words?: Transcribed[] };
     words = transcript.words?.filter((entry) => entry.type === 'word');
   }
 
