@@ -260,3 +260,65 @@ test('addTopic, updateTopic, moveTopicsToPillar, archiveTopics, restoreTopics, a
   );
   assert.equal(deleteAll.ok, false);
 });
+
+test('addTopic and addPillar honor a server-reserved id and reject used or invalid ids', () => {
+  const base = makeWorkspace();
+  const topic = addTopic(base, {
+    pillarId: base.pillars[0].id,
+    title: 'Reserved topic',
+    learningPearl: 'Pearl',
+    id: 200,
+  });
+  assert.equal(topic.ok, true);
+  if (topic.ok) {
+    assert.equal(topic.topic.id, 200);
+    assert.equal(topic.topic.topicCode, '200');
+  }
+
+  const usedByTopic = addTopic(base, {
+    pillarId: base.pillars[0].id,
+    title: 'Clash',
+    learningPearl: 'Pearl',
+    id: base.topics[0].id,
+  });
+  assert.equal(usedByTopic.ok, false);
+  const usedByRun = addTopic(base, {
+    pillarId: base.pillars[0].id,
+    title: 'Run clash',
+    learningPearl: 'Pearl',
+    id: 13,
+  });
+  assert.equal(usedByRun.ok, false);
+  if (!usedByRun.ok) assert.equal(usedByRun.error, 'Topic id 13 is already in use. Try again.');
+  const badTopic = addTopic(base, {
+    pillarId: base.pillars[0].id,
+    title: 'Bad',
+    learningPearl: 'Pearl',
+    id: -3,
+  });
+  assert.equal(badTopic.ok, false);
+  const fractional = addTopic(base, {
+    pillarId: base.pillars[0].id,
+    title: 'Frac',
+    learningPearl: 'Pearl',
+    id: 1.5,
+  });
+  assert.equal(fractional.ok, false);
+
+  const unreserved = addTopic(base, {
+    pillarId: base.pillars[0].id,
+    title: 'Plain',
+    learningPearl: 'Pearl',
+  });
+  assert.equal(unreserved.ok, true);
+
+  const pillar = addPillar(base, { name: 'Reserved pillar', id: 20 });
+  assert.equal(pillar.ok, true);
+  if (pillar.ok) assert.equal(pillar.pillar.id, 20);
+  const usedPillar = addPillar(base, { name: 'Other pillar', id: base.pillars[0].id });
+  assert.equal(usedPillar.ok, false);
+  if (!usedPillar.ok) {
+    assert.equal(usedPillar.error, `Pillar id ${base.pillars[0].id} is already in use. Try again.`);
+  }
+  assert.equal(addPillar(base, { name: 'Neg pillar', id: -1 }).ok, false);
+});
