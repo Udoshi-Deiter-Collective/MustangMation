@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import App from '../App';
 import { AuthCardShell } from './AuthCardShell';
@@ -63,6 +63,11 @@ export function StudioLogin() {
   const [error, setError] = useState<ErrorNotice | null>(null);
   const [banner, setBanner] = useState<Banner | null>(null);
   const [busy, setBusy] = useState(false);
+  // Read by the session-ended listener, which outlives renders; updated eagerly so back-to-back events see the change.
+  const sessionRef = useRef<SessionResponse | null>(null);
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
 
   useEffect(() => {
     let alive = true;
@@ -101,10 +106,22 @@ export function StudioLogin() {
       pushToast(FORBIDDEN_MESSAGE, 'error', { correlationId });
     });
     const offEnded = onSessionEnded((reason) => {
-      setSession((current) => {
-        if (current?.user) setEmail(current.user.email);
-        return current?.authenticated ? { ...current, authenticated: false, user: null, endedReason: reason } : current;
-      });
+      const current = sessionRef.current;
+      if (!current?.authenticated) {
+        // Already signed out: a late 401 (a poll or outbox flush after a deliberate sign-out, or SIGN_IN_REQUIRED after
+        // the cookie was cleared) must not add a banner or downgrade "account disabled" to "session ended" (IN-C01).
+        if (reason === 'ACCOUNT_DISABLED' && current?.endedReason === 'SESSION_ENDED') {
+          const next = { ...current, endedReason: reason };
+          sessionRef.current = next;
+          setSession(next);
+          setBanner(bannerFor(reason));
+        }
+        return;
+      }
+      if (current.user) setEmail(current.user.email);
+      const next: SessionResponse = { ...current, authenticated: false, user: null, endedReason: reason };
+      sessionRef.current = next;
+      setSession(next);
       setBanner(bannerFor(reason));
     });
     return () => {
@@ -145,7 +162,9 @@ export function StudioLogin() {
 
   async function handleSignOut() {
     await signOut();
-    setSession((current) => ({ ...(current ?? SIGNED_OUT), authenticated: false, user: null, endedReason: null }));
+    const next: SessionResponse = { ...(sessionRef.current ?? SIGNED_OUT), authenticated: false, user: null, endedReason: null };
+    sessionRef.current = next;
+    setSession(next);
   }
 
   if (session?.authenticated && session.user) {
