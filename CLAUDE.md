@@ -1,7 +1,7 @@
 <!-- GSD:project-start source:PROJECT.md -->
 ## Project
 
-**Mustangmation Studio**
+**MustangMation Studio**
 
 A studio for producing short educational finance videos for Gen Z (ages 17–27) on TikTok, YouTube Shorts, Instagram Reels and Facebook Reels. It moves a topic through five stages: topic queue, researched script, storyboard with critic review, rendered 1080×1920 MP4 with measured file QA, and a publishing package with a telemetry feedback loop. Today it is a working prototype for a supervised, single-operator local pilot. This project takes it to an invited multi-editor beta, then to production publishing automation.
 

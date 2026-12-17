@@ -84,13 +84,13 @@ export function StudioLogin() {
           <div className="h-14 w-14 md:h-36 md:w-36 shrink-0 overflow-hidden rounded-[var(--radius-2xl)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container)] shadow-[var(--shadow-1)]">
             <img
               src="/assets/aistudio/mustangmation_0fe0acca.png"
-              alt="Mustangmation Studio emblem"
+              alt="MustangMation Studio emblem"
               className="h-full w-full object-cover"
             />
           </div>
           <div>
             <p className="text-xl md:text-[24px] md:leading-[32px] font-semibold tracking-[-0.01em] text-[var(--color-on-surface)]">
-              Mustangmation Studio
+              MustangMation Studio
             </p>
             <p className="mt-1 text-sm text-[var(--color-on-surface-variant)]">
               Comprehensive short-form video pipeline

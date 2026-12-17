@@ -1,4 +1,4 @@
-# Mustangmation Studio beta readiness
+# MustangMation Studio beta readiness
 
 **Decision** — Ready for a supervised local pilot using the seeded episode. Hold a shared or public beta until the identity, storage, job recovery, and live-provider checks below pass. A valid MP4 establishes that the file pipeline works. Editorial quality, exposure to testers, and cloud account permissions each need their own acceptance tests.
 

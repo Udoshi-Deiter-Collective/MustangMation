@@ -1,4 +1,4 @@
-# Mustangmation Studio development checklist
+# MustangMation Studio development checklist
 
 Phase-by-phase delivery plan: [.planning/ROADMAP.md](.planning/ROADMAP.md).
 

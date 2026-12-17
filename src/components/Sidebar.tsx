@@ -82,13 +82,13 @@ export function Sidebar({
           <div className="w-8 h-8 rounded-[var(--radius-md)] overflow-hidden bg-[var(--color-surface-container)] border border-[var(--color-outline-variant)] shrink-0 flex items-center justify-center">
             <img
               src="/assets/aistudio/mustangmation_0fe0acca.png"
-              alt="Mustangmation Studio emblem"
+              alt="MustangMation Studio emblem"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
           </div>
           <span className="font-semibold text-base leading-6 tracking-[-0.005em] text-[var(--color-on-surface)] whitespace-nowrap truncate">
-            Mustangmation
+            MustangMation
           </span>
         </div>
         <button

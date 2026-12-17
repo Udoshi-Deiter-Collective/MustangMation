@@ -573,11 +573,11 @@ async function createApp() {
   const port = Number(process.env.PORT) || 3000;
   const bindHost = process.env.STUDIO_BIND_HOST || '127.0.0.1';
   httpServer.listen(port, bindHost, () => {
-    getLogger().info({ port, bindHost }, 'Mustangmation Studio server listening');
+    getLogger().info({ port, bindHost }, 'MustangMation Studio server listening');
   });
 }
 
 createApp().catch((err) => {
-  getLogger().fatal({ err }, 'Failed to start Mustangmation Studio server');
+  getLogger().fatal({ err }, 'Failed to start MustangMation Studio server');
   process.exit(1);
 });

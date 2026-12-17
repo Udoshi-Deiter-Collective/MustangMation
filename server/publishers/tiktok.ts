@@ -152,7 +152,7 @@ export async function publishToTikTok(
       ? { source_info: sourceInfo }
       : {
           post_info: {
-            title: (input.pkg.tiktok.caption || `Mustangmation ${input.topicCode}`).trim().slice(0, 2200),
+            title: (input.pkg.tiktok.caption || `MustangMation ${input.topicCode}`).trim().slice(0, 2200),
             privacy_level: effectiveMode === 'direct_public' ? 'PUBLIC_TO_EVERYONE' : 'SELF_ONLY',
             disable_duet: false,
             disable_comment: false,

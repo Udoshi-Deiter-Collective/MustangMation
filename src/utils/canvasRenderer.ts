@@ -658,7 +658,7 @@ function drawSafeZoneOverlay(ctx: CanvasRenderingContext2D, overlay: OverlayTemp
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
     ctx.font = '400 28px "DM Sans", "DejaVu Sans", sans-serif';
     ctx.fillText('Caption & platform controls occupy bottom 670 px...', 90, 1630);
-    ctx.fillText('♫ Original Audio — Mustangmation Studio', 90, 1685);
+    ctx.fillText('♫ Original Audio — MustangMation Studio', 90, 1685);
   }
   ctx.restore();
 }
