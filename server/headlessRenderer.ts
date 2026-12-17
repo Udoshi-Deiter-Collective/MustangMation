@@ -18,10 +18,14 @@ import { runStage4TtsSynthesis } from './pipelineService';
 import { requireCredential, transcribeCaptions } from './providerClient';
 import { renderMasterAudio } from './headlessAudio';
 import { detectMediaBinaries, finalizeMasterArtifact } from './mediaEngine';
-import {
-  assertSafeTopicCode, getTopicRenderDir, getWorkspaceRevision, loadWorkspaceFromDisk,
-  resolveArtifactFilePath, saveWorkspaceToDisk,
-} from './storage';
+import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath } from './storage';
+import { getSql } from './db/pool';
+import { applyWriteBatch, readItem, recordRenderArtifact } from './db/workspaceRepository';
+import { diffItem, fieldsOf, stableEqual, stripStrippedFields } from '../src/utils/itemFields';
+
+// Only these fields feed a render; edits to anything else mid-render must not discard it.
+const RENDER_INPUT_FIELDS = ['format', 'stage3.scenes', 'stage4.audioDirection', 'stage4.ttsGeneratedAt', 'stage4.ttsProvider'];
+const RUN_CHANGED_MESSAGE = 'The run changed during rendering. Render the current storyboard to update its QA status.';
 
 const WIDTH = 1080;
 const HEIGHT = 1920;
@@ -191,6 +195,11 @@ export async function renderWorkspaceMaster(
   run: ProductionRun,
   dataDir?: string,
 ) {
+  const sql = getSql();
+  const stored = await readItem(sql, 'run', run.topicId);
+  if (!stored || stored.deleted || !stableEqual(stripStrippedFields('run', stored.value), stripStrippedFields('run', run))) {
+    throw renderError(409, RUN_CHANGED_MESSAGE);
+  }
   const result = await renderHeadlessMaster({
     ...topic,
     format: run.format,
@@ -200,17 +209,18 @@ export async function renderWorkspaceMaster(
     voiceoverProvider: run.stage4?.ttsProvider,
     dataDir,
   });
-  const latest = loadWorkspaceFromDisk(dataDir);
-  if (JSON.stringify(latest.runs[run.topicId]) !== JSON.stringify(run)) {
-    throw renderError(409, 'The run changed during rendering. Render the current storyboard to update its QA status.');
-  }
+  // The file exists on disk whether or not the run write-back succeeds, so record it first.
+  await recordRenderArtifact(sql, { topicCode: topic.topicCode, source: 'studio-render', result });
   const stage4 = run.stage4 ?? buildStage4FromStoryboard(topic.topicCode, run.stage3!);
-  saveWorkspaceToDisk({
-    ...latest,
-    runs: {
-      ...latest.runs,
-      [run.topicId]: { ...run, stage4: recordMasterRender(stage4, result), updatedAt: new Date().toISOString() },
-    },
-  }, dataDir, getWorkspaceRevision(latest));
+  const next: ProductionRun = { ...run, stage4: recordMasterRender(stage4, result), updatedAt: new Date().toISOString() };
+  const base = fieldsOf('run', run.topicId, run);
+  const response = await applyWriteBatch(sql, [{
+    op: 'update', kind: 'run', id: run.topicId, baseVersion: stored.version,
+    changes: diffItem('run', run.topicId, run, next),
+    expect: RENDER_INPUT_FIELDS.map((field) => ({ field, base: base.get(field) })),
+  }], { atomic: true });
+  if (response.results.some((r) => r.status === 'conflict' || r.status === 'rejected')) {
+    throw renderError(409, RUN_CHANGED_MESSAGE);
+  }
   return result;
 }

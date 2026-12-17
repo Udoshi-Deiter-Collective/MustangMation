@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type {
   CriticFlag,
   FeedbackLoopAction,
+  PipelineWorkspaceState,
   PlatformTelemetryRow,
   PublishingPackage,
   Stage2ScriptOutput,
@@ -23,13 +24,11 @@ import {
 import { buildStage4FromStoryboard, invalidateDownstreamApproval } from '../src/utils/productionRun';
 import { estimateScriptMetrics, evaluateQAGate, findBannedTerms } from '../src/utils/qaValidator';
 import { parseWorkspacePayload } from '../src/utils/workspaceSchema';
-import {
-  getWorkspaceRevision,
-  listTopicArtifacts,
-  loadWorkspaceFromDisk,
-  resolveArtifactFilePath,
-  saveWorkspaceToDisk,
-} from './storage';
+import { listTopicArtifacts, resolveArtifactFilePath } from './storage';
+import { getSql } from './db/pool';
+import { commitWorkspaceEdit, readSnapshot } from './db/workspaceRepository';
+import { runIdempotentTool } from './idempotency';
+import { stripView } from '../src/utils/workspaceDiff';
 import { renderWorkspaceMaster } from './headlessRenderer';
 import { probeMediaFile } from './mediaEngine';
 import {
@@ -114,6 +113,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
         topicId: { type: 'integer', description: 'Numeric topic ID (1–144+).' },
         format: { type: 'string', enum: ['crosspost-65s', 'rapid-30s'] },
       },
@@ -127,6 +127,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
         topicId: { type: 'integer' },
       },
       required: ['topicId'],
@@ -139,6 +140,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
         topicId: { type: 'integer' },
       },
       required: ['topicId'],
@@ -151,6 +153,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
         topicId: { type: 'integer' },
         voice: {
           type: 'string',
@@ -165,7 +168,7 @@ export const MCP_TOOLS = [
     description: 'Render an approved storyboard as a 1080×1920 MP4 and return the measured file QA report.',
     inputSchema: {
       type: 'object',
-      properties: { topicId: { type: 'integer' } },
+      properties: { idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' }, topicId: { type: 'integer' } },
       required: ['topicId'],
     },
   },
@@ -176,6 +179,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
         topicId: { type: 'integer' },
         filename: {
           type: 'string',
@@ -192,6 +196,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
         topicId: { type: 'integer' },
       },
       required: ['topicId'],
@@ -204,6 +209,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
         topicId: { type: 'integer' },
         mode: {
           type: 'string',
@@ -221,6 +227,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
         topicId: { type: 'integer', description: 'Numeric topic ID (1–144+).' },
         format: {
           type: 'string',
@@ -265,6 +272,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
         topicId: { type: 'integer', description: 'Numeric topic ID.' },
         format: {
           type: 'string',
@@ -295,6 +303,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
         topicId: { type: 'integer', description: 'Numeric topic ID.' },
         package: {
           type: 'object',
@@ -321,6 +330,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
         topicId: { type: 'integer', description: 'Numeric topic ID.' },
         feedbackActions: {
           type: 'array',
@@ -363,6 +373,18 @@ export const MCP_RESOURCES = [
     mimeType: 'application/json',
   },
 ] as const;
+
+/** Test-only seam; empty in production and not reachable from MCP input. */
+export const mcpTestHooks: { beforeCommit?: (toolName: string) => Promise<void> | void } = {};
+
+// View fields only satisfy the shared type; they are never persisted (stripView) and MCP never moves an editor's view.
+function toPipelineState(data: Awaited<ReturnType<typeof readSnapshot>>['workspace']): PipelineWorkspaceState {
+  return { ...data, activeTopicId: data.topics[0]?.id ?? 0, activeStage: 1 };
+}
+
+async function loadMcpWorkspace(): Promise<PipelineWorkspaceState> {
+  return toPipelineState((await readSnapshot(getSql())).workspace);
+}
 
 function withCorrelation(payload: unknown): unknown {
   const correlationId = getCorrelationId() ?? newCorrelationId();
@@ -445,7 +467,7 @@ export async function handleMcpJsonRpc(
 
       case 'resources/read': {
         const uri = String(req.params?.uri ?? '');
-        const workspace = loadWorkspaceFromDisk(options?.dataDir);
+        const workspace = await loadMcpWorkspace();
         if (uri === 'mustangmation://playbook/system-prompt') {
           return {
             jsonrpc: '2.0',
@@ -539,7 +561,6 @@ export async function handleMcpJsonRpc(
             totalPillars: activePillars.length,
             archivedPillars: workspace.pillars.length - activePillars.length,
             publishedCount: activeTopics.filter((t) => t.status === 'published').length,
-            activeTopicId: workspace.activeTopicId,
             nextQueuedTopic: getNextQueuedTopic(workspace.topics),
             learnedHooksCount: workspace.learnedHooks.length,
             learnedTemplatesCount: workspace.learnedTemplates.length,
@@ -595,12 +616,17 @@ export async function handleMcpJsonRpc(
             'mcp tool call',
           );
         try {
-          const result = await executeMcpTool(toolName, args, options?.dataDir);
+          const { idempotencyKey, ...toolArgs } = args;
+          const result = await runIdempotentTool('mcp.' + toolName, idempotencyKey, toolArgs, () =>
+            executeMcpTool(toolName, toolArgs, options?.dataDir));
           logToolCall((result as { isError?: boolean }).isError === true);
           return { jsonrpc: '2.0', id, result };
         } catch (toolError) {
           // MCP reports tool failures as results so the agent can read them; the category says whether to retry.
-          const { status: _status, ...body } = formatApiError(toolError);
+          const { status: _status, ...formatted } = formatApiError(toolError);
+          const body = formatted.code === 'EDIT_CONFLICT'
+            ? { ...formatted, error: `${formatted.error} Re-read the workspace (list_topics or the workspace resource) and call the tool again.` }
+            : formatted;
           logToolCall(true);
           return { jsonrpc: '2.0', id, result: textResult(body, true) };
         }
@@ -653,7 +679,8 @@ async function executeMcpTool(
   args: Record<string, unknown>,
   dataDir?: string,
 ) {
-  const workspace = loadWorkspaceFromDisk(dataDir);
+  const snapshot = await readSnapshot(getSql());
+  const workspace = toPipelineState(snapshot.workspace);
 
   switch (toolName) {
     case 'list_topics': {
@@ -720,7 +747,6 @@ async function executeMcpTool(
 
       const updated = {
         ...workspace,
-        activeTopicId: topic.id,
         topics: workspace.topics.map((t) =>
           t.id === topic.id ? { ...t, status: 'scripting' as const } : t,
         ),
@@ -737,7 +763,7 @@ async function executeMcpTool(
           },
         },
       };
-      saveWorkspaceToDisk(updated, dataDir, getWorkspaceRevision(workspace));
+      await commitWorkspaceEdit(getSql(), snapshot, stripView(updated));
       return textResult(script);
     }
 
@@ -773,7 +799,7 @@ async function executeMcpTool(
           },
         },
       };
-      saveWorkspaceToDisk(updated, dataDir, getWorkspaceRevision(workspace));
+      await commitWorkspaceEdit(getSql(), snapshot, stripView(updated));
       return textResult(storyboard);
     }
 
@@ -814,7 +840,7 @@ async function executeMcpTool(
           },
         },
       };
-      saveWorkspaceToDisk(updated, dataDir, getWorkspaceRevision(workspace));
+      await commitWorkspaceEdit(getSql(), snapshot, stripView(updated));
       return textResult(approvedStoryboard);
     }
 
@@ -834,7 +860,7 @@ async function executeMcpTool(
       const wavPath = resolveArtifactFilePath(topic.topicCode, filename, dataDir);
       fs.writeFileSync(wavPath, Buffer.from(tts.audioBase64, 'base64'));
       const stage4 = run.stage4 ?? buildStage4FromStoryboard(topic.topicCode, run.stage3);
-      saveWorkspaceToDisk({
+      await commitWorkspaceEdit(getSql(), snapshot, stripView({
         ...workspace,
         runs: {
           ...workspace.runs,
@@ -852,7 +878,7 @@ async function executeMcpTool(
             },
           },
         },
-      }, dataDir, getWorkspaceRevision(workspace));
+      }));
 
 
       return textResult({
@@ -939,7 +965,7 @@ async function executeMcpTool(
           },
         },
       };
-      saveWorkspaceToDisk(updated, dataDir, getWorkspaceRevision(workspace));
+      await commitWorkspaceEdit(getSql(), snapshot, stripView(updated));
       return textResult(pkg);
     }
 
@@ -985,7 +1011,7 @@ async function executeMcpTool(
           nextWorkspace = applyFeedbackActionToWorkspace(nextWorkspace, topic.id, action.id);
         }
       }
-      saveWorkspaceToDisk(nextWorkspace, dataDir, getWorkspaceRevision(workspace));
+      await commitWorkspaceEdit(getSql(), snapshot, stripView(nextWorkspace));
 
       return textResult({
         appliedCount: actions.length,
@@ -1039,7 +1065,6 @@ async function executeMcpTool(
 
       const candidateWorkspace = {
         ...workspace,
-        activeTopicId: topic.id,
         topics: workspace.topics.map((t) =>
           t.id === topic.id ? { ...t, status: 'scripting' as const } : t,
         ),
@@ -1061,7 +1086,8 @@ async function executeMcpTool(
         return textResult({ error: 'Invalid Stage 2 script payload.', problems: parsed.problems }, true);
       }
 
-      saveWorkspaceToDisk(parsed.workspace, dataDir, getWorkspaceRevision(workspace));
+      await mcpTestHooks.beforeCommit?.(toolName);
+      await commitWorkspaceEdit(getSql(), snapshot, stripView(parsed.workspace));
       const savedScript = parsed.workspace.runs[topic.id].stage2!;
       const allCopy = [
         savedScript.payoffStatement,
@@ -1138,7 +1164,6 @@ async function executeMcpTool(
 
       const candidateWorkspace = {
         ...workspace,
-        activeTopicId: topic.id,
         topics: workspace.topics.map((t) =>
           t.id === topic.id ? { ...t, status: 'storyboard' as const } : t,
         ),
@@ -1153,7 +1178,8 @@ async function executeMcpTool(
         return textResult({ error: 'Invalid Stage 3 storyboard payload.', problems: parsed.problems }, true);
       }
 
-      saveWorkspaceToDisk(parsed.workspace, dataDir, getWorkspaceRevision(workspace));
+      await mcpTestHooks.beforeCommit?.(toolName);
+      await commitWorkspaceEdit(getSql(), snapshot, stripView(parsed.workspace));
       const savedRun = parsed.workspace.runs[topic.id];
       return textResult({
         topicCode: topic.topicCode,
@@ -1227,7 +1253,8 @@ async function executeMcpTool(
         return textResult({ error: 'Invalid Stage 5 workspace payload.', problems: parsed.problems }, true);
       }
 
-      saveWorkspaceToDisk(parsed.workspace, dataDir, getWorkspaceRevision(workspace));
+      await mcpTestHooks.beforeCommit?.(toolName);
+      await commitWorkspaceEdit(getSql(), snapshot, stripView(parsed.workspace));
       return textResult({
         topicCode: topic.topicCode,
         stage5: parsed.workspace.runs[topic.id].stage5,
@@ -1307,7 +1334,8 @@ async function executeMcpTool(
         return textResult({ error: 'Invalid Stage 5C feedback workspace payload.', problems: parsed.problems }, true);
       }
 
-      saveWorkspaceToDisk(parsed.workspace, dataDir, getWorkspaceRevision(workspace));
+      await mcpTestHooks.beforeCommit?.(toolName);
+      await commitWorkspaceEdit(getSql(), snapshot, stripView(parsed.workspace));
       return textResult({
         topicCode: topic.topicCode,
         savedCount: actions.length,

@@ -2,9 +2,25 @@ import 'dotenv/config';
 import readline from 'readline';
 import { handleMcpStdioLine } from './server/mcpServer';
 import { getLogger, setLogDestination } from './server/logger';
+import { closeSql, getSql } from './server/db/pool';
+import { assertSchemaCurrent } from './server/db/migrate';
+import { bootstrapStorage } from './server/db/firstStart';
+import { initAdminSettings, stopAdminSettingsRefresh } from './server/adminSettingsStore';
 
 // stdout is the JSON-RPC transport and must stay clean.
 setLogDestination('stderr');
+
+// Boot order (02-07 contract): schema must be current (never applied here), then first-start storage
+// bootstrap (which migrates admin-settings.json itself), then admin settings. No backup scheduler in stdio.
+try {
+  const sql = getSql();
+  await assertSchemaCurrent(sql);
+  await bootstrapStorage(sql);
+  await initAdminSettings(sql);
+} catch (err) {
+  process.stderr.write(`Mustangmation MCP stdio server cannot start: ${err instanceof Error ? err.message : String(err)}\n`);
+  process.exit(1);
+}
 
 /**
  * Stdio MCP entrypoint for Claude Desktop, Codex CLI, Cursor, and local agent runners.
@@ -18,10 +34,21 @@ const rl = readline.createInterface({
 
 getLogger().info({ transport: 'stdio' }, 'Mustangmation MCP stdio server ready');
 
-rl.on('line', async (line) => {
+const inFlight = new Set<Promise<void>>();
+
+rl.on('line', (line) => {
   // handleMcpStdioLine never rejects: parse failures are -32700, everything else -32600/-32603.
-  const response = await handleMcpStdioLine(line);
-  if (response) {
-    process.stdout.write(`${JSON.stringify(response)}\n`);
-  }
+  const task = handleMcpStdioLine(line).then((response) => {
+    if (response) process.stdout.write(`${JSON.stringify(response)}\n`);
+  });
+  inFlight.add(task);
+  void task.finally(() => inFlight.delete(task));
+});
+
+rl.on('close', () => {
+  // Let calls already received finish before the pool goes away.
+  void Promise.allSettled([...inFlight]).then(async () => {
+    stopAdminSettingsRefresh();
+    await closeSql();
+  });
 });
