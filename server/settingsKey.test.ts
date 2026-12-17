@@ -54,6 +54,22 @@ test('production startup refuses a missing, malformed, or file-shadowed key', (t
   assert.doesNotThrow(() => assertSettingsKeyForStartup());
 });
 
+test('production startup refuses a key that cannot decrypt a stored credential (WR-B05)', async (t) => {
+  isolateEnv(t);
+  await useAdminSettingsTestDatabase(t);
+  process.env.NODE_ENV = 'development';
+  process.env.STUDIO_SETTINGS_KEY = HEX;
+  await updateCredential('gemini', 'g-secret-value');
+  process.env.NODE_ENV = 'production';
+  assert.doesNotThrow(() => assertSettingsKeyForStartup());
+  process.env.STUDIO_SETTINGS_KEY = 'cd'.repeat(32);
+  assert.throws(
+    () => assertSettingsKeyForStartup(),
+    (e: Error) => e instanceof StartupRefusal && /"gemini"/.test(e.message) && /settings:rotate-key/.test(e.message)
+      && !e.message.includes('g-secret-value') && !e.message.includes(HEX) && !e.message.includes('cd'.repeat(32)),
+  );
+});
+
 test('production never creates the key file; development still does', async (t) => {
   const dir = isolateEnv(t);
   await useAdminSettingsTestDatabase(t);

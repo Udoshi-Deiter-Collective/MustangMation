@@ -76,7 +76,10 @@ function readSettingsFrom(savedRaw: Record<string, unknown>, credentials: Record
 const isProduction = () => process.env.NODE_ENV === 'production';
 const SETTINGS_KEY_FILE = 'admin-settings.key';
 
-/** Production refuses to start without an external key, and while a legacy key file sits on the data volume. */
+/**
+ * Production refuses to start without an external key, while a legacy key file sits on the data volume, or when the
+ * key cannot decrypt a stored credential. Call after initAdminSettings so the credential snapshot is loaded.
+ */
 export function assertSettingsKeyForStartup(): void {
   if (!isProduction()) return;
   const supplied = process.env.STUDIO_SETTINGS_KEY;
@@ -90,6 +93,19 @@ export function assertSettingsKeyForStartup(): void {
       + 'Re-encrypt any credentials it protects with: npm run settings:rotate-key -- --current-key-file <DATA_DIR>/admin-settings.key '
       + '--new-key-out <path outside DATA_DIR>, install the new key, then delete the file.',
     );
+  }
+  // A valid-looking key that cannot open the stored credentials would let the studio start and then fail every
+  // provider and publish call (WR-B05). Name the credential, never its value.
+  const key = Buffer.from(supplied, 'hex');
+  for (const [id, ciphertext] of Object.entries(readAdminSnapshot().credentials)) {
+    try {
+      decryptCredential(id, ciphertext, key);
+    } catch {
+      throw new StartupRefusal(
+        `Stored credential "${id}" does not decrypt with STUDIO_SETTINGS_KEY. Install the key that was in use when it was `
+        + 'saved, or re-encrypt with npm run settings:rotate-key -- --current-key-file <old key> --new-key-out <path>.',
+      );
+    }
   }
 }
 
