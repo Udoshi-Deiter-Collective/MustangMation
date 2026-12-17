@@ -12,6 +12,7 @@ human_verification:
   - test: "Trigger a real server error in the UI and grep the server stdout for the shown Reference ID"
     expected: "Chip shows first 8 chars; copy gives full UUID; the log line at level error carries the same correlationId with stack"
     why_human: "End-to-end visual and log search flow"
+    resolved: "2026-12-17 orchestrator, server side at 8911baa: forced 500 on PUT /api/admin/keys/gemini (read-only DATA_DIR) returned correlationId b7b617af…; the log has an error-level 'admin settings action failed' line with err under the same ID; the request's sentinel secret never appears in the log. The chip copy/visual UI step is covered by e2e/failure.spec.ts ('a server error shows a copyable reference')."
 ---
 
 # Phase 1 Verification

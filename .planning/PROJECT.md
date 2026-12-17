@@ -28,6 +28,9 @@ An editor can take any topic from the queue to a policy-compliant, QA-passing ma
 - ✓ Emberline design system redesign; removal of fixed topic-count limits — PR #5
 - ✓ Video Catalogue, external video upload (`POST /api/media/upload`, FFprobe validated, optional normalize), categorized Admin connectivity probes — commit 29c2bb0
 - ✓ Publishing adapters (code complete, **not live-verified**): YouTube Data API v3 (refresh-token OAuth, privacy by mode), TikTok Content Posting API v2, Meta Graph resumable Reels upload for IG and FB; `POST /api/publish/:platform` and `/api/publish/all`; receipts stored — commit 29c2bb0
+- ✓ Correlation IDs on every non-2xx API/MCP response + UI "Reference" chip; pino JSON logs with recursive secret scrubbing; provider/publisher call logs — Phase 1
+- ✓ Playwright acceptance + failure-path + visual suite, run in CI (`e2e` job) — Phase 1 (first green CI run pending)
+- ✓ Centralized, env-configurable body/upload limits with JSON 413s; single npm lockfile (bun.lock removed, CI guard); docs reconciled with 29c2bb0 — Phase 1
 
 ### Active
 
@@ -39,8 +42,6 @@ An editor can take any topic from the queue to a policy-compliant, QA-passing ma
 - [ ] Custom host bind mount verified with the target deployment UID
 
 **Shared beta hardening (Milestone B)**
-- [ ] R4 completion: correlation IDs on every error response and structured (JSON) server logs
-- [ ] R7: Playwright acceptance run (sign in → Topic 013 → render → reload → QA visible) in CI
 - [ ] Named editor/admin accounts and roles; `admin/admin` removed; persisted sessions with expiry and revocation; audit trail for secret changes and reveals
 - [ ] `STUDIO_SETTINGS_KEY` held outside the data volume; rotation and backup/restore tested for key + settings
 - [ ] Transactional storage (SQLite or PostgreSQL per HANDOFF P2.4) replacing whole-workspace JSON writes, with migration from `workspace.json`; concurrent-write and retry-idempotency tests
@@ -57,7 +58,7 @@ An editor can take any topic from the queue to a policy-compliant, QA-passing ma
 - [ ] Analytics collectors (YouTube, TikTok, Meta) storing reach and views independently; T+48h snapshot scheduler; `AUTO_APPLY_FEEDBACK` off by default; reviewable, idempotent feedback with history
 - [ ] Outbound MCP client for grounded research and editorial sync, after trust boundaries verified
 - [ ] R9: compiled, dev-dependency-free runtime image
-- [ ] Housekeeping: single lockfile (R8), downscaled/LFS assets (R10), doc drift (R12), checklist updated for 29c2bb0
+- [ ] Housekeeping: downscaled/LFS assets (R10) (R8 lockfile, R12 doc drift and 29c2bb0 checklist done in Phase 1)
 
 ### Out of Scope
 
@@ -114,4 +115,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-16 after initialization*
+*Last updated: 2026-12-17 after Phase 1*

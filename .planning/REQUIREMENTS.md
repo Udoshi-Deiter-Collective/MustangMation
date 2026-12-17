@@ -9,16 +9,16 @@
 
 ### Observability & Error Handling
 
-- [ ] **OBS-01**: Every non-2xx API and MCP error response includes a correlation ID that the editor can see in the UI
-- [ ] **OBS-02**: The server writes structured JSON log lines (timestamp, level, correlation ID, route/tool, user, duration) with credentials and tokens redacted
-- [ ] **OBS-03**: An operator can find the full server-side error detail for a correlation ID in the logs
-- [ ] **OBS-04**: Provider calls log provider, model, task ID, category and latency so usage and failures are traceable
+- [x] **OBS-01**: Every non-2xx API and MCP error response includes a correlation ID that the editor can see in the UI
+- [x] **OBS-02**: The server writes structured JSON log lines (timestamp, level, correlation ID, route/tool, user, duration) with credentials and tokens redacted
+- [x] **OBS-03**: An operator can find the full server-side error detail for a correlation ID in the logs
+- [x] **OBS-04**: Provider calls log provider, model, task ID, category and latency so usage and failures are traceable
 
 ### Automated Acceptance
 
-- [ ] **TEST-01**: A Playwright test signs in, opens Topic 013, renders the master, reloads, and asserts the six file checks are visible and passing
+- [x] **TEST-01**: A Playwright test signs in, opens Topic 013, renders the master, reloads, and asserts the six file checks are visible and passing
 - [ ] **TEST-02**: The Playwright acceptance test runs in CI on every pull request alongside lint, test, build and render
-- [ ] **TEST-03**: A Playwright test confirms a failing input (unset manual approval or invalid render) shows a clear failure message in the UI
+- [x] **TEST-03**: A Playwright test confirms a failing input (unset manual approval or invalid render) shows a clear failure message in the UI
 
 ### Identity & Sessions
 
@@ -110,10 +110,10 @@
 ### Runtime & Housekeeping
 
 - [ ] **OPS-01**: The runtime image runs a compiled server bundle on plain `node` with production dependencies only (R9)
-- [ ] **OPS-02**: Request body and upload size limits are enforced and documented for every route
-- [ ] **OPS-03**: The repo has a single lockfile (npm) (R8)
+- [x] **OPS-02**: Request body and upload size limits are enforced and documented for every route
+- [x] **OPS-03**: The repo has a single lockfile (npm) (R8)
 - [ ] **OPS-04**: The served brand logo is downscaled, and source-resolution media moves out of regular git history (R10)
-- [ ] **OPS-05**: HANDOFF.md, DEVELOPMENT_CHECKLIST.md and APPLICATION_ARCHITECTURE.md reflect shipped state, including commit 29c2bb0 (R12)
+- [x] **OPS-05**: HANDOFF.md, DEVELOPMENT_CHECKLIST.md and APPLICATION_ARCHITECTURE.md reflect shipped state, including commit 29c2bb0 (R12)
 
 ## v2 Requirements
 
@@ -148,13 +148,13 @@ Deferred. Tracked but not in the current roadmap.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| OBS-01 | Phase 1 | Pending |
-| OBS-02 | Phase 1 | Pending |
-| OBS-03 | Phase 1 | Pending |
-| OBS-04 | Phase 1 | Pending |
-| TEST-01 | Phase 1 | Pending |
-| TEST-02 | Phase 1 | Pending |
-| TEST-03 | Phase 1 | Pending |
+| OBS-01 | Phase 1 | Complete |
+| OBS-02 | Phase 1 | Complete |
+| OBS-03 | Phase 1 | Complete |
+| OBS-04 | Phase 1 | Complete |
+| TEST-01 | Phase 1 | Complete |
+| TEST-02 | Phase 1 | Built — awaiting first green CI run |
+| TEST-03 | Phase 1 | Complete |
 | AUTH-01 | Phase 3 | Pending |
 | AUTH-02 | Phase 3 | Pending |
 | AUTH-03 | Phase 3 | Pending |
@@ -210,10 +210,10 @@ Deferred. Tracked but not in the current roadmap.
 | ANLY-04 | Phase 8 | Pending |
 | ANLY-05 | Phase 8 | Pending |
 | OPS-01 | Phase 8 | Pending |
-| OPS-02 | Phase 1 | Pending |
-| OPS-03 | Phase 1 | Pending |
+| OPS-02 | Phase 1 | Complete |
+| OPS-03 | Phase 1 | Complete |
 | OPS-04 | Phase 8 | Pending |
-| OPS-05 | Phase 1 | Pending |
+| OPS-05 | Phase 1 | Complete |
 
 **Coverage:**
 - v1 requirements: 66 total
