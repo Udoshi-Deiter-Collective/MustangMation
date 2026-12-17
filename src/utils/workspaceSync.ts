@@ -117,8 +117,9 @@ export class WorkspaceSync {
     this.onState = opts.onState;
     this.debounceMs = opts.debounceMs ?? 400;
     this.newKey = opts.newKey ?? (() => crypto.randomUUID());
-    this.setTimer = opts.setTimer ?? setTimeout;
-    this.clearTimer = opts.clearTimer ?? clearTimeout;
+    this.setTimer = opts.setTimer ?? // Bound: calling the bare browser timer as a method of this object throws "Illegal invocation".
+    (setTimeout.bind(globalThis) as typeof setTimeout);
+    this.clearTimer = opts.clearTimer ?? (clearTimeout.bind(globalThis) as typeof clearTimeout);
     this.now = opts.now ?? (() => new Date());
   }
 
