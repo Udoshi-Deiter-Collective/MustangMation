@@ -20,6 +20,7 @@ import { renderMasterAudio } from './headlessAudio';
 import { detectMediaBinaries, finalizeMasterArtifact } from './mediaEngine';
 import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath } from './storage';
 import { getSql } from './db/pool';
+import { toStorageError } from './db/errors';
 import { applyWriteBatch, readItem, recordRenderArtifact } from './db/workspaceRepository';
 import { markIdempotencySpent } from './idempotencySpend';
 import { diffItem, fieldsOf, stableEqual, stripStrippedFields } from '../src/utils/itemFields';
@@ -201,7 +202,7 @@ export async function renderWorkspaceMaster(
   dataDir?: string,
 ) {
   const sql = getSql();
-  const stored = await readItem(sql, 'run', run.topicId);
+  const stored = await readItem(sql, 'run', run.topicId).catch((err: unknown) => { throw toStorageError(err); });
   if (!stored || stored.deleted || !stableEqual(stripStrippedFields('run', stored.value), stripStrippedFields('run', run))) {
     throw renderError(409, RUN_CHANGED_MESSAGE);
   }

@@ -2,6 +2,7 @@ import type { Express } from 'express';
 import fs from 'fs';
 import type { PublishPlatformId } from '../src/types/admin';
 import type { ProductionRun, PublishingPackage, TopicItem, VideoFormat } from '../src/types/pipeline';
+import { toStorageError } from './db/errors';
 import { readItem } from './db/workspaceRepository';
 import { getSql } from './db/pool';
 import { renderHeadlessMaster, renderWorkspaceMaster } from './headlessRenderer';
@@ -200,8 +201,10 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       const { topicId, topicCode, title, storyboard, format, includeBrandMark, useSavedVoiceover, voiceoverProvider } = req.body ?? {};
       if (Number.isInteger(topicId)) {
         const sql = getSql();
-        const topic = await readItem(sql, 'topic', topicId);
-        const run = await readItem(sql, 'run', topicId);
+        // toStorageError: a DB outage is a retryable 503, and raw PostgresError fields never reach the response path.
+        const rethrow = (err: unknown): never => { throw toStorageError(err); };
+        const topic = await readItem(sql, 'topic', topicId).catch(rethrow);
+        const run = await readItem(sql, 'run', topicId).catch(rethrow);
         if (!topic || topic.deleted || !run || run.deleted) {
           res.status(404).json({ error: 'No production run found for this topic.' });
           return;

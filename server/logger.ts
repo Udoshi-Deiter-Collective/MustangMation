@@ -46,10 +46,25 @@ export function scrubSecrets(value: unknown, depth = 0, seen: WeakSet<object> = 
   seen.add(value);
   if (Array.isArray(value)) return value.map((item) => scrubSecrets(item, depth + 1, seen));
   const out: Record<string, unknown> = {};
+  const pg = isPostgresErrorShape(value);
   for (const [key, item] of Object.entries(value)) {
+    if (pg && POSTGRES_PRIVATE_KEYS.has(key)) continue;
     out[key] = SENSITIVE_KEY.test(key) ? CENSOR : scrubSecrets(item, depth + 1, seen);
   }
   return out;
+}
+
+// PostgresError carries row values (detail: "Key (id)=(…) already exists."), function bodies (where, hint,
+// internal_query) and, with debug on, the SQL text and bound parameters. Logs keep only identifiers (L-02).
+const POSTGRES_PRIVATE_KEYS: ReadonlySet<string> = new Set([
+  'detail', 'where', 'hint', 'internal_query', 'query', 'parameters', 'args', 'types',
+]);
+
+/** A PostgresError, or the plain object pino's errWithCause made of one (cause chains included). */
+function isPostgresErrorShape(value: object): boolean {
+  const candidate = value as { name?: unknown; type?: unknown; severity?: unknown; code?: unknown };
+  if (candidate.name === 'PostgresError' || candidate.type === 'PostgresError') return true;
+  return typeof candidate.severity === 'string' && typeof candidate.code === 'string' && /^[0-9A-Z]{5}$/.test(candidate.code);
 }
 
 function serializeErr(value: unknown): unknown {
