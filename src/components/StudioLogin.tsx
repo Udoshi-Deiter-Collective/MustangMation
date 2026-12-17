@@ -1,63 +1,152 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { AlertTriangle, ArrowRight, Loader2, Moon, Sun } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import App from '../App';
-import { studioRequest } from '../utils/studioRequest';
-import { useTheme } from '../utils/theme';
+import { AuthCardShell } from './AuthCardShell';
+import { OneTimeLinkPage } from './OneTimeLinkPage';
+import { SessionUserProvider } from './SessionUserContext';
 import { ToastRegion } from './ToastRegion';
-import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
-import { StudioLoginBackground } from './StudioLoginBackground';
+import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import {
+  ACCOUNT_DISABLED_MESSAGE,
+  FORBIDDEN_MESSAGE,
+  SESSION_ENDED_MESSAGE,
+  fetchSession,
+  oidcStartUrl,
+  parseSsoResult,
+  rateLimitMessage,
+  signIn,
+  signOut,
+  ssoMessage,
+} from '../utils/authApi';
+import { onForbidden, onSessionEnded, type SessionEndedReason } from '../utils/sessionEvents';
+import { pushToast } from '../utils/toast';
+import type { LinkPurpose, SessionResponse, SessionUser } from '../types/auth';
 
-interface Session {
-  authenticated: boolean;
-  usesDefaultLogin: boolean;
+const TOKEN_PATH = /^\/(invite|reset)\/([^/]+)\/?$/;
+const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+
+const SIGNED_OUT: SessionResponse = {
+  authenticated: false,
+  user: null,
+  oidc: { enabled: false, label: 'Authentik' },
+  usesDefaultLogin: false,
+  devLoginEmail: null,
+  endedReason: null,
+};
+
+interface Banner {
+  tone: 'warning' | 'error';
+  message: string;
+}
+
+function bannerFor(reason: SessionEndedReason): Banner {
+  return reason === 'ACCOUNT_DISABLED'
+    ? { tone: 'error', message: ACCOUNT_DISABLED_MESSAGE }
+    : { tone: 'warning', message: SESSION_ENDED_MESSAGE };
+}
+
+function readLinkRoute(): { purpose: LinkPurpose; token: string } | null {
+  const match = TOKEN_PATH.exec(window.location.pathname);
+  if (!match) return null;
+  // A malformed token still routes to the link page, which shows the single "invalid" state.
+  const token = TOKEN_SHAPE.test(match[2]) ? match[2] : 'invalid';
+  return { purpose: match[1] as LinkPurpose, token };
 }
 
 export function StudioLogin() {
-  const { theme, toggleTheme } = useTheme();
-  const [session, setSession] = useState<Session | null>(null);
-  const [username, setUsername] = useState('');
+  const [linkRoute] = useState(readLinkRoute);
+  const [session, setSession] = useState<SessionResponse | null>(null);
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<ErrorNotice | null>(null);
+  const [banner, setBanner] = useState<Banner | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    void studioRequest<Session>('/api/auth/session').then((state) => {
-      if (alive) setSession(state);
+    fetchSession().then((state) => {
+      if (!alive) return;
+      setSession(state);
+      if (state.endedReason) setBanner(bannerFor(state.endedReason));
     }).catch(() => {
-      if (alive) {
-        setSession({ authenticated: false, usesDefaultLogin: false });
-        setError({ message: 'The studio server is unavailable. Try again when it is running.' });
-      }
+      if (!alive) return;
+      setSession(SIGNED_OUT);
+      setError({ message: 'The studio server is unavailable. Try again when it is running.' });
     });
+    const sso = parseSsoResult(window.location.search);
+    if (sso) {
+      setError({ message: ssoMessage(sso) });
+      if (sso.email) setEmail(sso.email);
+      history.replaceState(null, '', window.location.pathname);
+    }
     return () => { alive = false; };
   }, []);
 
-  async function signIn(event: FormEvent) {
+  useEffect(() => {
+    const offForbidden = onForbidden((correlationId) => {
+      pushToast(FORBIDDEN_MESSAGE, 'error', { correlationId });
+    });
+    const offEnded = onSessionEnded((reason) => {
+      setSession((current) => {
+        if (current?.user) setEmail(current.user.email);
+        return current?.authenticated ? { ...current, authenticated: false, user: null, endedReason: reason } : current;
+      });
+      setBanner(bannerFor(reason));
+    });
+    return () => {
+      offForbidden();
+      offEnded();
+    };
+  }, []);
+
+  function enterApp(user: SessionUser) {
+    setBanner(null);
+    setError(null);
+    setSession((current) => ({ ...(current ?? SIGNED_OUT), authenticated: true, user, endedReason: null }));
+  }
+
+  async function handleSignIn(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await studioRequest('/api/auth/login', 'POST', { username, password });
-      setSession((current) => ({ authenticated: true, usesDefaultLogin: current?.usesDefaultLogin ?? false }));
+      const result = await signIn({ email, password });
+      enterApp(result.user);
     } catch (failure) {
-      setError(toErrorNotice(failure, 'Sign-in failed. Try again.'));
+      if (failure instanceof StudioApiError && failure.code === 'RATE_LIMITED') {
+        const details = failure.details as { retryAfterSeconds?: unknown } | undefined;
+        const seconds = typeof details?.retryAfterSeconds === 'number' ? details.retryAfterSeconds : undefined;
+        setError({ message: rateLimitMessage(seconds), correlationId: failure.correlationId });
+      } else {
+        setError(toErrorNotice(failure, 'Sign-in failed. Try again.'));
+      }
     } finally {
       setBusy(false);
       setPassword('');
     }
   }
 
-  async function signOut() {
-    await studioRequest('/api/auth/logout', 'POST');
-    setSession((current) => ({ authenticated: false, usesDefaultLogin: current?.usesDefaultLogin ?? false }));
+  async function handleSignOut() {
+    await signOut();
+    setSession((current) => ({ ...(current ?? SIGNED_OUT), authenticated: false, user: null, endedReason: null }));
   }
 
-  if (session?.authenticated) {
+  if (session?.authenticated && session.user) {
     return (
       <>
-        <App onSignOut={signOut} />
+        <SessionUserProvider user={session.user}>
+          <App onSignOut={handleSignOut} />
+        </SessionUserProvider>
+        <ToastRegion />
+      </>
+    );
+  }
+
+  if (linkRoute && session) {
+    return (
+      <>
+        <OneTimeLinkPage purpose={linkRoute.purpose} token={linkRoute.token} oidc={session.oidc} onSignedIn={enterApp} />
         <ToastRegion />
       </>
     );
@@ -65,40 +154,8 @@ export function StudioLogin() {
 
   return (
     <>
-      <main className="relative grid min-h-dvh place-items-center bg-[var(--color-background)] p-4 text-[var(--color-on-surface)] sm:p-8">
-      <StudioLoginBackground />
-      <div className="fixed top-4 right-4 z-10">
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          className="btn-icon border border-[var(--color-outline-variant)] bg-[var(--color-surface)]"
-        >
-          {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
-        </button>
-      </div>
-
-      <div className="relative grid w-full max-w-[880px] overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] shadow-[var(--shadow-3)] backdrop-blur-sm md:grid-cols-[1fr_1.08fr]">
-        <div className="flex items-center gap-4 border-b border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)]/90 p-6 md:min-h-[480px] md:flex-col md:justify-center md:border-b-0 md:border-r md:p-12 md:text-center">
-          <div className="h-14 w-14 md:h-36 md:w-36 shrink-0 overflow-hidden rounded-[var(--radius-2xl)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container)] shadow-[var(--shadow-1)]">
-            <img
-              src="/assets/aistudio/mustangmation_0fe0acca.png"
-              alt="MustangMation Studio emblem"
-              className="h-full w-full object-cover"
-            />
-          </div>
-          <div>
-            <p className="text-xl md:text-[24px] md:leading-[32px] font-semibold tracking-[-0.01em] text-[var(--color-on-surface)]">
-              MustangMation Studio
-            </p>
-            <p className="mt-1 text-sm text-[var(--color-on-surface-variant)]">
-              Comprehensive short-form video pipeline
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={signIn} className="content-center bg-[var(--color-surface)]/90 p-6 sm:p-8 md:p-12">
+      <AuthCardShell>
+        <form onSubmit={handleSignIn}>
           <h1 className="text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
             Sign in
           </h1>
@@ -106,18 +163,28 @@ export function StudioLogin() {
             Open your production workspace.
           </p>
 
+          {banner && (
+            <div role="status" className={`ember-alert ${banner.tone === 'error' ? 'ember-alert-error' : 'ember-alert-warning'} mt-4`}>
+              <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+              <p className="text-sm">{banner.message}</p>
+            </div>
+          )}
+
           <div className="mt-8 space-y-4">
             <div>
-              <label htmlFor="studio-username" className="field-label">
-                Username
+              <label htmlFor="studio-email" className="field-label">
+                Email
               </label>
               <input
-                id="studio-username"
+                id="studio-email"
                 required
-                name="username"
+                autoFocus
+                type="email"
+                inputMode="email"
+                name="email"
                 autoComplete="username"
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
                 className="field-input mt-1"
               />
             </div>
@@ -159,14 +226,34 @@ export function StudioLogin() {
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
 
+          {session?.oidc.enabled && (
+            <>
+              <div role="separator" aria-label="or" className="mt-4 flex items-center gap-3">
+                <span className="h-px flex-1 bg-[var(--color-outline-variant)]" />
+                <span className="text-xs text-[var(--color-on-surface-variant)]">or</span>
+                <span className="h-px flex-1 bg-[var(--color-outline-variant)]" />
+              </div>
+              <a href={oidcStartUrl('signin')} className="btn btn-outline btn-lg mt-4 w-full">
+                <ShieldCheck className="size-4" />
+                Sign in with {session.oidc.label || 'Authentik'}
+              </a>
+            </>
+          )}
+
           {session?.usesDefaultLogin && (
-            <p className="mt-4 text-xs text-[var(--color-on-surface-variant)]">
-              Local prototype login · <code className="font-mono text-[var(--color-on-surface)]">admin</code> / <code className="font-mono text-[var(--color-on-surface)]">admin</code>
-            </p>
+            <>
+              <p role="status" className="ember-alert ember-alert-warning mt-4 text-sm">
+                Local development login. Not available in production.
+              </p>
+              {session.devLoginEmail && (
+                <p className="mt-2 text-xs text-[var(--color-on-surface-variant)]">
+                  <code className="font-mono text-[var(--color-on-surface)]">{session.devLoginEmail}</code>
+                </p>
+              )}
+            </>
           )}
         </form>
-      </div>
-      </main>
+      </AuthCardShell>
       <ToastRegion />
     </>
   );
