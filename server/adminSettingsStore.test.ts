@@ -6,7 +6,7 @@ import test, { after } from 'node:test';
 import postgres from 'postgres';
 import { CREDENTIALS } from '../src/types/admin';
 import { StartupRefusal } from './db/errors';
-import { createTestDatabase, createdTestDatabaseNames, databaseExists } from './db/testDb';
+import { createTestDatabase, createdTestDatabaseNames, databaseExists, databaseUrlFor } from './db/testDb';
 import {
   adminMigrationTestHooks, initAdminSettings, migrateAdminSettingsFile, mutateAdminSettings, readAdminSnapshot,
   refreshAdminSettings, resetAdminSettingsCacheForTests, stopAdminSettingsRefresh, writeCredentialCiphertext,
@@ -104,16 +104,53 @@ test('migration copies settings and ciphertext verbatim, then renames the file; 
   });
 });
 
-test('a stale file with rows already present is renamed without overwriting the database', async () => {
+test('a different file with rows already present is set aside as superseded, never labelled migrated', async () => {
   await withStore(async (db) => {
     await db.sql`insert into studio.admin_settings (id, value) values (1, '{"keep":true}'::jsonb)`;
     const dir = tempDir();
     fs.writeFileSync(path.join(dir, 'admin-settings.json'), JSON.stringify({ replaced: true, encryptedKeys: {} }));
     const result = await migrateAdminSettingsFile(db.sql, dir);
-    assert.equal(result.migrated, true);
+    assert.equal(result.migrated, false);
+    assert.equal(result.superseded, true);
+    assert.match(path.basename(result.renamedTo ?? ''), /^admin-settings\.superseded-.+\.json$/);
     const [row] = await db.sql<{ value: unknown }[]>`select value from studio.admin_settings where id = 1`;
     assert.deepEqual(row.value, { keep: true });
     assert.equal(fs.existsSync(path.join(dir, 'admin-settings.json')), false);
+    assert.equal(fs.readdirSync(dir).some((n) => n.startsWith('admin-settings.migrated-')), false);
+  });
+});
+
+test('a leftover file matching the database (interrupted rename) is renamed migrated', async () => {
+  await withStore(async (db) => {
+    const dir = tempDir();
+    const content = JSON.stringify({ routing: { script: 'gemini' }, encryptedKeys: { gemini: CT(1) } });
+    fs.writeFileSync(path.join(dir, 'admin-settings.json'), content);
+    assert.equal((await migrateAdminSettingsFile(db.sql, dir)).migrated, true);
+    fs.writeFileSync(path.join(dir, 'admin-settings.json'), content);
+    const again = await migrateAdminSettingsFile(db.sql, dir);
+    assert.equal(again.migrated, false);
+    assert.equal(again.superseded, undefined);
+    assert.match(path.basename(again.renamedTo ?? ''), /^admin-settings\.migrated-.+\.json$/);
+  });
+});
+
+test('two processes migrating at once: one imports, neither fails, and the file is renamed once', async () => {
+  await withStore(async (db) => {
+    const dir = tempDir();
+    fs.writeFileSync(path.join(dir, 'admin-settings.json'), JSON.stringify({ routing: {}, encryptedKeys: { gemini: CT(1), anthropic: CT(2) } }));
+    const other = postgres(databaseUrlFor(db.name), { max: 1, onnotice: () => {} });
+    try {
+      const results = await Promise.all([migrateAdminSettingsFile(db.sql, dir), migrateAdminSettingsFile(other, dir)]);
+      assert.equal(results.filter((r) => r.migrated).length, 1);
+      assert.equal(results.filter((r) => r.superseded).length, 0);
+      const renamed = fs.readdirSync(dir).filter((n) => n.startsWith('admin-settings.'));
+      assert.equal(renamed.length, 1);
+      assert.match(renamed[0], /^admin-settings\.migrated-.+\.json$/);
+      const creds = await db.sql`select credential_id from studio.admin_credentials`;
+      assert.equal(creds.length, 2);
+    } finally {
+      await other.end({ timeout: 5 });
+    }
   });
 });
 

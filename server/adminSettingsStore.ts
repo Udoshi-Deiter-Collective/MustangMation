@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import { canonicalJson } from '../src/utils/itemFields';
+import { FIRST_START_LOCK } from './db/locks';
 import { getSql, type Sql } from './db/pool';
 import { StartupRefusal, StorageUnavailableError, toStorageError } from './db/errors';
 import { getLogger, logSwallowedError } from './logger';
@@ -125,8 +127,27 @@ export function resetAdminSettingsCacheForTests(): void {
 
 const FILE = 'admin-settings.json';
 
-/** Copies the legacy file into PostgreSQL once; ciphertext is moved verbatim and never decrypted. */
-export async function migrateAdminSettingsFile(sql: Sql, dataDir: string): Promise<{ migrated: boolean; renamedTo?: string }> {
+function renameAside(file: string, dataDir: string, label: 'migrated' | 'superseded'): string | undefined {
+  const target = resolveConfinedPath(dataDir, `admin-settings.${label}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+  try {
+    fs.renameSync(file, target);
+    return target;
+  } catch (err) {
+    // Another process booting at the same moment already moved it.
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw err;
+  }
+}
+
+/**
+ * Copies the legacy file into PostgreSQL once; ciphertext is moved verbatim and never decrypted. Runs under
+ * FIRST_START_LOCK so a server and an mcp-stdio process booting together cannot both import (or both rename). The
+ * file is renamed "migrated" only when its content is what the database holds (this run imported it, or an earlier
+ * run did and was interrupted before the rename); a different file is set aside as "superseded" and never loaded.
+ */
+export async function migrateAdminSettingsFile(
+  sql: Sql, dataDir: string,
+): Promise<{ migrated: boolean; renamedTo?: string; superseded?: boolean }> {
   const file = resolveConfinedPath(dataDir, FILE);
   let raw: string;
   try {
@@ -155,26 +176,45 @@ export async function migrateAdminSettingsFile(sql: Sql, dataDir: string): Promi
       throw new StartupRefusal(`Credential "${id.slice(0, 64)}" in ${FILE} is not valid stored ciphertext. The file was not changed.`, { file: FILE });
     }
   }
+  let outcome: 'imported' | 'already-imported' | 'superseded';
   try {
-    await sql.begin(async (tx) => {
-      const existing = await tx`select 1 from studio.admin_settings where id = 1`;
-      if (existing.length > 0) {
-        getLogger().warn({ file: FILE }, 'admin settings already migrated; finishing rename of the leftover file');
-        return;
+    outcome = await sql.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(${FIRST_START_LOCK})`;
+      const inserted = await tx`insert into studio.admin_settings (id, value) values (1, ${tx.json(settings as never)})
+        on conflict (id) do nothing returning id`;
+      if (inserted.length === 0) {
+        const [row] = await tx<{ value: unknown }[]>`select value from studio.admin_settings where id = 1`;
+        const creds = await tx<{ credential_id: string; ciphertext: string }[]>`select credential_id, ciphertext from studio.admin_credentials`;
+        const stored = Object.fromEntries(creds.map((c) => [c.credential_id, c.ciphertext]));
+        const same = canonicalJson(row?.value ?? {}) === canonicalJson(settings)
+          && canonicalJson(stored) === canonicalJson(Object.fromEntries(entries));
+        return same ? 'already-imported' as const : 'superseded' as const;
       }
-      await tx`insert into studio.admin_settings (id, value) values (1, ${tx.json(settings as never)})`;
       let index = 0;
       for (const [id, value] of entries) {
         await tx`insert into studio.admin_credentials (credential_id, ciphertext) values (${id}, ${value as string})`;
         adminMigrationTestHooks.afterCredentialInsert?.(index);
         index += 1;
       }
+      return 'imported' as const;
     });
   } catch (err) {
     throw toStorageError(err);
   }
-  const renamedTo = resolveConfinedPath(dataDir, `admin-settings.migrated-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
-  fs.renameSync(file, renamedTo);
+  if (outcome === 'superseded') {
+    const renamedTo = renameAside(file, dataDir, 'superseded');
+    getLogger().warn(
+      { file: FILE },
+      'admin-settings.json differs from the settings already in the database; it was not loaded and was renamed to '
+        + 'admin-settings.superseded-<timestamp>.json. Re-enter any settings or keys you still need in Admin.',
+    );
+    return { migrated: false, superseded: true, ...(renamedTo ? { renamedTo } : {}) };
+  }
+  const renamedTo = renameAside(file, dataDir, 'migrated');
+  if (outcome === 'already-imported') {
+    getLogger().info({ file: FILE }, 'admin settings were already migrated; finished renaming the leftover file');
+    return { migrated: false, ...(renamedTo ? { renamedTo } : {}) };
+  }
   getLogger().info({ credentials: entries.length }, 'admin settings migrated to PostgreSQL');
-  return { migrated: true, renamedTo };
+  return { migrated: true, ...(renamedTo ? { renamedTo } : {}) };
 }
