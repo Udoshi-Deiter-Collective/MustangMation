@@ -6,7 +6,7 @@ import { createTestUser } from '../testSupport/authHarness';
 import { devLoginInfo, seedDevAdmin } from './devSeed';
 import { issueLink } from './oneTimeLinks';
 import { hashPassword } from './passwords';
-import { assertProductionAccountStartup, startupWarnings } from './startupGuards';
+import { assertDevLoginNotExposed, assertProductionAccountStartup, startupWarnings } from './startupGuards';
 import { createUser } from './users';
 
 const KEYS = ['NODE_ENV', 'STUDIO_ADMIN_USERNAME', 'STUDIO_ADMIN_PASSWORD', 'STUDIO_DEV_PROXY_AUTH'] as const;
@@ -147,3 +147,26 @@ test('seedDevAdmin does not seed over an existing admin and never runs in produc
         assert.deepEqual(devLoginInfo(), { usesDefaultLogin: false, email: null });
       });
     })));
+
+test('outside production, the default dev login refuses a non-loopback bind (WR-B06)', () => {
+  const saved = process.env.NODE_ENV;
+  try {
+    delete process.env.NODE_ENV;
+    for (const host of ['127.0.0.1', '127.0.0.2', '::1', 'localhost', '[::1]']) {
+      assert.doesNotThrow(() => assertDevLoginNotExposed({ bindHost: host, usesDefaultLogin: true }), host);
+    }
+    for (const host of ['0.0.0.0', '::', '192.168.1.20', 'studio.lan']) {
+      assert.throws(
+        () => assertDevLoginNotExposed({ bindHost: host, usesDefaultLogin: true }),
+        (e: Error) => e instanceof StartupRefusal && /STUDIO_BIND_HOST/.test(e.message) && /127\.0\.0\.1/.test(e.message),
+        host,
+      );
+    }
+    assert.doesNotThrow(() => assertDevLoginNotExposed({ bindHost: '0.0.0.0', usesDefaultLogin: false }), 'password changed');
+    process.env.NODE_ENV = 'production';
+    assert.doesNotThrow(() => assertDevLoginNotExposed({ bindHost: '0.0.0.0', usesDefaultLogin: true }), 'production never seeds');
+  } finally {
+    if (saved === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = saved;
+  }
+});

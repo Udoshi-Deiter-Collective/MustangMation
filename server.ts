@@ -15,8 +15,8 @@ import { initAdminSettings, stopAdminSettingsRefresh } from './server/adminSetti
 import { assertSettingsKeyForStartup, getCredential } from './server/adminSettings';
 import { startBackupScheduler, startIdempotencySweep } from './server/backupScheduler';
 import { createStudioApp, installApi } from './server/registerRoutes';
-import { assertProductionAccountStartup, startupWarnings } from './server/auth/startupGuards';
-import { seedDevAdmin } from './server/auth/devSeed';
+import { assertDevLoginNotExposed, assertProductionAccountStartup, startupWarnings } from './server/auth/startupGuards';
+import { devLoginInfo, seedDevAdmin } from './server/auth/devSeed';
 import { oidcEnvState } from './server/auth/oidc';
 import { purgeEndedSessions } from './server/auth/sessions';
 import { logSwallowedError } from './server/logger';
@@ -50,7 +50,9 @@ async function createApp() {
   await bootstrapStorage(sql, { dataDir });
   await initAdminSettings(sql);
   assertSettingsKeyForStartup();
+  const bindHost = process.env.STUDIO_BIND_HOST || '127.0.0.1';
   if (process.env.NODE_ENV !== 'production') await seedDevAdmin(sql);
+  assertDevLoginNotExposed({ bindHost, usesDefaultLogin: devLoginInfo().usesDefaultLogin });
   await assertProductionAccountStartup(sql, { oidcState: oidcEnvState() });
   for (const warning of startupWarnings({ legacyMcpTokenConfigured: Boolean(getCredential('mcp')) })) getLogger().warn(warning);
   app.set('trust proxy', resolveTrustProxy(process.env.STUDIO_TRUST_PROXY));
@@ -92,7 +94,6 @@ async function createApp() {
   }
 
   const port = Number(process.env.PORT) || 3000;
-  const bindHost = process.env.STUDIO_BIND_HOST || '127.0.0.1';
   httpServer.listen(port, bindHost, () => {
     getLogger().info({ port, bindHost }, 'MustangMation Studio server listening');
   });

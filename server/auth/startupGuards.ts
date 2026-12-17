@@ -42,6 +42,26 @@ export async function assertProductionAccountStartup(sql: Sql, opts: { oidcState
   }
 }
 
+const LOOPBACK_HOSTS = new Set(['localhost', '::1', '[::1]', '::ffff:127.0.0.1']);
+
+export function isLoopbackBindHost(host: string): boolean {
+  const h = host.trim().toLowerCase();
+  return LOOPBACK_HOSTS.has(h) || /^127(?:\.\d{1,3}){3}$/.test(h);
+}
+
+/**
+ * Outside production the local dev admin (admin@localhost / admin) is a convenience for a loopback-only studio. A
+ * non-loopback bind would expose it to the network, and the Host allow-list does not help because any non-browser
+ * client can send `Host: localhost` (AUTH-02, WR-B06).
+ */
+export function assertDevLoginNotExposed(opts: { bindHost: string; usesDefaultLogin: boolean }): void {
+  if (process.env.NODE_ENV === 'production' || !opts.usesDefaultLogin || isLoopbackBindHost(opts.bindHost)) return;
+  throw new StartupRefusal(
+    `The local dev admin still signs in with the default password and STUDIO_BIND_HOST (${opts.bindHost}) is not loopback. `
+    + 'Bind to 127.0.0.1, or sign in locally and change the dev admin password first.',
+  );
+}
+
 export function startupWarnings(opts: { legacyMcpTokenConfigured: boolean }): string[] {
   const warnings: string[] = [];
   if (opts.legacyMcpTokenConfigured) {
