@@ -56,7 +56,7 @@ function readLinkRoute(): { purpose: LinkPurpose; token: string } | null {
 }
 
 export function StudioLogin() {
-  const [linkRoute] = useState(readLinkRoute);
+  const [linkRoute, setLinkRoute] = useState(readLinkRoute);
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -86,6 +86,16 @@ export function StudioLogin() {
     return () => { alive = false; };
   }, []);
 
+  // A one-time link opened in a signed-in browser is never applied, so its token must not stay in the address bar,
+  // history or screenshots for the rest of the session (WR-C04). Tell the user why nothing happened.
+  const signedIn = Boolean(session?.authenticated);
+  useEffect(() => {
+    if (!linkRoute || !signedIn) return;
+    history.replaceState(null, '', '/');
+    setLinkRoute(null);
+    pushToast('You opened a one-time link while signed in. Sign out, then open the link again.');
+  }, [linkRoute, signedIn]);
+
   useEffect(() => {
     const offForbidden = onForbidden((correlationId) => {
       pushToast(FORBIDDEN_MESSAGE, 'error', { correlationId });
@@ -105,6 +115,8 @@ export function StudioLogin() {
 
   function enterApp(user: SessionUser) {
     setExpectedUser(user.id);
+    // The link page already consumed and scrubbed its token; it must not be reported as "opened while signed in".
+    setLinkRoute(null);
     setBanner(null);
     setError(null);
     setSession((current) => ({ ...(current ?? SIGNED_OUT), authenticated: true, user, endedReason: null }));
