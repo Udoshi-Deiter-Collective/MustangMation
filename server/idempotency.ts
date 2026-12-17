@@ -1,11 +1,11 @@
 import type { Request, RequestHandler, Response } from 'express';
 import {
   IDEMPOTENCY_KEY_RE, beginIdempotent, completeIdempotent, extendIdempotentLock, hashRequest, idempotencySettings,
-  releaseIdempotent, type BeginResult, type IdempotencyRef, type IdempotencySettings,
+  releaseIdempotent, type BeginResult, type IdempotencyLease, type IdempotencyRef, type IdempotencySettings,
 } from './db/idempotency';
 import { toStorageError } from './db/errors';
 import { getSql } from './db/pool';
-import { logSwallowedError } from './logger';
+import { getLogger, logSwallowedError } from './logger';
 import { getCorrelationId, getRequestContext, newCorrelationId } from './requestContext';
 
 export class IdempotencyInProgressError extends Error {
@@ -55,9 +55,11 @@ function resolveSettings(over: IdempotentOptions['settings']): IdempotencySettin
 }
 
 // The lock only lapses for a crashed process: a live handler keeps pushing locked_until forward.
-function startHeartbeat(ref: IdempotencyRef, settings: IdempotencySettings & { heartbeatMs: number }, scope: string): () => void {
+function startHeartbeat(lease: IdempotencyLease, settings: IdempotencySettings & { heartbeatMs: number }, scope: string): () => void {
   const timer = setInterval(() => {
-    extendIdempotentLock(getSql(), ref, settings).catch((err: unknown) => logSwallowedError(err, 'idempotency heartbeat failed', { scope }));
+    extendIdempotentLock(getSql(), lease, settings).then((owned) => {
+      if (!owned) getLogger().warn({ scope }, 'idempotency heartbeat found the key taken over or settled');
+    }).catch((err: unknown) => logSwallowedError(err, 'idempotency heartbeat failed', { scope }));
   }, settings.heartbeatMs);
   timer.unref();
   return () => clearInterval(timer);
@@ -119,12 +121,13 @@ export function idempotent(scopeName: string, options: IdempotentOptions = {}): 
       return;
     }
     const failure = errorFor(result);
-    if (failure) {
-      sendError(res, failure as Error & { statusCode: number });
+    if (failure || result.state !== 'new') {
+      sendError(res, (failure ?? new IdempotencyInProgressError()) as Error & { statusCode: number });
       return;
     }
+    const lease: IdempotencyLease = { ...ref, owner: result.owner };
 
-    const stopHeartbeat = startHeartbeat(ref, settings, scopeName);
+    const stopHeartbeat = startHeartbeat(lease, settings, scopeName);
     let captured: { status: number; body: unknown } | null = null;
     let settled = false;
     const originalJson = res.json.bind(res);
@@ -140,8 +143,8 @@ export function idempotent(scopeName: string, options: IdempotentOptions = {}): 
       const outcome = captured as { status: number; body: unknown } | null;
       const work =
         finished && outcome && !isTransient(outcome.status)
-          ? completeIdempotent(getSql(), ref, outcome.status, options.compact ? options.compact(outcome.body, req) : outcome.body, settings)
-          : releaseIdempotent(getSql(), ref);
+          ? completeIdempotent(getSql(), lease, outcome.status, options.compact ? options.compact(outcome.body, req) : outcome.body, settings)
+          : releaseIdempotent(getSql(), lease);
       work.catch((err: unknown) => logSwallowedError(err, 'idempotency bookkeeping failed', { scope: scopeName }));
     };
     res.once('finish', () => settle(true));
@@ -183,13 +186,14 @@ export async function runIdempotentTool<T>(
     return result.body as T;
   }
   const failure = errorFor(result);
-  if (failure) throw failure;
+  if (failure || result.state !== 'new') throw failure ?? new IdempotencyInProgressError();
+  const lease: IdempotencyLease = { ...ref, owner: result.owner };
 
-  const stopHeartbeat = startHeartbeat(ref, settings, scopeName);
+  const stopHeartbeat = startHeartbeat(lease, settings, scopeName);
   try {
     const value = await fn();
     stopHeartbeat();
-    await completeIdempotent(getSql(), ref, 200, value, settings);
+    await completeIdempotent(getSql(), lease, 200, value, settings);
     return value;
   } catch (err) {
     stopHeartbeat();
@@ -199,11 +203,11 @@ export async function runIdempotentTool<T>(
       const stored: StoredToolError = {
         __error: { statusCode: status, message: String(e.message ?? ''), ...(typeof e.code === 'string' ? { code: e.code } : {}) },
       };
-      await completeIdempotent(getSql(), ref, status, stored, settings).catch((storeErr: unknown) =>
+      await completeIdempotent(getSql(), lease, status, stored, settings).catch((storeErr: unknown) =>
         logSwallowedError(storeErr, 'idempotency bookkeeping failed', { scope: scopeName }),
       );
     } else {
-      await releaseIdempotent(getSql(), ref).catch((storeErr: unknown) =>
+      await releaseIdempotent(getSql(), lease).catch((storeErr: unknown) =>
         logSwallowedError(storeErr, 'idempotency bookkeeping failed', { scope: scopeName }),
       );
     }

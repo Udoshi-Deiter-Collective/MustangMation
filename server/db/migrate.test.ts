@@ -86,7 +86,7 @@ test('an unmigrated database reports pending and assertSchemaCurrent points at d
   try {
     const status = await getSchemaStatus(db.sql);
     assert.equal(status.initialized, false);
-    assert.deepEqual(status.pending, ['0001']);
+    assert.deepEqual(status.pending, ['0001', '0002']);
     await assert.rejects(assertSchemaCurrent(db.sql), /npm run db:migrate/);
   } finally {
     await db.drop();

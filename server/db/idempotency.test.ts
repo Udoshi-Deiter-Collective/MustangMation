@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import {
   IDEMPOTENCY_KEY_RE, beginIdempotent, completeIdempotent, extendIdempotentLock, hashRequest, idempotencySettings,
-  releaseIdempotent, sweepExpiredIdempotencyKeys, type IdempotencyRef, type IdempotencySettings,
+  releaseIdempotent, sweepExpiredIdempotencyKeys, type BeginResult, type IdempotencyLease, type IdempotencyRef,
+  type IdempotencySettings,
 } from './idempotency';
 import { createTestDatabase, databaseExists, type TestDatabase } from './testDb';
 
@@ -23,6 +24,14 @@ function ref(over: Partial<IdempotencyRef> = {}): IdempotencyRef {
   return { scope: 'test|anonymous', key: `key-${counter}-abcdefgh`, requestHash: hashRequest('POST', '/x', { n: counter }), ...over };
 }
 
+async function lease(r: IdempotencyRef): Promise<IdempotencyLease> {
+  const result = await beginIdempotent(db.sql, r, settings);
+  assert.equal(result.state, 'new');
+  return { ...r, owner: (result as Extract<BeginResult, { state: 'new' }>).owner };
+}
+
+const stateOf = (result: BeginResult): string => result.state;
+
 test('settings clamp env values and key regex matches the DB check', () => {
   assert.deepEqual(idempotencySettings({}), { ttlHours: 24, lockSeconds: 900, maxStoredBytes: 512 * 1024 });
   const clamped = idempotencySettings({ IDEMPOTENCY_KEY_TTL_HOURS: '9999', IDEMPOTENCY_IN_PROGRESS_TIMEOUT_SECONDS: '1', IDEMPOTENCY_MAX_STORED_KB: '1' });
@@ -33,84 +42,112 @@ test('settings clamp env values and key regex matches the DB check', () => {
 
 test('new -> complete -> replay, with mismatch for a different hash', async () => {
   const r = ref();
-  assert.deepEqual(await beginIdempotent(db.sql, r, settings), { state: 'new' });
+  const l = await lease(r);
+  assert.match(l.owner, /^[0-9a-f-]{36}$/);
   const [row] = await db.sql`select state, locked_until > now() as locked from studio.idempotency_keys where key = ${r.key}`;
   assert.equal(row.state, 'in_progress');
   assert.equal(row.locked, true);
-  await completeIdempotent(db.sql, r, 200, { ok: true }, settings);
+  assert.equal(await completeIdempotent(db.sql, l, 200, { ok: true }, settings), true);
   assert.deepEqual(await beginIdempotent(db.sql, r, settings), { state: 'replay', status: 200, body: { ok: true } });
   assert.deepEqual(await beginIdempotent(db.sql, { ...r, requestHash: hashRequest('POST', '/y', {}) }, settings), { state: 'mismatch' });
 });
 
 test('in_progress until the lock lapses, then takeover re-locks', async () => {
   const r = ref();
-  await beginIdempotent(db.sql, r, settings);
+  await lease(r);
   assert.deepEqual(await beginIdempotent(db.sql, r, settings), { state: 'in_progress' });
   await db.sql`update studio.idempotency_keys set locked_until = now() - interval '1 second' where key = ${r.key}`;
-  assert.deepEqual(await beginIdempotent(db.sql, r, settings), { state: 'new' });
+  assert.equal(stateOf(await beginIdempotent(db.sql, r, settings)), 'new');
   assert.deepEqual(await beginIdempotent(db.sql, r, settings), { state: 'in_progress' });
+});
+
+test('takeover fences the superseded executor out of heartbeat, complete and release', async () => {
+  const r = ref();
+  const first = await lease(r);
+  await db.sql`update studio.idempotency_keys set locked_until = now() - interval '1 second' where key = ${r.key}`;
+  const second = await lease(r);
+  assert.notEqual(second.owner, first.owner);
+  assert.equal(await extendIdempotentLock(db.sql, first, settings), false);
+  await releaseIdempotent(db.sql, first);
+  assert.deepEqual(await beginIdempotent(db.sql, r, settings), { state: 'in_progress' }, 'a stale release must not delete the new owner');
+  assert.equal(await completeIdempotent(db.sql, first, 200, { from: 'first' }, settings), false);
+  assert.equal(await completeIdempotent(db.sql, second, 200, { from: 'second' }, settings), true);
+  assert.deepEqual(await beginIdempotent(db.sql, r, settings), { state: 'replay', status: 200, body: { from: 'second' } });
+  assert.equal(await completeIdempotent(db.sql, second, 500, { again: true }, settings), false, 'complete only settles in-progress rows');
 });
 
 test('release makes the next begin new', async () => {
   const r = ref();
-  await beginIdempotent(db.sql, r, settings);
-  await releaseIdempotent(db.sql, r);
-  assert.deepEqual(await beginIdempotent(db.sql, r, settings), { state: 'new' });
+  const l = await lease(r);
+  await releaseIdempotent(db.sql, l);
+  assert.equal(stateOf(await beginIdempotent(db.sql, r, settings)), 'new');
 });
 
 test('release never deletes a completed row', async () => {
   const r = ref();
-  await beginIdempotent(db.sql, r, settings);
-  await completeIdempotent(db.sql, r, 201, { id: 1 }, settings);
-  await releaseIdempotent(db.sql, r);
+  const l = await lease(r);
+  await completeIdempotent(db.sql, l, 201, { id: 1 }, settings);
+  await releaseIdempotent(db.sql, l);
   assert.equal((await beginIdempotent(db.sql, r, settings)).state, 'replay');
 });
 
-test('extendIdempotentLock only extends in-progress rows with a matching hash', async () => {
+test('extendIdempotentLock only extends in-progress rows with a matching hash and owner', async () => {
   const r = ref();
-  assert.equal(await extendIdempotentLock(db.sql, r, settings), false);
-  await beginIdempotent(db.sql, r, settings);
+  assert.equal(await extendIdempotentLock(db.sql, { ...r, owner: '00000000-0000-4000-8000-000000000000' }, settings), false);
+  const l = await lease(r);
   await db.sql`update studio.idempotency_keys set locked_until = now() + interval '1 second' where key = ${r.key}`;
-  assert.equal(await extendIdempotentLock(db.sql, r, settings), true);
+  assert.equal(await extendIdempotentLock(db.sql, l, settings), true);
   const [row] = await db.sql`select extract(epoch from locked_until - now()) as secs from studio.idempotency_keys where key = ${r.key}`;
   assert.ok(Number(row.secs) > 30);
-  assert.equal(await extendIdempotentLock(db.sql, { ...r, requestHash: hashRequest('POST', '/z', 1) }, settings), false);
-  await completeIdempotent(db.sql, r, 200, {}, settings);
+  assert.equal(await extendIdempotentLock(db.sql, { ...l, requestHash: hashRequest('POST', '/z', 1) }, settings), false);
+  await completeIdempotent(db.sql, l, 200, {}, settings);
   const [before] = await db.sql`select locked_until from studio.idempotency_keys where key = ${r.key}`;
-  assert.equal(await extendIdempotentLock(db.sql, r, settings), false);
+  assert.equal(await extendIdempotentLock(db.sql, l, settings), false);
   const [after] = await db.sql`select locked_until from studio.idempotency_keys where key = ${r.key}`;
   assert.equal(String(before.locked_until), String(after.locked_until));
 });
 
 test('oversized bodies are stored as not replayable', async () => {
   const r = ref();
-  await beginIdempotent(db.sql, r, settings);
-  await completeIdempotent(db.sql, r, 200, { blob: 'x'.repeat(5000) }, settings);
+  const l = await lease(r);
+  await completeIdempotent(db.sql, l, 200, { blob: 'x'.repeat(5000) }, settings);
   assert.deepEqual(await beginIdempotent(db.sql, r, settings), { state: 'replay_unavailable', status: 200 });
 });
 
 test('expired rows are absent for begin and removed by the sweep', async () => {
   const a = ref();
-  await beginIdempotent(db.sql, a, settings);
-  await completeIdempotent(db.sql, a, 200, { v: 1 }, settings);
+  const la = await lease(a);
+  await completeIdempotent(db.sql, la, 200, { v: 1 }, settings);
   await db.sql`update studio.idempotency_keys set expires_at = now() - interval '1 second' where key = ${a.key}`;
-  assert.deepEqual(await beginIdempotent(db.sql, a, settings), { state: 'new' });
+  assert.equal(stateOf(await beginIdempotent(db.sql, a, settings)), 'new');
 
   const b = ref();
-  await beginIdempotent(db.sql, b, settings);
-  await db.sql`update studio.idempotency_keys set expires_at = now() - interval '1 second' where key = ${b.key}`;
+  await lease(b);
+  await db.sql`update studio.idempotency_keys set expires_at = now() - interval '1 second', locked_until = now() - interval '1 second'
+    where key = ${b.key}`;
   const live = ref();
-  await beginIdempotent(db.sql, live, settings);
+  await lease(live);
   assert.ok((await sweepExpiredIdempotencyKeys(db.sql)) >= 1);
   const rows = await db.sql`select key from studio.idempotency_keys where key in ${db.sql([b.key, live.key])}`;
   assert.deepEqual(rows.map((x) => x.key), [live.key]);
 });
 
+test('a live in-progress row past its TTL survives the sweep and begin, and the heartbeat extends its expiry', async () => {
+  const r = ref();
+  const l = await lease(r);
+  await db.sql`update studio.idempotency_keys set expires_at = now() - interval '1 second' where key = ${r.key}`;
+  await sweepExpiredIdempotencyKeys(db.sql);
+  assert.deepEqual(await beginIdempotent(db.sql, r, settings), { state: 'in_progress' }, 'begin must not discard a live executor');
+  assert.equal(await extendIdempotentLock(db.sql, l, settings), true);
+  const [row] = await db.sql`select expires_at > now() + interval '23 hours' as fresh from studio.idempotency_keys where key = ${r.key}`;
+  assert.equal(row.fresh, true);
+});
+
 test('the same key under two scopes is independent', async () => {
   const a = ref({ key: 'shared-key-123' });
   const b = ref({ key: 'shared-key-123', scope: 'other|anonymous' });
-  assert.equal((await beginIdempotent(db.sql, a, settings)).state, 'new');
-  assert.equal((await beginIdempotent(db.sql, b, settings)).state, 'new');
+  assert.equal(stateOf(await beginIdempotent(db.sql, a, settings)), 'new');
+  assert.equal(stateOf(await beginIdempotent(db.sql, b, settings)), 'new');
 });
 
 test('20 concurrent begins yield exactly one new', async () => {
