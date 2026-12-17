@@ -62,7 +62,7 @@ interface VideoCatalogueProps {
   onUpdateMonetization: (profile: MonetizationProfile) => void;
   onUpdateTopicTelemetry: (topicId: number, rows: PlatformTelemetryRow[]) => void;
   onRecordTopicReceipts: (topicId: number, receipts: PublishReceipt[]) => void;
-  onOpenPublishingAdmin: () => void;
+  onOpenPublishingAdmin?: () => void;
   onUploadExternalVideo: (result: ExternalUploadCompletion) => void;
   onOpenTopicInStage: (topicId: number, stage: 2 | 3 | 4 | 5) => void;
   onOpenQueue: () => void;
@@ -1208,7 +1208,7 @@ export function VideoCatalogue({
                               ? 'Uploading…'
                               : `Publish (${readyPlatforms.length})`}
                           </button>
-                        ) : (
+                        ) : onOpenPublishingAdmin ? (
                           <button
                             type="button"
                             onClick={onOpenPublishingAdmin}
@@ -1217,7 +1217,7 @@ export function VideoCatalogue({
                             <Send className="size-3.5" />
                             Connect platforms
                           </button>
-                        )
+                        ) : null
                       )}
                       {playable && (
                         <a

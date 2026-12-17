@@ -939,6 +939,7 @@ export function AdminPanel({
                 workspace={workspace}
                 onUpdateWorkspace={onUpdateWorkspace}
                 syncNotice={syncNotice}
+                canDeleteArtifacts={mode === 'admin'}
               />
             ) : !settings ? (
               !loadError && (
