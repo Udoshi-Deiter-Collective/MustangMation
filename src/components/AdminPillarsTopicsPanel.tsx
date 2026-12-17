@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type FormEvent,
+  type SetStateAction,
+} from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -28,6 +36,7 @@ import type {
 import {
   deleteTopicArtifactsOnServer,
   fetchAllTopicArtifacts,
+  reserveWorkspaceId,
   type RenderArtifactInfo,
 } from '../utils/apiClient';
 import {
@@ -51,12 +60,13 @@ import {
   updatePillar,
   updateTopic,
 } from '../utils/taxonomy';
+import { toErrorNotice } from '../utils/apiError';
 import { pushToast } from '../utils/toast';
 import { useFocusTrap } from '../utils/useFocusTrap';
 
 interface AdminPillarsTopicsPanelProps {
   workspace: PipelineWorkspaceState;
-  onUpdateWorkspace: (next: PipelineWorkspaceState) => void;
+  onUpdateWorkspace: Dispatch<SetStateAction<PipelineWorkspaceState>>;
   syncNotice?: string | null;
 }
 
@@ -179,6 +189,10 @@ export function AdminPillarsTopicsPanel({
   syncNotice,
 }: AdminPillarsTopicsPanelProps) {
   const [view, setView] = useState<TaxonomyView>('pillars');
+  // Awaiting an id reservation lets other edits land; validate against the latest workspace.
+  const latestWorkspaceRef = useRef(workspace);
+  latestWorkspaceRef.current = workspace;
+  const [reserving, setReserving] = useState(false);
 
   // Pillar filters
   const [pillarLifecycle, setPillarLifecycle] = useState<LifecycleFilter>('active');
@@ -446,23 +460,41 @@ export function AdminPillarsTopicsPanel({
     setPillarModal({ mode: 'edit', pillar });
   }
 
-  function handleSubmitPillarModal(event: FormEvent) {
+  async function handleSubmitPillarModal(event: FormEvent) {
     event.preventDefault();
     if (!pillarModal) return;
     setPillarFormError('');
     const parsedWeight = Number(pillarWeight);
 
     if (pillarModal.mode === 'add') {
-      const result = addPillar(workspace, {
-        code: pillarCode,
-        name: pillarName,
-        weight: parsedWeight,
-      });
+      const input = { code: pillarCode, name: pillarName, weight: parsedWeight };
+      const precheck = addPillar(workspace, input);
+      if (!precheck.ok) {
+        setPillarFormError(precheck.error);
+        return;
+      }
+      setReserving(true);
+      let reservedId: number;
+      try {
+        reservedId = (await reserveWorkspaceId('pillar')).id;
+      } catch (err) {
+        const notice = toErrorNotice(err, 'Could not reserve a new id. Try again.');
+        setPillarFormError(
+          notice.correlationId ? `${notice.message} (ref ${notice.correlationId})` : notice.message,
+        );
+        return;
+      } finally {
+        setReserving(false);
+      }
+      const result = addPillar(latestWorkspaceRef.current, { ...input, id: reservedId });
       if (!result.ok) {
         setPillarFormError(result.error);
         return;
       }
-      onUpdateWorkspace(result.workspace);
+      onUpdateWorkspace((current) => {
+        const applied = addPillar(current, { ...input, id: reservedId });
+        return applied.ok ? applied.workspace : current;
+      });
       pushToast(`Added Pillar ${result.pillar.code} · ${result.pillar.name}.`, 'success');
       setPillarModal(null);
       setView('pillars');
@@ -682,23 +714,45 @@ export function AdminPillarsTopicsPanel({
     setTopicModal({ mode: 'edit', topic });
   }
 
-  function handleSubmitTopicModal(event: FormEvent) {
+  async function handleSubmitTopicModal(event: FormEvent) {
     event.preventDefault();
     if (!topicModal) return;
     setTopicFormError('');
 
     if (topicModal.mode === 'add') {
-      const result = addTopic(workspace, {
+      const input = {
         pillarId: topicPillarId,
         title: topicTitle,
         learningPearl: topicPearl,
         placement: topicPlacement,
-      });
+      };
+      const precheck = addTopic(workspace, input);
+      if (!precheck.ok) {
+        setTopicFormError(precheck.error);
+        return;
+      }
+      setReserving(true);
+      let reservedId: number;
+      try {
+        reservedId = (await reserveWorkspaceId('topic')).id;
+      } catch (err) {
+        const notice = toErrorNotice(err, 'Could not reserve a new id. Try again.');
+        setTopicFormError(
+          notice.correlationId ? `${notice.message} (ref ${notice.correlationId})` : notice.message,
+        );
+        return;
+      } finally {
+        setReserving(false);
+      }
+      const result = addTopic(latestWorkspaceRef.current, { ...input, id: reservedId });
       if (!result.ok) {
         setTopicFormError(result.error);
         return;
       }
-      onUpdateWorkspace(result.workspace);
+      onUpdateWorkspace((current) => {
+        const applied = addTopic(current, { ...input, id: reservedId });
+        return applied.ok ? applied.workspace : current;
+      });
       pushToast(`Added Topic #${result.topic.topicCode} · ${result.topic.title}.`, 'success');
       if (addAnotherTopic) {
         setTopicTitle('');
@@ -1039,7 +1093,7 @@ export function AdminPillarsTopicsPanel({
             </span>
           </p>
           <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
-            Next code <span className="ember-data font-medium">#{nextTopicCodePreview}</span>
+            Next code (estimated) <span className="ember-data font-medium">#{nextTopicCodePreview}</span>
           </p>
         </button>
 
@@ -1881,8 +1935,8 @@ export function AdminPillarsTopicsPanel({
             <button type="button" onClick={() => setPillarModal(null)} className="btn btn-outline">
               Cancel
             </button>
-            <button type="submit" className="btn btn-secondary">
-              {pillarModal?.mode === 'edit' ? 'Save changes' : 'Create pillar'}
+            <button type="submit" className="btn btn-secondary" disabled={reserving}>
+              {reserving ? 'Reserving id…' : pillarModal?.mode === 'edit' ? 'Save changes' : 'Create pillar'}
             </button>
           </div>
         </form>
@@ -2247,7 +2301,7 @@ export function AdminPillarsTopicsPanel({
         overline={
           topicModal?.mode === 'edit'
             ? `Edit Topic #${topicModal.topic.topicCode}`
-            : `New Topic · #${nextTopicCodePreview}`
+            : `New Topic · #${nextTopicCodePreview} (estimated)`
         }
         title={topicModal?.mode === 'edit' ? 'Edit topic' : 'Add topic'}
         onClose={() => setTopicModal(null)}
@@ -2375,8 +2429,8 @@ export function AdminPillarsTopicsPanel({
             <button type="button" onClick={() => setTopicModal(null)} className="btn btn-outline">
               Cancel
             </button>
-            <button type="submit" className="btn btn-secondary">
-              {topicModal?.mode === 'edit' ? 'Save topic' : 'Add topic'}
+            <button type="submit" className="btn btn-secondary" disabled={reserving}>
+              {reserving ? 'Reserving id…' : topicModal?.mode === 'edit' ? 'Save topic' : 'Add topic'}
             </button>
           </div>
         </form>
