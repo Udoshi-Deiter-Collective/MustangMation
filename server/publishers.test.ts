@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { PublishingPackage } from '../src/types/pipeline';
 import { getAdminSettings, updateCredential, updatePublishingSettings } from './adminSettings';
+import { useAdminSettingsTestDatabase } from './testSupport/adminSettingsDb';
 import { checkMultipleServices, checkServiceConnectivity } from './connectivityChecker';
 import { setLogDestination } from './logger';
 import { runWithContext } from './requestContext';
@@ -60,6 +61,8 @@ const ENV_KEYS = [
 ] as const;
 
 async function withIsolatedAdminEnv(fn: (dir: string, mp4Path: string) => Promise<void>) {
+  const cleanups: (() => Promise<void> | void)[] = [];
+  await useAdminSettingsTestDatabase({ after: (f) => { cleanups.push(f); } });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mustangmation-pub-test-'));
   const saved: Record<string, string | undefined> = {};
   for (const key of ENV_KEYS) {
@@ -77,6 +80,7 @@ async function withIsolatedAdminEnv(fn: (dir: string, mp4Path: string) => Promis
       else process.env[key] = saved[key];
     }
     fs.rmSync(dir, { recursive: true, force: true });
+    for (const cleanup of cleanups) await cleanup();
   }
 }
 
@@ -91,11 +95,11 @@ test('publishing settings validation and platformReadiness computation', async (
     });
 
     // Reject non-numeric IG ID or malformed Graph version
-    assert.equal(updatePublishingSettings({ instagramUserId: 'not-a-number' }), false);
-    assert.equal(updatePublishingSettings({ metaGraphVersion: 'v2' }), false);
+    assert.equal(await updatePublishingSettings({ instagramUserId: 'not-a-number' }), false);
+    assert.equal(await updatePublishingSettings({ metaGraphVersion: 'v2' }), false);
 
     assert.equal(
-      updatePublishingSettings({
+      await updatePublishingSettings({
         instagramUserId: '17841400008460056',
         facebookPageId: '104291837462519',
         youtubeDefaultPrivacy: 'unlisted',
@@ -105,12 +109,12 @@ test('publishing settings validation and platformReadiness computation', async (
       true,
     );
 
-    updateCredential('youtubeClientId', 'yt-client-id-1234');
-    updateCredential('youtubeClientSecret', 'yt-client-secret-1234');
-    updateCredential('youtubeRefreshToken', 'yt-refresh-token-1234');
-    updateCredential('tiktokAccessToken', 'tt-access-token-1234');
-    updateCredential('instagramAccessToken', 'ig-access-token-1234');
-    updateCredential('facebookPageAccessToken', 'fb-page-token-1234');
+    await updateCredential('youtubeClientId', 'yt-client-id-1234');
+    await updateCredential('youtubeClientSecret', 'yt-client-secret-1234');
+    await updateCredential('youtubeRefreshToken', 'yt-refresh-token-1234');
+    await updateCredential('tiktokAccessToken', 'tt-access-token-1234');
+    await updateCredential('instagramAccessToken', 'ig-access-token-1234');
+    await updateCredential('facebookPageAccessToken', 'fb-page-token-1234');
 
     const ready = getAdminSettings();
     assert.deepEqual(ready.platformReadiness, {
@@ -136,29 +140,29 @@ test('checkServiceConnectivity verifies all 10 services and flags zero-credit Ru
     assert.equal(networkCalls, 0);
 
     // Configure all credentials & account IDs
-    updateCredential('gemini', 'gem-key-12345678');
-    updateCredential('anthropic', 'sk-ant-12345678');
-    updateCredential('openai', 'sk-openai-12345678');
-    updateCredential('openrouter', 'sk-or-12345678');
-    updateCredential('deepseek', 'sk-ds-12345678');
-    updateCredential('qwen', 'sk-qw-12345678');
-    updateCredential('moonshot', 'sk-ms-12345678');
-    updateCredential('zhipu', 'zp-key-12345678');
-    updateCredential('minimax', 'mm-key-12345678');
-    updateCredential('elevenlabs', 'el-key-12345678');
-    updateCredential('deepgram', 'dg-key-12345678');
-    updateCredential('runway', 'rw-key-12345678');
-    updateCredential('youtubeClientId', 'yt-cid-12345678');
-    updateCredential('youtubeClientSecret', 'yt-sec-12345678');
-    updateCredential('youtubeRefreshToken', 'yt-ref-12345678');
-    updateCredential('tiktokClientKey', 'tt-key-12345678');
-    updateCredential('tiktokClientSecret', 'tt-sec-12345678');
-    updateCredential('tiktokAccessToken', 'tt-expired-token');
-    updateCredential('tiktokRefreshToken', 'tt-ref-12345678');
-    updateCredential('instagramAccessToken', 'ig-tok-12345678');
-    updateCredential('facebookPageAccessToken', 'fb-tok-12345678');
-    updateCredential('mcp', 'mcp-secret-12345678');
-    updatePublishingSettings({
+    await updateCredential('gemini', 'gem-key-12345678');
+    await updateCredential('anthropic', 'sk-ant-12345678');
+    await updateCredential('openai', 'sk-openai-12345678');
+    await updateCredential('openrouter', 'sk-or-12345678');
+    await updateCredential('deepseek', 'sk-ds-12345678');
+    await updateCredential('qwen', 'sk-qw-12345678');
+    await updateCredential('moonshot', 'sk-ms-12345678');
+    await updateCredential('zhipu', 'zp-key-12345678');
+    await updateCredential('minimax', 'mm-key-12345678');
+    await updateCredential('elevenlabs', 'el-key-12345678');
+    await updateCredential('deepgram', 'dg-key-12345678');
+    await updateCredential('runway', 'rw-key-12345678');
+    await updateCredential('youtubeClientId', 'yt-cid-12345678');
+    await updateCredential('youtubeClientSecret', 'yt-sec-12345678');
+    await updateCredential('youtubeRefreshToken', 'yt-ref-12345678');
+    await updateCredential('tiktokClientKey', 'tt-key-12345678');
+    await updateCredential('tiktokClientSecret', 'tt-sec-12345678');
+    await updateCredential('tiktokAccessToken', 'tt-expired-token');
+    await updateCredential('tiktokRefreshToken', 'tt-ref-12345678');
+    await updateCredential('instagramAccessToken', 'ig-tok-12345678');
+    await updateCredential('facebookPageAccessToken', 'fb-tok-12345678');
+    await updateCredential('mcp', 'mcp-secret-12345678');
+    await updatePublishingSettings({
       instagramUserId: '17841400008460056',
       facebookPageId: '104291837462519',
       metaGraphVersion: 'v21.0',
@@ -286,13 +290,13 @@ test('checkServiceConnectivity verifies all 10 services and flags zero-credit Ru
 
 test('one-click official publishers upload to YouTube, TikTok, Instagram Reels, and Facebook Reels', async () => {
   await withIsolatedAdminEnv(async (_dir, mp4Path) => {
-    updateCredential('youtubeClientId', 'yt-cid-12345678');
-    updateCredential('youtubeClientSecret', 'yt-sec-12345678');
-    updateCredential('youtubeRefreshToken', 'yt-ref-12345678');
-    updateCredential('tiktokAccessToken', 'tt-tok-12345678');
-    updateCredential('instagramAccessToken', 'ig-tok-12345678');
-    updateCredential('facebookPageAccessToken', 'fb-tok-12345678');
-    updatePublishingSettings({
+    await updateCredential('youtubeClientId', 'yt-cid-12345678');
+    await updateCredential('youtubeClientSecret', 'yt-sec-12345678');
+    await updateCredential('youtubeRefreshToken', 'yt-ref-12345678');
+    await updateCredential('tiktokAccessToken', 'tt-tok-12345678');
+    await updateCredential('instagramAccessToken', 'ig-tok-12345678');
+    await updateCredential('facebookPageAccessToken', 'fb-tok-12345678');
+    await updatePublishingSettings({
       instagramUserId: '17841400008460056',
       facebookPageId: '104291837462519',
       youtubeDefaultPrivacy: 'unlisted',
@@ -407,9 +411,9 @@ test('one-click official publishers upload to YouTube, TikTok, Instagram Reels, 
 
 test('publishers reject untrusted upload redirect hosts to prevent SSRF', async () => {
   await withIsolatedAdminEnv(async (_dir, mp4Path) => {
-    updateCredential('youtubeClientId', 'yt-cid-12345678');
-    updateCredential('youtubeClientSecret', 'yt-sec-12345678');
-    updateCredential('youtubeRefreshToken', 'yt-ref-12345678');
+    await updateCredential('youtubeClientId', 'yt-cid-12345678');
+    await updateCredential('youtubeClientSecret', 'yt-sec-12345678');
+    await updateCredential('youtubeRefreshToken', 'yt-ref-12345678');
 
     const hostileFetch: FetchLike = async (input) => {
       const url = String(input);
@@ -435,9 +439,9 @@ test('publishers reject untrusted upload redirect hosts to prevent SSRF', async 
 
 test('failed publish outcomes carry the request correlationId', async () => {
   await withIsolatedAdminEnv(async (_dir, mp4Path) => {
-    updateCredential('youtubeClientId', 'yt-cid-12345678');
-    updateCredential('youtubeClientSecret', 'yt-sec-12345678');
-    updateCredential('youtubeRefreshToken', 'yt-ref-12345678');
+    await updateCredential('youtubeClientId', 'yt-cid-12345678');
+    await updateCredential('youtubeClientSecret', 'yt-sec-12345678');
+    await updateCredential('youtubeRefreshToken', 'yt-ref-12345678');
     const CID = '44444444-4444-4444-8444-444444444444';
     const failingFetch: FetchLike = async () => { throw new Error('network down'); };
     const outcomes = await runWithContext({ correlationId: CID, user: 'tester' }, () =>
@@ -455,9 +459,9 @@ test('a generic publish failure is logged at error level under the outcome corre
   setLogDestination({ write: (m: string) => { lines.push(m); } }, 'debug');
   context.after(() => setLogDestination('stdout'));
   await withIsolatedAdminEnv(async (_dir, mp4Path) => {
-    updateCredential('youtubeClientId', 'yt-cid-12345678');
-    updateCredential('youtubeClientSecret', 'yt-sec-12345678');
-    updateCredential('youtubeRefreshToken', 'yt-ref-12345678');
+    await updateCredential('youtubeClientId', 'yt-cid-12345678');
+    await updateCredential('youtubeClientSecret', 'yt-sec-12345678');
+    await updateCredential('youtubeRefreshToken', 'yt-ref-12345678');
     const CID = '55555555-5555-4555-8555-555555555555';
     // Network errors become publishError (statusCode) in the adapters. A malformed upload-init
     // response (no headers object) raises a raw TypeError instead: the generic branch the editor

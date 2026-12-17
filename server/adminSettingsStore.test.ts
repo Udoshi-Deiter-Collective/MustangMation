@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test, { after } from 'node:test';
+import postgres from 'postgres';
+import { CREDENTIALS } from '../src/types/admin';
+import { StartupRefusal } from './db/errors';
+import { createTestDatabase, createdTestDatabaseNames, databaseExists } from './db/testDb';
+import {
+  adminMigrationTestHooks, initAdminSettings, migrateAdminSettingsFile, mutateAdminSettings, readAdminSnapshot,
+  refreshAdminSettings, resetAdminSettingsCacheForTests, stopAdminSettingsRefresh, writeCredentialCiphertext,
+} from './adminSettingsStore';
+
+after(async () => {
+  for (const name of createdTestDatabaseNames()) assert.equal(await databaseExists(name), false, `${name} should be dropped`);
+});
+
+const CT = (n: number) => Buffer.alloc(40 + n, n + 1).toString('base64');
+
+async function withStore(run: (db: Awaited<ReturnType<typeof createTestDatabase>>) => Promise<void>) {
+  const db = await createTestDatabase();
+  try {
+    resetAdminSettingsCacheForTests();
+    await initAdminSettings(db.sql, { refreshMs: 0 });
+    await run(db);
+  } finally {
+    stopAdminSettingsRefresh();
+    resetAdminSettingsCacheForTests();
+    adminMigrationTestHooks.afterCredentialInsert = undefined;
+    await db.drop();
+  }
+}
+
+function tempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'mm-admin-'));
+}
+
+test('snapshot is empty before init', () => {
+  resetAdminSettingsCacheForTests();
+  assert.deepEqual(readAdminSnapshot(), { settings: {}, credentials: {}, initialized: false });
+});
+
+test('mutate persists, bumps version and is visible immediately; concurrent mutations both land', async () => {
+  await withStore(async (db) => {
+    await mutateAdminSettings((c) => ({ ...c, elevenLabsVoiceId: 'abcdefgh1' }), db.sql);
+    assert.equal(readAdminSnapshot().settings.elevenLabsVoiceId, 'abcdefgh1');
+    await Promise.all([
+      mutateAdminSettings((c) => ({ ...c, a: 1 }), db.sql),
+      mutateAdminSettings((c) => ({ ...c, b: 2 }), db.sql),
+    ]);
+    const s = readAdminSnapshot().settings;
+    assert.equal(s.a, 1);
+    assert.equal(s.b, 2);
+    const [row] = await db.sql<{ version: number }[]>`select version from studio.admin_settings where id = 1`;
+    assert.equal(row.version, 4);
+    assert.equal(await mutateAdminSettings(() => null, db.sql), false);
+  });
+});
+
+test('credentials are shared across clients, deletable, and refresh sees external changes', async () => {
+  await withStore(async (db) => {
+    await writeCredentialCiphertext('gemini', CT(1), db.sql);
+    assert.equal(readAdminSnapshot().credentials.gemini, CT(1));
+    const other = postgres(db.url, { max: 1, onnotice: () => {} });
+    try {
+      await other`update studio.admin_credentials set ciphertext = ${CT(2)} where credential_id = 'gemini'`;
+      await refreshAdminSettings(db.sql);
+      assert.equal(readAdminSnapshot().credentials.gemini, CT(2));
+    } finally {
+      await other.end({ timeout: 5 });
+    }
+    await writeCredentialCiphertext('gemini', null, db.sql);
+    assert.equal(readAdminSnapshot().credentials.gemini, undefined);
+    assert.equal((await db.sql`select 1 from studio.admin_credentials`).length, 0);
+  });
+});
+
+test('every CREDENTIALS id is storable', async () => {
+  await withStore(async (db) => {
+    for (const id of Object.keys(CREDENTIALS)) await writeCredentialCiphertext(id, CT(3), db.sql);
+    assert.equal(Object.keys(readAdminSnapshot().credentials).length, Object.keys(CREDENTIALS).length);
+  });
+});
+
+test('migration copies settings and ciphertext verbatim, then renames the file; second run is a no-op', async () => {
+  await withStore(async (db) => {
+    const dir = tempDir();
+    const settings = {
+      routing: { script: 'gemini' }, elevenLabsVoiceId: 'abcdefgh1', geminiModels: { script: 'gemini-x-1' },
+      providerModels: { anthropic: 'claude-opus-5-5', minimax: 'MiniMax-M4' }, claudeCliModel: 'opus',
+      publishing: { metaGraphVersion: 'v21.0' },
+    };
+    fs.writeFileSync(path.join(dir, 'admin-settings.json'), JSON.stringify({ ...settings, encryptedKeys: { gemini: CT(1), anthropic: CT(2) } }));
+    const result = await migrateAdminSettingsFile(db.sql, dir);
+    assert.equal(result.migrated, true);
+    assert.match(path.basename(result.renamedTo ?? ''), /^admin-settings\.migrated-.+\.json$/);
+    assert.equal(fs.existsSync(path.join(dir, 'admin-settings.json')), false);
+    const [row] = await db.sql<{ value: unknown }[]>`select value from studio.admin_settings where id = 1`;
+    assert.deepEqual(row.value, settings);
+    const creds = await db.sql<{ credential_id: string; ciphertext: string }[]>`select * from studio.admin_credentials order by 1`;
+    assert.deepEqual(creds.map((c) => [c.credential_id, c.ciphertext]), [['anthropic', CT(2)], ['gemini', CT(1)]]);
+    assert.deepEqual(await migrateAdminSettingsFile(db.sql, dir), { migrated: false });
+  });
+});
+
+test('a stale file with rows already present is renamed without overwriting the database', async () => {
+  await withStore(async (db) => {
+    await db.sql`insert into studio.admin_settings (id, value) values (1, '{"keep":true}'::jsonb)`;
+    const dir = tempDir();
+    fs.writeFileSync(path.join(dir, 'admin-settings.json'), JSON.stringify({ replaced: true, encryptedKeys: {} }));
+    const result = await migrateAdminSettingsFile(db.sql, dir);
+    assert.equal(result.migrated, true);
+    const [row] = await db.sql<{ value: unknown }[]>`select value from studio.admin_settings where id = 1`;
+    assert.deepEqual(row.value, { keep: true });
+    assert.equal(fs.existsSync(path.join(dir, 'admin-settings.json')), false);
+  });
+});
+
+test('corrupt JSON and invalid ciphertext refuse startup and leave the file and database untouched', async () => {
+  await withStore(async (db) => {
+    const dir = tempDir();
+    const file = path.join(dir, 'admin-settings.json');
+    fs.writeFileSync(file, '{ nope');
+    await assert.rejects(migrateAdminSettingsFile(db.sql, dir), (e) => e instanceof StartupRefusal && /admin-settings\.json/.test(e.message));
+    assert.equal(fs.readFileSync(file, 'utf8'), '{ nope');
+    const bad = JSON.stringify({ encryptedKeys: { gemini: 'short' } });
+    fs.writeFileSync(file, bad);
+    await assert.rejects(migrateAdminSettingsFile(db.sql, dir), (e) => e instanceof StartupRefusal && /"gemini"/.test(e.message) && !e.message.includes('short'));
+    assert.equal(fs.readFileSync(file, 'utf8'), bad);
+    assert.equal((await db.sql`select 1 from studio.admin_settings`).length, 0);
+  });
+});
+
+test('a failure on the second credential insert rolls the whole migration back', async () => {
+  await withStore(async (db) => {
+    const dir = tempDir();
+    const file = path.join(dir, 'admin-settings.json');
+    fs.writeFileSync(file, JSON.stringify({ routing: {}, encryptedKeys: { gemini: CT(1), anthropic: CT(2), deepseek: CT(3) } }));
+    adminMigrationTestHooks.afterCredentialInsert = (index) => {
+      if (index === 1) throw new Error('injected');
+    };
+    await assert.rejects(migrateAdminSettingsFile(db.sql, dir), /injected/);
+    assert.equal((await db.sql`select 1 from studio.admin_settings`).length, 0);
+    assert.equal((await db.sql`select 1 from studio.admin_credentials`).length, 0);
+    assert.equal(fs.existsSync(file), true);
+  });
+});
