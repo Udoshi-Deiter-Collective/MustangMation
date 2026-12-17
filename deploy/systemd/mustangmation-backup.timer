@@ -1,5 +1,5 @@
 # Daily trigger for mustangmation-backup.service. Installed by the operator during rollout step 6 (HANDOFF.md).
-# Retention pruning is a separate find -mtime job documented in HANDOFF.
+# Retention (BACKUP_KEEP, default 14) is applied by the service itself after each successful run.
 [Unit]
 Description=Daily MustangMation Studio backup
 

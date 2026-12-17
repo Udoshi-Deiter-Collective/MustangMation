@@ -12,7 +12,7 @@ import { replaceWorkspaceData } from '../db/replaceWorkspace';
 import { createTestDatabase, databaseUrlFor, testAdminUrl, type TestDatabase } from '../db/testDb';
 import { readSnapshot } from '../db/workspaceRepository';
 import { createSeedWorkspace } from '../storage';
-import { createBackup, restoreBackup, verifyBackupManifest } from './backupArchive';
+import { BACKUP_STAMP_RE, backupStamp, createBackup, pruneBackups, restoreBackup, verifyBackupManifest } from './backupArchive';
 import { assertPgToolVersion, pgEnvFromUrl, pgToolHooks, resolvePgTool } from './pgTools';
 
 function pgToolsAvailable(): boolean {
@@ -379,5 +379,34 @@ test('restore rejects symlinks, hard links, special files, ../ and absolute path
     } finally {
       fs.rmSync(base, { recursive: true, force: true });
     }
+  }
+});
+
+test('pruneBackups keeps the newest N stamped backups and never touches anything else (IN-B05)', () => {
+  const root = tmpDir('prune');
+  try {
+    assert.match(backupStamp(new Date('2026-12-17T03:30:05.123Z')), BACKUP_STAMP_RE);
+    assert.equal(backupStamp(new Date('2026-12-17T03:30:05.123Z')), '20261217T033005Z');
+    const stamps = ['20261210T033000Z', '20261211T033000Z', '20261212T033000Z', '20261213T033000Z'];
+    for (const s of stamps) {
+      fs.mkdirSync(path.join(root, s));
+      fs.writeFileSync(path.join(root, s, 'manifest.json'), JSON.stringify({ version: 1, database: { file: 'database.dump' }, files: [] }));
+    }
+    fs.mkdirSync(path.join(root, '20261201T000000Z')); // half-written run: no manifest
+    fs.mkdirSync(path.join(root, 'manual-copy'));
+    fs.writeFileSync(path.join(root, 'manual-copy', 'manifest.json'), JSON.stringify({ version: 1, database: {}, files: [] }));
+    const outside = tmpDir('prune-outside');
+    fs.symlinkSync(outside, path.join(root, '20261101T000000Z'));
+    try {
+      assert.throws(() => pruneBackups(root, 0), /at least one/);
+      assert.deepEqual(pruneBackups(root, 2), ['20261210T033000Z', '20261211T033000Z']);
+      assert.deepEqual(fs.readdirSync(root).sort(), ['20261101T000000Z', '20261201T000000Z', '20261212T033000Z', '20261213T033000Z', 'manual-copy']);
+      assert.ok(fs.existsSync(outside), 'a symlinked entry is never followed');
+      assert.deepEqual(pruneBackups(root, 14), []);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });

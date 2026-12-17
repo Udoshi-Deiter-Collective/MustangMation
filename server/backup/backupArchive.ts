@@ -384,3 +384,34 @@ export async function restoreBackup(params: {
     await sql.end({ timeout: 5 });
   }
 }
+
+/** Directory names written by `backup:create --out-root` (UTC, sortable). */
+export const BACKUP_STAMP_RE = /^\d{8}T\d{6}Z$/;
+
+export function backupStamp(now = new Date()): string {
+  return now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
+/**
+ * Retention: keeps the newest `keep` backups in `root` and removes older ones. Only real directories named like
+ * a backup stamp that hold a readable version-1 manifest are candidates; anything else in `root` (other files,
+ * symlinks, hand-named copies, half-written runs) is never touched.
+ */
+export function pruneBackups(root: string, keep: number): string[] {
+  if (!Number.isInteger(keep) || keep < 1) throw new Error('Backup retention must keep at least one backup.');
+  const candidates = fs.readdirSync(root, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && BACKUP_STAMP_RE.test(e.name))
+    .map((e) => e.name)
+    .filter((name) => {
+      try {
+        readManifest(path.join(root, name));
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .sort();
+  const remove = candidates.slice(0, Math.max(0, candidates.length - keep));
+  for (const name of remove) fs.rmSync(path.join(root, name), { recursive: true, force: true });
+  return remove;
+}
