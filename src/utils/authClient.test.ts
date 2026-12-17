@@ -25,12 +25,14 @@ test('oidcStartUrl encodes same-origin returnTo only', () => {
   assert.equal(oidcStartUrl('signin', 'https://evil.example'), '/api/auth/oidc/start?purpose=signin');
 });
 
-test('parseSsoResult whitelists codes and caps email', () => {
+test('parseSsoResult whitelists codes and accepts only a plausible email', () => {
   assert.deepEqual(parseSsoResult('?sso=not_invited&email=a%40b.c'), { code: 'not_invited', email: 'a@b.c' });
   assert.deepEqual(parseSsoResult('?sso=bogus&email=a%40b.c'), { code: 'failed', email: null });
   assert.equal(parseSsoResult('?x=1'), null);
-  const long = parseSsoResult(`?sso=not_invited&email=${'a'.repeat(400)}`);
-  assert.equal(long?.email?.length, 254);
+  // Over-long, free text and markup are dropped rather than shown in trusted copy.
+  assert.equal(parseSsoResult(`?sso=not_invited&email=${'a'.repeat(250)}%40b.co`)?.email, null);
+  assert.equal(parseSsoResult('?sso=not_invited&email=call%20us%20at%20555')?.email, null);
+  assert.equal(parseSsoResult('?sso=not_invited&email=%3Cb%3Ex%40y.z')?.email, null);
 });
 
 test('ssoMessage copy', () => {
