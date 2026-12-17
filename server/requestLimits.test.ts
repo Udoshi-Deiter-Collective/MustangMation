@@ -70,6 +70,80 @@ test('classifyBodyLimit routes each path to its limit class', () => {
   assert.equal(classifyBodyLimit('/api/workspace'), 'standard');
 });
 
+test('classifyBodyLimit matches Express case-insensitive, trailing-slash-tolerant routing', () => {
+  assert.equal(classifyBodyLimit('/API/AUTH/LOGIN'), 'account');
+  assert.equal(classifyBodyLimit('/api/auth/login/'), 'account');
+  assert.equal(classifyBodyLimit('/Api/Admin/Keys/gemini/'), 'account');
+  assert.equal(classifyBodyLimit('/api/media/upload/'), 'upload');
+  assert.equal(classifyBodyLimit('/API/MEDIA/UPLOAD'), 'upload');
+  assert.equal(classifyBodyLimit('/API/Media/Transcode/'), 'media');
+  assert.equal(classifyBodyLimit('/api/authx'), 'standard');
+});
+
+for (const route of ['/API/AUTH/LOGIN', '/api/auth/login/', '/Api/Auth/Login/']) {
+  test(`auth bodies over 16 KB return JSON 413 for ${route}`, async () => {
+    await withApp(undefined, async (port) => {
+      const res = await post(port, route, JSON.stringify({ username: 'a'.repeat(17 * 1024), password: 'x' }));
+      await assertJsonError(res, 413, '16 KB');
+    });
+  });
+}
+
+function listUploadDirs(): string[] {
+  const leftovers: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.upload-')) leftovers.push(entry.name);
+      if (entry.isDirectory()) walk(path.join(dir, entry.name));
+    }
+  };
+  walk(dataDir);
+  return leftovers;
+}
+
+for (const route of ['/api/media/upload/', '/API/MEDIA/UPLOAD', '/Api/Media/Upload/']) {
+  test(`JSON-typed upload to ${route} answers promptly and leaves no temp dir`, async () => {
+    await withApp(undefined, async (port) => {
+      const res = await fetch(`http://127.0.0.1:${port}${route}?topicCode=013&filename=clip.mp4`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Studio-Request': '1' },
+        body: JSON.stringify({ not: 'a video' }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      assert.ok(res.status >= 400 && res.status < 600, `status ${res.status}`);
+      const body = (await res.json()) as { error: string; correlationId: string };
+      assert.equal(typeof body.error, 'string');
+      assert.equal(body.correlationId, res.headers.get('x-correlation-id'));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.deepEqual(listUploadDirs(), []);
+    });
+  });
+}
+
+test('upload handler refuses an already-parsed body with JSON 400 and no temp dir', async () => {
+  const app = express();
+  app.use(correlationMiddleware);
+  // Simulates any future middleware that drains the stream before the upload handler runs.
+  app.post('/consumed-upload', express.json(), handleMediaUpload);
+  app.use(apiErrorHandler);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const res = await fetch(`http://127.0.0.1:${port}/consumed-upload?topicCode=013&filename=clip.mp4`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ not: 'a video' }),
+      signal: AbortSignal.timeout(5_000),
+    });
+    await assertJsonError(res, 400, 'already read');
+    assert.deepEqual(listUploadDirs(), []);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test('resolveRequestLimits applies defaults, overrides and clamps', () => {
   const base = { standardJsonMb: 10, mediaJsonMb: 50, accountJsonKb: 16 };
   assert.deepEqual(resolveRequestLimits({}), { ...base, videoUploadMb: 10 });
@@ -174,14 +248,6 @@ test('chunked upload exceeding the limit returns JSON 413 and cleans its temp di
     assert.ok(body.error.includes('10 MB'));
     assert.equal(body.correlationId, res.headers['x-correlation-id']);
     await new Promise((resolve) => setTimeout(resolve, 100));
-    const leftovers: string[] = [];
-    const walk = (dir: string) => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (entry.name.startsWith('.upload-')) leftovers.push(entry.name);
-        if (entry.isDirectory()) walk(path.join(dir, entry.name));
-      }
-    };
-    walk(dataDir);
-    assert.deepEqual(leftovers, []);
+    assert.deepEqual(listUploadDirs(), []);
   });
 });

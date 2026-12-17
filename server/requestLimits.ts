@@ -15,7 +15,15 @@ export interface RequestLimits {
   videoUploadMb: number;
 }
 
-export function classifyBodyLimit(path: string): BodyLimitKind {
+// Express 4 routes case-insensitively and tolerates a trailing slash (neither `case sensitive
+// routing` nor `strict routing` is enabled), so classify on the same normalized form. Otherwise
+// `/API/AUTH/LOGIN` would reach the sign-in route with the 10 MB standard limit.
+export function normalizeRoutePath(rawPath: string): string {
+  return rawPath.toLowerCase().replace(/\/+$/, '') || '/';
+}
+
+export function classifyBodyLimit(rawPath: string): BodyLimitKind {
+  const path = normalizeRoutePath(rawPath);
   if (path === '/api/media/upload') return 'upload';
   if (/^\/api\/(auth|admin)(?:\/|$)/.test(path)) return 'account';
   if (path === '/api/media/transcode') return 'media';

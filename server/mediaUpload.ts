@@ -5,6 +5,13 @@ import { assertAllowedUploadExtension, getMaxVideoUploadBytes, ingestExternalVid
 import { formatApiError } from './pipelineService';
 import { assertSafeTopicCode, getTopicRenderDir, resolveConfinedPath } from './storage';
 
+const CONSUMED_BODY_MESSAGE = 'The upload body was already read by the server. Send the video as a raw body (for example Content-Type: video/mp4), not JSON.';
+
+function isBodyConsumed(req: Request): boolean {
+  // body-parser marks a parsed request with `_body`; `readableEnded` covers any other consumer.
+  return req.readableEnded || (req as Request & { _body?: boolean })._body === true;
+}
+
 // POST /api/media/upload: streams an external video to a confined temp dir, then ingests it.
 export async function handleMediaUpload(req: Request, res: Response): Promise<void> {
   let workDir: string | null = null;
@@ -37,6 +44,13 @@ export async function handleMediaUpload(req: Request, res: Response): Promise<vo
       return;
     }
 
+    // A body parser that already drained the stream means `end` will never fire again; refuse
+    // up front instead of waiting forever with an open fd and a temp dir.
+    if (isBodyConsumed(req)) {
+      res.status(400).json({ error: CONSUMED_BODY_MESSAGE });
+      return;
+    }
+
     const topicDir = getTopicRenderDir(safeCode);
     workDir = fs.mkdtempSync(resolveConfinedPath(topicDir, '.upload-'));
     const tempFilePath = resolveConfinedPath(workDir, `source${ext}`);
@@ -52,6 +66,11 @@ export async function handleMediaUpload(req: Request, res: Response): Promise<vo
         out.destroy();
         reject(err);
       };
+
+      if (isBodyConsumed(req)) {
+        fail(Object.assign(new Error(CONSUMED_BODY_MESSAGE), { statusCode: 400 }));
+        return;
+      }
 
       req.on('data', (chunk: Buffer) => {
         total += chunk.length;
