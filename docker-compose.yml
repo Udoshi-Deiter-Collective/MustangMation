@@ -35,9 +35,15 @@ services:
       # This is the image's POSTGRES_USER, a database superuser (self-hosting/development only). For least privilege,
       # use host PostgreSQL with deploy/postgres/provision.sql (owner + DML-only runtime role).
       DATABASE_URL: postgres://mustangmation:${POSTGRES_PASSWORD}@postgres:5432/mustangmation
+      # Encrypts stored provider credentials; kept outside the data volume and never in backups. Generate with
+      # `openssl rand -hex 32` and keep a copy somewhere other than the backups.
+      STUDIO_SETTINGS_KEY: ${STUDIO_SETTINGS_KEY:?Set STUDIO_SETTINGS_KEY in .env (openssl rand -hex 32)}
     depends_on:
       postgres:
         condition: service_healthy
+    # First start: the studio refuses to boot until an admin exists. Create one, then start and open the printed link:
+    #   docker compose run --rm studio sh -c "npx tsx scripts/db-migrate.ts && npx tsx scripts/user-admin.ts create --admin you@example.com --name 'Your Name' --origin http://localhost:3000"
+    #   docker compose up -d
     # Apply schema migrations, then start; the server refuses to boot on a stale schema.
     command: ["sh", "-c", "npx tsx scripts/db-migrate.ts && exec npx tsx server.ts"]
     volumes:
