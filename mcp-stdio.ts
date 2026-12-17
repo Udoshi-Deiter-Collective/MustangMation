@@ -33,7 +33,7 @@ const rl = readline.createInterface({
   crlfDelay: Infinity,
 });
 
-getLogger().info({ transport: 'stdio' }, 'Mustangmation MCP stdio server ready');
+getLogger().info({ transport: 'stdio' }, 'MustangMation MCP stdio server ready');
 
 const inFlight = new Set<Promise<void>>();
 

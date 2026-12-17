@@ -1,4 +1,4 @@
-# Multi-stage production Dockerfile for Mustangmation Studio
+# Multi-stage production Dockerfile for MustangMation Studio
 # Includes Node.js 22 + FFmpeg/FFprobe for server-side 1080x1920 H.264/AAC MP4 mastering
 
 FROM node:22-bookworm-slim AS builder

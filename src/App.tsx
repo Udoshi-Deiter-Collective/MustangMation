@@ -617,7 +617,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<PipelineWorkspaceState>;
         if (!parsed || !Array.isArray(parsed.topics) || !parsed.topics.length) {
-          setImportNotice({ message: 'Imported file is not a valid Mustangmation Studio project bundle.' });
+          setImportNotice({ message: 'Imported file is not a valid MustangMation Studio project bundle.' });
           return;
         }
         setImportNotice(null);
@@ -718,7 +718,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       youtubeShorts: {
         title,
         description: pearl,
-        relatedVideoLink: 'Playlist: Mustangmation Shorts',
+        relatedVideoLink: 'Playlist: MustangMation Shorts',
       },
       instagramReels: {
         caption: `${title}. ${pearl} Send this to a friend who needs to see it.`,

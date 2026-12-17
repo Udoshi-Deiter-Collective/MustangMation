@@ -787,7 +787,7 @@ export function AdminPanel({
         {/* Categorized Side Navigation */}
         <aside
           aria-label="Admin categories"
-          className="w-full lg:w-[348px] xl:w-[368px] shrink-0 lg:sticky lg:top-20 rounded-[var(--radius-2xl)] border border-[var(--color-outline-variant)] bg-[var(--color-surface)] shadow-[var(--shadow-1)] p-4 sm:p-5"
+          className="w-full lg:w-[312px] xl:w-[336px] shrink-0 lg:sticky lg:top-20 rounded-[var(--radius-2xl)] border border-[var(--color-outline-variant)] bg-[var(--color-surface)] shadow-[var(--shadow-1)] p-4"
         >
           <div className="px-2 pb-3 mb-3 border-b border-[var(--color-outline-variant)]">
             <p className="ember-overline text-[var(--color-on-surface-variant)]">
@@ -808,7 +808,7 @@ export function AdminPanel({
                   type="button"
                   aria-current={active ? 'page' : undefined}
                   onClick={() => setSection(item.id)}
-                  className={`shrink-0 lg:shrink lg:w-full text-left rounded-[var(--radius-xl)] px-4 py-3.5 transition-colors cursor-pointer flex items-start gap-3.5 border ${
+                  className={`shrink-0 lg:shrink lg:w-full text-left rounded-[var(--radius-xl)] px-3.5 py-3 transition-colors cursor-pointer flex items-start gap-3 border ${
                     active
                       ? 'bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)] border-[var(--color-primary-strong)]/35 shadow-[var(--shadow-1)]'
                       : 'bg-transparent border-transparent text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] hover:border-[var(--color-outline-variant)]'
@@ -856,7 +856,7 @@ export function AdminPanel({
 
         {/* Main Admin Content Pane */}
         <main className="flex-1 min-w-0 w-full">
-          <div className="max-w-[1040px]">
+          <div className="w-full">
             {loadError && (
               <div role="alert" className="ember-alert ember-alert-error mb-6">
                 <AlertTriangle className="size-4 shrink-0 mt-0.5" />
@@ -1000,7 +1000,7 @@ export function AdminPanel({
                         <h2 className="text-sm font-semibold text-[var(--color-on-surface)] mb-3">
                           Latest connectivity checks
                         </h2>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-2.5">
                           {ALL_CONNECTIVITY_SERVICES
                             .filter((id) => Boolean(connectivity[id]))
                             .map((id) => {
@@ -1519,11 +1519,11 @@ export function AdminPanel({
                               </div>
                             </div>
 
-                            <div className="space-y-4">
+                            <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4 items-start">
                               {group.id === 'global-llm' && (
                                 <section className="ember-card p-5 space-y-3.5">
-                                  <div className="flex flex-wrap items-start justify-between gap-3">
-                                    <div className="min-w-0">
+                                  <div className="flex items-start justify-between gap-3">
+                                    <div className="min-w-0 flex-1">
                                       <div className="flex flex-wrap items-center gap-2">
                                         <h3 className="text-base font-semibold text-[var(--color-on-surface)] flex items-center gap-1.5">
                                           <Terminal className="size-4 text-[var(--color-primary-strong)] shrink-0" />
@@ -1669,8 +1669,8 @@ export function AdminPanel({
 
                                 return (
                                   <section key={item.service} className="ember-card p-5 space-y-3.5">
-                                    <div className="flex flex-wrap items-start justify-between gap-3">
-                                      <div className="min-w-0">
+                                    <div className="flex items-start justify-between gap-3">
+                                      <div className="min-w-0 flex-1">
                                         <div className="flex flex-wrap items-center gap-2">
                                           <h3 className="text-base font-semibold text-[var(--color-on-surface)]">
                                             {item.name}
@@ -1891,7 +1891,7 @@ export function AdminPanel({
                       </div>
                     )}
 
-                    <div className="space-y-5">
+                    <div className="grid grid-cols-1 2xl:grid-cols-2 gap-5 items-start">
                       {PUBLISHING_PLATFORMS.map((platform) => {
                         const ready = settings.platformReadiness[platform.id];
                         const probe = connectivity[platform.id];
@@ -1899,8 +1899,8 @@ export function AdminPanel({
 
                         return (
                           <section key={platform.id} className="ember-card p-5 space-y-4">
-                            <div className="flex flex-wrap items-start justify-between gap-3">
-                              <div className="min-w-0">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <h2 className="text-base font-semibold text-[var(--color-on-surface)]">
                                     {platform.name}

@@ -184,7 +184,7 @@ async function createApp() {
   const port = Number(process.env.PORT) || 3000;
   const bindHost = process.env.STUDIO_BIND_HOST || '127.0.0.1';
   httpServer.listen(port, bindHost, () => {
-    getLogger().info({ port, bindHost }, 'Mustangmation Studio server listening');
+    getLogger().info({ port, bindHost }, 'MustangMation Studio server listening');
   });
   const stopBackups = startBackupScheduler(sql, dataDir);
   const stopSweep = startIdempotencySweep(sql);
@@ -192,7 +192,7 @@ async function createApp() {
   const shutdown = (signal: string): void => {
     if (shuttingDown) return;
     shuttingDown = true;
-    getLogger().info({ signal }, 'Mustangmation Studio shutting down');
+    getLogger().info({ signal }, 'MustangMation Studio shutting down');
     stopBackups();
     stopSweep();
     stopAdminSettingsRefresh();
@@ -214,9 +214,9 @@ createApp().catch((err) => {
   if (err instanceof StartupRefusal) {
     const correlationId = typeof err.details.correlationId === 'string' ? err.details.correlationId : newCorrelationId();
     getLogger().fatal({ refusal: err.message, details: err.details, correlationId }, 'studio refused to start');
-    process.stderr.write(`Mustangmation Studio refused to start: ${err.message} (reference ${correlationId})\n`);
+    process.stderr.write(`MustangMation Studio refused to start: ${err.message} (reference ${correlationId})\n`);
   } else {
-    getLogger().fatal({ err }, 'Failed to start Mustangmation Studio server');
+    getLogger().fatal({ err }, 'Failed to start MustangMation Studio server');
   }
   process.exit(1);
 });

@@ -195,7 +195,7 @@ test('external standalone uploads integrate with catalogue summary, CSV, publica
       topicCode: '145',
       pillarId: 2,
       title: 'External CapCut Explainer',
-      learningPearl: 'Produced outside Mustangmation.',
+      learningPearl: 'Produced outside MustangMation.',
       status: 'producing' as const,
       priority: 145,
     },

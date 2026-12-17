@@ -65,7 +65,7 @@ export function buildStage4ForExternalUpload(
 ): Stage4ProducerOutput {
   const base: Stage4ProducerOutput = existing ?? {
     audioDirection: {
-      voicePersona: 'External video upload (produced outside Mustangmation pipeline).',
+      voicePersona: 'External video upload (produced outside MustangMation pipeline).',
       voiceName: 'Kore',
       musicBedDescription: 'Embedded in uploaded master.',
       musicBpm: 112,
