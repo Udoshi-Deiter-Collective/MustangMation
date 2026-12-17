@@ -122,6 +122,39 @@ test('purgeEndedSessions removes old ended sessions only', async () => {
   assert.deepEqual(rows.map((r) => r.id), [live.session.id]);
 });
 
+test('purgeEndedSessions honours SESSION_IDLE_DAYS and keeps live sessions (WR-A03)', async () => {
+  const saved = process.env.SESSION_IDLE_DAYS;
+  const uid = await user();
+  const idle40 = await createSession(sql, { userId: uid, method: 'password' });
+  const idle100 = await createSession(sql, { userId: uid, method: 'password' });
+  const recentlyRevoked = await createSession(sql, { userId: uid, method: 'password' });
+  await sql`update studio.sessions set last_seen_at = now() - interval '40 days' where id = ${idle40.session.id}`;
+  await sql`update studio.sessions set last_seen_at = now() - interval '50 days', created_at = now() - interval '100 days'
+            where id = ${idle100.session.id}`;
+  await sql`update studio.sessions set revoked_at = now() - interval '2 days', revoked_reason = 'user',
+              last_seen_at = now() - interval '40 days' where id = ${recentlyRevoked.session.id}`;
+  try {
+    process.env.SESSION_IDLE_DAYS = '60';
+    await purgeEndedSessions(sql);
+    const ids = (await sql<{ id: string }[]>`select id from studio.sessions where user_id = ${uid}`).map((r) => r.id);
+    assert.ok(ids.includes(idle40.session.id), 'a session idle 40 days is still live with a 60-day idle lifetime');
+    assert.equal((await resolveSessionToken(sql, idle40.token)).ok, true);
+    await sql`update studio.sessions set last_seen_at = now() - interval '40 days' where id = ${idle40.session.id}`; // undo the touch
+    assert.ok(ids.includes(idle100.session.id), 'ended 10 days ago (90-day absolute): kept for the retention period');
+    assert.ok(ids.includes(recentlyRevoked.session.id), 'revoked 2 days ago: kept for the audit trail');
+
+    process.env.SESSION_IDLE_DAYS = '30';
+    await purgeEndedSessions(sql, 5);
+    const after = (await sql<{ id: string }[]>`select id from studio.sessions where user_id = ${uid}`).map((r) => r.id);
+    assert.ok(!after.includes(idle40.session.id), '30-day idle + 5-day retention: a session idle 40 days is purged');
+    assert.ok(!after.includes(idle100.session.id), 'past both lifetimes plus retention: purged');
+    assert.ok(after.includes(recentlyRevoked.session.id), 'revoked 2 days ago, 5-day retention: kept');
+  } finally {
+    if (saved === undefined) delete process.env.SESSION_IDLE_DAYS;
+    else process.env.SESSION_IDLE_DAYS = saved;
+  }
+});
+
 test('sessionLifetimes defaults, overrides and clamps', () => {
   const keys = ['SESSION_IDLE_DAYS', 'SESSION_ABSOLUTE_DAYS'] as const;
   const saved = keys.map((k) => process.env[k]);
