@@ -11,6 +11,8 @@ import {
   INITIAL_MONETIZATION_PROFILE,
   SAMPLE_RUN_TOPIC_13,
 } from '../src/data/sampleRun';
+import { computePillarTopicRange } from '../src/utils/taxonomy';
+import { LEGACY_WORKSPACE_ID, workspaceId } from './db/workspaceScope';
 import { parseWorkspacePayload } from '../src/utils/workspaceSchema';
 
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9_-]{1,48}$/;
@@ -75,15 +77,47 @@ export function createSeedWorkspace(): PipelineWorkspaceState {
   };
 }
 
+/** A new account starts with one worked example and clean account-level statistics. */
+export function createStarterWorkspace(): PipelineWorkspaceState {
+  const seed = createSeedWorkspace();
+  const topic = seed.topics.find((item) => item.id === SAMPLE_RUN_TOPIC_13.topicId)!;
+  const pillar = seed.pillars.find((item) => item.id === topic.pillarId)!;
+  return structuredClone({
+    ...seed,
+    topics: [{ ...topic, priority: 1 }],
+    pillars: [{ ...pillar, topicRange: computePillarTopicRange(pillar.id, [topic]) }],
+    runs: {
+      [topic.id]: { ...SAMPLE_RUN_TOPIC_13, stage5: { ...SAMPLE_RUN_TOPIC_13.stage5!, feedbackActions: [] } },
+    },
+    learnedHooks: [],
+    learnedTemplates: [],
+    abHypotheses: [],
+    monetization: {
+      tiktokFollowers: 0,
+      tiktokViews30d: 0,
+      tiktokPersonalAccount: true,
+      youtubeShortsViews90d: 0,
+      youtubeTermsAccepted: false,
+      igAccountStatusChecked: '',
+      fbReelsPosted30d: 0,
+      fbDistinctDays30d: 0,
+    },
+  });
+}
+
 export function getWorkspaceFilePath(dataDir?: string): string {
   const base = getDataDir(dataDir);
   ensureDirSync(base);
   return resolveConfinedPath(base, 'workspace.json');
 }
 
-export function getRendersRootDir(dataDir?: string): string {
+export function getWorkspaceDataDir(dataDir?: string): string {
   const base = getDataDir(dataDir);
-  const rendersDir = resolveConfinedPath(base, 'renders');
+  return workspaceId() === LEGACY_WORKSPACE_ID ? base : resolveConfinedPath(base, 'workspaces', workspaceId());
+}
+
+export function getRendersRootDir(dataDir?: string): string {
+  const rendersDir = resolveConfinedPath(getWorkspaceDataDir(dataDir), 'renders');
   ensureDirSync(rendersDir);
   return rendersDir;
 }

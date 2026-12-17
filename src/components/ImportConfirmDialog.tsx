@@ -55,7 +55,7 @@ export function ImportConfirmDialog({ open, fileName, counts, busy, error, onCon
           Replace all workspace data?
         </h2>
         <p className="text-sm text-[var(--color-on-surface-variant)] break-words">
-          {`Importing ${fileName} replaces every topic, pillar, run and section for all editors with ${counts.topics} topics, ${counts.pillars} pillars and ${counts.runs} runs. The server saves a safety snapshot of the current data first.`}
+          {`Importing ${fileName} replaces every topic, pillar, run and section in your workspace with ${counts.topics} topics, ${counts.pillars} pillars and ${counts.runs} runs. The server saves a safety snapshot of the current data first.`}
         </p>
         {error && (
           <div role="alert" className="ember-alert ember-alert-error" data-testid="import-confirm-error">

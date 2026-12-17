@@ -1245,7 +1245,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
 export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const user = useSessionUser();
-  const { workspace, setWorkspace, syncState, sync, retryLoad, setView } = useWorkspaceSync({ id: user.id, role: user.role });
+  const { workspace, setWorkspace, syncState, sync, retryLoad, setView } = useWorkspaceSync(user);
   // Send the last edits while the session is still valid; whatever cannot be sent stays stored for the next sign-in.
   const signOut = async () => {
     await sync.flush();

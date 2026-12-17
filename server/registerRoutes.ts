@@ -11,6 +11,7 @@ import { registerOidcRoutes } from './auth/oidcRoutes';
 import { enforceRoutePolicy } from './auth/routePolicy';
 import { authenticate, requireRole } from './auth/sessionMiddleware';
 import type { Sql } from './db/pool';
+import { withAccountWorkspace } from './db/accountWorkspaces';
 import { apiErrorHandler } from './errorHandler';
 import { handleMcpJsonRpc, type JsonRpcRequest } from './mcpServer';
 import { detectMediaBinaries } from './mediaEngine';
@@ -98,6 +99,14 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
     next();
   });
   installBodyParsers(app);
+  app.use('/api', (req, res, next) => {
+    const principal = getPrincipal(res);
+    if (principal?.kind !== 'user' || !/^\/(workspace|pipeline|media|publish)(?:\/|$)/.test(req.path)) {
+      next();
+      return;
+    }
+    void withAccountWorkspace(sql, principal, next).catch(next);
+  });
 
   registerAuthRoutes(app, {
     oidc: oidcPublicInfo,

@@ -1,3 +1,4 @@
+import { LEGACY_WORKSPACE_ID, workspaceId } from './workspaceScope';
 import type { MasterRenderResult } from '../../src/types/media';
 import type { PublishReceipt } from '../../src/types/pipeline';
 import {
@@ -24,15 +25,17 @@ export interface StoredItem { kind: ItemKind; id: ItemId; value: unknown | null;
 
 export async function currentCursor(db: Db): Promise<string> {
   const [row] = await db<{ cursor: string }[]>`select greatest(
-    coalesce((select max(change_seq) from studio.topics), 0),
-    coalesce((select max(change_seq) from studio.pillars), 0),
-    coalesce((select max(change_seq) from studio.runs), 0),
-    coalesce((select max(change_seq) from studio.workspace_sections), 0))::text as cursor`;
+    coalesce((select max(change_seq) from studio.topics where workspace_id = ${workspaceId()}), 0),
+    coalesce((select max(change_seq) from studio.pillars where workspace_id = ${workspaceId()}), 0),
+    coalesce((select max(change_seq) from studio.runs where workspace_id = ${workspaceId()}), 0),
+    coalesce((select max(change_seq) from studio.workspace_sections where workspace_id = ${workspaceId()}), 0))::text as cursor`;
   return row.cursor;
 }
 
 export async function isWorkspaceInitialized(db: Db): Promise<boolean> {
-  const rows = await db`select 1 from studio.studio_meta where key = 'workspace_initialized'`;
+  const rows = workspaceId() === LEGACY_WORKSPACE_ID
+    ? await db`select 1 from studio.studio_meta where key = 'workspace_initialized'`
+    : await db`select 1 from studio.account_workspaces where workspace_id = ${workspaceId()} and initialized`;
   return rows.length > 0;
 }
 
@@ -41,17 +44,17 @@ export async function readItem(
 ): Promise<StoredItem | null> {
   const lock = opts.forUpdate ? db`for update` : db``;
   if (kind === 'section') {
-    const rows = await db<{ value: unknown; version: number }[]>`select value, version from studio.workspace_sections where name = ${String(id)} ${lock}`;
+    const rows = await db<{ value: unknown; version: number }[]>`select value, version from studio.workspace_sections where workspace_id = ${workspaceId()} and name = ${String(id)} ${lock}`;
     return rows[0] ? { kind, id, value: rows[0].value, version: rows[0].version, deleted: false } : null;
   }
   const numeric = Number(id);
   let rows: { value: unknown; version: number; deleted: boolean }[];
   if (kind === 'topic') {
-    rows = await db`select value, version, deleted_at is not null as deleted from studio.topics where id = ${numeric} ${lock}`;
+    rows = await db`select value, version, deleted_at is not null as deleted from studio.topics where workspace_id = ${workspaceId()} and id = ${numeric} ${lock}`;
   } else if (kind === 'pillar') {
-    rows = await db`select value, version, deleted_at is not null as deleted from studio.pillars where id = ${numeric} ${lock}`;
+    rows = await db`select value, version, deleted_at is not null as deleted from studio.pillars where workspace_id = ${workspaceId()} and id = ${numeric} ${lock}`;
   } else {
-    rows = await db`select value, version, deleted_at is not null as deleted from studio.runs where topic_id = ${numeric} ${lock}`;
+    rows = await db`select value, version, deleted_at is not null as deleted from studio.runs where workspace_id = ${workspaceId()} and topic_id = ${numeric} ${lock}`;
   }
   const row = rows[0];
   if (!row) return null;
@@ -68,11 +71,11 @@ export async function readItem(
  * REPEATABLE READ transaction (readSnapshot) or one that holds WRITER_LOCK, which every change-feed writer takes.
  */
 export async function readSnapshotIn(tx: TxSql): Promise<WorkspaceSnapshot> {
-  const pillars = await tx<{ id: number; value: unknown; version: number }[]>`select id, value, version from studio.pillars where deleted_at is null order by position, id`;
-  const topics = await tx<{ id: number; value: unknown; version: number }[]>`select id, value, version from studio.topics where deleted_at is null order by position, id`;
-  const runRows = await tx<{ topic_id: number; value: unknown; version: number }[]>`select topic_id, value, version from studio.runs where deleted_at is null order by topic_id`;
+  const pillars = await tx<{ id: number; value: unknown; version: number }[]>`select id, value, version from studio.pillars where workspace_id = ${workspaceId()} and deleted_at is null order by position, id`;
+  const topics = await tx<{ id: number; value: unknown; version: number }[]>`select id, value, version from studio.topics where workspace_id = ${workspaceId()} and deleted_at is null order by position, id`;
+  const runRows = await tx<{ topic_id: number; value: unknown; version: number }[]>`select topic_id, value, version from studio.runs where workspace_id = ${workspaceId()} and deleted_at is null order by topic_id`;
   const children = await loadRunChildren(tx, 'all');
-  const sections = await tx<{ name: SectionName; value: unknown; version: number }[]>`select name, value, version from studio.workspace_sections`;
+  const sections = await tx<{ name: SectionName; value: unknown; version: number }[]>`select name, value, version from studio.workspace_sections where workspace_id = ${workspaceId()}`;
   if (SECTION_NAMES.some((n) => !sections.some((s) => s.name === n))) {
     throw Object.assign(new Error('The studio workspace has not been initialized yet.'), { statusCode: 503 });
   }
@@ -119,22 +122,22 @@ async function persistItem(
   const seq = await nextSeq(tx);
   const numeric = Number(id);
   if (kind === 'section') {
-    const [row] = await tx<{ version: number }[]>`insert into studio.workspace_sections (name, value, change_seq)
-      values (${String(id)}, ${json(tx, value)}, ${seq})
-      on conflict (name) do update set value = excluded.value, version = studio.workspace_sections.version + 1,
+    const [row] = await tx<{ version: number }[]>`insert into studio.workspace_sections (workspace_id, name, value, change_seq)
+      values (${workspaceId()}, ${String(id)}, ${json(tx, value)}, ${seq})
+      on conflict (workspace_id, name) do update set value = excluded.value, version = studio.workspace_sections.version + 1,
         change_seq = excluded.change_seq, updated_at = now() returning version`;
     return row.version;
   }
   if (kind === 'run') {
     if (deleted) {
       const [row] = await tx<{ version: number }[]>`update studio.runs set deleted_at = now(), version = version + 1, change_seq = ${seq}, updated_at = now()
-        where topic_id = ${numeric} returning version`;
+        where workspace_id = ${workspaceId()} and topic_id = ${numeric} returning version`;
       return row.version;
     }
     const split = splitRunForStorage(value as Record<string, unknown>);
-    const [row] = await tx<{ version: number }[]>`insert into studio.runs (topic_id, value, change_seq)
-      values (${numeric}, ${json(tx, split.value)}, ${seq})
-      on conflict (topic_id) do update set value = excluded.value, version = studio.runs.version + 1,
+    const [row] = await tx<{ version: number }[]>`insert into studio.runs (workspace_id, topic_id, value, change_seq)
+      values (${workspaceId()}, ${numeric}, ${json(tx, split.value)}, ${seq})
+      on conflict (workspace_id, topic_id) do update set value = excluded.value, version = studio.runs.version + 1,
         change_seq = excluded.change_seq, updated_at = now(), deleted_at = null returning version`;
     await writeRunChildren(tx, numeric, split.telemetry, split.feedbackActions);
     return row.version;
@@ -142,15 +145,15 @@ async function persistItem(
   const table = kind === 'topic' ? tx`studio.topics` : tx`studio.pillars`;
   if (deleted) {
     const [row] = await tx<{ version: number }[]>`update ${table} set deleted_at = now(), version = version + 1, change_seq = ${seq}, updated_at = now()
-      where id = ${numeric} returning version`;
+      where workspace_id = ${workspaceId()} and id = ${numeric} returning version`;
     return row.version;
   }
   const bound = placement === 'start'
-    ? (await tx<{ p: number }[]>`select coalesce(min(position), 0) - 1 as p from ${table}`)[0].p
-    : (await tx<{ p: number }[]>`select coalesce(max(position), -1) + 1 as p from ${table}`)[0].p;
-  const [row] = await tx<{ version: number }[]>`insert into ${table} (id, position, value, change_seq)
-    values (${numeric}, ${bound}, ${json(tx, value)}, ${seq})
-    on conflict (id) do update set value = excluded.value, version = ${table}.version + 1,
+    ? (await tx<{ p: number }[]>`select coalesce(min(position), 0) - 1 as p from ${table} where workspace_id = ${workspaceId()}`)[0].p
+    : (await tx<{ p: number }[]>`select coalesce(max(position), -1) + 1 as p from ${table} where workspace_id = ${workspaceId()}`)[0].p;
+  const [row] = await tx<{ version: number }[]>`insert into ${table} (workspace_id, id, position, value, change_seq)
+    values (${workspaceId()}, ${numeric}, ${bound}, ${json(tx, value)}, ${seq})
+    on conflict (workspace_id, id) do update set value = excluded.value, version = ${table}.version + 1,
       change_seq = excluded.change_seq, updated_at = now(), deleted_at = null,
       position = case when ${table}.deleted_at is not null then excluded.position else ${table}.position end
     returning version`;
@@ -180,7 +183,7 @@ export async function applyWriteBatch(sql: Sql, writes: ItemWrite[], opts: { ato
         } else if (outcome.deleted) {
           if (kind === 'topic' || kind === 'pillar') {
             const table = kind === 'topic' ? tx`studio.topics` : tx`studio.pillars`;
-            const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from ${table} where deleted_at is null and id <> ${Number(id)}`;
+            const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from ${table} where workspace_id = ${workspaceId()} and deleted_at is null and id <> ${Number(id)}`;
             if (n === 0) {
               out.push({ status: 'rejected', kind, id, error: kind === 'topic' ? 'At least one topic must remain.' : 'At least one pillar must remain.' });
               continue;
@@ -219,16 +222,16 @@ export async function listChangesSince(sql: Sql, since: string, limit = 500): Pr
     const rows = await sql<{ kind: ItemKind; id: string; version: number; deleted: boolean; value: unknown; seq: string }[]>`
       select * from (
         select 'topic' as kind, id::text as id, version, deleted_at is not null as deleted, value, change_seq as seq
-          from studio.topics where change_seq > ${since}::bigint
+          from studio.topics where workspace_id = ${workspaceId()} and change_seq > ${since}::bigint
         union all
         select 'pillar', id::text, version, deleted_at is not null, value, change_seq
-          from studio.pillars where change_seq > ${since}::bigint
+          from studio.pillars where workspace_id = ${workspaceId()} and change_seq > ${since}::bigint
         union all
         select 'run', topic_id::text, version, deleted_at is not null, value, change_seq
-          from studio.runs where change_seq > ${since}::bigint
+          from studio.runs where workspace_id = ${workspaceId()} and change_seq > ${since}::bigint
         union all
         select 'section', name, version, false, value, change_seq
-          from studio.workspace_sections where change_seq > ${since}::bigint
+          from studio.workspace_sections where workspace_id = ${workspaceId()} and change_seq > ${since}::bigint
       ) feed order by seq limit ${limit + 1}`;
     const hasMore = rows.length > limit;
     const page = rows.slice(0, limit);
@@ -253,15 +256,15 @@ export async function reserveId(sql: Sql, kind: 'topic' | 'pillar'): Promise<IdR
     return await sql.begin(async (tx) => {
       await withWriterLock(tx);
       const [row] = kind === 'topic'
-        ? await tx<{ next: number }[]>`select greatest(144,
-            coalesce((select max(id) from studio.topics), 0),
-            coalesce((select max(topic_id) from studio.runs), 0),
-            coalesce((select last_id from studio.id_reservations where kind = 'topic'), 0)) + 1 as next`
+        ? await tx<{ next: number }[]>`select greatest(${workspaceId() === LEGACY_WORKSPACE_ID ? 144 : 0},
+            coalesce((select max(id) from studio.topics where workspace_id = ${workspaceId()}), 0),
+            coalesce((select max(topic_id) from studio.runs where workspace_id = ${workspaceId()}), 0),
+            coalesce((select last_id from studio.id_reservations where workspace_id = ${workspaceId()} and kind = 'topic'), 0)) + 1 as next`
         : await tx<{ next: number }[]>`select greatest(0,
-            coalesce((select max(id) from studio.pillars), 0),
-            coalesce((select last_id from studio.id_reservations where kind = 'pillar'), 0)) + 1 as next`;
-      await tx`insert into studio.id_reservations (kind, last_id) values (${kind}, ${row.next})
-        on conflict (kind) do update set last_id = excluded.last_id`;
+            coalesce((select max(id) from studio.pillars where workspace_id = ${workspaceId()}), 0),
+            coalesce((select last_id from studio.id_reservations where workspace_id = ${workspaceId()} and kind = 'pillar'), 0)) + 1 as next`;
+      await tx`insert into studio.id_reservations (workspace_id, kind, last_id) values (${workspaceId()}, ${kind}, ${row.next})
+        on conflict (workspace_id, kind) do update set last_id = excluded.last_id`;
       return kind === 'topic' ? { kind, id: row.next, topicCode: formatTopicCode(row.next) } : { kind, id: row.next };
     });
   } catch (err) {
@@ -280,7 +283,7 @@ export async function recordPublishReceipts(
       if (inserted > 0) {
         const seq = await nextSeq(tx);
         const rows = await tx<{ version: number }[]>`update studio.runs set version = version + 1, change_seq = ${seq}, updated_at = now()
-          where topic_id = ${topicId} and deleted_at is null returning version`;
+          where workspace_id = ${workspaceId()} and topic_id = ${topicId} and deleted_at is null returning version`;
         version = rows[0]?.version ?? null;
       }
       return { inserted, version };
@@ -297,8 +300,8 @@ export async function recordRenderArtifact(
   const topicCode = assertSafeTopicCode(input.topicCode);
   const filename = assertSafeFilename(input.result.filename);
   try {
-    await sql`insert into studio.render_artifacts (topic_code, filename, source, value)
-      values (${topicCode}, ${filename}, ${input.source}, ${json(sql, input.result)})`;
+    await sql`insert into studio.render_artifacts (workspace_id, topic_code, filename, source, value)
+      values (${workspaceId()}, ${topicCode}, ${filename}, ${input.source}, ${json(sql, input.result)})`;
   } catch (err) {
     throw toStorageError(err);
   }

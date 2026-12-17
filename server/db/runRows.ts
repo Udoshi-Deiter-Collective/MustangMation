@@ -1,3 +1,4 @@
+import { workspaceId } from './workspaceScope';
 import type postgres from 'postgres';
 import { stripStrippedFields } from '../../src/utils/itemFields';
 import { getLogger } from '../logger';
@@ -41,13 +42,13 @@ export function assembleRun(value: unknown, children: RunChildren): unknown {
 export async function writeRunChildren(
   tx: TxSql, topicId: number, telemetry: unknown[] | null, feedbackActions: unknown[] | null,
 ): Promise<void> {
-  await tx`delete from studio.run_telemetry where topic_id = ${topicId}`;
-  await tx`delete from studio.run_feedback_actions where topic_id = ${topicId}`;
+  await tx`delete from studio.run_telemetry where workspace_id = ${workspaceId()} and topic_id = ${topicId}`;
+  await tx`delete from studio.run_feedback_actions where workspace_id = ${workspaceId()} and topic_id = ${topicId}`;
   for (const [position, row] of (telemetry ?? []).entries()) {
-    await tx`insert into studio.run_telemetry (topic_id, position, value) values (${topicId}, ${position}, ${json(tx, row)})`;
+    await tx`insert into studio.run_telemetry (workspace_id, topic_id, position, value) values (${workspaceId()}, ${topicId}, ${position}, ${json(tx, row)})`;
   }
   for (const [position, row] of (feedbackActions ?? []).entries()) {
-    await tx`insert into studio.run_feedback_actions (topic_id, position, value) values (${topicId}, ${position}, ${json(tx, row)})`;
+    await tx`insert into studio.run_feedback_actions (workspace_id, topic_id, position, value) values (${workspaceId()}, ${topicId}, ${position}, ${json(tx, row)})`;
   }
 }
 
@@ -79,20 +80,20 @@ export async function upsertReceipts(
   if (mode === 'replace') {
     const keep = valid.map((r) => r.id);
     await tx`update studio.publish_receipts set deleted_at = now()
-      where topic_id = ${topicId} and deleted_at is null and receipt_id <> all(${keep}::text[])`;
+      where workspace_id = ${workspaceId()} and topic_id = ${topicId} and deleted_at is null and receipt_id <> all(${keep}::text[])`;
     for (const [position, { id, row }] of valid.entries()) {
-      await tx`insert into studio.publish_receipts (topic_id, receipt_id, position, value)
-        values (${topicId}, ${id}, ${position}, ${json(tx, row)})
-        on conflict (topic_id, receipt_id) do update set position = excluded.position, value = excluded.value, deleted_at = null`;
+      await tx`insert into studio.publish_receipts (workspace_id, topic_id, receipt_id, position, value)
+        values (${workspaceId()}, ${topicId}, ${id}, ${position}, ${json(tx, row)})
+        on conflict (workspace_id, topic_id, receipt_id) do update set position = excluded.position, value = excluded.value, deleted_at = null`;
     }
     return valid.length;
   }
-  const [{ min }] = await tx<{ min: number | null }[]>`select min(position) as min from studio.publish_receipts where topic_id = ${topicId}`;
+  const [{ min }] = await tx<{ min: number | null }[]>`select min(position) as min from studio.publish_receipts where workspace_id = ${workspaceId()} and topic_id = ${topicId}`;
   const start = (min ?? 0) - valid.length;
   let inserted = 0;
   for (const [i, { id, row }] of valid.entries()) {
-    const res = await tx`insert into studio.publish_receipts (topic_id, receipt_id, position, value)
-      values (${topicId}, ${id}, ${start + i}, ${json(tx, row)}) on conflict (topic_id, receipt_id) do nothing`;
+    const res = await tx`insert into studio.publish_receipts (workspace_id, topic_id, receipt_id, position, value)
+      values (${workspaceId()}, ${topicId}, ${id}, ${start + i}, ${json(tx, row)}) on conflict (workspace_id, topic_id, receipt_id) do nothing`;
     inserted += res.count;
   }
   return inserted;
@@ -108,13 +109,13 @@ export async function loadRunChildren(db: Db, topicIds: number[] | 'all'): Promi
   const ids = topicIds === 'all' ? null : topicIds;
   if (ids && ids.length === 0) return map;
   const t = await db<{ topic_id: number; value: unknown }[]>`select topic_id, value from studio.run_telemetry
-    where ${ids === null ? db`true` : db`topic_id = any(${ids}::int[])`} order by topic_id, position`;
+    where workspace_id = ${workspaceId()} and ${ids === null ? db`true` : db`topic_id = any(${ids}::int[])`} order by topic_id, position`;
   for (const r of t) slot(r.topic_id).telemetry.push(r.value);
   const f = await db<{ topic_id: number; value: unknown }[]>`select topic_id, value from studio.run_feedback_actions
-    where ${ids === null ? db`true` : db`topic_id = any(${ids}::int[])`} order by topic_id, position`;
+    where workspace_id = ${workspaceId()} and ${ids === null ? db`true` : db`topic_id = any(${ids}::int[])`} order by topic_id, position`;
   for (const r of f) slot(r.topic_id).feedbackActions.push(r.value);
   const p = await db<{ topic_id: number; value: unknown }[]>`select topic_id, value from studio.publish_receipts
-    where deleted_at is null and ${ids === null ? db`true` : db`topic_id = any(${ids}::int[])`} order by topic_id, position, receipt_id`;
+    where workspace_id = ${workspaceId()} and deleted_at is null and ${ids === null ? db`true` : db`topic_id = any(${ids}::int[])`} order by topic_id, position, receipt_id`;
   for (const r of p) slot(r.topic_id).receipts.push(r.value);
   return map;
 }

@@ -7,6 +7,7 @@ import {
   assertSafeFilename,
   assertSafeTopicCode,
   createSeedWorkspace,
+  createStarterWorkspace,
   deleteTopicArtifacts,
   listAllTopicArtifacts,
   normalizeWorkspaceDocument,
@@ -14,6 +15,22 @@ import {
   resolveArtifactFilePath,
   resolveConfinedPath,
 } from './storage';
+
+test('new account starter contains only the worked sample and independent default settings', () => {
+  const starter = createStarterWorkspace();
+  assert.equal(starter.pillars.length, 1);
+  assert.equal(starter.topics.length, 1);
+  assert.ok(starter.topics[0].isSampleRun);
+  assert.equal(starter.topics[0].pillarId, starter.pillars[0].id);
+  assert.deepEqual(Object.keys(starter.runs), [String(starter.topics[0].id)]);
+  assert.equal(starter.monetization.tiktokFollowers, 0);
+  assert.equal(starter.learnedHooks.length, 0);
+  assert.deepEqual(starter.runs[13].stage5?.feedbackActions, []);
+  assert.ok(normalizeWorkspaceDocument(starter).ok);
+  starter.topics[0].title = 'Changed';
+  assert.notEqual(createStarterWorkspace().topics[0].title, 'Changed');
+  assert.equal(createSeedWorkspace().topics.length, 144);
+});
 
 test('resolveConfinedPath blocks directory traversal attempts', () => {
   const base = path.join(os.tmpdir(), 'mm-test-base');

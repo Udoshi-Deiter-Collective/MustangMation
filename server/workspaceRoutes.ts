@@ -214,7 +214,7 @@ export function registerWorkspaceRoutes(app: Express, opts: { dataDir?: string }
       const body = (req.body && typeof req.body === 'object' ? req.body : {}) as { confirm?: unknown; workspace?: unknown };
       if (body.confirm !== 'replace-all') {
         res.status(428).json({
-          error: "Import replaces every topic, pillar, run and section for all editors. Send confirm: 'replace-all' to proceed.",
+          error: "Import replaces every topic, pillar, run and section in your workspace. Send confirm: 'replace-all' to proceed.",
           correlationId: getCorrelationId(),
         });
         return;

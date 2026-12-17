@@ -9,6 +9,7 @@ export interface RequestContext {
   userId?: string | null;
   role?: string | null;
   tool?: string;
+  workspaceId?: string;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();

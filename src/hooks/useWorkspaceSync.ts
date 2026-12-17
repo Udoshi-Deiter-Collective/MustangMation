@@ -29,13 +29,13 @@ const INITIAL_STATE: SyncState = {
 
 const PREFERENCE_DEBOUNCE_MS = 1000;
 
-export function useWorkspaceSync(user: { id: string; role: Role }): UseWorkspaceSync {
+export function useWorkspaceSync(user: { id: string; role: Role; legacyWorkspace: boolean }): UseWorkspaceSync {
   // The outbox and remembered view live in this user's own namespace; the server copy is the cross-device source (D-17).
   // Fixed for the life of this hook: the sync engine below captures it once, so a different user must mean a fresh
   // mount (StudioLogin keys App by user id). Legacy adoption is a one-time side effect, so it lives in the initialiser
   // rather than a memo React may re-run (IN-C13).
   const [storage] = useState(() => {
-    adoptLegacyKeys(window.localStorage, user.id, { role: user.role });
+    if (user.legacyWorkspace) adoptLegacyKeys(window.localStorage, user.id, { role: user.role });
     return namespacedStorage(window.localStorage, user.id);
   });
 

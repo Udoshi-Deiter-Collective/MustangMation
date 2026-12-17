@@ -17,6 +17,7 @@ export interface SessionUser {
   displayName: string;
   role: Role;
   signInMethods: SignInMethods;
+  legacyWorkspace: boolean;
 }
 export interface SessionResponse {
   authenticated: boolean;
