@@ -31,6 +31,10 @@ export function AccountTokensSection() {
   const secretFieldRef = useRef<HTMLInputElement>(null);
   const revokeDialogRef = useRef<HTMLDivElement>(null);
   const revokeCancelRef = useRef<HTMLButtonElement>(null);
+  const createButtonRef = useRef<HTMLButtonElement>(null);
+  // The focus trap focuses the secret field on open; only a focus the user makes counts towards "I've saved it" (IN-C03).
+  const secretAutoFocusPending = useRef(false);
+  const [returnFocusToCreate, setReturnFocusToCreate] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -54,7 +58,16 @@ export function AccountTokensSection() {
     setSecret('');
     setCopied(false);
     setDialog('none');
+    // The trap would return focus to the Generate button, which no longer exists; land on the page's Create token.
+    setReturnFocusToCreate(true);
   };
+
+  useEffect(() => {
+    if (!returnFocusToCreate || dialog !== 'none') return;
+    setReturnFocusToCreate(false);
+    const frame = requestAnimationFrame(() => createButtonRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [returnFocusToCreate, dialog]);
 
   useFocusTrap({ active: dialog === 'create', containerRef: createRef, onEscape: closeCreate, initialFocusRef: createNameRef });
   // Esc is intentionally inert while the one-time secret is visible.
@@ -75,6 +88,7 @@ export function AccountTokensSection() {
       setSecret(created.secret);
       setCopied(false);
       setName('');
+      secretAutoFocusPending.current = true;
       setDialog('secret');
       await refresh();
     } catch (err) {
@@ -129,7 +143,7 @@ export function AccountTokensSection() {
           </p>
         </div>
         {tokens !== null && tokens.length > 0 && (
-          <button type="button" className="btn btn-primary" onClick={() => setDialog('create')}>
+          <button ref={createButtonRef} type="button" className="btn btn-primary" onClick={() => setDialog('create')}>
             Create token
           </button>
         )}
@@ -246,8 +260,14 @@ export function AccountTokensSection() {
               className="field-input ember-data w-full"
               onFocus={(e) => {
                 e.currentTarget.select();
+                if (secretAutoFocusPending.current) {
+                  secretAutoFocusPending.current = false;
+                  return;
+                }
                 setCopied(true);
               }}
+              onPointerDown={() => setCopied(true)}
+              onCopy={() => setCopied(true)}
             />
             <div className="flex items-center justify-between gap-2 pt-2">
               <button type="button" className="btn btn-ghost" onClick={() => void copySecret()}>
