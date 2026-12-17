@@ -25,6 +25,8 @@ interface AdminCredentialRowProps {
   returnSection?: string;
   /** Reveal once on mount using the fresh re-authentication window (set after the redirect back). */
   autoReveal?: boolean;
+  /** Called as soon as the auto-reveal is sent, so the parent consumes the one-time reauth window (a remount must not retry). */
+  onAutoRevealStarted?: () => void;
 }
 
 export function AdminCredentialRow({
@@ -36,6 +38,7 @@ export function AdminCredentialRow({
   revealMode = 'password',
   returnSection = 'overview',
   autoReveal = false,
+  onAutoRevealStarted,
 }: AdminCredentialRowProps) {
   const meta = CREDENTIALS[credentialId];
   const badgeMeta = STATUS_META[state];
@@ -64,6 +67,7 @@ export function AdminCredentialRow({
   useEffect(() => {
     if (!autoReveal || autoRevealed.current) return;
     autoRevealed.current = true;
+    onAutoRevealStarted?.();
     setRowBusy(true);
     setRowError(null);
     onReveal(credentialId, { reauth: true })

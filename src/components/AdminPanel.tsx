@@ -313,6 +313,7 @@ export function AdminPanel({
   syncNotice,
   mode = 'admin',
   pendingReauthReveal = null,
+  onReauthRevealConsumed,
 }: {
   onClose: () => void;
   onSignOut: () => Promise<void>;
@@ -325,6 +326,8 @@ export function AdminPanel({
   mode?: 'admin' | 'editor';
   /** Credential to reveal automatically after an SSO re-authentication round trip. */
   pendingReauthReveal?: CredentialId | null;
+  /** The reauth marker is single-use server-side: clear the pending reveal once it is sent (WR-C03). */
+  onReauthRevealConsumed?: () => void;
 }) {
   const { theme, toggleTheme } = useTheme();
   const isAdminMode = mode === 'admin';
@@ -730,6 +733,7 @@ export function AdminPanel({
     revealMode: (sessionUser && !sessionUser.signInMethods.password ? 'sso' : 'password') as 'sso' | 'password',
     returnSection: section,
     autoReveal: pendingReauthReveal === id,
+    onAutoRevealStarted: onReauthRevealConsumed,
   });
 
   const allNavItems: Array<{
