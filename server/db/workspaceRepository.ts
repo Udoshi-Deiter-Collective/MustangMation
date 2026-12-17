@@ -1,0 +1,325 @@
+import type { MasterRenderResult } from '../../src/types/media';
+import type { PublishReceipt } from '../../src/types/pipeline';
+import {
+  SECTION_NAMES, type BatchResponse, type ChangeFeed, type FieldExpectation, type IdReservation, type ItemChange, type ItemId,
+  type ItemKind, type ItemVersions, type ItemWrite, type ItemWriteResult, type SectionName, type WorkspaceData,
+  type WorkspaceSnapshot,
+} from '../../src/types/storage';
+import { describeItem } from '../../src/utils/itemFields';
+import { mergeItem } from '../../src/utils/itemMerge';
+import { formatTopicCode } from '../../src/utils/taxonomy';
+import { diffWorkspace } from '../../src/utils/workspaceDiff';
+import { parseItemValue } from '../../src/utils/workspaceSchema';
+import { assertSafeFilename, assertSafeTopicCode } from '../storage';
+import { ConflictError, RejectedWriteError, conflictMessage } from './conflicts';
+import { toStorageError } from './errors';
+import { type Sql, type TxSql, withWriterLock } from './pool';
+import { assembleRun, json, loadRunChildren, splitRunForStorage, upsertReceipts, writeRunChildren } from './runRows';
+
+type Db = Sql | TxSql;
+
+export interface StoredItem { kind: ItemKind; id: ItemId; value: unknown | null; version: number; deleted: boolean }
+
+export async function currentCursor(db: Db): Promise<string> {
+  const [row] = await db<{ cursor: string }[]>`select greatest(
+    coalesce((select max(change_seq) from studio.topics), 0),
+    coalesce((select max(change_seq) from studio.pillars), 0),
+    coalesce((select max(change_seq) from studio.runs), 0),
+    coalesce((select max(change_seq) from studio.workspace_sections), 0))::text as cursor`;
+  return row.cursor;
+}
+
+export async function isWorkspaceInitialized(db: Db): Promise<boolean> {
+  const rows = await db`select 1 from studio.studio_meta where key = 'workspace_initialized'`;
+  return rows.length > 0;
+}
+
+export async function readItem(
+  db: Db, kind: ItemKind, id: ItemId, opts: { forUpdate?: boolean } = {},
+): Promise<StoredItem | null> {
+  const lock = opts.forUpdate ? db`for update` : db``;
+  if (kind === 'section') {
+    const rows = await db<{ value: unknown; version: number }[]>`select value, version from studio.workspace_sections where name = ${String(id)} ${lock}`;
+    return rows[0] ? { kind, id, value: rows[0].value, version: rows[0].version, deleted: false } : null;
+  }
+  const numeric = Number(id);
+  let rows: { value: unknown; version: number; deleted: boolean }[];
+  if (kind === 'topic') {
+    rows = await db`select value, version, deleted_at is not null as deleted from studio.topics where id = ${numeric} ${lock}`;
+  } else if (kind === 'pillar') {
+    rows = await db`select value, version, deleted_at is not null as deleted from studio.pillars where id = ${numeric} ${lock}`;
+  } else {
+    rows = await db`select value, version, deleted_at is not null as deleted from studio.runs where topic_id = ${numeric} ${lock}`;
+  }
+  const row = rows[0];
+  if (!row) return null;
+  if (row.deleted) return { kind, id, value: null, version: row.version, deleted: true };
+  if (kind === 'run') {
+    const children = (await loadRunChildren(db, [numeric])).get(numeric) ?? { telemetry: [], feedbackActions: [], receipts: [] };
+    return { kind, id, value: assembleRun(row.value, children), version: row.version, deleted: false };
+  }
+  return { kind, id, value: row.value, version: row.version, deleted: false };
+}
+
+export async function readSnapshot(sql: Sql): Promise<WorkspaceSnapshot> {
+  try {
+    return await sql.begin('isolation level repeatable read read only', async (tx) => {
+      const pillars = await tx<{ id: number; value: unknown; version: number }[]>`select id, value, version from studio.pillars where deleted_at is null order by position, id`;
+      const topics = await tx<{ id: number; value: unknown; version: number }[]>`select id, value, version from studio.topics where deleted_at is null order by position, id`;
+      const runRows = await tx<{ topic_id: number; value: unknown; version: number }[]>`select topic_id, value, version from studio.runs where deleted_at is null order by topic_id`;
+      const children = await loadRunChildren(tx, 'all');
+      const sections = await tx<{ name: SectionName; value: unknown; version: number }[]>`select name, value, version from studio.workspace_sections`;
+      if (SECTION_NAMES.some((n) => !sections.some((s) => s.name === n))) {
+        throw Object.assign(new Error('The studio workspace has not been initialized yet.'), { statusCode: 503 });
+      }
+      const versions: ItemVersions = { topic: {}, pillar: {}, run: {}, section: {} };
+      const runs: Record<number, unknown> = {};
+      for (const p of pillars) versions.pillar[p.id] = p.version;
+      for (const t of topics) versions.topic[t.id] = t.version;
+      for (const r of runRows) {
+        versions.run[r.topic_id] = r.version;
+        runs[r.topic_id] = assembleRun(r.value, children.get(r.topic_id) ?? { telemetry: [], feedbackActions: [], receipts: [] });
+      }
+      const data: Record<string, unknown> = {
+        pillars: pillars.map((p) => p.value), topics: topics.map((t) => t.value), runs,
+      };
+      for (const s of sections) {
+        data[s.name] = s.value;
+        versions.section[s.name] = s.version;
+      }
+      return { workspace: data as unknown as WorkspaceData, versions, cursor: await currentCursor(tx) };
+    });
+  } catch (err) {
+    throw toStorageError(err);
+  }
+}
+
+class AtomicAbort extends Error {
+  constructor(readonly results: ItemWriteResult[]) {
+    super('atomic batch aborted');
+  }
+}
+
+async function nextSeq(tx: TxSql): Promise<string> {
+  const [row] = await tx<{ seq: string }[]>`select nextval('studio.change_seq')::text as seq`;
+  return row.seq;
+}
+
+async function persistItem(
+  tx: TxSql, write: ItemWrite, kind: ItemKind, id: ItemId, value: unknown | null, deleted: boolean, placement: 'start' | 'end',
+): Promise<number> {
+  const seq = await nextSeq(tx);
+  const numeric = Number(id);
+  if (kind === 'section') {
+    const [row] = await tx<{ version: number }[]>`insert into studio.workspace_sections (name, value, change_seq)
+      values (${String(id)}, ${json(tx, value)}, ${seq})
+      on conflict (name) do update set value = excluded.value, version = studio.workspace_sections.version + 1,
+        change_seq = excluded.change_seq, updated_at = now() returning version`;
+    return row.version;
+  }
+  if (kind === 'run') {
+    if (deleted) {
+      const [row] = await tx<{ version: number }[]>`update studio.runs set deleted_at = now(), version = version + 1, change_seq = ${seq}, updated_at = now()
+        where topic_id = ${numeric} returning version`;
+      return row.version;
+    }
+    const split = splitRunForStorage(value as Record<string, unknown>);
+    const [row] = await tx<{ version: number }[]>`insert into studio.runs (topic_id, value, change_seq)
+      values (${numeric}, ${json(tx, split.value)}, ${seq})
+      on conflict (topic_id) do update set value = excluded.value, version = studio.runs.version + 1,
+        change_seq = excluded.change_seq, updated_at = now(), deleted_at = null returning version`;
+    await writeRunChildren(tx, numeric, split.telemetry, split.feedbackActions);
+    return row.version;
+  }
+  const table = kind === 'topic' ? tx`studio.topics` : tx`studio.pillars`;
+  if (deleted) {
+    const [row] = await tx<{ version: number }[]>`update ${table} set deleted_at = now(), version = version + 1, change_seq = ${seq}, updated_at = now()
+      where id = ${numeric} returning version`;
+    return row.version;
+  }
+  const bound = placement === 'start'
+    ? (await tx<{ p: number }[]>`select coalesce(min(position), 0) - 1 as p from ${table}`)[0].p
+    : (await tx<{ p: number }[]>`select coalesce(max(position), -1) + 1 as p from ${table}`)[0].p;
+  const [row] = await tx<{ version: number }[]>`insert into ${table} (id, position, value, change_seq)
+    values (${numeric}, ${bound}, ${json(tx, value)}, ${seq})
+    on conflict (id) do update set value = excluded.value, version = ${table}.version + 1,
+      change_seq = excluded.change_seq, updated_at = now(), deleted_at = null,
+      position = case when ${table}.deleted_at is not null then excluded.position else ${table}.position end
+    returning version`;
+  void write;
+  return row.version;
+}
+
+export async function applyWriteBatch(sql: Sql, writes: ItemWrite[], opts: { atomic?: boolean } = {}): Promise<BatchResponse> {
+  try {
+    const results = await sql.begin(async (tx) => {
+      await withWriterLock(tx);
+      const out: ItemWriteResult[] = [];
+      for (const write of writes) {
+        const { kind, id } = write;
+        const current = await readItem(tx, kind, id, { forUpdate: true });
+        const state = current && { value: current.value, version: current.version, deleted: current.deleted };
+        const outcome = mergeItem(kind, id, state, write);
+        if (outcome.status === 'rejected') {
+          out.push({ status: 'rejected', kind, id, error: outcome.error });
+        } else if (outcome.status === 'conflict') {
+          out.push({
+            status: 'conflict', kind, id, version: current?.version ?? 0, deleted: current?.deleted ?? true,
+            value: current?.value ?? null, conflicts: outcome.conflicts,
+          });
+        } else if (outcome.status === 'unchanged') {
+          out.push({ status: 'unchanged', kind, id, version: current?.version ?? 0, deleted: current?.deleted ?? true, value: current?.value ?? null });
+        } else if (outcome.deleted) {
+          if (kind === 'topic' || kind === 'pillar') {
+            const table = kind === 'topic' ? tx`studio.topics` : tx`studio.pillars`;
+            const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from ${table} where deleted_at is null and id <> ${Number(id)}`;
+            if (n === 0) {
+              out.push({ status: 'rejected', kind, id, error: kind === 'topic' ? 'At least one topic must remain.' : 'At least one pillar must remain.' });
+              continue;
+            }
+          }
+          const version = await persistItem(tx, write, kind, id, null, true, 'end');
+          out.push({ status: 'applied', kind, id, version, deleted: true, value: null });
+        } else {
+          const parsed = parseItemValue(kind, id, outcome.value);
+          if (!parsed.ok) {
+            out.push({ status: 'rejected', kind, id, error: `${describeItem(kind, id)} was not saved: ${parsed.problems.join('; ')}` });
+            continue;
+          }
+          const placement = write.op === 'create' ? (write.placement ?? 'end') : 'end';
+          const version = await persistItem(tx, write, kind, id, outcome.value, false, placement);
+          const stored = kind === 'run' ? (await readItem(tx, kind, id))?.value ?? null : outcome.value;
+          out.push({ status: 'applied', kind, id, version, deleted: false, value: stored });
+        }
+      }
+      if (opts.atomic && out.some((r) => r.status === 'conflict' || r.status === 'rejected')) throw new AtomicAbort(out);
+      return out;
+    });
+    return { results, cursor: await currentCursor(sql) };
+  } catch (err) {
+    if (err instanceof AtomicAbort) return { results: err.results, cursor: await currentCursor(sql) };
+    throw toStorageError(err);
+  }
+}
+
+export async function listChangesSince(sql: Sql, since: string, limit = 500): Promise<ChangeFeed> {
+  if (!/^\d{1,19}$/.test(since)) throw Object.assign(new Error('Invalid change cursor.'), { statusCode: 400 });
+  try {
+    const rows = await sql<{ kind: ItemKind; id: string; version: number; deleted: boolean; value: unknown; seq: string }[]>`
+      select * from (
+        select 'topic' as kind, id::text as id, version, deleted_at is not null as deleted, value, change_seq as seq
+          from studio.topics where change_seq > ${since}::bigint
+        union all
+        select 'pillar', id::text, version, deleted_at is not null, value, change_seq
+          from studio.pillars where change_seq > ${since}::bigint
+        union all
+        select 'run', topic_id::text, version, deleted_at is not null, value, change_seq
+          from studio.runs where change_seq > ${since}::bigint
+        union all
+        select 'section', name, version, false, value, change_seq
+          from studio.workspace_sections where change_seq > ${since}::bigint
+      ) feed order by seq limit ${limit + 1}`;
+    const hasMore = rows.length > limit;
+    const page = rows.slice(0, limit);
+    const runIds = page.filter((r) => r.kind === 'run' && !r.deleted).map((r) => Number(r.id));
+    const children = await loadRunChildren(sql, runIds);
+    const changes: ItemChange[] = page.map((r) => {
+      const id: ItemId = r.kind === 'section' ? (r.id as SectionName) : Number(r.id);
+      let value: unknown | null = r.deleted ? null : r.value;
+      if (r.kind === 'run' && !r.deleted) {
+        value = assembleRun(r.value, children.get(Number(r.id)) ?? { telemetry: [], feedbackActions: [], receipts: [] });
+      }
+      return { kind: r.kind, id, version: r.version, deleted: r.deleted, value };
+    });
+    return { cursor: page.length > 0 ? String(page[page.length - 1].seq) : since, changes, hasMore };
+  } catch (err) {
+    throw toStorageError(err);
+  }
+}
+
+export async function reserveId(sql: Sql, kind: 'topic' | 'pillar'): Promise<IdReservation> {
+  try {
+    return await sql.begin(async (tx) => {
+      await withWriterLock(tx);
+      const [row] = kind === 'topic'
+        ? await tx<{ next: number }[]>`select greatest(144,
+            coalesce((select max(id) from studio.topics), 0),
+            coalesce((select max(topic_id) from studio.runs), 0),
+            coalesce((select last_id from studio.id_reservations where kind = 'topic'), 0)) + 1 as next`
+        : await tx<{ next: number }[]>`select greatest(0,
+            coalesce((select max(id) from studio.pillars), 0),
+            coalesce((select last_id from studio.id_reservations where kind = 'pillar'), 0)) + 1 as next`;
+      await tx`insert into studio.id_reservations (kind, last_id) values (${kind}, ${row.next})
+        on conflict (kind) do update set last_id = excluded.last_id`;
+      return kind === 'topic' ? { kind, id: row.next, topicCode: formatTopicCode(row.next) } : { kind, id: row.next };
+    });
+  } catch (err) {
+    throw toStorageError(err);
+  }
+}
+
+export async function recordPublishReceipts(
+  sql: Sql, topicId: number, receipts: PublishReceipt[],
+): Promise<{ inserted: number; version: number | null }> {
+  try {
+    return await sql.begin(async (tx) => {
+      await withWriterLock(tx);
+      const inserted = await upsertReceipts(tx, topicId, receipts, 'prepend');
+      let version: number | null = null;
+      if (inserted > 0) {
+        const seq = await nextSeq(tx);
+        const rows = await tx<{ version: number }[]>`update studio.runs set version = version + 1, change_seq = ${seq}, updated_at = now()
+          where topic_id = ${topicId} and deleted_at is null returning version`;
+        version = rows[0]?.version ?? null;
+      }
+      return { inserted, version };
+    });
+  } catch (err) {
+    throw toStorageError(err);
+  }
+}
+
+export async function recordRenderArtifact(
+  sql: Sql,
+  input: { topicCode: string; source: 'studio-render' | 'external-upload' | 'browser-transcode'; result: MasterRenderResult },
+): Promise<void> {
+  const topicCode = assertSafeTopicCode(input.topicCode);
+  const filename = assertSafeFilename(input.result.filename);
+  try {
+    await sql`insert into studio.render_artifacts (topic_code, filename, source, value)
+      values (${topicCode}, ${filename}, ${input.source}, ${json(sql, input.result)})`;
+  } catch (err) {
+    throw toStorageError(err);
+  }
+}
+
+export async function commitWorkspaceEdit(
+  sql: Sql,
+  before: WorkspaceSnapshot,
+  next: WorkspaceData,
+  opts: { expect?: Array<{ kind: ItemKind; id: ItemId; fields: FieldExpectation[] }> } = {},
+): Promise<BatchResponse> {
+  const writes = diffWorkspace(before.workspace, next, before.versions);
+  for (const exp of opts.expect ?? []) {
+    const index = writes.findIndex((w) => w.op === 'update' && w.kind === exp.kind && w.id === exp.id);
+    if (index >= 0) {
+      const w = writes[index] as Extract<ItemWrite, { op: 'update' }>;
+      writes[index] = { ...w, expect: [...(w.expect ?? []), ...exp.fields] };
+    } else {
+      const baseVersion = exp.kind === 'section'
+        ? before.versions.section[exp.id as SectionName] ?? 0
+        : before.versions[exp.kind][exp.id as number] ?? 0;
+      writes.push({ op: 'update', kind: exp.kind, id: exp.id, baseVersion, changes: [], expect: exp.fields });
+    }
+  }
+  if (writes.length === 0) return { results: [], cursor: before.cursor };
+  const response = await applyWriteBatch(sql, writes, { atomic: true });
+  const conflicts = response.results.flatMap((r) =>
+    r.status === 'conflict' ? r.conflicts.map((c) => ({ kind: r.kind, id: r.id, field: c.field })) : []);
+  if (conflicts.length > 0) throw new ConflictError(conflictMessage(conflicts, before.workspace), { conflicts });
+  const rejected = response.results.find((r) => r.status === 'rejected');
+  if (rejected && rejected.status === 'rejected') {
+    throw new RejectedWriteError(rejected.error, { kind: rejected.kind, id: rejected.id, problems: [rejected.error] });
+  }
+  return response;
+}
