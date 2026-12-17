@@ -8,7 +8,7 @@ Mustangmation is a working single-operator prototype. This roadmap takes it to a
 
 - [x] **Phase 1: Observability, Acceptance Harness & Housekeeping** - Correlation IDs, structured logs, Playwright acceptance in CI, request limits, single lockfile, doc drift fixed (completed 2026-12-17)
 - [x] **Phase 2: Transactional Storage** - Relational database replaces whole-workspace JSON writes, with lossless migration and concurrency safety (completed 2026-12-17)
-- [ ] **Phase 3: Identity, Secrets & Access Control** - Named accounts, persisted sessions, roles, audit trail, external key, rotation, backup/restore
+- [x] **Phase 3: Identity, Secrets & Access Control** - Named accounts, persisted sessions, roles, audit trail, external key, rotation, backup/restore (completed 2026-12-17)
 - [ ] **Phase 4: Durable Jobs & Artifact Provenance** - Renders, clips and TTS as durable cancellable jobs; stale narration and approvals invalidated by upstream edits
 - [ ] **Phase 5: Editorial Integrity & Measured File QA** - Cited research, claims review and sign-off; QA measured on the actual master; word-level captions; brand font parity
 - [ ] **Phase 6: Shared Beta Exit - Live Episodes & Accessibility** - Live-provider episodes, fresh-clone and bind-mount verification, keyboard/screen-reader pass, usability run
@@ -99,9 +99,9 @@ Plans:
 - [x] 03-15-PLAN.md — Server cutover: audited admin routes, installApi pipeline, boot refusals, coverage test (wave 4)
 - [x] 03-16-PLAN.md — Client cutover: per-user storage, editor mode, access-denied, reauth return (wave 4)
 - [x] 03-17-PLAN.md — Backup/restore tool (pg_dump + data, key excluded) with restore test and CI client (wave 4)
-- [ ] 03-18-PLAN.md — E2E harness on seeded accounts plus roles/invite/token/SEC-04 specs (wave 5)
-- [ ] 03-19-PLAN.md — Process-level restart/boot/recovery tests and SEC-04 canary sweep (wave 5)
-- [ ] 03-20-PLAN.md — Docs, compose, backup timer units, D-24 rollout runbook (not executed) (wave 5)
+- [x] 03-18-PLAN.md — E2E harness on seeded accounts plus roles/invite/token/SEC-04 specs (wave 5)
+- [x] 03-19-PLAN.md — Process-level restart/boot/recovery tests and SEC-04 canary sweep (wave 5)
+- [x] 03-20-PLAN.md — Docs, compose, backup timer units, D-24 rollout runbook (not executed) (wave 5)
 **UI hint**: yes
 
 ### Phase 4: Durable Jobs & Artifact Provenance
@@ -175,7 +175,7 @@ Plans:
 |-------|----------------|--------|-----------|
 | 1. Observability, Acceptance Harness & Housekeeping | 8/8 | Complete    | 2026-12-17 |
 | 2. Transactional Storage | 15/15 | Complete    | 2026-12-17 |
-| 3. Identity, Secrets & Access Control | 17/20 | In Progress|  |
+| 3. Identity, Secrets & Access Control | 20/20 | Complete   | 2026-12-17 |
 | 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
 | 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |
 | 6. Shared Beta Exit - Live Episodes & Accessibility | 0/TBD | Not started | - |
