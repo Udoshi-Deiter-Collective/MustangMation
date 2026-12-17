@@ -2,9 +2,10 @@ import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  CREDENTIALS, GEMINI_MODEL_ID_RE, GEMINI_MODELS, ROUTES,
+  CLAUDE_CLI_MODEL, CREDENTIALS, GEMINI_MODEL_ID_RE, GEMINI_MODELS, isValidLlmModelId, LLM_PROVIDER_IDS, LLM_PROVIDERS, ROUTES,
   type AdminSettings, type CredentialId, type GeminiModelKind, type GeminiModelSetting,
-  type ProductionRouting, type PublishPlatformId, type PublishingAccountConfig,
+  type LlmProviderId, type ProductionRouting, type ProviderModelSetting,
+  type PublishPlatformId, type PublishingAccountConfig,
 } from '../src/types/admin';
 import { ensureDirSync, getDataDir } from './storage';
 
@@ -28,6 +29,8 @@ interface StoredSettings {
   routing: ProductionRouting;
   elevenLabsVoiceId: string;
   geminiModels: Partial<Record<GeminiModelKind, string>>;
+  providerModels: Partial<Record<LlmProviderId, string>>;
+  claudeCliModel?: string;
   publishing: PublishingAccountConfig;
   encryptedKeys: Partial<Record<CredentialId, string>>;
 }
@@ -37,6 +40,7 @@ function readSettings(): StoredSettings {
     routing: { ...DEFAULT_ROUTING, voiceover: environmentCredential('gemini') ? 'gemini' as const : 'studio' as const },
     elevenLabsVoiceId: DEFAULT_VOICE,
     geminiModels: {},
+    providerModels: {},
     publishing: {
       ...DEFAULT_PUBLISHING,
       instagramUserId: process.env.IG_BUSINESS_ACCOUNT_ID?.trim() || '',
@@ -51,6 +55,7 @@ function readSettings(): StoredSettings {
       ...saved,
       routing: { ...defaults.routing, ...saved.routing },
       geminiModels: { ...saved.geminiModels },
+      providerModels: { ...saved.providerModels },
       publishing: {
         ...defaults.publishing,
         ...saved.publishing,
@@ -162,6 +167,30 @@ export function resolveGeminiModel(kind: GeminiModelKind): GeminiModelSetting {
   return resolveModel(kind, readSettings().geminiModels[kind]);
 }
 
+function resolveLlmModel(provider: LlmProviderId, saved: string | undefined): ProviderModelSetting {
+  const environment = process.env[LLM_PROVIDERS[provider].env]?.trim();
+  if (saved) return { saved, effective: saved, source: 'saved' };
+  if (environment) return { saved: '', effective: environment, source: 'environment' };
+  return { saved: '', effective: LLM_PROVIDERS[provider].fallback, source: 'default' };
+}
+
+/** Saved Admin value, then the environment variable, then the provider's built-in default. */
+export function resolveProviderModel(provider: LlmProviderId): ProviderModelSetting {
+  return resolveLlmModel(provider, readSettings().providerModels[provider]);
+}
+
+function resolveClaudeCliModelValue(saved: string | undefined): ProviderModelSetting {
+  const environment = process.env[CLAUDE_CLI_MODEL.env]?.trim();
+  if (saved) return { saved, effective: saved, source: 'saved' };
+  if (environment) return { saved: '', effective: environment, source: 'environment' };
+  return { saved: '', effective: CLAUDE_CLI_MODEL.fallback, source: 'default' };
+}
+
+/** Saved Admin value, then CLAUDE_CLI_MODEL env var, then 'sonnet'. */
+export function resolveClaudeCliModel(): ProviderModelSetting {
+  return resolveClaudeCliModelValue(readSettings().claudeCliModel);
+}
+
 function computePlatformReadiness(
   credentials: AdminSettings['credentials'],
   publishing: PublishingAccountConfig,
@@ -178,7 +207,7 @@ function computePlatformReadiness(
 }
 
 export function getAdminSettings(): AdminSettings {
-  const { encryptedKeys, routing, elevenLabsVoiceId, geminiModels, publishing } = readSettings();
+  const { encryptedKeys, routing, elevenLabsVoiceId, geminiModels, providerModels, claudeCliModel, publishing } = readSettings();
   const credentials = Object.fromEntries(
     (Object.keys(CREDENTIALS) as CredentialId[]).map((id) =>
       [id, encryptedKeys[id] ? 'saved' : environmentCredential(id) ? 'environment' : 'missing']),
@@ -186,10 +215,15 @@ export function getAdminSettings(): AdminSettings {
   const models = Object.fromEntries(
     (Object.keys(GEMINI_MODELS) as GeminiModelKind[]).map((kind) => [kind, resolveModel(kind, geminiModels[kind])]),
   ) as AdminSettings['geminiModels'];
+  const resolvedProviderModels = Object.fromEntries(
+    LLM_PROVIDER_IDS.map((provider) => [provider, resolveLlmModel(provider, providerModels[provider])]),
+  ) as AdminSettings['providerModels'];
   return {
     routing,
     elevenLabsVoiceId,
     geminiModels: models,
+    providerModels: resolvedProviderModels,
+    claudeCliModel: resolveClaudeCliModelValue(claudeCliModel),
     publishing,
     credentials,
     platformReadiness: computePlatformReadiness(credentials, publishing),
@@ -207,6 +241,26 @@ function parseGeminiModels(input: unknown): Partial<Record<GeminiModelKind, stri
     const cleaned = value.trim();
     if (cleaned && !GEMINI_MODEL_ID_RE.test(cleaned)) return null;
     if (cleaned) result[kind] = cleaned;
+  }
+  return result;
+}
+
+/** Returns the merged per-provider model map, or null when any provided value is malformed. Empty clears that override. */
+function parseProviderModels(
+  input: unknown,
+  current: Partial<Record<LlmProviderId, string>>,
+): Partial<Record<LlmProviderId, string>> | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const values = input as Record<string, unknown>;
+  const result: Partial<Record<LlmProviderId, string>> = { ...current };
+  for (const provider of LLM_PROVIDER_IDS) {
+    if (!Object.hasOwn(values, provider)) continue;
+    const value = values[provider];
+    if (typeof value !== 'string') return null;
+    const cleaned = value.trim();
+    if (cleaned && !isValidLlmModelId(cleaned)) return null;
+    if (cleaned) result[provider] = cleaned;
+    else delete result[provider];
   }
   return result;
 }
@@ -270,6 +324,8 @@ export function updateProductionSettings(
   voiceId: unknown,
   geminiModels?: unknown,
   publishing?: unknown,
+  providerModels?: unknown,
+  claudeCliModel?: unknown,
 ) {
   if (!routing || typeof routing !== 'object' || typeof voiceId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(voiceId)) {
     return false;
@@ -277,6 +333,16 @@ export function updateProductionSettings(
   const models = geminiModels === undefined ? undefined : parseGeminiModels(geminiModels);
   if (models === null) return false;
   const settings = readSettings();
+  const nextProviderModels =
+    providerModels === undefined ? undefined : parseProviderModels(providerModels, settings.providerModels);
+  if (nextProviderModels === null) return false;
+  let nextClaudeCliModel: string | undefined | null = undefined;
+  if (claudeCliModel !== undefined) {
+    if (typeof claudeCliModel !== 'string') return false;
+    const cleaned = claudeCliModel.trim();
+    if (cleaned && !isValidLlmModelId(cleaned)) return false;
+    nextClaudeCliModel = cleaned || null;
+  }
   const nextPublishing = publishing === undefined ? settings.publishing : parsePublishingConfig(publishing, settings.publishing);
   if (nextPublishing === null) return false;
 
@@ -286,7 +352,34 @@ export function updateProductionSettings(
   settings.routing = Object.fromEntries(keys.map((name) => [name, values[name]])) as ProductionRouting;
   settings.elevenLabsVoiceId = voiceId;
   if (models) settings.geminiModels = models;
+  if (nextProviderModels) settings.providerModels = nextProviderModels;
+  if (nextClaudeCliModel !== undefined) {
+    if (nextClaudeCliModel === null) delete settings.claudeCliModel;
+    else settings.claudeCliModel = nextClaudeCliModel;
+  }
   settings.publishing = nextPublishing;
+  saveSettings(settings);
+  return true;
+}
+
+export function updateClaudeCliModel(model: unknown): boolean {
+  if (typeof model !== 'string') return false;
+  const cleaned = model.trim();
+  if (cleaned && !isValidLlmModelId(cleaned)) return false;
+  const settings = readSettings();
+  if (cleaned) settings.claudeCliModel = cleaned;
+  else delete settings.claudeCliModel;
+  saveSettings(settings);
+  return true;
+}
+
+export function updateProviderModel(provider: LlmProviderId, model: unknown): boolean {
+  if (typeof model !== 'string') return false;
+  const cleaned = model.trim();
+  if (cleaned && !isValidLlmModelId(cleaned)) return false;
+  const settings = readSettings();
+  if (cleaned) settings.providerModels[provider] = cleaned;
+  else delete settings.providerModels[provider];
   saveSettings(settings);
   return true;
 }

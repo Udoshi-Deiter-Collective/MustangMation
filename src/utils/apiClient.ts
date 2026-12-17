@@ -2,6 +2,8 @@ import { studioRequest } from './studioRequest';
 import { apiErrorFromResponse } from './apiError';
 import type {
   AdminSettings,
+  LlmProviderId,
+  ProviderModelCheck,
   PublishPlatformId,
   PublishingAccountConfig,
   ServiceCheckId,
@@ -271,6 +273,26 @@ export function fetchAdminSettings(): Promise<AdminSettings> {
 
 export function savePublishingConfig(publishing: Partial<PublishingAccountConfig>): Promise<AdminSettings> {
   return studioRequest<AdminSettings>('/api/admin/publishing', 'PUT', publishing);
+}
+
+export function saveProviderModel(provider: LlmProviderId, model: string): Promise<AdminSettings> {
+  return studioRequest<AdminSettings>(`/api/admin/providers/${encodeURIComponent(provider)}/model`, 'PUT', { model });
+}
+
+export function fetchProviderModels(provider: LlmProviderId): Promise<{ models: string[] }> {
+  return studioRequest<{ models: string[] }>(`/api/admin/providers/${encodeURIComponent(provider)}/models`);
+}
+
+export function checkProviderModelApi(provider: LlmProviderId, model: string): Promise<ProviderModelCheck> {
+  return studioRequest<ProviderModelCheck>(`/api/admin/providers/${encodeURIComponent(provider)}/check`, 'POST', { model });
+}
+
+export function saveClaudeCliModel(model: string): Promise<AdminSettings> {
+  return studioRequest<AdminSettings>('/api/admin/claude-cli/model', 'PUT', { model });
+}
+
+export function checkClaudeCliModelApi(model: string): Promise<ProviderModelCheck> {
+  return studioRequest<ProviderModelCheck>('/api/admin/claude-cli/check', 'POST', { model });
 }
 
 export function checkServiceConnectivity(service: ServiceCheckId): Promise<ServiceConnectivityResult> {

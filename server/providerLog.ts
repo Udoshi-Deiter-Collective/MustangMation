@@ -1,9 +1,10 @@
+import type { LlmProviderId } from '../src/types/admin';
 import { classifyGeminiFailure, type GeminiFailureCategory } from './geminiPolicy';
 import { getLogger, normalizePathForLog } from './logger';
 import { isProviderError } from './providerClient';
 import type { FetchLike } from './publishers/types';
 
-export type ProviderName = 'gemini' | 'openai' | 'elevenlabs' | 'deepgram' | 'runway' | 'youtube' | 'tiktok' | 'instagram' | 'facebook';
+export type ProviderName = 'gemini' | 'claude-cli' | LlmProviderId | 'elevenlabs' | 'deepgram' | 'runway' | 'youtube' | 'tiktok' | 'instagram' | 'facebook';
 export type ProviderCallCategory = GeminiFailureCategory | 'ok';
 
 export interface ProviderCallMeta {

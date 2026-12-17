@@ -6,7 +6,7 @@ type Destination = 'stdout' | 'stderr' | { write(msg: string): void };
 const LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 
 const SENSITIVE_KEYS = ['authorization', 'cookie', 'password', 'apiKey', 'token', 'accessToken', 'refreshToken', 'secret', 'clientSecret'];
-const HEADER_KEYS = ['set-cookie', 'x-goog-api-key', 'xi-api-key'];
+const HEADER_KEYS = ['set-cookie', 'x-api-key', 'x-goog-api-key', 'xi-api-key'];
 
 function paths(prefix: string, keys: string[], bracket: string[]) {
   return [...keys.map((k) => `${prefix}${k}`), ...bracket.map((k) => `${prefix.replace(/\.$/, '')}["${k}"]`)];
