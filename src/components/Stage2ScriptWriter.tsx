@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { referenceBytes, referenceCount, referenceTypes, type ReferenceDraft } from '../utils/scriptReferences';
+import type { ReferenceDraft } from '../utils/scriptReferences';
 import { Loader2, RefreshCw, ArrowRight, AlertTriangle } from 'lucide-react';
 import type {
   ContentPillar,
@@ -13,6 +12,7 @@ import type {
 import { estimateScriptMetrics, findBannedTerms } from '../utils/qaValidator';
 import type { ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
+import { ScriptTuningPanel } from './ScriptTuningPanel';
 
 interface Stage2ScriptWriterProps {
   topic: TopicItem;
@@ -26,6 +26,7 @@ interface Stage2ScriptWriterProps {
   error: ErrorNotice | null;
   draft: ReferenceDraft;
   onDraftChange: (draft: ReferenceDraft) => void;
+  scriptProvider?: string;
   onGenerateScript: () => void;
   onUpdateScript: (script: Stage2ScriptOutput) => void;
   onProceedToStage3: () => void;
@@ -51,11 +52,10 @@ export function Stage2ScriptWriter({
   banList,
   isGenerating,
   error,
-  draft, onDraftChange, onGenerateScript,
+  draft, onDraftChange, scriptProvider, onGenerateScript,
   onUpdateScript,
   onProceedToStage3,
 }: Stage2ScriptWriterProps) {
-  const [fileError, setFileError] = useState('');
   const script = run?.stage2;
 
   const metrics = script ? estimateScriptMetrics(script.beats, script.targetWpm) : null;
@@ -153,39 +153,6 @@ export function Stage2ScriptWriter({
         </div>
       </div>
 
-      <fieldset disabled={isGenerating} className="ember-card p-5 space-y-3">
-        <legend className="font-semibold">2A. Script tuning and style samples</legend>
-        <label className="block">Script tuning notes
-          <textarea className="block w-full ember-input" maxLength={32000} value={draft.notes}
-            placeholder="Describe the voice, pacing, or visual style to use."
-            onChange={(event) => onDraftChange({ ...draft, notes: event.target.value })} />
-        </label>
-        <label className="block">Upload samples
-          <input className="block" type="file" multiple accept={[...referenceTypes, '.txt'].join(',')}
-            onChange={(event) => {
-              const files = [...draft.files, ...Array.from(event.target.files ?? [])];
-              event.target.value = '';
-              if (files.some(f => !referenceTypes.some(type => type === f.type) && !/\.txt$/i.test(f.name))) {
-                setFileError('Choose TXT, JPEG, PNG, WebP, MP4, or WebM files.');
-              } else if (files.length > referenceCount || files.some(f => !f.size || f.size > referenceBytes)) {
-                setFileError('Choose up to 16 nonempty samples of up to 20 MiB each.');
-              } else {
-                setFileError('');
-                onDraftChange({ ...draft, files });
-              }
-            }} />
-        </label>
-        <p className="text-xs">Up to 16 files, 20 MiB each. Samples stay in this tab until you generate a script, then go to the configured script provider. Video requires Gemini.</p>
-        {draft.files.map((file, index) => <div key={index} className="flex items-center gap-3">
-          <span>{file.name}</span>
-          <button type="button" aria-label={'Remove ' + file.name} onClick={() => {
-            setFileError('');
-            onDraftChange({ ...draft, files: draft.files.filter((_, i) => i !== index) });
-          }}>Remove</button>
-        </div>)}
-        {fileError && <p role="alert">{fileError}</p>}
-      </fieldset>
-
       {error && (
         <div role="alert" data-testid="stage-error" className="ember-alert ember-alert-error">
           <AlertTriangle className="size-4 shrink-0 mt-0.5" />
@@ -198,24 +165,34 @@ export function Stage2ScriptWriter({
       )}
 
       {!script && !isGenerating && (
-        <div className="ember-card p-12 text-center">
-          <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-            No script compiled for Topic <span className="ember-data">#{topic.topicCode}</span>
-          </h2>
-          <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[60ch] mx-auto">
-            Run Stage 2 to synthesize a fact-checked research brief, generate the payoff first, build three single-variable hook variants, and time the voiceover beats for{' '}
-            {format === 'crosspost-65s'
-              ? 'a 62–68s monetizable cross-post master (>1:00 TikTok CRP gate).'
-              : 'a tight 30-second four-beat educational animation (~75–85 words).'}
-          </p>
-          <button
-            type="button"
-            onClick={onGenerateScript}
-            className="btn btn-primary mt-6"
-          >
-            Generate research & script
-          </button>
-        </div>
+        <section className="space-y-4">
+          <div className="ember-card p-12 text-center">
+            <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+              No script compiled for Topic <span className="ember-data">#{topic.topicCode}</span>
+            </h2>
+            <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[60ch] mx-auto">
+              Run Stage 2 to synthesize a fact-checked research brief, generate the payoff first, build three single-variable hook variants, and time the voiceover beats for{' '}
+              {format === 'crosspost-65s'
+                ? 'a 62–68s monetizable cross-post master (>1:00 TikTok CRP gate).'
+                : 'a tight 30-second four-beat educational animation (~75–85 words).'}
+            </p>
+            <button
+              type="button"
+              onClick={onGenerateScript}
+              className="btn btn-primary mt-6"
+            >
+              Generate research & script
+            </button>
+          </div>
+
+          <ScriptTuningPanel
+            draft={draft}
+            onDraftChange={onDraftChange}
+            scriptProvider={scriptProvider}
+            disabled={isGenerating}
+            hasScript={false}
+          />
+        </section>
       )}
 
       {isGenerating && (
@@ -284,6 +261,14 @@ export function Stage2ScriptWriter({
                 ))}
               </div>
             </div>
+            <ScriptTuningPanel
+              draft={draft}
+              onDraftChange={onDraftChange}
+              scriptProvider={scriptProvider}
+              disabled={isGenerating}
+              hasScript={true}
+              onRegenerate={onGenerateScript}
+            />
           </section>
 
           {/* 2C. Payoff-First & Send Trigger + 3 Hook Variants */}

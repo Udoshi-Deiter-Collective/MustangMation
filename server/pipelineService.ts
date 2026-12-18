@@ -150,6 +150,7 @@ ${learnedHooks.length ? `Winning hook formulas from prior telemetry (adapt where
 
   const interaction = await createTextInteraction('script', {
     media: params.references?.media,
+    videoUris: params.references?.videoUris,
     model: geminiTextModel(),
     system_instruction: systemInstruction,
     input: `Topic #${params.topic.topicCode}: "${params.topic.title}"

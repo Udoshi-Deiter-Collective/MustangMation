@@ -1037,8 +1037,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           {workspace.activeStage === 2 && (
             <Stage2ScriptWriter
               key={activeTopic.id}
-              draft={references[activeTopic.id] ?? { notes: '', files: [] }}
+              draft={references[activeTopic.id] ?? { notes: '', files: [], links: [] }}
               onDraftChange={(draft) => setReferences((prev) => ({ ...prev, [activeTopic.id]: draft }))}
+              scriptProvider={settings?.routing.script}
               topic={activeTopic}
               pillar={activePillar}
               run={activeRun}

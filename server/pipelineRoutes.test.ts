@@ -28,7 +28,7 @@ let dataDir = '';
 let prevDataDir: string | undefined;
 const calls: Record<string, number> = {};
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const control = { ttsDelayMs: 0 };
+const control = { ttsDelayMs: 0, lastStage2Args: null as null | Record<string, unknown> };
 
 function counted<K extends keyof PipelineProviders>(name: K, impl: (...args: unknown[]) => unknown): PipelineProviders[K] {
   return (async (...args: unknown[]) => {
@@ -47,7 +47,18 @@ const receipt = (platformId: 'youtube' | 'tiktok'): PublishReceipt => ({
 });
 
 const stubs: Partial<PipelineProviders> = {
-  runStage2ScriptGeneration: counted('runStage2ScriptGeneration', () => ({ beats: [], generatedAt: 'now' })),
+  runStage2ScriptGeneration: counted('runStage2ScriptGeneration', (args) => {
+    control.lastStage2Args = args as Record<string, unknown>;
+    return { beats: [], generatedAt: 'now' };
+  }),
+  fetchReferenceLinkPreview: counted('fetchReferenceLinkPreview', (url) => ({
+    platform: 'youtube',
+    url: String(url),
+    videoId: 'dQw4w9WgXcQ',
+    title: 'Stub Video',
+    author: 'Stub Author',
+    metadataFetched: true,
+  })),
   runStage3StoryboardGeneration: counted('runStage3StoryboardGeneration', () => ({ scenes: [] })),
   runStage3CriticAudit: counted('runStage3CriticAudit', () => ({ refinedScenes: [], criticFlags: [] })),
   runStage4TtsSynthesis: counted('runStage4TtsSynthesis', async () => {
@@ -212,4 +223,66 @@ test('script references accept a 20 MiB file and sixteen attachments, and enforc
   ids.push(ids[0]);
   assert.equal((await post('/api/pipeline/script', body, 'seventeen-file-limit')).status, 400);
   assert.equal((await upload(Buffer.alloc(limit + 1))).status, 413);
+});
+
+test('script reference link-preview validates URLs and script generation forwards YouTube videoUris and link notes', async () => {
+  const badPreview = await fetch(base + '/api/pipeline/script-reference/link-preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: 'https://evil.example.com/video' }),
+  });
+  assert.equal(badPreview.status, 400);
+
+  const okPreview = await fetch(base + '/api/pipeline/script-reference/link-preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: 'https://youtu.be/dQw4w9WgXcQ' }),
+  });
+  assert.equal(okPreview.status, 200);
+  assert.equal((await okPreview.json()).title, 'Stub Video');
+
+  const topic = { title: 'Topic', learningPearl: 'Pearl' };
+  const okScript = await post(
+    '/api/pipeline/script',
+    {
+      topic,
+      references: {
+        notes: 'Keep it snappy.',
+        uploads: [],
+        links: [
+          { url: 'https://youtu.be/dQw4w9WgXcQ', platform: 'youtube', title: 'Great Hook', author: 'Alice', note: 'Copy first 3s' },
+          { url: 'https://www.instagram.com/reel/C8xYz12AbCd/', platform: 'instagram', note: 'Match palette' },
+        ],
+      },
+    },
+    'ref-links-valid',
+  );
+  assert.equal(okScript.status, 200);
+  const refs = control.lastStage2Args?.references as { notes: string; videoUris?: string[] };
+  assert.deepEqual(refs.videoUris, ['https://www.youtube.com/watch?v=dQw4w9WgXcQ']);
+  assert.match(refs.notes, /Keep it snappy\./);
+  assert.match(refs.notes, /\[YouTube\] "Great Hook" by Alice/);
+  assert.match(refs.notes, /User note: Copy first 3s/);
+  assert.match(refs.notes, /\[Instagram\] \(https:\/\/www\.instagram\.com\/reel\/C8xYz12AbCd\/\)/);
+
+  const badLink = await post(
+    '/api/pipeline/script',
+    {
+      topic,
+      references: { notes: '', uploads: [], links: [{ url: 'https://evil.example.com/x', platform: 'youtube' }] },
+    },
+    'ref-links-invalid',
+  );
+  assert.equal(badLink.status, 400);
+
+  const tooMany = Array.from({ length: 9 }, (_, i) => ({
+    url: `https://www.instagram.com/reel/Code${String(i).padStart(4, '0')}/`,
+    platform: 'instagram' as const,
+  }));
+  const overLimit = await post(
+    '/api/pipeline/script',
+    { topic, references: { notes: '', uploads: [], links: tooMany } },
+    'ref-links-over-limit',
+  );
+  assert.equal(overLimit.status, 400);
 });

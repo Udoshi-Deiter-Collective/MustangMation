@@ -365,6 +365,7 @@ export async function createTextInteraction(
     model: string;
     input: string;
     media?: import('../src/utils/scriptReferences').StyleMedia[];
+    videoUris?: string[];
     system_instruction: string;
     store: boolean;
     generation_config: { thinking_level: 'low' };
@@ -374,16 +375,18 @@ export async function createTextInteraction(
 ) {
   const choice = getProductionSettings().routing[task];
   let output: string | undefined;
-  const { media = [], ...textRequest } = request;
+  const { media = [], videoUris = [], ...textRequest } = request;
   if (media.length && choice === 'claude-cli') throw providerError(400, 'Choose an API script provider for image references, or remove the media samples.');
   if (choice !== 'gemini' && media.some(item => item.mime.startsWith('video/'))) throw providerError(400, 'Choose Gemini for video styling references, or remove the videos.');
   if (choice === 'gemini') {
     try {
+      const hasParts = media.length > 0 || videoUris.length > 0;
       const answer = await trackProviderCall(
         { provider: 'gemini', operation: `interactions.create:${task}`, model: request.model, maxAttempts: geminiRetryAttempts() },
-        () => geminiClient().interactions.create({ ...textRequest, input: media.length ? [
+        () => geminiClient().interactions.create({ ...textRequest, input: hasParts ? [
           { type: 'text' as const, text: request.input },
           ...media.map(item => item.mime.startsWith('video/') ? { type: 'video' as const, mime_type: item.mime, data: item.data } : { type: 'image' as const, mime_type: item.mime, data: item.data }),
+          ...videoUris.map(uri => ({ type: 'video' as const, uri })),
         ] : request.input, store: false }, geminiRequestOptions('generate')),
       );
       output = answer.output_text;
