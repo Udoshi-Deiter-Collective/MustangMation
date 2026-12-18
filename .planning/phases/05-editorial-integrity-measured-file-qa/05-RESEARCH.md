@@ -397,19 +397,25 @@ flite -voice slt -f narration.txt -psdur -o /dev/null   # -> "pau:0.195 b:0.227 
 | A8 | Latin-only font subset is enough (all brand text is Latin; arrows fall back to system) | Pattern 11 | Missing glyph differences between browser and headless for arrows |
 | A9 | Editor-entered citation dates default to access date is acceptable (D-02 permits either) | Pattern 9 | None (spec allows it) |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Does grounding return annotations in JSON-schema mode?**
+   - **RESOLVED (by fallback):** plans 05-05/05-08 parse a recorded fixture; if annotations are absent, stats save unsourced and the editor attaches citations from the `groundingSources` pool (D-01, D-03). The operator-run grounding spike is deferred to the HANDOFF rollout runbook (05-20).
    - Known: tools + structured output is documented as supported (Gemini 3/4, preview); `url_citation` annotations are typed on text content.
    - Unclear: whether annotations accompany a JSON text block.
    - Recommendation: build the parser against a recorded fixture; add ONE operator-run manual spike (documented, not in CI) using the free grounding quota. Fallback B if annotations are absent: a text-mode grounded call returning one stat per line, parsed server-side; fallback C: leave stats unsourced and let the editor attach from the `groundingSources` pool.
 2. **External-upload masters: how do layout-dependent checks (safe zone, proof) behave?**
+   - **RESOLVED:** CONTEXT D-17 — `Not assessed (uploaded file)`, non-gating; loudness/onset gate all files.
    - Known: `probeMediaFile` also serves uploads and the browser-recorded webm path; the charcoal-background contract does not hold there; no layout manifest exists.
    - Recommendation: loudness and speech onset (+ existing checks) apply to all files; safe-zone/proof/caption-line checks report "Not assessed (uploaded file)" and do not gate. Needs a product ruling because D-13 says failed measured checks block, and "not assessed" is neither.
 3. **Existing masters rendered before Phase 5 have no measured checks.** Recommend a no-cost "Re-measure QA" action (re-runs `measureMaster` on the stored file, writes a new report, no render, no provider call) and treating absent measured checks on legacy masters as not blocking until re-measured. Confirm.
+   - **RESOLVED:** CONTEXT D-18 — fail closed until the no-cost `Re-run QA`.
 4. **Claims chain position and publish copy timing.** Package generation needs only the script, so sign-off can precede the render; confirm that editors accept re-sign-off whenever publish copy changes after render (D-07 says yes).
+   - **RESOLVED:** CONTEXT D-16 + D-07 — claims has no upstream dependency; publish-copy edits require re-sign-off.
 5. **Caption 5-7 words per line vs renderer** (`chunkSize = 9`, <=2 lines): not measurable from pixels; confirm whether a script-side word-count check is wanted now or deferred.
+   - **RESOLVED:** CONTEXT D-21 — >7 words/line or >2 lines fails (from layout records); the 5-word minimum is reported only (scene-final chunks are short); renderer chunking unchanged.
 6. **Paid-voice + studio-captions routing** (Gemini/ElevenLabs narration, captions=studio): only the proportional/energy estimate is available without a paid call. Confirm `estimated` + editor correction is acceptable for QA-04.
+   - **RESOLVED:** CONTEXT D-21 — `estimated` timings plus editor correction; no extra paid call.
 
 ## Environment Availability
 
