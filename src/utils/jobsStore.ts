@@ -1,10 +1,13 @@
 import { TERMINAL_JOB_STATES } from '../types/jobs';
 import type { JobState, JobView } from '../types/jobs';
+import { StudioApiError } from './apiError';
 import { getJobApi, listJobsApi } from './jobsApi';
 
 export const ACTIVE_POLL_MS = 2000;
 export const TRAY_POLL_MS = 15000;
 export const POLL_FAILURES_BEFORE_LOST = 3;
+/** A tracked job that cannot be read this many times in a row is no longer polled (P3 WR-08). */
+export const TRACKED_FETCH_MAX_FAILURES = 5;
 
 export interface JobsState {
   active: JobView[];
@@ -73,6 +76,8 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
   let inFlight: Promise<void> | null = null;
   let failures = 0;
   let currentUserId: string | null = null;
+  // Tracked jobs whose GET keeps failing: retried with exponential backoff, then dropped (P3 WR-08).
+  const trackedFailures = new Map<string, { count: number; retryAt: number }>();
 
   function setState(next: JobsState): void {
     state = next;
@@ -86,20 +91,30 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
     }
   }
 
-  function hasActiveWork(): boolean {
-    if (state.active.length > 0) return true;
+  function untrack(id: string): void {
+    tracked.delete(id);
+    trackedFailures.delete(id);
+  }
+
+  /** 2 s while work is active; a tracked job that keeps failing only holds the poller at its backoff delay. */
+  function nextDelay(): number | null {
+    if (state.active.length > 0) return ACTIVE_POLL_MS;
+    let delay: number | null = trayOpen ? TRAY_POLL_MS : null;
     for (const id of tracked) {
       const job = state.byId[id];
-      if (!job || !isTerminal(job.state)) return true;
+      if (job && isTerminal(job.state)) continue;
+      const failure = trackedFailures.get(id);
+      const wait = failure ? Math.max(ACTIVE_POLL_MS, failure.retryAt - deps.now()) : ACTIVE_POLL_MS;
+      delay = delay === null ? wait : Math.min(delay, wait);
     }
-    return false;
+    return delay;
   }
 
   // One timeout chain: at most one pending timer, replaced on every reschedule. Never an interval.
   function schedule(): void {
     clearScheduled();
     if (!started || !deps.isVisible()) return;
-    const delay = hasActiveWork() ? ACTIVE_POLL_MS : trayOpen ? TRAY_POLL_MS : null;
+    const delay = nextDelay();
     if (delay === null) return;
     timer = deps.setTimer(() => {
       timer = null;
@@ -133,13 +148,29 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
     const byId: Record<string, JobView> = {};
     for (const job of [...list.recent, ...list.active]) byId[job.id] = job;
     // Tracked jobs older than the list window are fetched individually so inline panels keep working.
+    for (const id of tracked) if (byId[id]) trackedFailures.delete(id);
     const missing = [...tracked].filter((id) => !byId[id]);
+    const now = deps.now();
     await Promise.all(
       missing.map(async (id) => {
+        const failure = trackedFailures.get(id);
+        const previous = state.byId[id];
+        if (failure && failure.retryAt > now) {
+          if (previous) byId[id] = previous;
+          return;
+        }
         try {
           byId[id] = await deps.api.get(id);
-        } catch {
-          const previous = state.byId[id];
+          trackedFailures.delete(id);
+        } catch (err) {
+          // Gone (purged after 90 days, or its topic deleted): stop polling it and drop it.
+          if (err instanceof StudioApiError && err.status === 404) {
+            untrack(id);
+            return;
+          }
+          const count = (failure?.count ?? 0) + 1;
+          if (count >= TRACKED_FETCH_MAX_FAILURES) untrack(id);
+          else trackedFailures.set(id, { count, retryAt: now + ACTIVE_POLL_MS * 2 ** count });
           if (previous) byId[id] = previous;
         }
       }),
@@ -162,7 +193,7 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
     emitTransitions(Object.values(byId));
     for (const id of [...tracked]) {
       const job = byId[id];
-      if (job && isTerminal(job.state)) tracked.delete(id);
+      if (job && isTerminal(job.state)) untrack(id);
     }
   }
 
@@ -202,8 +233,11 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
     refresh: () => poll(),
     track(job) {
       tracked.add(job.id);
+      trackedFailures.delete(job.id);
       if (!lastStates.has(job.id)) lastStates.set(job.id, job.state);
-      const active = isTerminal(job.state) ? state.active : [job, ...state.active.filter((j) => j.id !== job.id)];
+      // A terminal copy (a cancelled_queued cancel, a succeeded dedup) replaces any active copy (P3 WR-08).
+      const others = state.active.filter((j) => j.id !== job.id);
+      const active = isTerminal(job.state) ? others : [job, ...others];
       setState({ ...state, active, byId: { ...state.byId, [job.id]: job } });
       schedule();
     },

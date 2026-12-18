@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JobListResponse, JobView } from '../types/jobs';
+import { StudioApiError } from './apiError';
 import { makeJob } from './jobFixture';
-import { createJobsStore, type JobTransition } from './jobsStore';
+import { createJobsStore, TRACKED_FETCH_MAX_FAILURES, type JobTransition } from './jobsStore';
 
 function harness(initial: JobListResponse | (() => Promise<JobListResponse>)) {
   const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
@@ -11,6 +12,9 @@ function harness(initial: JobListResponse | (() => Promise<JobListResponse>)) {
   const lists: Array<{ before?: string }> = [];
   let impl: () => Promise<JobListResponse> = typeof initial === 'function' ? initial : async () => initial;
   const gets: Record<string, JobView> = {};
+  let getCalls = 0;
+  let clock = 0;
+  let getImpl: (id: string) => Promise<JobView> = async (id) => gets[id];
   const store = createJobsStore({
     api: {
       list: (async (opts?: { before?: string }) => {
@@ -18,7 +22,10 @@ function harness(initial: JobListResponse | (() => Promise<JobListResponse>)) {
         lists.push(opts ?? {});
         return impl();
       }) as never,
-      get: (async (id: string) => gets[id]) as never,
+      get: (async (id: string) => {
+        getCalls += 1;
+        return getImpl(id);
+      }) as never,
     },
     setTimer: (fn, ms) => {
       const t = { fn, ms, cleared: false };
@@ -29,7 +36,7 @@ function harness(initial: JobListResponse | (() => Promise<JobListResponse>)) {
       (h as { cleared: boolean }).cleared = true;
     },
     isVisible: () => visible,
-    now: () => 0,
+    now: () => clock,
   });
   const pending = () => timers.filter((t) => !t.cleared);
   return {
@@ -39,6 +46,13 @@ function harness(initial: JobListResponse | (() => Promise<JobListResponse>)) {
     gets,
     lists,
     calls: () => listCalls,
+    getCalls: () => getCalls,
+    setGet: (fn: (id: string) => Promise<JobView>) => {
+      getImpl = fn;
+    },
+    advance: (ms: number) => {
+      clock += ms;
+    },
     setVisible: (v: boolean) => {
       visible = v;
     },
@@ -168,4 +182,58 @@ test('stop clears timers', async () => {
   await flush();
   h.store.stop();
   assert.equal(h.pending().length, 0);
+});
+
+test('a tracked job that is gone (404) is dropped and polling stops (P3 WR-08)', async () => {
+  const h = harness(list([]));
+  h.setGet(async () => {
+    throw new StudioApiError('Job not found.', { status: 404, code: 'JOB_NOT_FOUND' });
+  });
+  h.store.start();
+  await flush();
+  h.store.track(makeJob({ id: 'purged', state: 'running' }));
+  await h.store.refresh();
+  assert.equal(h.getCalls(), 1);
+  assert.equal(h.store.getSnapshot().byId.purged, undefined);
+  assert.equal(h.pending().length, 0);
+  await h.store.refresh();
+  assert.equal(h.getCalls(), 1);
+});
+
+test('a tracked job that keeps failing backs off, then stops being polled (P3 WR-08)', async () => {
+  const h = harness(list([]));
+  h.setGet(async () => {
+    throw new Error('server error');
+  });
+  h.store.start();
+  await flush();
+  h.store.track(makeJob({ id: 'flaky', state: 'running' }));
+  await h.store.refresh();
+  assert.equal(h.getCalls(), 1);
+  // Backed off: the next timer is longer than the 2 s active poll, and an early poll does not GET it again.
+  assert.deepEqual(h.pending().map((t) => t.ms), [4000]);
+  await h.store.refresh();
+  assert.equal(h.getCalls(), 1);
+  for (let attempt = 2; attempt <= TRACKED_FETCH_MAX_FAILURES; attempt += 1) {
+    h.advance(60_000);
+    await h.store.refresh();
+    assert.equal(h.getCalls(), attempt);
+  }
+  // Given up: nothing left to poll.
+  assert.equal(h.pending().length, 0);
+  h.advance(60_000);
+  await h.store.refresh();
+  assert.equal(h.getCalls(), TRACKED_FETCH_MAX_FAILURES);
+});
+
+test('tracking a terminal copy removes the job from Active (P3 WR-08)', async () => {
+  const queued = makeJob({ id: 'q', state: 'queued', step: 'queued' });
+  const h = harness(list([queued]));
+  h.store.start();
+  await flush();
+  assert.deepEqual(h.store.getSnapshot().active.map((j) => j.id), ['q']);
+  h.store.track({ ...queued, state: 'cancelled' });
+  const snap = h.store.getSnapshot();
+  assert.deepEqual(snap.active, []);
+  assert.equal(snap.byId.q.state, 'cancelled');
 });
