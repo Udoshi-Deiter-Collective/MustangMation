@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { referenceBytes, referenceTypes, type ReferenceDraft } from '../utils/scriptReferences';
+import { referenceBytes, referenceCount, referenceTypes, type ReferenceDraft } from '../utils/scriptReferences';
 import { Loader2, RefreshCw, ArrowRight, AlertTriangle } from 'lucide-react';
 import type {
   ContentPillar,
@@ -167,15 +167,15 @@ export function Stage2ScriptWriter({
               event.target.value = '';
               if (files.some(f => !referenceTypes.some(type => type === f.type) && !/\.txt$/i.test(f.name))) {
                 setFileError('Choose TXT, JPEG, PNG, WebP, MP4, or WebM files.');
-              } else if (files.length > 4 || files.reduce((sum, f) => sum + f.size, 0) > referenceBytes || files.some(f => !f.size)) {
-                setFileError('Choose up to four nonempty samples totaling 5 MiB or less.');
+              } else if (files.length > referenceCount || files.some(f => !f.size || f.size > referenceBytes)) {
+                setFileError('Choose up to 16 nonempty samples of up to 20 MiB each.');
               } else {
                 setFileError('');
                 onDraftChange({ ...draft, files });
               }
             }} />
         </label>
-        <p className="text-xs">Up to four files, 5 MiB total. Samples stay in this tab until you generate a script, then go to the configured script provider. Video requires Gemini.</p>
+        <p className="text-xs">Up to 16 files, 20 MiB each. Samples stay in this tab until you generate a script, then go to the configured script provider. Video requires Gemini.</p>
         {draft.files.map((file, index) => <div key={index} className="flex items-center gap-3">
           <span>{file.name}</span>
           <button type="button" aria-label={'Remove ' + file.name} onClick={() => {

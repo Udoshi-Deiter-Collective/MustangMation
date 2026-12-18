@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import type { Express } from 'express';
+import express, { type Express } from 'express';
+import { randomUUID } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+import { workspaceId } from './db/workspaceScope';
+import { referenceBytes, referenceCount, referenceTypes, type ScriptReferences } from '../src/utils/scriptReferences';
 import fs from 'fs';
 import type { PublishPlatformId } from '../src/types/admin';
 import type { ProductionRun, PublishingPackage, TopicItem, VideoFormat } from '../src/types/pipeline';
@@ -65,9 +70,48 @@ const scriptReferenceSchema = z.object({
   })).max(4),
 }).refine(refs => refs.media.reduce((sum, item) => sum + Buffer.byteLength(item.data, 'base64'), 0) <= 5 * 1024 * 1024);
 
+const uploadedSchema = z.object({ notes: z.string().max(32000), uploads: z.array(z.uuid()).max(referenceCount) }).strict();
+type ReferenceMime = typeof referenceTypes[number];
+const uploads = new Map<string, { owner: string; filename: string; mime: ReferenceMime }>();
+
+async function loadReferences(notes: string, ids: string[]): Promise<ScriptReferences> {
+  const text = [notes];
+  const media: ScriptReferences['media'] = [];
+  for (const id of ids) {
+    const file = uploads.get(id);
+    if (!file || file.owner !== workspaceId()) throw Object.assign(new Error('Upload expired. Select the samples again.'), { statusCode: 400 });
+    const bytes = await fs.promises.readFile(file.filename);
+    if (file.mime === 'text/plain') text.push(bytes.toString('utf8'));
+    else media.push({ mime: file.mime, data: bytes.toString('base64') });
+  }
+  return { notes: text.join('\n\n'), media };
+}
+
 /** Pipeline, media and publish routes. Mount after the session, same-origin and body-parser middleware. */
 export function registerPipelineRoutes(app: Express, providers: Partial<PipelineProviders> = {}): void {
   const d: PipelineProviders = { ...defaultPipelineProviders, ...providers };
+
+  app.post('/api/pipeline/script-reference', (_req, res, next) => {
+    res.locals.referenceOwner = workspaceId();
+    next();
+  }, express.raw({ type: 'application/octet-stream', limit: referenceBytes }), async (req, res, next) => {
+    const mime = referenceTypes.find(type => type === req.get('X-Reference-Type'));
+    if (!mime || !Buffer.isBuffer(req.body) || !req.body.length) {
+      res.status(400).json({ error: 'Choose a supported nonempty sample.' });
+      return;
+    }
+    try {
+      const id = randomUUID();
+      const filename = path.join(os.tmpdir(), 'mustang-reference-' + id);
+      await fs.promises.writeFile(filename, req.body, { flag: 'wx', mode: 0o600 });
+      uploads.set(id, { owner: res.locals.referenceOwner, mime, filename });
+      setTimeout(() => {
+        uploads.delete(id);
+        void fs.promises.rm(filename, { force: true }).catch(() => getLogger().warn('Temporary reference cleanup failed'));
+      }, 60 * 60 * 1000).unref();
+      res.status(201).json({ id });
+    } catch (error) { next(error); }
+  });
 
   // STAGE 2: AI Script Writer
   app.post('/api/pipeline/script', idempotent('pipeline.script'), async (req, res) => {
@@ -78,13 +122,14 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         res.status(400).json({ error: 'Missing required topic title or learningPearl.' });
         return;
       }
+      const uploaded = uploadedSchema.safeParse(req.body?.references);
       const refs = scriptReferenceSchema.optional().safeParse(req.body?.references);
-      if (!refs.success) {
+      if (!uploaded.success && !refs.success) {
         res.status(400).json({ error: 'Invalid or oversized script styling references.' });
         return;
       }
       const result = await d.runStage2ScriptGeneration({
-        ...(refs.data && { references: refs.data }),
+        references: uploaded.success ? await loadReferences(uploaded.data.notes, uploaded.data.uploads) : refs.data,
         topic,
         pillarName: String(pillarName ?? ''),
         format,

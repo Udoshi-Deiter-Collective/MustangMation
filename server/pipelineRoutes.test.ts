@@ -197,3 +197,19 @@ test('script generation accepts style samples and rejects unsupported media befo
   assert.equal((await post('/api/pipeline/script', { topic, references }, 'style-sample-invalid')).status, 400);
   assert.equal(calls.runStage2ScriptGeneration, before + 1);
 });
+
+test('script references accept a 20 MiB file and sixteen attachments, and enforce both boundaries', async () => {
+  const upload = (data: Buffer) => fetch(base + '/api/pipeline/script-reference', {
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Reference-Type': 'text/plain' }, body: new Uint8Array(data),
+  });
+  const limit = 20 * 1024 * 1024;
+  const first = await upload(Buffer.alloc(limit, 65));
+  assert.equal(first.status, 201);
+  const ids = [(await first.json()).id];
+  for (let i = 1; i < 16; i++) ids.push((await (await upload(Buffer.from('sample'))).json()).id);
+  const body = { topic: { title: 'Topic', learningPearl: 'Pearl' }, references: { notes: '', uploads: ids } };
+  assert.equal((await post('/api/pipeline/script', body, 'sixteen-file-limit')).status, 200);
+  ids.push(ids[0]);
+  assert.equal((await post('/api/pipeline/script', body, 'seventeen-file-limit')).status, 400);
+  assert.equal((await upload(Buffer.alloc(limit + 1))).status, 413);
+});

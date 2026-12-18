@@ -39,6 +39,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = [
   { method: 'POST', path: '/api/workspace/batch', access: 'editor' },
   { method: 'POST', path: '/api/workspace/ids', access: 'editor' },
   { method: 'PATCH', path: '/api/workspace/items/:kind/:id', access: 'editor' },
+  { method: 'POST', path: '/api/pipeline/script-reference', access: 'editor' },
   { method: 'POST', path: '/api/pipeline/script', access: 'editor' },
   { method: 'POST', path: '/api/pipeline/storyboard', access: 'editor' },
   { method: 'POST', path: '/api/pipeline/critic', access: 'editor' },
