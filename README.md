@@ -19,6 +19,8 @@ Open `http://localhost:3000` and sign in with the development seed account `admi
 
 To run in Docker instead, set `POSTGRES_PASSWORD` in `.env` (URL-safe characters; copy `.env.example` first), also set `STUDIO_SETTINGS_KEY` (`openssl rand -hex 32`), create the first admin as described in the comment above `command` in `docker-compose.yml`, then `docker compose up --build -d`. Compose starts a `postgres:16` service, applies migrations and then starts the studio. The studio connects as the image's `POSTGRES_USER`, which is a database superuser: this is meant for self-hosting and development. Host PostgreSQL deployments use `deploy/postgres/provision.sql` for a least-privilege runtime role (see HANDOFF.md, Storage operations).
 
+Renders, voiceovers and scene clips run as durable jobs: a Jobs tray shows progress, a job can be cancelled by the person who started it or an admin, interrupted paid work is retried only after a cost confirmation, every render and voiceover is a numbered version, and approvals are tracked per stage so a changed narration forces a new voiceover. See HANDOFF.md, Jobs operations. `npm run test:render` also covers the render job handler and the job load and restart tests (needs FFmpeg).
+
 ## Checks
 
 ```bash
