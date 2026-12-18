@@ -373,6 +373,26 @@ test('outcomes: provider task, spend, complete, fail and requeue', async () => {
   }
 });
 
+test('requeue: a pending cancel request finishes the job as cancelled (WR-01)', async () => {
+  const db = await createTestDatabase();
+  try {
+    const A = randomUUID();
+    const job = (await enqueueJob(db.sql, newJob('rq-cancel'), never)).job;
+    await claimJobs(db.sql, { instanceId: A, kind: 'render', limit: 1, maxRunning: 2, leaseSeconds: 30 });
+    await requestCancel(db.sql, job.id, 'Ana');
+    assert.equal(await requeueJob(db.sql, job.id, A, { delayMs: 0, resumedAfterRestart: true }), true);
+    const row = await getJob(db.sql, job.id);
+    assert.equal(row?.state, 'cancelled');
+    assert.equal(row?.errorCode, 'CANCELLED');
+    assert.equal(row?.errorMessage, 'Cancelled by Ana.');
+    assert.equal(row?.errorRetryable, false);
+    assert.equal(row?.lockedBy, null);
+    assert.ok(row?.finishedAt);
+  } finally {
+    await db.drop();
+  }
+});
+
 test('cleanup: orphan idempotency keys and finished-job retention', async () => {
   const db = await createTestDatabase();
   try {

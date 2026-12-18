@@ -115,3 +115,39 @@ test('recovery releases only job-submission idempotency scopes', async () => {
     await db.drop();
   }
 });
+
+test('recovery finishes a cancel-requested job as cancelled instead of requeueing it, and stops the provider task (WR-01)', async () => {
+  const db = await createTestDatabase();
+  try {
+    const stopped: string[] = [];
+    const clipHandlers: JobHandlerRegistry = {
+      scene_clip: {
+        kind: 'scene_clip', prepare: () => Promise.reject(new Error('x')), reuseSucceeded: () => Promise.resolve(false), run: () => Promise.reject(new Error('x')),
+        cancelProvider: (job) => { stopped.push(job.id); return Promise.resolve(); },
+      },
+    };
+    const clip = await orphan(db.sql, 'cx', { kind: 'scene_clip', sceneNumber: 1, paid: true, provider: 'runway' }, { step: 'processing', task: 'abc', spent: true });
+    const local = await orphan(db.sql, 'cl', {}, { step: 'encoding' });
+    await db.sql`update studio.jobs set cancel_requested_at = now(), cancel_requested_by = 'Ana' where id in ${db.sql([clip.id, local.id])}`;
+    // A row stranded by the pre-fix behaviour: queued with a cancel request, which the claim query never picks.
+    const stuck = (await enqueueJob(db.sql, newJob('stuck'), { reuseSucceeded: () => false })).job;
+    await db.sql`update studio.jobs set cancel_requested_at = now(), cancel_requested_by = 'Bea' where id = ${stuck.id}`;
+
+    const res = await recoverJobs(db.sql, clipHandlers, { leaseSeconds: 30 });
+    assert.equal(res.cancelled, 3);
+    assert.equal(res.requeued, 0);
+    for (const [id, by] of [[clip.id, 'Ana'], [local.id, 'Ana'], [stuck.id, 'Bea']] as const) {
+      const row = await getJob(db.sql, id);
+      assert.equal(row?.state, 'cancelled');
+      assert.equal(row?.errorCode, 'CANCELLED');
+      assert.equal(row?.errorMessage, `Cancelled by ${by}.`);
+      assert.ok(row?.finishedAt);
+    }
+    assert.deepEqual(stopped, [clip.id]);
+    // The fingerprint slot is free again.
+    const again = await enqueueJob(db.sql, newJob('stuck'), { reuseSucceeded: () => false });
+    assert.equal(again.status, 'created');
+  } finally {
+    await db.drop();
+  }
+});

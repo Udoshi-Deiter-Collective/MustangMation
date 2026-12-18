@@ -5,7 +5,7 @@ import { runWithSpendTracking, type SpendState } from '../idempotencySpend';
 import { getLogger } from '../logger';
 import { newCorrelationId, runWithContext } from '../requestContext';
 import type { JobConfig } from './config';
-import { interruptedFailure, recoverJobs, recoveryDecisionFor } from './recovery';
+import { cancelledFailure, interruptedFailure, recoverJobs, recoveryDecisionFor } from './recovery';
 import {
   cancelBlockedDependents, claimJobs, completeJob, failJob, getJob, heartbeatJob, markJobSpent, recordProviderTask, requeueJob,
   updateJobProgress, type JobRecord,
@@ -133,6 +133,12 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
   /** Applies the restart rules (rerun / resume / interrupt) to a job this instance still holds. */
   async function settleForShutdown(job: JobRecord, handler: JobHandler, correlationId: string): Promise<void> {
     const row = (await getJob(sql, job.id)) ?? job;
+    // A cancel that arrived before the heartbeat noticed it wins: a requeued cancel-requested job is never claimed (WR-01).
+    if (row.cancelRequestedAt) {
+      if (row.providerTaskId) await handler.cancelProvider?.(row);
+      await failJob(sql, job.id, instanceId, cancelledFailure(row, correlationId), 'cancelled');
+      return;
+    }
     const decision = recoveryDecisionFor(handler, row);
     if (decision === 'interrupt') {
       await failJob(sql, job.id, instanceId, interruptedFailure(row, correlationId), 'interrupted');

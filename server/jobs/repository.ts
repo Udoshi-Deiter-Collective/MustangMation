@@ -369,7 +369,11 @@ export async function failJob(
   });
 }
 
-/** Back to queued for a later attempt; attempt is unchanged (the next claim increments it). instanceId null: expired leases only. */
+/**
+ * Back to queued for a later attempt; attempt is unchanged (the next claim increments it). instanceId null: expired
+ * leases only. A job with a pending cancel request is finished as cancelled instead: the claim query skips
+ * cancel-requested rows, so requeueing one would leave it queued (and holding its fingerprint) forever (WR-01).
+ */
 export async function requeueJob(
   sql: Db,
   id: string,
@@ -380,16 +384,38 @@ export async function requeueJob(
   const f = opts.failure ? failureColumns(opts.failure) : null;
   return guarded(async () => {
     const rows = await sql`
-      update studio.jobs set state = 'queued', step = ${opts.step ?? 'queued'},
+      update studio.jobs set
+        state = case when cancel_requested_at is not null then 'cancelled' else 'queued' end,
+        finished_at = case when cancel_requested_at is not null then now() else finished_at end,
+        step = ${opts.step ?? 'queued'},
         next_attempt_at = now() + ${Math.max(0, Math.round(opts.delayMs))} * interval '1 millisecond',
-        error_code = coalesce(${f?.code ?? null}, error_code), error_message = coalesce(${f?.message ?? null}, error_message),
-        error_status = case when ${f === null} then error_status else ${f?.status ?? null}::smallint end,
-        error_retryable = coalesce(${opts.failure?.retryable ?? null}, error_retryable),
+        error_code = case when cancel_requested_at is not null then 'CANCELLED' else coalesce(${f?.code ?? null}, error_code) end,
+        error_message = case when cancel_requested_at is not null then left('Cancelled by ' || coalesce(cancel_requested_by, 'a user') || '.', 600)
+          else coalesce(${f?.message ?? null}, error_message) end,
+        error_status = case when cancel_requested_at is not null then null when ${f === null} then error_status else ${f?.status ?? null}::smallint end,
+        error_retryable = case when cancel_requested_at is not null then false else coalesce(${opts.failure?.retryable ?? null}, error_retryable) end,
         resumed_after_restart = resumed_after_restart or ${opts.resumedAfterRestart ?? false},
         locked_by = null, locked_until = null, updated_at = now()
       where id = ${id} and ${fence(sql, instanceId)}
       returning id`;
     return rows.length > 0;
+  });
+}
+
+/**
+ * Finishes queued jobs that carry a cancel request as cancelled. The claim query never picks such rows, so without this
+ * they would stay queued forever (rows requeued by shutdown or recovery before the WR-01 fix). Returns the rows so the
+ * caller can ask the provider to stop any accepted task.
+ */
+export async function finishCancelRequestedQueued(db: Db): Promise<JobRecord[]> {
+  return guarded(async () => {
+    const rows = await db<Row[]>`
+      update studio.jobs set state = 'cancelled', finished_at = now(), error_code = 'CANCELLED',
+        error_message = left('Cancelled by ' || coalesce(cancel_requested_by, 'a user') || '.', 600),
+        error_status = null, error_retryable = false, updated_at = now()
+      where state = 'queued' and cancel_requested_at is not null
+      returning *`;
+    return rows.map(toJobRecord);
   });
 }
 

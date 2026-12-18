@@ -345,3 +345,22 @@ test('the periodic sweep never touches a lease another live instance keeps renew
     await db.drop();
   }
 });
+
+test('a cancel requested just before shutdown finishes the job as cancelled, never requeued (WR-01)', async () => {
+  const db = await createTestDatabase();
+  const rt = createJobRuntime({ sql: db.sql, config: { ...config, heartbeatSeconds: 60 }, handlers: { render: handler('render', async (ctx) => abortable(ctx.signal)) } });
+  try {
+    rt.start();
+    const job = await enqueue(db.sql, 'cancel-then-stop');
+    await waitState(db.sql, job.id, ['running']);
+    // The heartbeat has not seen the request yet, so the abort reason is shutdown.
+    await requestCancel(db.sql, job.id, 'Ana');
+    await rt.stop(500);
+    const row = await getJob(db.sql, job.id);
+    assert.equal(row?.state, 'cancelled');
+    assert.equal(row?.errorMessage, 'Cancelled by Ana.');
+  } finally {
+    await rt.stop(0);
+    await db.drop();
+  }
+});
