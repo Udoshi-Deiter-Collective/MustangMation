@@ -68,6 +68,8 @@ interface Stage4VideoProducerProps {
   approving?: ApprovalStage | null;
   onApprove?: (stage: ApprovalStage) => void;
   onRefreshProvenance?: () => void;
+  /** Set when this topic's provenance could not be loaded; the chain is then hidden, never another topic's. */
+  provenanceError?: unknown | null;
   invalidation?: { reset: ApprovalStage[]; cause: 'narration' | 'captions' | 'visuals' | 'storyboard' } | null;
   onDismissInvalidation?: () => void;
   /** Flushes pending workspace edits so the server renders from the stored run. */
@@ -106,6 +108,7 @@ export function Stage4VideoProducer({
   approving = null,
   onApprove,
   onRefreshProvenance,
+  provenanceError = null,
   invalidation = null,
   onDismissInvalidation,
 }: Stage4VideoProducerProps) {
@@ -752,6 +755,21 @@ export function Stage4VideoProducer({
           </button>
         </div>
       </div>
+
+      {!provenance && provenanceError !== null && !(provenanceError instanceof StudioApiError && provenanceError.status === 404) && (
+        <div role="alert" data-testid="provenance-error" className="ember-alert ember-alert-error">
+          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+          <div className="min-w-0 space-y-2">
+            <p>Could not load the approvals for this topic. {toErrorNotice(provenanceError, 'Please try again.').message}</p>
+            <ErrorReference correlationId={toErrorNotice(provenanceError, '').correlationId} />
+            {onRefreshProvenance && (
+              <button type="button" className="btn btn-outline btn-sm" onClick={onRefreshProvenance}>
+                Retry loading
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {provenance && onApprove && (
         <ApprovalChain

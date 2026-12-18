@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ApprovalNode, ArtifactVersionView } from '../types/provenance';
-import { approveToast, builtFromLine, builtFromTitle, nodeBadge, nodeMeta, purgedText, stageLabel, versionBadges } from './provenanceView';
+import {
+  approveToast,
+  builtFromLine,
+  builtFromTitle,
+  createResponseOrder,
+  nodeBadge,
+  nodeMeta,
+  provenanceForTopic,
+  purgedText,
+  stageLabel,
+  versionBadges,
+} from './provenanceView';
 
 function node(over: Partial<ApprovalNode>): ApprovalNode {
   return {
@@ -57,4 +68,24 @@ test('misc copy', () => {
   assert.equal(purgedText('2026-12-17T00:00:00Z'), 'This version was removed by the retention policy on Dec 17, 2026.');
   assert.equal(approveToast('voiceover'), 'Voiceover approved.');
   assert.equal(stageLabel('master'), 'Master');
+});
+
+test('provenanceForTopic never stands in another topic (P3 WR-03)', () => {
+  const p = { topicId: 13 };
+  assert.equal(provenanceForTopic(p, 13), p);
+  assert.equal(provenanceForTopic(p, 14), null);
+  assert.equal(provenanceForTopic(p, null), null);
+  assert.equal(provenanceForTopic(null, 13), null);
+});
+
+test('createResponseOrder drops a response that started before one already applied (P3 WR-03)', () => {
+  const order = createResponseOrder();
+  const fetchTicket = order.start();
+  const approveTicket = order.start();
+  assert.equal(order.accept(approveTicket), true);
+  // The fetch that was in flight when the approval landed must not revert it.
+  assert.equal(order.accept(fetchTicket), false);
+  const later = order.start();
+  assert.equal(order.accept(later), true);
+  assert.equal(order.accept(later), true);
 });

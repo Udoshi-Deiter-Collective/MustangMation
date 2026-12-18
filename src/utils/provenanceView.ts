@@ -91,3 +91,29 @@ export function purgedText(purgedAt: string | null): string {
 export function approveToast(stage: ApprovalStage): string {
   return `${stageLabel(stage)} approved.`;
 }
+
+/** Provenance is shown only for the topic it belongs to; another topic's copy is never a stand-in (P3 WR-03). */
+export function provenanceForTopic<T extends { topicId: number }>(provenance: T | null, topicId: number | null): T | null {
+  return provenance !== null && topicId !== null && provenance.topicId === topicId ? provenance : null;
+}
+
+/**
+ * Orders overlapping provenance responses (fetches and approvals): each request takes a ticket when it starts, and a
+ * response is applied only if no later-started request has already been applied. An older fetch that lands after an
+ * approval therefore cannot revert the chain (P3 WR-03).
+ */
+export function createResponseOrder(): { start: () => number; accept: (ticket: number) => boolean } {
+  let issued = 0;
+  let applied = 0;
+  return {
+    start: () => {
+      issued += 1;
+      return issued;
+    },
+    accept: (ticket) => {
+      if (ticket < applied) return false;
+      applied = ticket;
+      return true;
+    },
+  };
+}

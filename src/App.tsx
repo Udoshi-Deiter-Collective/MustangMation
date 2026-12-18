@@ -1194,6 +1194,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               approving={topicProvenance.approving}
               onApprove={(stage) => void topicProvenance.approve(stage)}
               onRefreshProvenance={topicProvenance.refresh}
+              provenanceError={topicProvenance.error}
               invalidation={invalidation}
               onDismissInvalidation={() => setInvalidation(null)}
             />
