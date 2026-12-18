@@ -266,6 +266,9 @@ export async function transcodeMasterMp4(params: {
   audioWavBase64?: string;
   format: VideoFormat;
   dataDir?: string;
+  /** Reserved version names (P2 WR-01, D-16); without them the legacy fixed name is used. */
+  filename?: string;
+  failedFilename?: string;
 }) {
   const caps = await detectMediaBinaries();
   if (!caps.ffmpegAvailable || !caps.ffprobeAvailable) {
@@ -305,6 +308,7 @@ export async function transcodeMasterMp4(params: {
     await execFileAsync('ffmpeg', args, { timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
     return await finalizeMasterArtifact({
       temporaryMaster, topicCode: safeCode, format: params.format, dataDir: params.dataDir,
+      filename: params.filename, failedFilename: params.failedFilename,
     });
   } finally {
     fs.rmSync(workDir, { force: true, recursive: true });

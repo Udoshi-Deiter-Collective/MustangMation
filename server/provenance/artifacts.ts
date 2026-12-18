@@ -292,6 +292,24 @@ export async function recordImportedMasterVersion(
   return (await activateVersion(sql, reserved.id)).activated;
 }
 
+/**
+ * Settles a master version reserved before an imported file was written (P2 WR-01). The file was renamed straight
+ * into the reserved name (or the reserved failed name), so no other row's file can have been overwritten.
+ */
+export async function settleImportedMasterVersion(
+  sql: Sql, reserved: ArtifactVersionRecord,
+  opts: { source: 'external-upload' | 'browser-transcode'; passed: boolean; filename: string; details?: Record<string, unknown> },
+): Promise<ArtifactVersionRecord> {
+  const details = { ...opts.details, passedAllHardChecks: opts.passed, source: opts.source };
+  const filename = assertSafeFilename(opts.filename);
+  if (!opts.passed) return failVersion(sql, reserved.id, { filename, details });
+  if (filename !== reserved.filename) {
+    throw Object.assign(new Error('The master was not written under its reserved version name.'), { statusCode: 500 });
+  }
+  await completeVersion(sql, reserved.id, { details });
+  return (await activateVersion(sql, reserved.id)).activated;
+}
+
 export function toVersionView(r: ArtifactVersionRecord): ArtifactVersionView {
   const passed = r.details.passedAllHardChecks;
   return {

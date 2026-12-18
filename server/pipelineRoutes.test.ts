@@ -36,7 +36,7 @@ let dataDir = '';
 let prevDataDir: string | undefined;
 const calls: Record<string, number> = {};
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const control = { ttsDelayMs: 0, receiptStatus: 'published' as PublishReceipt['status'], realPublishGate: false };
+const control = { ttsDelayMs: 0, receiptStatus: 'published' as PublishReceipt['status'], realPublishGate: false, transcodeFails: false };
 
 const baseJob: JobView = {
   id: '11111111-1111-4111-8111-111111111111', kind: 'render', topicId: 13, topicCode: '013', sceneNumber: null, state: 'succeeded',
@@ -76,6 +76,8 @@ function counted<K extends keyof PipelineProviders>(name: K, impl: (...args: unk
   }) as unknown as PipelineProviders[K];
 }
 
+/** The first browser-transcoded master: a versioned name from the same helper renders use (P2 WR-01). */
+const TRANSCODED = 'VID_013_1080x1920_30fps_master_v1.mp4';
 const master: MasterRenderResult = {
   filename: 'VID_013_master.mp4', downloadUrl: '/api/media/download/013/VID_013_master.mp4', narration: 'generated-voiceover',
   report: { checks: [], passedAllHardChecks: true } as unknown as MasterRenderResult['report'],
@@ -95,7 +97,11 @@ const stubs: Partial<PipelineProviders> = {
   }),
   runStage5PackageGeneration: counted('runStage5PackageGeneration', () => ({ package: {}, generatedAt: 'now' })),
   runStage5FeedbackGeneration: counted('runStage5FeedbackGeneration', () => ({ feedbackActions: [] })),
-  transcodeMasterMp4: counted('transcodeMasterMp4', () => master),
+  // Like the real transcoder, the master is written under the reserved version name the route passes in.
+  transcodeMasterMp4: counted('transcodeMasterMp4', (params) => {
+    if (control.transcodeFails) throw Object.assign(new Error('FFmpeg failed'), { statusCode: 422 });
+    return { ...master, filename: (params as { filename?: string }).filename ?? master.filename };
+  }),
   jobService: fakeJobs.service,
   publishEpisodeToAll: counted('publishEpisodeToAll', () => [{ platformId: 'youtube', ok: true, receipt: { ...receipt('youtube'), status: control.receiptStatus } }]),
   publishEpisodeToPlatform: counted('publishEpisodeToPlatform', () => ({ ...receipt('tiktok'), status: control.receiptStatus })),
@@ -113,6 +119,7 @@ before(async () => {
   prevDataDir = process.env.DATA_DIR;
   process.env.DATA_DIR = dataDir;
   fs.writeFileSync(resolveArtifactFilePath('013', 'VID_013_master.mp4'), 'not really an mp4');
+  fs.writeFileSync(resolveArtifactFilePath('013', TRANSCODED), 'not really an mp4');
   const app = express();
   app.use(correlationMiddleware);
   app.use(express.json({ limit: '10mb' }));
@@ -151,8 +158,8 @@ const PAID_ROUTES: Array<{ route: string; provider: 'runStage2ScriptGeneration' 
   { route: '/api/media/transcode', provider: 'transcodeMasterMp4', body: { topicCode: '013', videoBase64: 'AAAA' } },
   { route: '/api/pipeline/publish-package', provider: 'runStage5PackageGeneration', body: { topic: { title: 'T' }, script: {} } },
   { route: '/api/pipeline/feedback', provider: 'runStage5FeedbackGeneration', body: { topic: { title: 'T' }, telemetry: [{}] } },
-  { route: '/api/publish/all', provider: 'publishEpisodeToAll', body: { topicCode: '013', filename: 'VID_013_master.mp4', topicId: 13 } },
-  { route: '/api/publish/tiktok', provider: 'publishEpisodeToPlatform', body: { topicCode: '013', filename: 'VID_013_master.mp4', topicId: 13 } },
+  { route: '/api/publish/all', provider: 'publishEpisodeToAll', body: { topicCode: '013', filename: TRANSCODED, topicId: 13 } },
+  { route: '/api/publish/tiktok', provider: 'publishEpisodeToPlatform', body: { topicCode: '013', filename: TRANSCODED, topicId: 13 } },
 ];
 
 for (const { route, provider, body } of PAID_ROUTES) {
@@ -299,8 +306,9 @@ test('scene clips: POST submits a job without waiting, refresh submits nothing, 
 
 test('imported masters become versions: passing is active, failing is failed', async () => {
   const versions = await listVersions(db.sql, '013', { kind: 'master' });
-  const transcoded = versions.find((v) => v.filename === 'VID_013_master.mp4');
-  assert.ok(transcoded, 'the browser transcode created a version');
+  const transcoded = versions.find((v) => v.filename === TRANSCODED);
+  assert.ok(transcoded, 'the browser transcode created a versioned master');
+  assert.equal(transcoded.provider, 'browser-transcode');
   assert.equal(transcoded.status, 'active');
   await recordArtifactOrFail({
     topicCode: '013', source: 'external-upload',
@@ -311,7 +319,7 @@ test('imported masters become versions: passing is active, failing is failed', a
 });
 
 test('publishing marks the published master; an all-failed publish does not', async () => {
-  const master1 = (await listVersions(db.sql, '013', { kind: 'master' })).find((v) => v.filename === 'VID_013_master.mp4');
+  const master1 = (await listVersions(db.sql, '013', { kind: 'master' })).find((v) => v.filename === TRANSCODED);
   assert.ok(master1?.publishedAt, 'earlier non-failed publishes marked the master');
 
   fs.writeFileSync(resolveArtifactFilePath('013', 'VID_013_failing.mp4'), 'x');
@@ -353,4 +361,32 @@ test('publish refuses a master that is not current with 409 MASTER_NOT_CURRENT b
   } finally {
     control.realPublishGate = false;
   }
+});
+
+test('a second browser transcode gets the next versioned name and supersedes the first, never colliding (P2 WR-01)', async () => {
+  const before = await listVersions(db.sql, '013', { kind: 'master' });
+  const activeBefore = before.find((v) => v.status === 'active');
+  const res = await post('/api/media/transcode', { topicCode: '013', videoBase64: 'BBBB' }, 'route-transcode-second-01');
+  assert.equal(res.status, 200, JSON.stringify(res.json));
+  const name = String(res.json.filename);
+  assert.match(name, /^VID_013_1080x1920_30fps_master_v\d+\.mp4$/);
+  const after = await listVersions(db.sql, '013', { kind: 'master' });
+  const created = after.find((v) => v.filename === name);
+  assert.ok(created, 'the new transcode has its own version row');
+  assert.equal(created.status, 'active');
+  assert.equal(new Set(after.map((v) => v.filename)).size, after.length, 'no two versions share a file name');
+  if (activeBefore) assert.equal(after.find((v) => v.id === activeBefore.id)?.status, 'superseded');
+});
+
+test('a failed transcode cancels its reserved version (P2 WR-01)', async () => {
+  control.transcodeFails = true;
+  try {
+    const res = await post('/api/media/transcode', { topicCode: '013', videoBase64: 'CCCC' }, 'route-transcode-fail-01');
+    assert.equal(res.status, 422);
+  } finally {
+    control.transcodeFails = false;
+  }
+  const versions = await listVersions(db.sql, '013', { kind: 'master' });
+  assert.equal(versions.filter((v) => v.status === 'pending').length, 0);
+  assert.ok(versions.some((v) => v.status === 'cancelled' && v.provider === 'browser-transcode'));
 });

@@ -6,7 +6,7 @@ import { getSql } from './db/pool';
 import { recordPublishReceipts, recordRenderArtifact } from './db/workspaceRepository';
 import type { IdempotentOptions } from './idempotency';
 import { getLogger } from './logger';
-import { recordImportedMasterVersion } from './provenance/artifacts';
+import { recordImportedMasterVersion, settleImportedMasterVersion, type ArtifactVersionRecord } from './provenance/artifacts';
 import { getCorrelationId, getRequestContext } from './requestContext';
 import { assertSafeFilename, assertSafeTopicCode, resolveArtifactFilePath } from './storage';
 
@@ -58,8 +58,15 @@ type ArtifactSource = 'studio-render' | 'external-upload' | 'browser-transcode';
  * Uploaded and browser-transcoded masters become versions too (D-16, D-17). Studio renders are versioned by the render
  * job itself. A failure here is logged, never thrown: the master is already on disk.
  */
-async function recordImportedVersion(input: { topicCode: string; source: ArtifactSource; result: MasterRenderResult }): Promise<void> {
+async function recordImportedVersion(input: { topicCode: string; source: ArtifactSource; result: MasterRenderResult; reserved?: ArtifactVersionRecord }): Promise<void> {
   if (input.source === 'studio-render') return;
+  if (input.reserved) {
+    // A reserved version (browser transcode, P2 WR-01) is settled or the request fails: never swallowed.
+    await settleImportedMasterVersion(getSql(), input.reserved, {
+      source: input.source, passed: input.result.report?.passedAllHardChecks === true, filename: input.result.filename,
+    });
+    return;
+  }
   try {
     const ctx = getRequestContext();
     await recordImportedMasterVersion(getSql(), input.topicCode, input.result.filename, {
@@ -69,6 +76,9 @@ async function recordImportedVersion(input: { topicCode: string; source: Artifac
       createdByLabel: ctx?.user ?? 'Unknown',
     });
   } catch (err) {
+    // A file name another version already owns means this file may have replaced that version's file: report it,
+    // never swallow it (P2 WR-01).
+    if ((err as { statusCode?: unknown }).statusCode === 409) throw err;
     getLogger().error(
       { correlationId: getCorrelationId(), topicCode: input.topicCode, sqlstate: sqlstateOf(err) },
       'imported master could not be recorded as a version',
@@ -138,6 +148,8 @@ export async function recordArtifactOrFail(input: {
   topicCode: string;
   source: ArtifactSource;
   result: MasterRenderResult;
+  /** The version reserved before the file was written (browser transcode). */
+  reserved?: ArtifactVersionRecord;
 }): Promise<void> {
   try {
     await recordRenderArtifact(getSql(), input);

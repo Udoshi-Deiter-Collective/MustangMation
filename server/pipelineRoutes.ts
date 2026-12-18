@@ -13,7 +13,7 @@ import { markIdempotencySpent } from './idempotencySpend';
 import { handleMediaUpload } from './mediaUpload';
 import { probeMediaFile, transcodeMasterMp4 } from './mediaEngine';
 import { getLogger } from './logger';
-import { getCorrelationId } from './requestContext';
+import { getCorrelationId, getRequestContext } from './requestContext';
 import {
   formatApiError,
   runStage2ScriptGeneration,
@@ -29,7 +29,7 @@ import { jobConfig } from './jobs/config';
 import { jobError } from './jobs/errors';
 import { requestJobPrincipal } from './jobs/routes';
 import { jobServiceFor, type JobService } from './jobs/service';
-import { activeVersion, markMasterPublished } from './provenance/artifacts';
+import { activeVersion, cancelVersion, markMasterPublished, reserveVersion, versionFilename } from './provenance/artifacts';
 import { assertMasterPublishable } from './provenance/publishGate';
 import { readClipMetadata } from './sceneClips';
 import {
@@ -246,16 +246,35 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         return;
       }
       const safeFormat: VideoFormat = format === 'rapid-30s' ? 'rapid-30s' : 'crosspost-65s';
-      const result = await d.transcodeMasterMp4({
-        topicCode,
-        videoBase64,
-        audioWavBase64: typeof audioWavBase64 === 'string' ? audioWavBase64 : undefined,
-        format: safeFormat,
+      const safeCode = assertSafeTopicCode(topicCode);
+      // Reserve the version, and so its versioned file name, BEFORE the file is written (P2 WR-01): the master is
+      // renamed straight into a name no other version owns, so it can never replace a file another row points at.
+      const ctx = getRequestContext();
+      const reserved = await reserveVersion(getSql(), {
+        topicCode: safeCode, kind: 'master', sceneNumber: null, fingerprint: null, revisions: {}, jobId: null,
+        provider: 'browser-transcode', model: null, createdBy: ctx?.userId ?? null, createdByLabel: ctx?.user ?? 'Unknown',
       });
+      let result: Awaited<ReturnType<typeof d.transcodeMasterMp4>>;
+      try {
+        result = await d.transcodeMasterMp4({
+          topicCode: safeCode,
+          videoBase64,
+          audioWavBase64: typeof audioWavBase64 === 'string' ? audioWavBase64 : undefined,
+          format: safeFormat,
+          filename: reserved.filename,
+          failedFilename: versionFilename('master', safeCode, reserved.version, { failed: true }),
+        });
+      } catch (err) {
+        await cancelVersion(getSql(), reserved.id).catch((cancelErr: unknown) => {
+          getLogger().warn({ correlationId: getCorrelationId(), code: (cancelErr as { code?: unknown }).code }, 'reserved transcode version could not be cancelled');
+        });
+        throw err;
+      }
       await recordArtifactOrFail({
-        topicCode,
+        topicCode: safeCode,
         source: 'browser-transcode',
         result: { ...result, narration: typeof audioWavBase64 === 'string' && audioWavBase64 ? 'saved-voiceover' : 'local-synthesis' },
+        reserved,
       });
       res.json(result);
     } catch (err) {
