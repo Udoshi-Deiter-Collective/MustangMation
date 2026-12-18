@@ -3,7 +3,17 @@ import assert from 'node:assert/strict';
 import { DEFAULT_BAN_LIST, SAMPLE_RUN_TOPIC_13 } from '../data/sampleRun';
 import type { MasterRenderResult } from '../types/media';
 import type { ProductionRun } from '../types/pipeline';
-import { buildStage4FromStoryboard, describeInvalidation, canRecordPublication, publicationBlockers, renderBlocker } from './productionRun';
+import type { TopicProvenance } from '../types/provenance';
+import {
+  buildStage4FromStoryboard,
+  describeInvalidation,
+  canRecordPublication,
+  MASTER_CHECK_PENDING,
+  MASTER_NOT_CURRENT,
+  masterPublishState,
+  publicationBlockers,
+  renderBlocker,
+} from './productionRun';
 
 function passingMaster(): MasterRenderResult {
   return {
@@ -113,4 +123,33 @@ test('describeInvalidation maps narration and caption edits to the approvals the
 test('canRecordPublication refuses a master that is not current', () => {
   assert.equal(canRecordPublication(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: false }), false);
   assert.equal(canRecordPublication(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: null }), true);
+});
+
+function provenanceFor(topicId: number, masterCurrent: boolean | null): TopicProvenance {
+  return {
+    topicId, topicCode: '013', chain: [], versions: [], masterCurrent, revisions: null,
+    narration: { activeVoiceoverVersionId: null, current: true, changedScenes: [], legacy: false },
+  };
+}
+
+test('masterPublishState fails closed while provenance is loading, missing or for another topic (P3 CR-02)', () => {
+  const run = readyRun();
+  for (const provenance of [null, undefined, provenanceFor(99, true)]) {
+    const state = masterPublishState(run, 13, provenance);
+    assert.equal(state.publishable, false);
+    assert.equal(state.reason, MASTER_CHECK_PENDING);
+    assert.equal(state.masterCurrent, false);
+    // Mark published follows the same rule.
+    assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST, { masterCurrent: state.masterCurrent }), false);
+  }
+});
+
+test('masterPublishState allows only a current master, or an uploaded one', () => {
+  const run = readyRun();
+  assert.deepEqual(masterPublishState(run, 13, provenanceFor(13, true)), { publishable: true, reason: null, masterCurrent: true });
+  assert.deepEqual(masterPublishState(run, 13, provenanceFor(13, false)), { publishable: false, reason: MASTER_NOT_CURRENT, masterCurrent: false });
+  assert.equal(masterPublishState(run, 13, provenanceFor(13, null)).publishable, false);
+  const external: ProductionRun = { ...run, origin: 'external' };
+  assert.equal(masterPublishState(external, 13, provenanceFor(13, null)).publishable, true);
+  assert.equal(masterPublishState(external, 13, null).publishable, false);
 });

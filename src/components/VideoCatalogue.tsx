@@ -9,7 +9,6 @@ import {
   Film,
   LayoutGrid,
   List,
-  Loader2,
   Pencil,
   Play,
   Search,
@@ -49,6 +48,7 @@ import { getNextQueuedTopic } from '../utils/feedbackEngine';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { pushErrorToast, pushToast } from '../utils/toast';
 import { CatalogueCharts } from './CatalogueCharts';
+import { CatalogueQuickPublishButton } from './CatalogueQuickPublishButton';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
 import { UploadVideoModal, type ExternalUploadCompletion } from './UploadVideoModal';
 
@@ -1192,22 +1192,14 @@ export function VideoCatalogue({
                     <div className="flex flex-wrap items-center gap-2">
                       {playable && entry.run.stage5 && (
                         readyPlatforms.length > 0 ? (
-                          <button
-                            type="button"
+                          <CatalogueQuickPublishButton
+                            topicId={entry.topic.id}
+                            run={entry.run}
+                            readyCount={readyPlatforms.length}
+                            uploading={publishingTopicId === entry.topic.id}
                             disabled={publishingTopicId !== null}
-                            aria-busy={publishingTopicId === entry.topic.id}
-                            onClick={() => void handleQuickPublishAll(entry, playable.filename)}
-                            className="btn btn-secondary btn-sm"
-                          >
-                            {publishingTopicId === entry.topic.id ? (
-                              <Loader2 className="size-3.5 animate-spin" />
-                            ) : (
-                              <Send className="size-3.5" />
-                            )}
-                            {publishingTopicId === entry.topic.id
-                              ? 'Uploading…'
-                              : `Publish (${readyPlatforms.length})`}
-                          </button>
+                            onPublish={() => void handleQuickPublishAll(entry, playable.filename)}
+                          />
                         ) : onOpenPublishingAdmin ? (
                           <button
                             type="button"

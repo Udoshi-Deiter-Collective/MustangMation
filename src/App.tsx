@@ -45,6 +45,7 @@ import {
   canRecordPublication,
   describeInvalidation,
   invalidateDownstreamApproval,
+  masterPublishState,
   recordMasterRender,
 } from './utils/productionRun';
 import { CREDENTIALS, type CredentialId } from './types/admin';
@@ -1244,9 +1245,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               }}
               onRecordReceipts={(receipts) => handleRecordTopicReceipts(activeTopic.id, receipts)}
               onOpenPublishingAdmin={isAdmin ? () => openAdmin('publishing') : undefined}
-              canMarkPublished={canRecordPublication(activeRun, workspace.banList, { masterCurrent: topicProvenance.provenance?.masterCurrent ?? null })}
+              canMarkPublished={canRecordPublication(activeRun, workspace.banList, { masterCurrent: masterPublishState(activeRun, activeTopic.id, topicProvenance.provenance).masterCurrent })}
               onMarkPublished={() => {
-                if (!activeRun?.stage5 || !canRecordPublication(activeRun, workspace.banList, { masterCurrent: topicProvenance.provenance?.masterCurrent ?? null })) return;
+                if (!activeRun?.stage5 || !canRecordPublication(activeRun, workspace.banList, { masterCurrent: masterPublishState(activeRun, activeTopic.id, topicProvenance.provenance).masterCurrent })) return;
                 const stage5 = activeRun.stage5;
                 upsertRun(activeTopic.id, (previous) => ({
                   ...activeRun,

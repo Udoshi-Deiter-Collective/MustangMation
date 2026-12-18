@@ -33,7 +33,7 @@ import { pushToast } from '../utils/toast';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { publishAttemptId, publishAttemptKey, publishPendingMessage, settlePublishAttempt } from '../utils/publishAttempts';
 import { ErrorReference } from './ErrorReference';
-import { isExternalRun, MASTER_NOT_CURRENT } from '../utils/productionRun';
+import { masterPublishState, MASTER_NOT_CURRENT } from '../utils/productionRun';
 import type { TopicProvenance } from '../types/provenance';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
 
@@ -126,12 +126,10 @@ export function Stage5PublisherMonitor({
     [platformReadiness],
   );
 
-  // Fail closed (P3 CR-02): publishing needs this topic's provenance loaded and a current master. Uploaded masters
-  // carry no input provenance, so for them the server checks that the file is the active upload. The server enforces
-  // the same rule on every publish route; this only keeps the buttons honest.
-  const topicProvenance = provenance && provenance.topicId === topic.id ? provenance : null;
-  const masterIsCurrent = topicProvenance !== null && (topicProvenance.masterCurrent === true || isExternalRun(run));
-  const masterBlockedTitle = topicProvenance === null ? 'Checking that the master is current…' : MASTER_NOT_CURRENT;
+  // Fail closed (P3 CR-02): publishing needs this topic's provenance loaded and a current master.
+  const publishState = masterPublishState(run, topic.id, provenance);
+  const masterIsCurrent = publishState.publishable;
+  const masterBlockedTitle = publishState.reason ?? MASTER_NOT_CURRENT;
 
   // Publish keys live in a shared per-tab store (also used by the Catalogue) and survive remounts; a key is kept
   // while its publish may still be running so a retry never posts twice (C-WR-06).

@@ -164,6 +164,35 @@ export function renderBlocker(run: ProductionRun | undefined): string | null {
 }
 
 export const MASTER_NOT_CURRENT = 'Render a master MP4 from the current storyboard, narration and captions.';
+export const MASTER_CHECK_PENDING = 'Checking that the master is current…';
+
+export interface MasterPublishState {
+  /** True only when this topic's provenance is loaded and its master is current (or the run is an upload). */
+  publishable: boolean;
+  /** Why publishing is blocked, for a button title; null when publishable. */
+  reason: string | null;
+  /** The value to pass to canRecordPublication/publicationBlockers: false while provenance is missing. */
+  masterCurrent: boolean | null;
+}
+
+/**
+ * Fail-closed publish gate (P3 CR-02) shared by Stage 5, the Catalogue and "Mark published". Provenance that is still
+ * loading, failed to load, or belongs to another topic never lets a master through. Uploaded masters carry no input
+ * provenance, so for them the server checks that the file is the active upload. The server enforces the same rule on
+ * every publish route; this only keeps the buttons honest.
+ */
+export function masterPublishState(
+  run: ProductionRun | undefined,
+  topicId: number,
+  provenance: TopicProvenance | null | undefined,
+): MasterPublishState {
+  const shown = provenance && provenance.topicId === topicId ? provenance : null;
+  if (shown === null) return { publishable: false, reason: MASTER_CHECK_PENDING, masterCurrent: false };
+  if (shown.masterCurrent === true || isExternalRun(run)) {
+    return { publishable: true, reason: null, masterCurrent: shown.masterCurrent };
+  }
+  return { publishable: false, reason: MASTER_NOT_CURRENT, masterCurrent: shown.masterCurrent };
+}
 
 export function publicationBlockers(
   run: ProductionRun | undefined,
