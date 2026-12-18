@@ -6,8 +6,9 @@ import test, { after } from 'node:test';
 import { stripView } from '../../src/utils/workspaceDiff';
 import { replaceWorkspaceData } from '../db/replaceWorkspace';
 import { createTestDatabase, createdTestDatabaseNames, databaseExists, type TestDatabase } from '../db/testDb';
-import { activeVersion, listVersions } from '../provenance/artifacts';
+import { activateVersion, activeVersion, completeVersion, listVersions, reserveVersion } from '../provenance/artifacts';
 import { jobFingerprint } from '../provenance/revisions';
+import { readClipMetadata } from '../sceneClips';
 import { createSeedWorkspace } from '../storage';
 import { jobConfig, type JobConfig } from './config';
 import { RUNWAY_API, createSceneClipHandler } from './handlers/sceneClip';
@@ -279,6 +280,33 @@ test('output outside the allowlist fails the job', async () => {
     assert.equal(done.state, 'failed');
     assert.equal(done.errorMessage, 'The clip output host is outside the supported Runway delivery domains.');
     assert.equal(fake.counts.out, 0);
+  } finally {
+    await cleanup(env);
+  }
+});
+
+test('reusing a superseded clip take makes it the scene clip again (WR-07)', async () => {
+  const fake = fakeRunway();
+  const env = await setup(fake);
+  try {
+    const job = await runJob(env, (await enqueueClip(env)).id);
+    assert.equal(job.state, 'succeeded');
+    const v1 = (await activeVersion(env.db.sql, '013', 'clip', 2))!;
+    // A newer take of the same scene replaces it.
+    const newer = await reserveVersion(env.db.sql, {
+      topicCode: '013', kind: 'clip', sceneNumber: 2, fingerprint: null, revisions: {}, jobId: null, provider: 'runway', model: 'gen4.5',
+      createdBy: null, createdByLabel: 'Bea', taskId: '223e4567-e89b-12d3-a456-426614174000',
+    });
+    await completeVersion(env.db.sql, newer.id, { details: { taskId: '223e4567-e89b-12d3-a456-426614174000' } });
+    await activateVersion(env.db.sql, newer.id);
+    assert.equal((await activeVersion(env.db.sql, '013', 'clip', 2))?.id, newer.id);
+
+    assert.equal(await env.handler.reuseSucceeded((await getJob(env.db.sql, job.id))!), true);
+    assert.equal((await activeVersion(env.db.sql, '013', 'clip', 2))?.id, v1.id);
+    const meta = await readClipMetadata('013', 2, env.dataDir);
+    assert.equal(meta?.status, 'ready');
+    assert.equal(meta?.filename, v1.filename);
+    assert.equal(fake.counts.submit, 1, 'reuse makes no provider call');
   } finally {
     await cleanup(env);
   }

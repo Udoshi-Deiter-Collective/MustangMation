@@ -12,6 +12,7 @@ import { buildStage4FromStoryboard } from '../../../src/utils/productionRun';
 import type { FieldChange } from '../../../src/types/storage';
 import type { Sql } from '../../db/pool';
 import { applyWriteBatch, readItem } from '../../db/workspaceRepository';
+import { logSwallowedError } from '../../logger';
 import { runStage4TtsSynthesis } from '../../pipelineService';
 import { activateVersion, cancelVersion, completeVersion, failVersion, getVersion, reserveVersion, type ArtifactVersionRecord } from '../../provenance/artifacts';
 import { currentVoiceoverSettings } from '../../provenance/chain';
@@ -111,8 +112,32 @@ export function createTtsHandler(deps: TtsHandlerDeps): JobHandler {
     if (!version || (version.status !== 'active' && version.status !== 'superseded')) return false;
     try {
       await fs.access(resolveArtifactFilePath(version.topicCode, version.filename, deps.dataDir));
-      return true;
     } catch {
+      return false;
+    }
+    return version.status === 'active' || restoreVoiceover(job, version);
+  }
+
+  /**
+   * WR-07: a dedup hit on a superseded take (switching back to an earlier voice) must make that take current again:
+   * reporting success while the run and the active version still point at the newer take would render the wrong voice.
+   * Reactivation is free; if it cannot be done the submission runs as a new job instead.
+   */
+  async function restoreVoiceover(job: JobRecord, version: ArtifactVersionRecord): Promise<boolean> {
+    const r = (job.result ?? {}) as { generatedAt?: unknown; provider?: unknown; mimeType?: unknown; fingerprint?: unknown };
+    const fingerprint = version.fingerprint ?? r.fingerprint;
+    if (typeof r.generatedAt !== 'string' || typeof r.provider !== 'string' || typeof r.mimeType !== 'string' || typeof fingerprint !== 'string') {
+      return false;
+    }
+    try {
+      await recordOnRun(job.topicId, job.topicCode, {
+        ttsGeneratedAt: r.generatedAt, ttsProvider: r.provider, ttsMimeType: r.mimeType,
+        ttsFilename: version.filename, ttsVersionId: version.id, ttsFingerprint: fingerprint,
+      });
+      await activateVersion(sql, version.id);
+      return true;
+    } catch (err) {
+      logSwallowedError(err, 'reactivating an earlier voiceover take failed; queueing a new job', { jobId: job.id, versionId: version.id });
       return false;
     }
   }

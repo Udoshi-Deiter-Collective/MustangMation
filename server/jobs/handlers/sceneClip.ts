@@ -101,8 +101,25 @@ export function createSceneClipHandler(deps: SceneClipHandlerDeps): JobHandler {
     if (!version || version.purgedAt || (version.status !== 'active' && version.status !== 'superseded')) return false;
     try {
       await fs.access(resolveArtifactFilePath(version.topicCode, version.filename, dataDir));
-      return true;
     } catch {
+      return false;
+    }
+    if (version.status === 'active') return true;
+    // WR-07: reusing a superseded take makes it the scene's clip again (version and .clips metadata), which is free;
+    // otherwise the editor is told they got this clip while renders keep using the newer one.
+    try {
+      const code = assertSafeTopicCode(version.topicCode);
+      const scene = version.sceneNumber ?? job.sceneNumber;
+      const taskId = typeof version.details.taskId === 'string' ? version.details.taskId : job.providerTaskId;
+      if (scene === null || !taskId) return false;
+      await activateVersion(sql, version.id);
+      await writeClipMetadata(code, scene, {
+        taskId, sceneNumber: scene, provider: job.provider === 'veo' ? 'veo' : 'runway', status: 'ready', filename: version.filename,
+        downloadUrl: `/api/media/download/${encodeURIComponent(code)}/${encodeURIComponent(version.filename)}`,
+      }, dataDir);
+      return true;
+    } catch (err) {
+      logSwallowedError(err, 'reactivating an earlier clip take failed; queueing a new job', { jobId: job.id, versionId: version.id });
       return false;
     }
   }

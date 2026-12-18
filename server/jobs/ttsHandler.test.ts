@@ -256,6 +256,28 @@ test('a queued voiceover whose narration or routing changed is refused before an
   } finally { await cleanup(g); }
 });
 
+test('reusing a superseded take makes it the current voiceover again (WR-07)', async () => {
+  const f = await fixture();
+  try {
+    await withRuntime(f, async () => {
+      const first = await settle(f, (await submit(f)).id);
+      const second = await settle(f, (await submit(f, true)).id);
+      assert.equal(first.state, 'succeeded');
+      assert.equal(second.state, 'succeeded');
+    });
+    const v1 = (await listVersions(f.db.sql, '013', { kind: 'voiceover' })).find((v) => v.version === 1)!;
+    assert.equal(v1.status, 'superseded');
+    const firstJob = (await f.db.sql<{ id: string }[]>`select id from studio.jobs where artifact_version_id = ${v1.id}`)[0];
+    const job = (await getJob(f.db.sql, firstJob.id))!;
+    assert.equal(await f.handler.reuseSucceeded(job), true);
+    assert.equal((await activeVersion(f.db.sql, '013', 'voiceover'))?.id, v1.id);
+    const run = (await readItem(f.db.sql, 'run', 13))!.value as ProductionRun;
+    assert.equal(run.stage4?.ttsVersionId, v1.id);
+    assert.equal(run.stage4?.ttsFilename, v1.filename);
+    assert.equal(f.calls.n, 2, 'reuse makes no provider call');
+  } finally { await cleanup(f); }
+});
+
 test('recover: paid in-flight work is interrupted, early or free work reruns', async () => {
   const f = await fixture();
   try {
