@@ -6,7 +6,7 @@ import type { Sql } from '../db/pool';
 import { createTestUser } from '../testSupport/authHarness';
 import { jobConfig } from './config';
 import { jobError } from './errors';
-import { getJob } from './repository';
+import { getJobById } from './repository';
 import { setCurrentJobRuntime, type JobRuntime } from './runtime';
 import { createJobService } from './service';
 import type { JobHandler, JobHandlerRegistry, JobPrincipal, PreparedJob } from './types';
@@ -122,7 +122,7 @@ test('submit: voiceover then render creates two linked jobs', async () => {
     assert.equal(r.chained?.dependsOn, r.job.id);
     assert.equal(r.chained?.step, 'waiting_dependency');
     const opts = f.renderOpts.at(-1) as { afterVoiceover: { fingerprint: string } };
-    const tts = await getJob(db.sql, r.job.id);
+    const tts = await getJobById(db.sql, r.job.id);
     assert.equal(opts.afterVoiceover.fingerprint, tts?.fingerprint);
   } finally {
     await db.drop();
@@ -285,7 +285,7 @@ test('retry: failed job with a provider task resumes it without confirmation or 
     const j = await service.submit({ kind: 'tts', topicId: 1 }, A);
     await db.sql`update studio.jobs set state = 'failed', provider_task_id = 'task-9', spent_at = now(), finished_at = now() where id = ${j.job.id}`;
     const r = await service.retry(j.job.id, B, {});
-    const created = await getJob(db.sql, r.job.id);
+    const created = await getJobById(db.sql, r.job.id);
     assert.equal(created?.providerTaskId, 'task-9');
     assert.ok(created?.spentAt);
     assert.equal(await auditCount(db.sql, 'job.retried'), 0);

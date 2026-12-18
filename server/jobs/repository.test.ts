@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { LEGACY_WORKSPACE_ID } from '../db/workspaceScope';
 import test, { after } from 'node:test';
 import { createTestDatabase, createdTestDatabaseNames, databaseExists } from '../db/testDb';
 import type { Sql } from '../db/pool';
 import { createTestUser } from '../testSupport/authHarness';
 import {
-  cancelBlockedDependents, claimJobs, completeJob, deleteFinishedJobsBefore, enqueueJob, failJob, getJob, heartbeatJob, listJobs,
+  cancelBlockedDependents, claimJobs, completeJob, deleteFinishedJobsBefore, enqueueJob, failJob, getJobById, heartbeatJob, listJobs,
   markJobSpent, queuePositions, recordProviderTask, releaseOrphanIdempotencyKeys, requestCancel, requeueJob, updateJobProgress,
   type NewJob,
 } from './repository';
@@ -20,7 +21,7 @@ export function fp(seed: string): string {
 
 function newJob(seed: string, over: Partial<NewJob> = {}): NewJob {
   return {
-    kind: 'render', topicId: 1, topicCode: '013', sceneNumber: null, fingerprint: fp(seed), serialKey: 'render:013', forced: false,
+    workspaceId: LEGACY_WORKSPACE_ID, kind: 'render', topicId: 1, topicCode: '013', sceneNumber: null, fingerprint: fp(seed), serialKey: 'render:013', forced: false,
     paid: false, provider: null, params: {}, steps: ['queued', 'narration'], maxAttempts: 3, dependsOn: null, createdBy: null,
     createdByLabel: 'Ana', createdVia: 'api', correlationId: null, ...over,
   };
@@ -98,8 +99,8 @@ test('enqueue: onCreated failure leaves no job row', async () => {
 test('getJob: unknown and malformed ids return null', async () => {
   const db = await createTestDatabase();
   try {
-    assert.equal(await getJob(db.sql, randomUUID()), null);
-    assert.equal(await getJob(db.sql, "not-a-uuid'; drop table x"), null);
+    assert.equal(await getJobById(db.sql, randomUUID()), null);
+    assert.equal(await getJobById(db.sql, "not-a-uuid'; drop table x"), null);
   } finally {
     await db.drop();
   }
@@ -110,9 +111,9 @@ test('listJobs: active, recent window, cursor paging and topic filter', async ()
   try {
     const a = await enqueueJob(db.sql, newJob('l1'), never);
     const b = await enqueueJob(db.sql, newJob('l2', { topicId: 2, topicCode: '014', serialKey: 'render:014' }), never);
-    const active = await listJobs(db.sql, { scope: 'active' });
+    const active = await listJobs(db.sql, { workspaceId: LEGACY_WORKSPACE_ID, scope: 'active' });
     assert.deepEqual(active.jobs.map((j) => j.id), [a.job.id, b.job.id]);
-    assert.deepEqual((await listJobs(db.sql, { scope: 'active', topicId: 2 })).jobs.map((j) => j.id), [b.job.id]);
+    assert.deepEqual((await listJobs(db.sql, { workspaceId: LEGACY_WORKSPACE_ID, scope: 'active', topicId: 2 })).jobs.map((j) => j.id), [b.job.id]);
     await db.sql`update studio.jobs set state = 'failed', finished_at = now()`;
     for (let i = 0; i < 24; i += 1) {
       await db.sql`insert into studio.jobs (id, kind, topic_id, topic_code, state, fingerprint, serial_key, finished_at, created_by_label, created_via)
@@ -122,17 +123,17 @@ test('listJobs: active, recent window, cursor paging and topic filter', async ()
       await db.sql`insert into studio.jobs (id, kind, topic_id, topic_code, state, fingerprint, serial_key, finished_at, created_by_label, created_via)
         values (gen_random_uuid(), 'render', 1, '013', 'succeeded', ${fp('new' + i)}, 'render:013', now() - ${i + 1} * interval '1 minute', 'T', 'api')`;
     }
-    const page1 = await listJobs(db.sql, { scope: 'recent' });
+    const page1 = await listJobs(db.sql, { workspaceId: LEGACY_WORKSPACE_ID, scope: 'recent' });
     assert.equal(page1.jobs.length, 20);
     assert.ok(page1.olderCursor);
     for (let i = 1; i < page1.jobs.length; i += 1) assert.ok(page1.jobs[i - 1].finishedAt! >= page1.jobs[i].finishedAt!);
-    const page2 = await listJobs(db.sql, { scope: 'recent', before: page1.olderCursor! });
+    const page2 = await listJobs(db.sql, { workspaceId: LEGACY_WORKSPACE_ID, scope: 'recent', before: page1.olderCursor! });
     assert.equal(page2.jobs.length, 20);
     assert.ok(page2.jobs[0].finishedAt! <= page1.jobs[19].finishedAt!);
     const seen = new Set([...page1.jobs, ...page2.jobs].map((j) => j.id));
     assert.equal(seen.size, 40);
-    await assert.rejects(() => listJobs(db.sql, { scope: 'recent', before: 'garbage' }), (e: { statusCode?: number }) => e.statusCode === 400);
-    const topic2 = await listJobs(db.sql, { scope: 'recent', topicId: 2 });
+    await assert.rejects(() => listJobs(db.sql, { workspaceId: LEGACY_WORKSPACE_ID, scope: 'recent', before: 'garbage' }), (e: { statusCode?: number }) => e.statusCode === 400);
+    const topic2 = await listJobs(db.sql, { workspaceId: LEGACY_WORKSPACE_ID, scope: 'recent', topicId: 2 });
     assert.equal(topic2.jobs.length, 1);
   } finally {
     await db.drop();
@@ -253,7 +254,7 @@ test('claim: dependencies wait for success and cancelBlockedDependents handles f
     const child2 = await enqueueJob(db.sql, newJob('child2', { dependsOn: dep2.job.id, serialKey: 'render:2' }), never);
     await db.sql`update studio.jobs set state = 'failed', finished_at = now() where id = ${dep2.job.id}`;
     assert.equal(await cancelBlockedDependents(db.sql), 1);
-    const after = await getJob(db.sql, child2.job.id);
+    const after = await getJobById(db.sql, child2.job.id);
     assert.equal(after?.state, 'cancelled');
     assert.equal(after?.errorCode, 'DEPENDENCY_FAILED');
     assert.equal(after?.errorMessage, 'Not started: voiceover did not finish.');
@@ -285,7 +286,7 @@ test('fencing: a stale instance cannot write after takeover', async () => {
     assert.equal(await recordProviderTask(db.sql, job.job.id, A, 'runway', randomUUID()), false);
     // Recovery with null cannot touch a live lease.
     assert.equal(await failJob(db.sql, job.job.id, null, FAIL, 'interrupted'), false);
-    const now = await getJob(db.sql, job.job.id);
+    const now = await getJobById(db.sql, job.job.id);
     assert.equal(now?.state, 'running');
     assert.equal(now?.lockedBy, B);
     assert.equal(now?.progressPct, null);
@@ -302,12 +303,12 @@ test('cancel: queued, running, finished and unknown', async () => {
     const A = randomUUID();
     await claimJobs(db.sql, claimOpts(A, { limit: 1 }));
     // k1 is oldest and now running; k2 queued.
-    const running = await requestCancel(db.sql, q.job.id, 'Ana');
+    const running = await requestCancel(db.sql, q.job.id, LEGACY_WORKSPACE_ID, 'Ana');
     assert.equal(running?.effect, 'requested');
     assert.equal(running?.job.state, 'running');
     assert.equal(running?.job.cancelRequestedBy, 'Ana');
     assert.equal((await heartbeatJob(db.sql, q.job.id, A, 30)).cancelRequested, true);
-    const queued = await requestCancel(db.sql, r.job.id, 'Ana', async (_tx, job, effect) => {
+    const queued = await requestCancel(db.sql, r.job.id, LEGACY_WORKSPACE_ID, 'Ana', async (_tx, job, effect) => {
       assert.equal(effect, 'cancelled_queued');
       assert.equal(job.state, 'cancelled');
     });
@@ -316,8 +317,8 @@ test('cancel: queued, running, finished and unknown', async () => {
     assert.equal(queued?.job.errorMessage, 'Cancelled by Ana.');
     assert.ok(queued?.job.finishedAt);
     await completeJob(db.sql, q.job.id, A, { result: {}, artifactVersionId: null });
-    assert.equal((await requestCancel(db.sql, q.job.id, 'Ana'))?.effect, 'already_finished');
-    assert.equal(await requestCancel(db.sql, randomUUID(), 'Ana'), null);
+    assert.equal((await requestCancel(db.sql, q.job.id, LEGACY_WORKSPACE_ID, 'Ana'))?.effect, 'already_finished');
+    assert.equal(await requestCancel(db.sql, randomUUID(), LEGACY_WORKSPACE_ID, 'Ana'), null);
   } finally {
     await db.drop();
   }
@@ -332,17 +333,17 @@ test('outcomes: provider task, spend, complete, fail and requeue', async () => {
     assert.ok(await updateJobProgress(db.sql, job.job.id, A, { step: 'submitted', progressPct: 40 }));
     const task = randomUUID();
     assert.ok(await recordProviderTask(db.sql, job.job.id, A, 'runway', task));
-    const first = (await getJob(db.sql, job.job.id))!;
+    const first = (await getJobById(db.sql, job.job.id))!;
     assert.equal(first.providerTaskId, task);
     assert.equal(first.step, 'submitted');
     assert.equal(first.progressPct, 40);
     assert.ok(first.spentAt);
     await recordProviderTask(db.sql, job.job.id, A, 'runway', randomUUID());
-    assert.deepEqual((await getJob(db.sql, job.job.id))!.spentAt, first.spentAt);
+    assert.deepEqual((await getJobById(db.sql, job.job.id))!.spentAt, first.spentAt);
     assert.ok(await markJobSpent(db.sql, job.job.id, A));
 
     assert.ok(await requeueJob(db.sql, job.job.id, A, { delayMs: 5000, failure: FAIL }));
-    const rq = (await getJob(db.sql, job.job.id))!;
+    const rq = (await getJobById(db.sql, job.job.id))!;
     assert.equal(rq.state, 'queued');
     assert.equal(rq.attempt, 1);
     assert.equal(rq.lockedBy, null);
@@ -353,7 +354,7 @@ test('outcomes: provider task, spend, complete, fail and requeue', async () => {
     await db.sql`update studio.jobs set next_attempt_at = now() where id = ${job.job.id}`;
     await claimJobs(db.sql, claimOpts(A, { kind: 'scene_clip' }));
     assert.ok(await completeJob(db.sql, job.job.id, A, { result: { ok: true }, artifactVersionId: null }));
-    const done = (await getJob(db.sql, job.job.id))!;
+    const done = (await getJobById(db.sql, job.job.id))!;
     assert.equal(done.state, 'succeeded');
     assert.equal(done.progressPct, 100);
     assert.deepEqual(done.result, { ok: true });
@@ -363,7 +364,7 @@ test('outcomes: provider task, spend, complete, fail and requeue', async () => {
     const other = await enqueueJob(db.sql, newJob('o2'), never);
     await claimJobs(db.sql, claimOpts(A));
     assert.ok(await failJob(db.sql, other.job.id, A, { ...FAIL, status: null }, 'failed'));
-    const failed = (await getJob(db.sql, other.job.id))!;
+    const failed = (await getJobById(db.sql, other.job.id))!;
     assert.equal(failed.state, 'failed');
     assert.equal(failed.errorMessage, 'boom');
     assert.equal(failed.errorStatus, null);
@@ -379,9 +380,9 @@ test('requeue: a pending cancel request finishes the job as cancelled (WR-01)', 
     const A = randomUUID();
     const job = (await enqueueJob(db.sql, newJob('rq-cancel'), never)).job;
     await claimJobs(db.sql, { instanceId: A, kind: 'render', limit: 1, maxRunning: 2, leaseSeconds: 30 });
-    await requestCancel(db.sql, job.id, 'Ana');
+    await requestCancel(db.sql, job.id, LEGACY_WORKSPACE_ID, 'Ana');
     assert.equal(await requeueJob(db.sql, job.id, A, { delayMs: 0, resumedAfterRestart: true }), true);
-    const row = await getJob(db.sql, job.id);
+    const row = await getJobById(db.sql, job.id);
     assert.equal(row?.state, 'cancelled');
     assert.equal(row?.errorCode, 'CANCELLED');
     assert.equal(row?.errorMessage, 'Cancelled by Ana.');
@@ -415,10 +416,10 @@ test('cleanup: orphan idempotency keys and finished-job retention', async () => 
     const recent = await enqueueJob(db.sql, newJob('del2'), never);
     await finish(db.sql, recent.job.id);
     const live = await enqueueJob(db.sql, newJob('del3'), never);
-    assert.equal(await deleteFinishedJobsBefore(db.sql, new Date(Date.now() - 24 * 3600 * 1000)), 1);
-    assert.equal(await getJob(db.sql, old.job.id), null);
-    assert.ok(await getJob(db.sql, recent.job.id));
-    assert.ok(await getJob(db.sql, live.job.id));
+    assert.equal(await deleteFinishedJobsBefore(db.sql, new Date(Date.now() - 24 * 3600 * 1000), LEGACY_WORKSPACE_ID), 1);
+    assert.equal(await getJobById(db.sql, old.job.id), null);
+    assert.ok(await getJobById(db.sql, recent.job.id));
+    assert.ok(await getJobById(db.sql, live.job.id));
   } finally {
     await db.drop();
   }

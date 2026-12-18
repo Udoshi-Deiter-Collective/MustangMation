@@ -1,8 +1,14 @@
 -- destructive-ok: adds append-only guards on studio.approvals (a TRUNCATE trigger); nothing is dropped or deleted.
 -- 0006_jobs_provenance (forward-only, additive): durable jobs (D-01..D-12), versioned artifacts with provenance (D-16, PROV-01), approval records (D-13, D-18).
+-- Applies on top of 0005_account_workspaces: every row belongs to one account workspace (the zero UUID is the original
+-- library), every uniqueness and lookup key leads with workspace_id, and references between these tables are composite
+-- so a job, version or approval can never point into another account's library. Jobs and approvals name their topic by
+-- (workspace_id, topic_id) without a foreign key to studio.topics: topics are only ever soft-deleted, and the key-share
+-- lock such a key takes on every job insert would queue submissions behind workspace writers holding the topic row.
 
 create table studio.jobs (
   id uuid primary key,
+  workspace_id uuid not null default '00000000-0000-0000-0000-000000000000',
   kind text not null check (kind in ('render','tts','scene_clip')),
   topic_id integer not null check (topic_id >= 0),
   topic_code text not null check (topic_code ~ '^[A-Za-z0-9_-]{1,48}$'),
@@ -14,7 +20,7 @@ create table studio.jobs (
   paid boolean not null default false,
   provider text check (provider is null or length(provider) <= 40),
   params jsonb not null default '{}'::jsonb check (jsonb_typeof(params) = 'object'),
-  depends_on uuid references studio.jobs (id) on delete set null,
+  depends_on uuid,
   step text not null default 'queued' check (step ~ '^[a-z_]{1,40}$'),
   steps jsonb not null default '[]'::jsonb check (jsonb_typeof(steps) = 'array'),
   progress_pct smallint check (progress_pct is null or progress_pct between 0 and 100),
@@ -45,20 +51,26 @@ create table studio.jobs (
   finished_at timestamptz,
   updated_at timestamptz not null default now(),
   check ((kind = 'scene_clip') = (scene_number is not null)),
-  check ((state in ('succeeded','failed','cancelled','interrupted')) = (finished_at is not null))
+  check ((state in ('succeeded','failed','cancelled','interrupted')) = (finished_at is not null)),
+  constraint jobs_workspace_id_key unique (workspace_id, id),
+  -- A dependency is always a job of the same account; a purged dependency only clears the reference.
+  constraint jobs_depends_on_fk foreign key (workspace_id, depends_on) references studio.jobs (workspace_id, id) on delete set null (depends_on)
 );
 
 -- D-05: the database guarantee behind duplicate suppression.
-create unique index jobs_active_fingerprint_key on studio.jobs (fingerprint) where state in ('queued','running');
+-- Equal inputs in two accounts are two jobs: the fingerprint is unique per workspace, never across workspaces.
+create unique index jobs_active_fingerprint_key on studio.jobs (workspace_id, fingerprint) where state in ('queued','running');
+-- The worker pool is shared, so claiming and lease recovery stay global.
 create index jobs_claim_idx on studio.jobs (kind, next_attempt_at, created_at) where state = 'queued';
-create index jobs_running_serial_idx on studio.jobs (serial_key) where state = 'running';
+create index jobs_running_serial_idx on studio.jobs (workspace_id, serial_key) where state = 'running';
 create index jobs_lease_idx on studio.jobs (locked_until) where state = 'running';
-create index jobs_topic_idx on studio.jobs (topic_id, created_at desc);
-create index jobs_finished_idx on studio.jobs (finished_at desc, id) where finished_at is not null;
-create index jobs_succeeded_fingerprint_idx on studio.jobs (fingerprint, finished_at desc) where state = 'succeeded';
+create index jobs_topic_idx on studio.jobs (workspace_id, topic_id, created_at desc);
+create index jobs_finished_idx on studio.jobs (workspace_id, finished_at desc, id) where finished_at is not null;
+create index jobs_succeeded_fingerprint_idx on studio.jobs (workspace_id, fingerprint, finished_at desc) where state = 'succeeded';
 
 create table studio.artifact_versions (
   id bigint generated always as identity primary key,
+  workspace_id uuid not null default '00000000-0000-0000-0000-000000000000',
   topic_code text not null check (topic_code ~ '^[A-Za-z0-9_-]{1,48}$'),
   kind text not null check (kind in ('master','voiceover','clip')),
   scene_number integer check (scene_number is null or scene_number between 1 and 32),
@@ -72,7 +84,7 @@ create table studio.artifact_versions (
   caption_revision text check (caption_revision is null or caption_revision ~ '^[a-f0-9]{64}$'),
   visual_revision text check (visual_revision is null or visual_revision ~ '^[a-f0-9]{64}$'),
   input_revision text check (input_revision is null or input_revision ~ '^[a-f0-9]{64}$'),
-  job_id uuid references studio.jobs (id) on delete set null,
+  job_id uuid,
   provider text check (provider is null or length(provider) <= 40),
   model text check (model is null or length(model) <= 120),
   created_by uuid references studio.users (id),
@@ -83,32 +95,38 @@ create table studio.artifact_versions (
   published_at timestamptz,
   purged_at timestamptz,
   check ((kind = 'clip') = (scene_number is not null)),
-  check ((status = 'purged') = (purged_at is not null))
+  check ((status = 'purged') = (purged_at is not null)),
+  constraint artifact_versions_workspace_id_key unique (workspace_id, id),
+  constraint artifact_versions_job_fk foreign key (workspace_id, job_id) references studio.jobs (workspace_id, id) on delete set null (job_id)
 );
 
-create unique index artifact_versions_number_key on studio.artifact_versions (topic_code, kind, coalesce(scene_number, 0), version);
+-- Topic codes repeat across accounts (every account starts with Topic 013), so numbering, "current" and file names
+-- are per workspace; each workspace keeps its files in its own data directory.
+create unique index artifact_versions_number_key on studio.artifact_versions (workspace_id, topic_code, kind, coalesce(scene_number, 0), version);
 -- D-16: "current version" is unambiguous.
-create unique index artifact_versions_active_key on studio.artifact_versions (topic_code, kind, coalesce(scene_number, 0)) where status = 'active';
-create unique index artifact_versions_file_key on studio.artifact_versions (topic_code, filename);
-create index artifact_versions_retention_idx on studio.artifact_versions (status, superseded_at, created_at) where purged_at is null;
+create unique index artifact_versions_active_key on studio.artifact_versions (workspace_id, topic_code, kind, coalesce(scene_number, 0)) where status = 'active';
+create unique index artifact_versions_file_key on studio.artifact_versions (workspace_id, topic_code, filename);
+create index artifact_versions_retention_idx on studio.artifact_versions (workspace_id, status, superseded_at, created_at) where purged_at is null;
 
 alter table studio.jobs add constraint jobs_artifact_version_fk
-  foreign key (artifact_version_id) references studio.artifact_versions (id) on delete set null;
+  foreign key (workspace_id, artifact_version_id) references studio.artifact_versions (workspace_id, id) on delete set null (artifact_version_id);
 
 create table studio.approvals (
   id bigint generated always as identity primary key,
+  workspace_id uuid not null default '00000000-0000-0000-0000-000000000000',
   topic_id integer not null check (topic_id >= 0),
   -- Phase 5 widens this check for editorial sign-off (D-13 extensibility).
   stage text not null check (stage in ('storyboard','voiceover','master')),
   revision text not null check (revision ~ '^[a-f0-9]{64}$'),
-  artifact_version_id bigint references studio.artifact_versions (id),
+  artifact_version_id bigint,
   approved_by uuid references studio.users (id),
   approved_by_label text not null check (length(approved_by_label) between 1 and 120),
   source text not null check (source in ('user','mcp','migrated')),
   details jsonb not null default '{}'::jsonb check (jsonb_typeof(details) = 'object'),
-  approved_at timestamptz not null default now()
+  approved_at timestamptz not null default now(),
+  constraint approvals_artifact_version_fk foreign key (workspace_id, artifact_version_id) references studio.artifact_versions (workspace_id, id)
 );
-create index approvals_topic_stage_idx on studio.approvals (topic_id, stage, approved_at desc, id desc);
+create index approvals_topic_stage_idx on studio.approvals (workspace_id, topic_id, stage, approved_at desc, id desc);
 
 -- Defence in depth (like 0003/0004): the owner cannot rewrite approval history either.
 create function studio.append_only_guard() returns trigger language plpgsql as $fn$

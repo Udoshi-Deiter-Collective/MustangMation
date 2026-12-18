@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { LEGACY_WORKSPACE_ID } from '../db/workspaceScope';
 import { createHash } from 'node:crypto';
 import test, { after } from 'node:test';
 import { createTestDatabase, createdTestDatabaseNames, databaseExists } from '../db/testDb';
 import type { Sql } from '../db/pool';
 import { jobConfig } from './config';
 import { JOB_IDEMPOTENCY_SCOPES, defaultRecoveryDecision, recoverJobs } from './recovery';
-import { enqueueJob, getJob, type JobRecord, type NewJob } from './repository';
+import { enqueueJob, getJobById, type JobRecord, type NewJob } from './repository';
 import type { JobHandlerRegistry } from './types';
 
 after(async () => {
@@ -16,7 +17,7 @@ const fp = (seed: string): string => createHash('sha256').update(seed).digest('h
 
 function newJob(seed: string, over: Partial<NewJob> = {}): NewJob {
   return {
-    kind: 'render', topicId: 1, topicCode: '013', sceneNumber: null, fingerprint: fp(seed), serialKey: `k:${seed}`, forced: false,
+    workspaceId: LEGACY_WORKSPACE_ID, kind: 'render', topicId: 1, topicCode: '013', sceneNumber: null, fingerprint: fp(seed), serialKey: `k:${seed}`, forced: false,
     paid: false, provider: null, params: {}, steps: ['queued'], maxAttempts: 3, dependsOn: null, createdBy: null,
     createdByLabel: 'Ana', createdVia: 'api', correlationId: null, ...over,
   };
@@ -54,17 +55,17 @@ test('recoverJobs applies the restart rules to expired leases', async () => {
     const res = await recoverJobs(db.sql, handlers, { leaseSeconds: 30 });
     assert.equal(res.requeued, 3);
     assert.equal(res.interrupted, 1);
-    const l = await getJob(db.sql, local.id);
+    const l = await getJobById(db.sql, local.id);
     assert.equal(l?.state, 'queued');
     assert.equal(l?.resumedAfterRestart, true);
-    assert.equal((await getJob(db.sql, resume.id))?.state, 'queued');
-    assert.equal((await getJob(db.sql, resume.id))?.step, 'processing');
-    assert.equal((await getJob(db.sql, early.id))?.state, 'queued');
-    const m = await getJob(db.sql, mid.id);
+    assert.equal((await getJobById(db.sql, resume.id))?.state, 'queued');
+    assert.equal((await getJobById(db.sql, resume.id))?.step, 'processing');
+    assert.equal((await getJobById(db.sql, early.id))?.state, 'queued');
+    const m = await getJobById(db.sql, mid.id);
     assert.equal(m?.state, 'interrupted');
     assert.equal(m?.errorCode, 'INTERRUPTED');
     assert.equal(m?.errorMessage, 'The studio restarted while ElevenLabs was working on this job. It may or may not have started, so it was not resubmitted.');
-    assert.equal((await getJob(db.sql, live.id))?.state, 'running');
+    assert.equal((await getJobById(db.sql, live.id))?.state, 'running');
   } finally {
     await db.drop();
   }
@@ -76,7 +77,7 @@ test('a handler recover hook overrides the default decision', async () => {
     const job = await orphan(db.sql, 'h', { paid: true, provider: 'runway' }, { step: 'processing' });
     const res = await recoverJobs(db.sql, { render: { kind: 'render', prepare: () => Promise.reject(new Error('x')), reuseSucceeded: () => Promise.resolve(false), run: () => Promise.reject(new Error('x')), recover: () => 'rerun' } }, { leaseSeconds: 30 });
     assert.equal(res.requeued, 1);
-    assert.equal((await getJob(db.sql, job.id))?.state, 'queued');
+    assert.equal((await getJobById(db.sql, job.id))?.state, 'queued');
   } finally {
     await db.drop();
   }
@@ -138,7 +139,7 @@ test('recovery finishes a cancel-requested job as cancelled instead of requeuein
     assert.equal(res.cancelled, 3);
     assert.equal(res.requeued, 0);
     for (const [id, by] of [[clip.id, 'Ana'], [local.id, 'Ana'], [stuck.id, 'Bea']] as const) {
-      const row = await getJob(db.sql, id);
+      const row = await getJobById(db.sql, id);
       assert.equal(row?.state, 'cancelled');
       assert.equal(row?.errorCode, 'CANCELLED');
       assert.equal(row?.errorMessage, `Cancelled by ${by}.`);
@@ -181,7 +182,7 @@ test('a job whose instance keeps dying is failed after the recovery limit instea
     for (let restarts = 1; restarts <= 2; restarts += 1) {
       const res = await recoverJobs(db.sql, handlers, { leaseSeconds: 30, maxRecoveries: 2 });
       assert.equal(res.requeued, 1);
-      const row = await getJob(db.sql, job.id);
+      const row = await getJobById(db.sql, job.id);
       assert.equal(row?.state, 'queued');
       assert.equal(row?.recoveryCount, restarts);
       await crashAgain();
@@ -189,7 +190,7 @@ test('a job whose instance keeps dying is failed after the recovery limit instea
     const res = await recoverJobs(db.sql, handlers, { leaseSeconds: 30, maxRecoveries: 2 });
     assert.equal(res.requeued, 0);
     assert.equal(res.failed, 1);
-    const row = await getJob(db.sql, job.id);
+    const row = await getJobById(db.sql, job.id);
     assert.equal(row?.state, 'failed');
     assert.equal(row?.errorCode, 'RECOVERY_LIMIT');
     assert.equal(row?.errorRetryable, false);

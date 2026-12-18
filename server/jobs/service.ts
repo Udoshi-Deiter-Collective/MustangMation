@@ -1,6 +1,7 @@
 import type { JobKind, JobListResponse, JobSubmitResponse, JobView } from '../../src/types/jobs';
 import { recordAudit, type AuditActor } from '../auth/audit';
 import type { Sql, TxSql } from '../db/pool';
+import { workspaceId } from '../db/workspaceScope';
 import { jobFingerprint } from '../provenance/revisions';
 import { jobConfig, type JobConfig } from './config';
 import { jobError } from './errors';
@@ -87,6 +88,8 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
 
   function baseJob(prepared: PreparedJob, kind: JobKind, principal: JobPrincipal, correlationId: string | null | undefined): NewJob {
     return {
+      // The account workspace of the request or MCP call; the runtime executes the job there.
+      workspaceId: workspaceId(),
       kind,
       topicId: prepared.topicId,
       topicCode: prepared.topicCode,
@@ -157,7 +160,8 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
     },
 
     async cancel(jobId, principal, opts = {}) {
-      const found = await getJob(sql, jobId);
+      const scope = workspaceId();
+      const found = await getJob(sql, jobId, scope);
       if (!found) throw jobError(404, 'JOB_NOT_FOUND', 'This job no longer exists.');
       if (TERMINAL.has(found.state)) throw jobError(409, 'JOB_ALREADY_FINISHED', 'This job already finished, so there was nothing to cancel.');
       const owner = principal.userId !== null && principal.userId === found.createdBy;
@@ -166,7 +170,7 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
         throw jobError(403, 'JOB_CANCEL_FORBIDDEN', 'Only the person who started this job or an admin can cancel it.');
       }
       // The canceller's label is stored in cancel_requested_by and surfaces as JobView.cancelledBy.
-      const result = await requestCancel(sql, jobId, principal.label, (tx, job, effect) =>
+      const result = await requestCancel(sql, jobId, scope, principal.label, (tx, job, effect) =>
         recordAudit(tx, {
           action: 'job.cancelled',
           outcome: 'success',
@@ -184,7 +188,7 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
     },
 
     async retry(jobId, principal, body, opts = {}) {
-      const old = await getJob(sql, jobId);
+      const old = await getJob(sql, jobId, workspaceId());
       if (!old) throw jobError(404, 'JOB_NOT_FOUND', 'This job no longer exists.');
       if (old.state !== 'failed' && old.state !== 'interrupted') throw jobError(409, 'JOB_NOT_RETRYABLE', 'Only failed or interrupted jobs can be retried.');
       // A known provider task is resumed (polled/downloaded), never submitted again.
@@ -197,7 +201,7 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
       }
       const handler = handlerFor(old.kind);
       const job: NewJob = {
-        kind: old.kind, topicId: old.topicId, topicCode: old.topicCode, sceneNumber: old.sceneNumber, fingerprint: old.fingerprint,
+        workspaceId: old.workspaceId, kind: old.kind, topicId: old.topicId, topicCode: old.topicCode, sceneNumber: old.sceneNumber, fingerprint: old.fingerprint,
         serialKey: old.serialKey, forced: false, paid: old.paid, provider: old.provider, params: old.params, steps: old.steps,
         maxAttempts: config.retry.maxAttempts, dependsOn: null, createdBy: principal.userId, createdByLabel: principal.label,
         createdVia: principal.via, correlationId: opts.correlationId ?? null, providerTaskId: resume ? old.providerTaskId : null,
@@ -218,15 +222,16 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
     },
 
     async get(jobId, viewer) {
-      const found = await getJob(sql, jobId);
+      const found = await getJob(sql, jobId, workspaceId());
       if (!found) throw jobError(404, 'JOB_NOT_FOUND', 'This job no longer exists.');
       return view(found, viewer);
     },
 
     async list(viewer, opts = {}) {
+      const scope = workspaceId();
       const [active, recent] = await Promise.all([
-        listJobs(sql, { scope: 'active', topicId: opts.topicId }),
-        listJobs(sql, { scope: 'recent', topicId: opts.topicId, before: opts.before }),
+        listJobs(sql, { workspaceId: scope, scope: 'active', topicId: opts.topicId }),
+        listJobs(sql, { workspaceId: scope, scope: 'recent', topicId: opts.topicId, before: opts.before }),
       ]);
       const positions = await queuePositions(sql, active.jobs);
       return {
@@ -239,8 +244,9 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
     async wait(jobId, timeoutMs, viewer, signal) {
       const deadline = Date.now() + Math.max(0, timeoutMs);
       const interval = Math.min(500, Math.max(20, Math.floor(timeoutMs / 8)));
+      const scope = workspaceId();
       for (;;) {
-        const found = await getJob(sql, jobId);
+        const found = await getJob(sql, jobId, scope);
         if (!found) throw jobError(404, 'JOB_NOT_FOUND', 'This job no longer exists.');
         const remaining = deadline - Date.now();
         if (TERMINAL.has(found.state) || remaining <= 0 || signal?.aborted) return view(found, viewer);

@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs/promises';
 import type { Sql } from '../../db/pool';
+import { workspaceId } from '../../db/workspaceScope';
 import { readItem } from '../../db/workspaceRepository';
 import { getProductionSettings } from '../../adminSettings';
 import { logSwallowedError } from '../../logger';
@@ -205,7 +206,8 @@ export function createSceneClipHandler(deps: SceneClipHandlerDeps): JobHandler {
     const scene = job.sceneNumber as number;
     const filename = versionFilename('clip', code, 0, { sceneNumber: scene, taskId });
     // A crash between reserve and activate leaves a pending version under this name; reuse it rather than collide.
-    const [existing] = await sql<{ id: string | number }[]>`select id from studio.artifact_versions where filename = ${filename} and status = 'pending'`;
+    const [existing] = await sql<{ id: string | number }[]>`select id from studio.artifact_versions
+      where workspace_id = ${workspaceId()} and topic_code = ${code} and filename = ${filename} and status = 'pending'`;
     const model = typeof (job.params as { model?: unknown }).model === 'string' ? (job.params as { model: string }).model : modelFor(job.provider).model;
     const version = existing
       ? { id: Number(existing.id), filename }

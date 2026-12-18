@@ -14,6 +14,7 @@
 import { createHash } from 'node:crypto';
 import type { AudioDirection, ProductionRun, StoryboardScene, VideoFormat } from '../../src/types/pipeline';
 import { canonicalJson } from '../../src/utils/itemFields';
+import { LEGACY_WORKSPACE_ID, workspaceId } from '../db/workspaceScope';
 
 export const REVISION_RE = /^[a-f0-9]{64}$/;
 
@@ -120,8 +121,14 @@ export function masterInputRevision(inputs: MasterInputs): string {
   return sha256Canonical({ v: 'master-input-1', ...inputs });
 }
 
+/**
+ * The dedup key of a job. It is scoped to the current account workspace, so equal inputs in two accounts (every account
+ * starts with its own Topic 013) never share a job. The original library keeps its unscoped hash, so its existing
+ * fingerprints and version rows stay valid.
+ */
 export function jobFingerprint(kind: 'render' | 'tts' | 'scene_clip', topicCode: string, inputs: unknown): string {
-  return sha256Canonical({ v: 1, kind, topicCode, inputs });
+  const scope = workspaceId();
+  return sha256Canonical(scope === LEGACY_WORKSPACE_ID ? { v: 1, kind, topicCode, inputs } : { v: 1, kind, topicCode, inputs, workspaceId: scope });
 }
 
 export interface RunRevisions {

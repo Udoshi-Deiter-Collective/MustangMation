@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { LEGACY_WORKSPACE_ID } from '../db/workspaceScope';
 import test, { after } from 'node:test';
 import type { JobKind } from '../../src/types/jobs';
 import { createTestDatabase, createdTestDatabaseNames, databaseExists } from '../db/testDb';
@@ -9,7 +10,7 @@ import { markIdempotencySpent } from '../idempotencySpend';
 import { providerError } from '../providerClient';
 import { jobConfig, type JobConfig } from './config';
 import { createJobRuntime } from './runtime';
-import { enqueueJob, getJob, requestCancel, type JobRecord, type NewJob } from './repository';
+import { enqueueJob, getJobById, requestCancel, type JobRecord, type NewJob } from './repository';
 import type { JobContext, JobHandler, JobHandlerResult } from './types';
 
 after(async () => {
@@ -28,7 +29,7 @@ const fp = (seed: string): string => createHash('sha256').update(seed).digest('h
 
 function newJob(seed: string, over: Partial<NewJob> = {}): NewJob {
   return {
-    kind: 'render', topicId: 1, topicCode: '013', sceneNumber: null, fingerprint: fp(seed), serialKey: `render:${seed}`, forced: false,
+    workspaceId: LEGACY_WORKSPACE_ID, kind: 'render', topicId: 1, topicCode: '013', sceneNumber: null, fingerprint: fp(seed), serialKey: `render:${seed}`, forced: false,
     paid: false, provider: null, params: {}, steps: ['queued', 'narration'], maxAttempts: 3, dependsOn: null, createdBy: null,
     createdByLabel: 'Ana', createdVia: 'api', correlationId: null, ...over,
   };
@@ -61,7 +62,7 @@ async function waitFor<T>(fn: () => Promise<T | null | false>, timeoutMs = 8000)
 
 const waitState = (sql: Sql, id: string, states: string[]): Promise<JobRecord> =>
   waitFor(async () => {
-    const j = await getJob(sql, id);
+    const j = await getJobById(sql, id);
     return j && states.includes(j.state) ? j : null;
   });
 
@@ -183,9 +184,9 @@ test('cancel aborts the handler and asks the provider to stop only when a task e
     rt.start();
     const withTask = await enqueue(db.sql, 'c1', { kind: 'scene_clip', sceneNumber: 1, serialKey: 'clip:1', params: { withTask: true }, paid: true });
     const without = await enqueue(db.sql, 'c2', { kind: 'scene_clip', sceneNumber: 2, serialKey: 'clip:2' });
-    await waitFor(async () => (await getJob(db.sql, withTask.id))?.providerTaskId && (await getJob(db.sql, without.id))?.state === 'running');
-    await requestCancel(db.sql, withTask.id, 'Ana');
-    await requestCancel(db.sql, without.id, 'Ana');
+    await waitFor(async () => (await getJobById(db.sql, withTask.id))?.providerTaskId && (await getJobById(db.sql, without.id))?.state === 'running');
+    await requestCancel(db.sql, withTask.id, LEGACY_WORKSPACE_ID, 'Ana');
+    await requestCancel(db.sql, without.id, LEGACY_WORKSPACE_ID, 'Ana');
     const a = await waitState(db.sql, withTask.id, ['cancelled']);
     const b = await waitState(db.sql, without.id, ['cancelled']);
     assert.equal(a.errorMessage, 'Cancelled by Ana.');
@@ -231,7 +232,7 @@ test('lost lease aborts the handler without writing', async () => {
     await db.sql`update studio.jobs set locked_by = ${other} where id = ${job.id}`;
     await waitFor(async () => aborted);
     await new Promise((r) => setTimeout(r, 200));
-    const row = await getJob(db.sql, job.id);
+    const row = await getJobById(db.sql, job.id);
     assert.equal(row?.state, 'running');
     assert.equal(row?.lockedBy, other);
     assert.equal(row?.errorCode, null);
@@ -259,23 +260,23 @@ test('stop releases leases by the restart rules, within the grace period', async
     const paid = await enqueue(db.sql, 's2', { kind: 'tts', paid: true, provider: 'elevenlabs', serialKey: 'tts:1' });
     const task = await enqueue(db.sql, 's3', { kind: 'scene_clip', sceneNumber: 1, paid: true, provider: 'runway', serialKey: 'clip:1' });
     await waitFor(async () => {
-      const p = await getJob(db.sql, paid.id);
-      const t = await getJob(db.sql, task.id);
-      return (await getJob(db.sql, local.id))?.state === 'running' && p?.step === 'synthesizing' && t?.providerTaskId;
+      const p = await getJobById(db.sql, paid.id);
+      const t = await getJobById(db.sql, task.id);
+      return (await getJobById(db.sql, local.id))?.state === 'running' && p?.step === 'synthesizing' && t?.providerTaskId;
     });
     const began = Date.now();
     await rt.stop(500);
     assert.ok(Date.now() - began < 700, 'stop within grace + 200ms');
-    const l = await getJob(db.sql, local.id);
-    const p = await getJob(db.sql, paid.id);
-    const t = await getJob(db.sql, task.id);
+    const l = await getJobById(db.sql, local.id);
+    const p = await getJobById(db.sql, paid.id);
+    const t = await getJobById(db.sql, task.id);
     assert.equal(l?.state, 'queued');
     assert.equal(l?.resumedAfterRestart, true);
     assert.equal(t?.state, 'queued');
     assert.equal(p?.state, 'interrupted');
     assert.equal(p?.errorCode, 'INTERRUPTED');
     await new Promise((r) => setTimeout(r, 200));
-    assert.equal((await getJob(db.sql, local.id))?.state, 'queued', 'no claims after stop');
+    assert.equal((await getJobById(db.sql, local.id))?.state, 'queued', 'no claims after stop');
   } finally {
     releaseStubborn();
     await rt.stop(0);
@@ -315,7 +316,7 @@ test('a job stranded by a crashed instance with a still-live lease is recovered 
       where id = ${job.id}`;
     rt.start();
     await new Promise((r) => setTimeout(r, 300));
-    assert.equal((await getJob(db.sql, job.id))?.state, 'running', 'a live lease is never touched');
+    assert.equal((await getJobById(db.sql, job.id))?.state, 'running', 'a live lease is never touched');
     const done = await waitState(db.sql, job.id, ['succeeded']);
     assert.equal(done.resumedAfterRestart, true);
     assert.equal(done.attempt, 2);
@@ -337,7 +338,7 @@ test('the periodic sweep never touches a lease another live instance keeps renew
       await new Promise((r) => setTimeout(r, 250));
       await db.sql`update studio.jobs set locked_until = now() + interval '1 second' where id = ${job.id} and locked_by = ${other}`;
     }
-    const row = await getJob(db.sql, job.id);
+    const row = await getJobById(db.sql, job.id);
     assert.equal(row?.state, 'running');
     assert.equal(row?.lockedBy, other);
     assert.equal(row?.attempt, 1);
@@ -355,9 +356,9 @@ test('a cancel requested just before shutdown finishes the job as cancelled, nev
     const job = await enqueue(db.sql, 'cancel-then-stop');
     await waitState(db.sql, job.id, ['running']);
     // The heartbeat has not seen the request yet, so the abort reason is shutdown.
-    await requestCancel(db.sql, job.id, 'Ana');
+    await requestCancel(db.sql, job.id, LEGACY_WORKSPACE_ID, 'Ana');
     await rt.stop(500);
-    const row = await getJob(db.sql, job.id);
+    const row = await getJobById(db.sql, job.id);
     assert.equal(row?.state, 'cancelled');
     assert.equal(row?.errorMessage, 'Cancelled by Ana.');
   } finally {
@@ -378,7 +379,7 @@ test('spend is written the moment a paid call returns, not on the next heartbeat
     rt.start();
     const job = await enqueue(db.sql, 'eager-spend', { paid: true, provider: 'elevenlabs' });
     const row = await waitFor(async () => {
-      const j = await getJob(db.sql, job.id);
+      const j = await getJobById(db.sql, job.id);
       return j?.spentAt ? j : null;
     }, 2000);
     assert.equal(row.state, 'running');
@@ -411,7 +412,7 @@ test('a paid job still inside local work when the shutdown grace ends is interru
     await waitState(db.sql, job.id, ['running']);
     await new Promise((r) => setTimeout(r, 100));
     await rt.stop(100);
-    const row = await getJob(db.sql, job.id);
+    const row = await getJobById(db.sql, job.id);
     assert.equal(row?.state, 'interrupted', 'a paid call that returned must never be made again automatically');
     assert.ok(row?.spentAt);
   } finally {
@@ -437,7 +438,7 @@ test('a claim still in flight when stop() begins is handed back, never started (
     await held`select pg_advisory_unlock(${JOB_CLAIM_LOCK})`;
     await stopping;
     await new Promise((r) => setTimeout(r, 300));
-    const row = await getJob(db.sql, job.id);
+    const row = await getJobById(db.sql, job.id);
     assert.equal(ran, false, 'no work starts after stop()');
     assert.equal(row?.state, 'queued');
     assert.equal(row?.lockedBy, null);

@@ -9,7 +9,8 @@ import { JobServiceError, jobError } from './errors';
 type Db = Sql | TxSql;
 
 export interface JobRecord {
-  id: string; kind: JobKind; topicId: number; topicCode: string; sceneNumber: number | null; state: JobState;
+  /** The account workspace the job was submitted in; the runtime executes it there. */
+  id: string; workspaceId: string; kind: JobKind; topicId: number; topicCode: string; sceneNumber: number | null; state: JobState;
   fingerprint: string; serialKey: string; forced: boolean; paid: boolean; provider: string | null; params: Record<string, unknown>;
   dependsOn: string | null; step: JobStepId; steps: JobStepId[]; progressPct: number | null; attempt: number; maxAttempts: number;
   nextAttemptAt: Date; firstAttemptAt: Date | null; providerTaskId: string | null; spentAt: Date | null; resumedAfterRestart: boolean;
@@ -21,6 +22,8 @@ export interface JobRecord {
 }
 
 export interface NewJob {
+  /** Captured from the request or MCP context at submit (workspaceId()). */
+  workspaceId: string;
   kind: JobKind; topicId: number; topicCode: string; sceneNumber: number | null; fingerprint: string; serialKey: string;
   forced: boolean; paid: boolean; provider: string | null; params: Record<string, unknown>; steps: JobStepId[]; maxAttempts: number;
   dependsOn: string | null; createdBy: string | null; createdByLabel: string; createdVia: 'ui' | 'mcp' | 'api' | 'adoption';
@@ -43,6 +46,7 @@ function toJobRecord(r: Row): JobRecord {
   const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
   return {
     id: r.id as string,
+    workspaceId: r.workspace_id as string,
     kind: r.kind as JobKind,
     topicId: Number(r.topic_id),
     topicCode: r.topic_code as string,
@@ -97,7 +101,20 @@ async function guarded<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function getJob(sql: Db, id: string): Promise<JobRecord | null> {
+/**
+ * A job of one account workspace: a job of another account reads as missing (404), never as forbidden, so job ids do
+ * not reveal other accounts' work. Request paths pass workspaceId().
+ */
+export async function getJob(sql: Db, id: string, workspaceId: string): Promise<JobRecord | null> {
+  if (!UUID_RE.test(id)) return null;
+  return guarded(async () => {
+    const rows = await sql<Row[]>`select * from studio.jobs where id = ${id} and workspace_id = ${workspaceId}`;
+    return rows[0] ? toJobRecord(rows[0]) : null;
+  });
+}
+
+/** Any workspace's job by id: only for the runtime, recovery and shutdown, which act on rows they already hold. */
+export async function getJobById(sql: Db, id: string): Promise<JobRecord | null> {
   if (!UUID_RE.test(id)) return null;
   return guarded(async () => {
     const rows = await sql<Row[]>`select * from studio.jobs where id = ${id}`;
@@ -113,12 +130,13 @@ export async function enqueueJob(
   return guarded(async () => {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const active = await sql<Row[]>`
-        select * from studio.jobs where fingerprint = ${input.fingerprint} and state in ('queued', 'running') limit 1`;
+        select * from studio.jobs where workspace_id = ${input.workspaceId} and fingerprint = ${input.fingerprint}
+          and state in ('queued', 'running') limit 1`;
       // One active job per fingerprint: a forced submission only bypasses result reuse (D-06), not this.
       if (active[0]) return { status: 'existing_active' as const, job: toJobRecord(active[0]) };
       if (!input.forced) {
         const done = await sql<Row[]>`
-          select * from studio.jobs where fingerprint = ${input.fingerprint} and state = 'succeeded'
+          select * from studio.jobs where workspace_id = ${input.workspaceId} and fingerprint = ${input.fingerprint} and state = 'succeeded'
           order by finished_at desc limit 1`;
         if (done[0]) {
           const job = toJobRecord(done[0]);
@@ -127,14 +145,14 @@ export async function enqueueJob(
       }
       const created = await sql.begin(async (tx) => {
         const rows = await tx<Row[]>`
-          insert into studio.jobs (id, kind, topic_id, topic_code, scene_number, fingerprint, serial_key, forced, paid, provider, params,
+          insert into studio.jobs (id, workspace_id, kind, topic_id, topic_code, scene_number, fingerprint, serial_key, forced, paid, provider, params,
             depends_on, step, steps, max_attempts, created_by, created_by_label, created_via, correlation_id, provider_task_id, spent_at)
-          values (${randomUUID()}, ${input.kind}, ${input.topicId}, ${input.topicCode}, ${input.sceneNumber}, ${input.fingerprint},
+          values (${randomUUID()}, ${input.workspaceId}, ${input.kind}, ${input.topicId}, ${input.topicCode}, ${input.sceneNumber}, ${input.fingerprint},
             ${input.serialKey}, ${input.forced}, ${input.paid}, ${input.provider}, ${json(tx, input.params)}, ${input.dependsOn},
             ${input.step ?? (input.dependsOn ? 'waiting_dependency' : 'queued')}, ${json(tx, input.steps)}, ${input.maxAttempts},
             ${input.createdBy}, ${input.createdByLabel}, ${input.createdVia}, ${input.correlationId}, ${input.providerTaskId ?? null},
             ${input.providerTaskId ? tx`now()` : null})
-          on conflict (fingerprint) where state in ('queued', 'running') do nothing
+          on conflict (workspace_id, fingerprint) where state in ('queued', 'running') do nothing
           returning *`;
         if (!rows[0]) return null;
         const job = toJobRecord(rows[0]);
@@ -161,10 +179,13 @@ const CURSOR_TS = `to_char(finished_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI
 
 export async function listJobs(
   sql: Sql,
-  opts: { scope: 'active' | 'recent'; topicId?: number; before?: string; limit?: number; sinceHours?: number },
+  opts: { workspaceId: string; scope: 'active' | 'recent'; topicId?: number; before?: string; limit?: number; sinceHours?: number },
 ): Promise<{ jobs: JobRecord[]; olderCursor: string | null }> {
   return guarded(async () => {
-    const topic = opts.topicId === undefined ? sql`` : sql`and topic_id = ${opts.topicId}`;
+    // Every list query is confined to one workspace; `topic` carries that filter.
+    const topic = opts.topicId === undefined
+      ? sql`and workspace_id = ${opts.workspaceId}`
+      : sql`and workspace_id = ${opts.workspaceId} and topic_id = ${opts.topicId}`;
     if (opts.scope === 'active') {
       const rows = await sql<Row[]>`select * from studio.jobs where state in ('queued', 'running') ${topic} order by created_at, id`;
       return { jobs: rows.map(toJobRecord), olderCursor: null };
@@ -246,11 +267,13 @@ export async function claimJobs(
         select count(*) as n from studio.jobs where state = 'running' and kind = ${opts.kind} and locked_until >= now()`;
       const free = Math.min(opts.limit, opts.maxRunning - Number(n));
       if (free <= 0) return [];
-      const candidates = await tx<{ id: string; serial_key: string }[]>`
-        select j.id, j.serial_key from studio.jobs j
+      // Serial keys (one render per topic, one clip per scene) are per workspace: two accounts' Topic 013 never wait on each other.
+      const candidates = await tx<{ id: string; serial_key: string; workspace_id: string }[]>`
+        select j.id, j.serial_key, j.workspace_id from studio.jobs j
         where j.state = 'queued' and j.kind = ${opts.kind} and j.next_attempt_at <= now() and j.cancel_requested_at is null
-          and not exists (select 1 from studio.jobs r where r.state = 'running' and r.serial_key = j.serial_key)
-          and (j.depends_on is null or exists (select 1 from studio.jobs d where d.id = j.depends_on and d.state = 'succeeded'))
+          and not exists (select 1 from studio.jobs r where r.state = 'running' and r.workspace_id = j.workspace_id and r.serial_key = j.serial_key)
+          and (j.depends_on is null or exists (
+            select 1 from studio.jobs d where d.workspace_id = j.workspace_id and d.id = j.depends_on and d.state = 'succeeded'))
         order by j.created_at, j.id
         limit ${free * 3}
         for update skip locked`;
@@ -258,8 +281,9 @@ export async function claimJobs(
       const picked: string[] = [];
       for (const c of candidates) {
         if (picked.length >= free) break;
-        if (seen.has(c.serial_key)) continue;
-        seen.add(c.serial_key);
+        const serial = `${c.workspace_id}|${c.serial_key}`;
+        if (seen.has(serial)) continue;
+        seen.add(serial);
         picked.push(c.id);
       }
       if (picked.length === 0) return [];
@@ -432,13 +456,14 @@ export async function finishCancelRequestedQueued(db: Db): Promise<JobRecord[]> 
 export async function requestCancel(
   sql: Sql,
   id: string,
+  workspaceId: string,
   byLabel: string,
   onRequested?: (tx: TxSql, job: JobRecord, effect: 'cancelled_queued' | 'requested') => Promise<void>,
 ): Promise<{ job: JobRecord; effect: 'cancelled_queued' | 'requested' | 'already_finished' } | null> {
   if (!UUID_RE.test(id)) return null;
   return guarded(async () =>
     sql.begin(async (tx) => {
-      const found = await tx<Row[]>`select * from studio.jobs where id = ${id} for update`;
+      const found = await tx<Row[]>`select * from studio.jobs where id = ${id} and workspace_id = ${workspaceId} for update`;
       if (!found[0]) return null;
       const current = toJobRecord(found[0]);
       if (current.state !== 'queued' && current.state !== 'running') return { job: current, effect: 'already_finished' as const };
@@ -477,7 +502,8 @@ export async function cancelBlockedDependents(sql: Sql): Promise<number> {
       update studio.jobs j set state = 'cancelled', finished_at = now(), error_code = 'DEPENDENCY_FAILED',
         error_message = 'Not started: voiceover did not finish.', error_retryable = false, updated_at = now()
       where j.state = 'queued' and j.depends_on is not null
-        and exists (select 1 from studio.jobs d where d.id = j.depends_on and d.state in ('failed', 'cancelled', 'interrupted'))
+        and exists (select 1 from studio.jobs d where d.workspace_id = j.workspace_id and d.id = j.depends_on
+          and d.state in ('failed', 'cancelled', 'interrupted'))
       returning j.id`;
     return rows.length;
   });
@@ -496,10 +522,10 @@ export async function releaseOrphanIdempotencyKeys(sql: Sql, scopePrefixes: read
   });
 }
 
-export async function deleteFinishedJobsBefore(sql: Sql, cutoff: Date): Promise<number> {
+export async function deleteFinishedJobsBefore(sql: Sql, cutoff: Date, workspaceId: string): Promise<number> {
   return guarded(async () => {
     const rows = await sql`
-      delete from studio.jobs where state = any(${TERMINAL_SQL}) and finished_at < ${cutoff} returning id`;
+      delete from studio.jobs where workspace_id = ${workspaceId} and state = any(${TERMINAL_SQL}) and finished_at < ${cutoff} returning id`;
     return rows.length;
   });
 }

@@ -8,7 +8,7 @@ import { principalToJobPrincipal, toJobView } from './views';
 function record(over: Partial<JobRecord> = {}): JobRecord {
   const now = new Date('2026-12-18T10:00:00.000Z');
   return {
-    id: '11111111-1111-1111-1111-111111111111', kind: 'render', topicId: 1, topicCode: '013', sceneNumber: null, state: 'running',
+    id: '11111111-1111-1111-1111-111111111111', workspaceId: '00000000-0000-0000-0000-000000000000', kind: 'render', topicId: 1, topicCode: '013', sceneNumber: null, state: 'running',
     fingerprint: 'f', serialKey: 'k', forced: false, paid: false, provider: null, params: {}, dependsOn: null, step: 'encoding',
     steps: ['queued', 'encoding'], progressPct: 10, attempt: 1, maxAttempts: 3, nextAttemptAt: now, firstAttemptAt: now,
     providerTaskId: null, spentAt: null, resumedAfterRestart: false, cancelRequestedAt: null, cancelRequestedBy: null, lockedBy: null,

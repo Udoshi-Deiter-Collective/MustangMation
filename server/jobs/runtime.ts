@@ -3,11 +3,11 @@ import type { JobKind, JobStepId } from '../../src/types/jobs';
 import type { Sql } from '../db/pool';
 import { runWithSpendTracking, type SpendState } from '../idempotencySpend';
 import { getLogger } from '../logger';
-import { newCorrelationId, runWithContext } from '../requestContext';
+import { newCorrelationId, runOutsideContext, runWithContext, type RequestContext } from '../requestContext';
 import type { JobConfig } from './config';
 import { cancelledFailure, interruptedFailure, recoverJobs, recoveryDecisionFor } from './recovery';
 import {
-  cancelBlockedDependents, claimJobs, completeJob, failJob, getJob, heartbeatJob, markJobSpent, recordProviderTask, requeueJob,
+  cancelBlockedDependents, claimJobs, completeJob, failJob, getJobById, heartbeatJob, markJobSpent, recordProviderTask, requeueJob,
   updateJobProgress, type JobRecord,
 } from './repository';
 import { classifyJobFailure, decideRetry } from './retryPolicy';
@@ -30,6 +30,8 @@ interface LocalRun {
   handler: JobHandler;
   spend: SpendState;
   correlationId: string;
+  /** The job's account workspace context: storage paths, workspace reads and provenance writes resolve to it. */
+  context: RequestContext;
   abort(reason: AbortReason): void;
   settled: boolean;
   done: Promise<void>;
@@ -44,6 +46,15 @@ export function currentJobRuntime(): JobRuntime | null {
 }
 
 const PROGRESS_THROTTLE_MS = 1000;
+
+/**
+ * The context every handler, cleanup and settle step of a job runs in. Background work has no request, so without it
+ * workspaceId() would fall back to the original library and a job of another account would read that library's run
+ * and write into its data directory.
+ */
+export function jobRequestContext(job: Pick<JobRecord, 'createdBy' | 'workspaceId'>, correlationId: string): RequestContext {
+  return { correlationId, user: 'Job runner', userId: job.createdBy, role: 'service', workspaceId: job.workspaceId };
+}
 
 export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry; config: JobConfig; dataDir?: string; instanceId?: string }): JobRuntime {
   const { sql, handlers, config, dataDir } = deps;
@@ -71,11 +82,12 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
     if (stopped || !started) return;
     const existing = timers.get(kind);
     if (existing) clearTimeout(existing);
-    const t = setTimeout(() => {
+    // A tick is armed from inside a finishing job too; it must not inherit that job's workspace.
+    const t = runOutsideContext(() => setTimeout(() => {
       const p = tick(kind);
       inflightTicks.add(p);
       void p.finally(() => inflightTicks.delete(p));
-    }, delayMs);
+    }, delayMs));
     t.unref();
     timers.set(kind, t);
   }
@@ -119,13 +131,13 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
   function scheduleSweep(): void {
     if (stopped || !started) return;
     if (sweepTimer) clearTimeout(sweepTimer);
-    sweepTimer = setTimeout(() => {
+    sweepTimer = runOutsideContext(() => setTimeout(() => {
       sweepTimer = null;
       sweeping = sweep().finally(() => {
         sweeping = null;
         scheduleSweep();
       });
-    }, config.recoveryIntervalMs);
+    }, config.recoveryIntervalMs));
     sweepTimer.unref();
   }
 
@@ -152,7 +164,7 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
    * spend state: a paid call that returned but was not yet written must count, or the rules would rerun it (WR-03).
    */
   async function settleForShutdown(job: JobRecord, handler: JobHandler, correlationId: string, spent: boolean): Promise<void> {
-    let row = (await getJob(sql, job.id)) ?? job;
+    let row = (await getJobById(sql, job.id)) ?? job;
     if (spent && row.spentAt === null) {
       await markJobSpent(sql, job.id, instanceId).catch((err: unknown) => getLogger().warn({ err, jobId: job.id }, 'recording spend at shutdown failed'));
       row = { ...row, spentAt: new Date() };
@@ -265,7 +277,8 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
       },
     };
 
-    const run: LocalRun = { job, handler, spend, correlationId, abort, settled: false, done: Promise.resolve() };
+    const context = jobRequestContext(job, correlationId);
+    const run: LocalRun = { job, handler, spend, correlationId, context, abort, settled: false, done: Promise.resolve() };
 
     const finalize = async (): Promise<void> => {
       finished = true;
@@ -275,7 +288,7 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
     };
 
     const handleError = async (err: unknown): Promise<void> => {
-      const row = (await getJob(sql, job.id)) ?? job;
+      const row = (await getJobById(sql, job.id)) ?? job;
       if (spend.spent && row.spentAt === null) await markJobSpent(sql, job.id, instanceId);
       const aborted = reason as AbortReason | null;
       if (aborted?.type === 'lease_lost' || err instanceof LeaseLostError) {
@@ -319,7 +332,7 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
             if (!hb.owned) return abort({ type: 'lease_lost' });
             await persistSpend();
             if (hb.cancelRequested) {
-              const row = await getJob(sql, job.id);
+              const row = await getJobById(sql, job.id);
               abort({ type: 'cancel', by: row?.cancelRequestedBy ?? null });
             }
           } catch (err) {
@@ -329,9 +342,7 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
       }, config.heartbeatSeconds * 1000);
       heartbeat.unref();
       try {
-        const outcome = await runWithContext({ correlationId, user: 'Job runner', userId: job.createdBy, role: 'service' }, () =>
-          runWithSpendTracking(spend, () => handler.run(ctx)),
-        );
+        const outcome = await runWithSpendTracking(spend, () => handler.run(ctx));
         await flushProgress();
         finished = true;
         if (spend.spent) await persistSpend();
@@ -351,7 +362,8 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
       }
     };
 
-    run.done = execute();
+    // Everything the job does (handler, cleanup, cancel side effects, settling) resolves to the job's workspace.
+    run.done = runWithContext(context, () => execute());
     runs.set(job.id, run);
   }
 
@@ -396,7 +408,7 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
       for (const r of active) {
         if (!runs.has(r.job.id)) continue;
         r.settled = true;
-        await settleForShutdown(r.job, r.handler, r.correlationId, r.spend.spent).catch((err: unknown) =>
+        await runWithContext(r.context, () => settleForShutdown(r.job, r.handler, r.correlationId, r.spend.spent)).catch((err: unknown) =>
           getLogger().error({ err, jobId: r.job.id }, 'releasing a job lease at shutdown failed'),
         );
       }

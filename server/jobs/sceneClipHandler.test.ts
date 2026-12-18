@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { LEGACY_WORKSPACE_ID } from '../db/workspaceScope';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +13,7 @@ import { readClipMetadata } from '../sceneClips';
 import { createSeedWorkspace } from '../storage';
 import { jobConfig, type JobConfig } from './config';
 import { RUNWAY_API, createSceneClipHandler } from './handlers/sceneClip';
-import { enqueueJob, getJob, requestCancel, type JobRecord } from './repository';
+import { enqueueJob, getJobById, requestCancel, type JobRecord } from './repository';
 import { createJobRuntime } from './runtime';
 import type { JobHandler } from './types';
 
@@ -84,7 +85,7 @@ async function cleanup(env: Env): Promise<void> {
 async function enqueueClip(env: Env, scene = 2, prompt = 'p'): Promise<JobRecord> {
   const prepared = await env.handler.prepare({ kind: 'scene_clip', topicId: 13, sceneNumber: scene, prompt }, { userId: null, label: 'Ana', role: 'editor', via: 'api' });
   const { job } = await enqueueJob(env.db.sql, {
-    kind: 'scene_clip', topicId: prepared.topicId, topicCode: prepared.topicCode, sceneNumber: prepared.sceneNumber,
+    workspaceId: LEGACY_WORKSPACE_ID, kind: 'scene_clip', topicId: prepared.topicId, topicCode: prepared.topicCode, sceneNumber: prepared.sceneNumber,
     fingerprint: jobFingerprint('scene_clip', prepared.topicCode, prepared.fingerprintInputs), serialKey: prepared.serialKey, forced: false,
     paid: prepared.paid, provider: prepared.provider, params: prepared.params, steps: prepared.steps, maxAttempts: 3, dependsOn: null,
     createdBy: null, createdByLabel: 'Ana', createdVia: 'api', correlationId: null,
@@ -98,7 +99,7 @@ async function runJob(env: Env, jobId: string, until: string[] = ['succeeded', '
     rt.start();
     const end = Date.now() + 10_000;
     for (;;) {
-      const j = await getJob(env.db.sql, jobId);
+      const j = await getJobById(env.db.sql, jobId);
       if (j && until.includes(j.state)) return j;
       if (Date.now() > end) throw new Error(`timed out in ${j?.state}`);
       await new Promise((r) => setTimeout(r, 25));
@@ -133,10 +134,10 @@ test('submits once, persists task before polling, downloads a versioned clip', a
   const progressSeen: Array<number | null> = [];
   let first = true;
   const fake = fakeRunway({ onPoll: async () => {
-    progressSeen.push((await getJob(env.db.sql, jobId))?.progressPct ?? null);
+    progressSeen.push((await getJobById(env.db.sql, jobId))?.progressPct ?? null);
     if (!first) return;
     first = false;
-    const j = await getJob(env.db.sql, jobId);
+    const j = await getJobById(env.db.sql, jobId);
     spentAtFirstPoll = j?.spentAt; taskAtFirstPoll = j?.providerTaskId;
   } });
   env = await setup(fake);
@@ -219,14 +220,14 @@ test('cancel while processing sends one DELETE and leaves no clip', async () => 
     rt.start();
     try {
       const end = Date.now() + 10_000;
-      while (!(await getJob(env.db.sql, job.id))?.providerTaskId) {
+      while (!(await getJobById(env.db.sql, job.id))?.providerTaskId) {
         if (Date.now() > end) throw new Error('never submitted');
         await new Promise((r) => setTimeout(r, 25));
       }
-      await requestCancel(env.db.sql, job.id, 'Ana');
+      await requestCancel(env.db.sql, job.id, LEGACY_WORKSPACE_ID, 'Ana');
       const rtDone = await (async () => {
         for (;;) {
-          const j = await getJob(env.db.sql, job.id);
+          const j = await getJobById(env.db.sql, job.id);
           if (j && ['cancelled', 'failed', 'succeeded'].includes(j.state)) return j;
           await new Promise((r) => setTimeout(r, 25));
         }
@@ -301,7 +302,7 @@ test('reusing a superseded clip take makes it the scene clip again (WR-07)', asy
     await activateVersion(env.db.sql, newer.id);
     assert.equal((await activeVersion(env.db.sql, '013', 'clip', 2))?.id, newer.id);
 
-    assert.equal(await env.handler.reuseSucceeded((await getJob(env.db.sql, job.id))!), true);
+    assert.equal(await env.handler.reuseSucceeded((await getJobById(env.db.sql, job.id))!), true);
     assert.equal((await activeVersion(env.db.sql, '013', 'clip', 2))?.id, v1.id);
     const meta = await readClipMetadata('013', 2, env.dataDir);
     assert.equal(meta?.status, 'ready');

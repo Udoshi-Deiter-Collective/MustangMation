@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { LEGACY_WORKSPACE_ID } from '../db/workspaceScope';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,7 +17,7 @@ import { jobFingerprint, sceneNarrationHashes, voiceoverFingerprint, type Voiceo
 import { createSeedWorkspace, getTopicRenderDir } from '../storage';
 import { jobConfig, type JobConfig } from './config';
 import { createTtsHandler, wavDurationSec } from './handlers/tts';
-import { enqueueJob, getJob, requestCancel, type JobRecord } from './repository';
+import { enqueueJob, getJobById, requestCancel, type JobRecord } from './repository';
 import { createJobRuntime } from './runtime';
 import type { JobHandler, JobPrincipal } from './types';
 
@@ -64,7 +65,7 @@ async function submit(f: F, forced = false): Promise<JobRecord> {
   const p = await f.handler.prepare({ kind: 'tts', topicId: 13 }, principal);
   const fingerprint = jobFingerprint('tts', p.topicCode, p.fingerprintInputs);
   const res = await enqueueJob(f.db.sql, {
-    kind: 'tts', topicId: p.topicId, topicCode: p.topicCode, sceneNumber: null, fingerprint, serialKey: p.serialKey, forced,
+    workspaceId: LEGACY_WORKSPACE_ID, kind: 'tts', topicId: p.topicId, topicCode: p.topicCode, sceneNumber: null, fingerprint, serialKey: p.serialKey, forced,
     paid: p.paid, provider: p.provider, params: p.params, steps: p.steps, maxAttempts: 3, dependsOn: null, createdBy: null,
     createdByLabel: 'Ana', createdVia: 'api', correlationId: null,
   }, { reuseSucceeded: () => false });
@@ -74,7 +75,7 @@ async function submit(f: F, forced = false): Promise<JobRecord> {
 async function settle(f: F, id: string, states = ['succeeded', 'failed', 'cancelled', 'interrupted']): Promise<JobRecord> {
   const end = Date.now() + 10_000;
   for (;;) {
-    const j = await getJob(f.db.sql, id);
+    const j = await getJobById(f.db.sql, id);
     if (j && states.includes(j.state)) return j;
     if (Date.now() > end) throw new Error(`job stuck in ${j?.state}`);
     await new Promise((r) => setTimeout(r, 25));
@@ -200,7 +201,7 @@ test('cancelling during synthesis cancels the job and leaves no WAV', async () =
     await withRuntime(f, async () => {
       const queued = await submit(f);
       await running;
-      await requestCancel(f.db.sql, queued.id, 'Ana');
+      await requestCancel(f.db.sql, queued.id, LEGACY_WORKSPACE_ID, 'Ana');
       const job = await settle(f, queued.id);
       assert.equal(job.state, 'cancelled');
       assert.equal(fs.readdirSync(getTopicRenderDir('013', f.dataDir)).filter((n) => n.endsWith('.wav') || n.endsWith('.tmp')).length, 0);
@@ -268,7 +269,7 @@ test('reusing a superseded take makes it the current voiceover again (WR-07)', a
     const v1 = (await listVersions(f.db.sql, '013', { kind: 'voiceover' })).find((v) => v.version === 1)!;
     assert.equal(v1.status, 'superseded');
     const firstJob = (await f.db.sql<{ id: string }[]>`select id from studio.jobs where artifact_version_id = ${v1.id}`)[0];
-    const job = (await getJob(f.db.sql, firstJob.id))!;
+    const job = (await getJobById(f.db.sql, firstJob.id))!;
     assert.equal(await f.handler.reuseSucceeded(job), true);
     assert.equal((await activeVersion(f.db.sql, '013', 'voiceover'))?.id, v1.id);
     const run = (await readItem(f.db.sql, 'run', 13))!.value as ProductionRun;

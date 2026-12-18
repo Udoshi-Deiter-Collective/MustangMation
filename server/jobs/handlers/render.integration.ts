@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { LEGACY_WORKSPACE_ID } from '../../db/workspaceScope';
 import test, { after, before } from 'node:test';
 import type { JobStepId } from '../../../src/types/jobs';
 import type { ProductionRun } from '../../../src/types/pipeline';
@@ -21,7 +22,7 @@ import {
 import { jobFingerprint, runRevisions, sceneNarrationHashes } from '../../provenance/revisions';
 import { getTopicRenderDir, resolveArtifactFilePath } from '../../storage';
 import { jobConfig, type JobConfig } from '../config';
-import { enqueueJob, getJob, requestCancel, type JobRecord } from '../repository';
+import { enqueueJob, getJobById, requestCancel, type JobRecord } from '../repository';
 import { createJobRuntime } from '../runtime';
 import type { JobContext, JobHandler, JobPrincipal } from '../types';
 import { createRenderHandler } from './render';
@@ -67,7 +68,7 @@ async function waitFor<T>(fn: () => Promise<T | null | false>, timeoutMs = 120_0
 
 const waitTerminal = (id: string): Promise<JobRecord> =>
   waitFor(async () => {
-    const j = await getJob(db.sql, id);
+    const j = await getJobById(db.sql, id);
     return j && ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(j.state) ? j : null;
   });
 
@@ -100,7 +101,7 @@ function harness(config: JobConfig = baseConfig): Harness {
   h.submit = async (topicId = TOPIC) => {
     const p = await handler.prepare({ kind: 'render', topicId, force: true }, principal);
     const { job } = await enqueueJob(db.sql, {
-      kind: 'render', topicId: p.topicId, topicCode: p.topicCode, sceneNumber: null,
+      workspaceId: LEGACY_WORKSPACE_ID, kind: 'render', topicId: p.topicId, topicCode: p.topicCode, sceneNumber: null,
       fingerprint: jobFingerprint('render', p.topicCode, p.fingerprintInputs), serialKey: p.serialKey, forced: true,
       paid: p.paid, provider: p.provider, params: p.params, steps: p.steps, maxAttempts: config.retry.maxAttempts,
       dependsOn: null, createdBy: null, createdByLabel: 'Test', createdVia: 'api', correlationId: null,
@@ -198,7 +199,7 @@ test('cancel during encoding kills FFmpeg, cancels the version and removes the w
       if (step !== 'encoding' || cancelled) return;
       cancelled = true;
       // Cancel shortly after encoding starts so FFmpeg is running.
-      setTimeout(() => { void requestCancel(db.sql, job.id, 'Test').then(() => h.rt.cancelLocal(job.id)); }, 500);
+      setTimeout(() => { void requestCancel(db.sql, job.id, LEGACY_WORKSPACE_ID, 'Test').then(() => h.rt.cancelLocal(job.id)); }, 500);
     };
     const job = await h.submit();
     const done = await waitTerminal(job.id);
@@ -284,7 +285,7 @@ test('a queued render whose fingerprinted inputs changed is refused before rende
   const p = await handler.prepare({ kind: 'render', topicId: TOPIC, force: true }, principal);
   assert.deepEqual((p.params as { routing?: unknown }).routing, { voiceover: 'studio', captions: 'studio' });
   const { job } = await enqueueJob(db.sql, {
-    kind: 'render', topicId: p.topicId, topicCode: p.topicCode, sceneNumber: null,
+    workspaceId: LEGACY_WORKSPACE_ID, kind: 'render', topicId: p.topicId, topicCode: p.topicCode, sceneNumber: null,
     fingerprint: jobFingerprint('render', p.topicCode, p.fingerprintInputs), serialKey: p.serialKey, forced: true,
     paid: p.paid, provider: p.provider, params: p.params, steps: p.steps, maxAttempts: 1,
     dependsOn: null, createdBy: null, createdByLabel: 'Test', createdVia: 'api', correlationId: null,

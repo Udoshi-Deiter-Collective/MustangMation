@@ -1,6 +1,7 @@
 import { JOB_RECOVERY_LOCK } from '../db/locks';
 import type { Sql } from '../db/pool';
 import { getLogger } from '../logger';
+import { newCorrelationId, runWithContext } from '../requestContext';
 import {
   cancelBlockedDependents, expiredLeases, failJob, finishCancelRequestedQueued, releaseOrphanIdempotencyKeys, requeueJob,
   type JobFailureFields, type JobRecord,
@@ -64,11 +65,16 @@ export function cancelledFailure(job: JobRecord, correlationId: string | null = 
   return { code: 'CANCELLED', message: `Cancelled by ${job.cancelRequestedBy ?? 'a user'}.`, status: null, retryable: false, correlationId };
 }
 
-/** Best-effort provider cancellation for accepted tasks of jobs that were just cancelled (D-11). Never throws. */
+/**
+ * Best-effort provider cancellation for accepted tasks of jobs that were just cancelled (D-11). Never throws. Each
+ * runs in its job's account workspace, like the job itself, since recovery has no request context of its own.
+ */
 export async function cancelProviderTasks(handlers: JobHandlerRegistry, jobs: readonly JobRecord[]): Promise<void> {
   for (const job of jobs) {
     if (!job.providerTaskId) continue;
-    await handlers[job.kind]?.cancelProvider?.(job).catch((err: unknown) => getLogger().warn({ err, jobId: job.id }, 'provider cancel failed'));
+    const context = { correlationId: newCorrelationId(), user: 'Job recovery', userId: job.createdBy, role: 'service', workspaceId: job.workspaceId };
+    await runWithContext(context, async () => handlers[job.kind]?.cancelProvider?.(job))
+      .catch((err: unknown) => getLogger().warn({ err, jobId: job.id }, 'provider cancel failed'));
   }
 }
 
