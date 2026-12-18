@@ -121,6 +121,11 @@ export const AUDIT_ACTIONS = [
   'settings.key_rotated',
   'operator.recovery',
   'mcp.tool_called',
+  'job.cancelled',
+  'job.new_take',
+  'job.retried',
+  'approval.granted',
+  'retention.purged',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 export type AuditOutcome = 'success' | 'failure' | 'denied' | 'info';
@@ -161,7 +166,12 @@ export type AuditGroupId =
   | 'revoked'
   | 'import'
   | 'key_rotation'
-  | 'operator';
+  | 'operator'
+  | 'job_cancelled'
+  | 'new_take'
+  | 'job_retried'
+  | 'approval'
+  | 'retention_purge';
 export const AUDIT_ACTION_GROUPS: Record<
   AuditGroupId,
   { label: string; actions: readonly AuditAction[]; outcome?: 'success' | 'failure' }
@@ -189,6 +199,11 @@ export const AUDIT_ACTION_GROUPS: Record<
   import: { label: 'Import', actions: ['workspace.imported'] },
   key_rotation: { label: 'Key rotation', actions: ['settings.key_rotated'] },
   operator: { label: 'Operator recovery', actions: ['operator.recovery'] },
+  job_cancelled: { label: 'Job cancelled', actions: ['job.cancelled'] },
+  new_take: { label: 'New take', actions: ['job.new_take'] },
+  job_retried: { label: 'Paid job retried', actions: ['job.retried'] },
+  approval: { label: 'Approval', actions: ['approval.granted'] },
+  retention_purge: { label: 'Retention purge', actions: ['retention.purged'] },
 };
 export type AuthErrorCode =
   | 'INVALID_CREDENTIALS'
