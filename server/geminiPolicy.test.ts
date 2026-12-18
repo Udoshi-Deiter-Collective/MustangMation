@@ -55,3 +55,8 @@ test('GEMINI_RETRY_ATTEMPTS is clamped to 1–5', (context) => {
     assert.equal(geminiRetryAttempts(), expected, value);
   }
 });
+
+test('job-run Gemini calls never retry inside the SDK', () => {
+  assert.equal(geminiRequestOptions('job').retries?.strategy, 'none');
+  assert.notEqual(geminiRequestOptions('generate').retries?.strategy, 'none');
+});

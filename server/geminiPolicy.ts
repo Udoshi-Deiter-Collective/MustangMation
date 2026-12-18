@@ -16,7 +16,9 @@ export function geminiRetryAttempts(): number {
   return Number.isFinite(parsed) ? Math.min(5, Math.max(1, parsed)) : 3;
 }
 
-export function geminiRequestOptions(purpose: 'generate' | 'check'): GoogleGenAIRequestOptions {
+export function geminiRequestOptions(purpose: 'generate' | 'check' | 'job'): GoogleGenAIRequestOptions {
+  // Inside a job the runtime owns retries (D-08); SDK retries would multiply attempts (3 SDK x 3 job).
+  if (purpose === 'job') return { timeout_ms: GENERATE_TIMEOUT_MS, retries: { strategy: 'none' } };
   if (purpose === 'check') return { timeout_ms: CHECK_TIMEOUT_MS, retries: { strategy: 'none' } };
   return {
     timeout_ms: GENERATE_TIMEOUT_MS,

@@ -1,11 +1,11 @@
 import type { LlmProviderId } from '../src/types/admin';
-import { classifyGeminiFailure, type GeminiFailureCategory } from './geminiPolicy';
+import { classifyGeminiFailure } from './geminiPolicy';
 import { getLogger, normalizePathForLog } from './logger';
-import { isProviderError } from './providerClient';
+import { isProviderError, type ProviderFailureCategory } from './providerClient';
 import type { FetchLike } from './publishers/types';
 
 export type ProviderName = 'gemini' | 'claude-cli' | LlmProviderId | 'elevenlabs' | 'deepgram' | 'runway' | 'youtube' | 'tiktok' | 'instagram' | 'facebook';
-export type ProviderCallCategory = GeminiFailureCategory | 'ok';
+export type ProviderCallCategory = ProviderFailureCategory | 'ok';
 
 export interface ProviderCallMeta {
   provider: ProviderName;
@@ -43,7 +43,7 @@ function numericStatus(error: unknown): number | undefined {
 }
 
 // Reuses the Gemini categories so provider failures read the same everywhere in the logs.
-export function categorizeProviderFailure(error: unknown): GeminiFailureCategory {
+export function categorizeProviderFailure(error: unknown): ProviderFailureCategory {
   if (isProviderError(error) && error.category) return error.category;
   if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) return 'timed_out';
   if (isProviderError(error)) {
