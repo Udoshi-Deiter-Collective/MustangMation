@@ -13,6 +13,11 @@
  * write, and turning it into an approval would fabricate history in an append-only ledger.
  *
  * Adoption only reads the filesystem: no file is ever renamed, rewritten or deleted.
+ *
+ * Account workspaces: the one-time boot adoption covers the original library (LEGACY_WORKSPACE_ID) only, which holds
+ * every pre-Phase-4 render and approval. The per-topic adoption runs in the caller's workspace and reads only that
+ * workspace's data directory, so a new account's starter Topic 013 never inherits the original library's versions,
+ * clips or approvals, while an account created before the upgrade still gets its own earlier files adopted.
  */
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -24,7 +29,9 @@ import { PROVENANCE_ADOPTION_LOCK } from '../db/locks';
 import { withWriterLock, type Sql, type TxSql } from '../db/pool';
 import { json } from '../db/runRows';
 import { readItem, readSnapshotIn } from '../db/workspaceRepository';
+import { LEGACY_WORKSPACE_ID, workspaceId } from '../db/workspaceScope';
 import { getLogger } from '../logger';
+import { getRequestContext, newCorrelationId, runWithContext } from '../requestContext';
 import { assertSafeFilename, assertSafeTopicCode, getRendersRootDir, resolveConfinedPath } from '../storage';
 import {
   jobFingerprint, masterInputRevision, runRevisions, sceneNarrationHashes, storyboardApprovalRevision, voiceoverFingerprint,
@@ -94,14 +101,16 @@ async function adoptTopic(tx: TxSql, topic: TopicItem, run: ProductionRun, opts:
   const { dataDir } = opts;
   const report = empty();
   const code = assertSafeTopicCode(topic.topicCode);
-  const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from studio.artifact_versions where topic_code = ${code}`;
+  const scope = workspaceId();
+  const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from studio.artifact_versions
+    where workspace_id = ${scope} and topic_code = ${code}`;
   if (n > 0) return report;
 
   const dir = topicDir(code, dataDir);
   const scenes = run.stage3?.scenes ?? [];
   const revisions = runRevisions(run, topic.title);
   const [{ published }] = await tx<{ published: boolean }[]>`select exists(
-    select 1 from studio.publish_receipts where topic_id = ${topic.id} and deleted_at is null and status is distinct from 'failed') as published`;
+    select 1 from studio.publish_receipts where workspace_id = ${scope} and topic_id = ${topic.id} and deleted_at is null and status is distinct from 'failed') as published`;
 
   const insert = async (row: {
     kind: 'master' | 'voiceover' | 'clip'; scene: number | null; filename: string; status: 'active' | 'failed';
@@ -109,9 +118,9 @@ async function adoptTopic(tx: TxSql, topic: TopicItem, run: ProductionRun, opts:
     visuals?: string | null; input?: string | null; provider?: string | null; details: Record<string, unknown>; published?: boolean;
   }): Promise<number> => {
     const [{ id }] = await tx<{ id: string }[]>`insert into studio.artifact_versions
-      (topic_code, kind, scene_number, version, filename, status, legacy, fingerprint, storyboard_revision, voiceover_revision,
+      (workspace_id, topic_code, kind, scene_number, version, filename, status, legacy, fingerprint, storyboard_revision, voiceover_revision,
        caption_revision, visual_revision, input_revision, provider, created_by, created_by_label, details, published_at)
-      values (${code}, ${row.kind}, ${row.scene}, 1, ${row.filename}, ${row.status}, true, ${row.fingerprint ?? null},
+      values (${scope}, ${code}, ${row.kind}, ${row.scene}, 1, ${row.filename}, ${row.status}, true, ${row.fingerprint ?? null},
         ${row.storyboard ?? null}, ${row.voiceover ?? null}, ${row.captions ?? null}, ${row.visuals ?? null}, ${row.input ?? null},
         ${row.provider ?? null}, null, ${ADOPTION_LABEL}, ${json(tx, { adoptedFrom: 'legacy-file', ...row.details })},
         ${row.published ? new Date() : null})
@@ -167,9 +176,9 @@ async function adoptTopic(tx: TxSql, topic: TopicItem, run: ProductionRun, opts:
       await insert({ kind: 'clip', scene, filename: safe, status: 'active', provider, details: {} });
     } else if (clip.status === 'pending' && provider && typeof clip.taskId === 'string' && TASK_ID_RE.test(clip.taskId)) {
       await tx`insert into studio.jobs
-        (id, kind, topic_id, topic_code, scene_number, state, fingerprint, serial_key, paid, provider, params, step, provider_task_id,
+        (id, workspace_id, kind, topic_id, topic_code, scene_number, state, fingerprint, serial_key, paid, provider, params, step, provider_task_id,
          spent_at, created_by_label, created_via)
-        values (${randomUUID()}, 'scene_clip', ${topic.id}, ${code}, ${scene}, 'queued',
+        values (${randomUUID()}, ${scope}, 'scene_clip', ${topic.id}, ${code}, ${scene}, 'queued',
           ${jobFingerprint('scene_clip', code, { scene, taskId: clip.taskId })}, ${`clip:${code}:${scene}`}, true, ${provider},
           ${json(tx, { resumeOnly: true })}, 'processing', ${clip.taskId}, now(), ${ADOPTION_LABEL}, 'adoption')
         on conflict do nothing`;
@@ -180,10 +189,10 @@ async function adoptTopic(tx: TxSql, topic: TopicItem, run: ProductionRun, opts:
   // Migrated storyboard approval (D-13): boot adoption only, see the header.
   if (opts.migrateApproval && run.stage3?.verificationStatus === 'approved' && scenes.length > 0) {
     // Topics without media have no version rows to mark them adopted, so guard against re-inserting on every call.
-    const inserted = await tx`insert into studio.approvals (topic_id, stage, revision, approved_by, approved_by_label, source, details)
-      select ${topic.id}, 'storyboard', ${storyboardApprovalRevision(run.format, scenes)}, null, ${MIGRATED_APPROVAL_LABEL}, 'migrated',
+    const inserted = await tx`insert into studio.approvals (workspace_id, topic_id, stage, revision, approved_by, approved_by_label, source, details)
+      select ${scope}, ${topic.id}, 'storyboard', ${storyboardApprovalRevision(run.format, scenes)}, null, ${MIGRATED_APPROVAL_LABEL}, 'migrated',
         ${json(tx, { adoptedFrom: 'legacy-approval' })}
-      where not exists (select 1 from studio.approvals where topic_id = ${topic.id})
+      where not exists (select 1 from studio.approvals where workspace_id = ${scope} and topic_id = ${topic.id})
       returning id`;
     report.approvals += inserted.length;
   }
@@ -197,6 +206,12 @@ function add(a: AdoptionReport, b: AdoptionReport): AdoptionReport {
 }
 
 export async function adoptLegacyArtifacts(sql: Sql, opts: { dataDir?: string } = {}): Promise<AdoptionReport> {
+  // The original library only, whatever context the caller runs in: its snapshot, its data directory, its rows.
+  const context = { ...(getRequestContext() ?? { correlationId: newCorrelationId(), user: null }), workspaceId: LEGACY_WORKSPACE_ID };
+  return runWithContext(context, () => adoptLegacyLibrary(sql, opts));
+}
+
+async function adoptLegacyLibrary(sql: Sql, opts: { dataDir?: string }): Promise<AdoptionReport> {
   try {
     return await sql.begin(async (tx) => {
       const [{ locked }] = await tx<{ locked: boolean }[]>`select pg_try_advisory_xact_lock(${PROVENANCE_ADOPTION_LOCK}) as locked`;
@@ -253,10 +268,10 @@ export async function adoptImportedApprovals(tx: TxSql, data: WorkspaceData, opt
     const scenes = run?.stage3?.scenes ?? [];
     if (!run || run.stage3?.verificationStatus !== 'approved' || scenes.length === 0) continue;
     const revision = storyboardApprovalRevision(run.format, scenes);
-    const rows = await tx`insert into studio.approvals (topic_id, stage, revision, approved_by, approved_by_label, source, details)
-      select ${topic.id}, 'storyboard', ${revision}, null, ${IMPORTED_APPROVAL_LABEL}, 'migrated',
+    const rows = await tx`insert into studio.approvals (workspace_id, topic_id, stage, revision, approved_by, approved_by_label, source, details)
+      select ${workspaceId()}, ${topic.id}, 'storyboard', ${revision}, null, ${IMPORTED_APPROVAL_LABEL}, 'migrated',
         ${json(tx, { adoptedFrom: 'workspace-import', importSource: opts.source })}
-      where (select revision from studio.approvals where topic_id = ${topic.id} and stage = 'storyboard'
+      where (select revision from studio.approvals where workspace_id = ${workspaceId()} and topic_id = ${topic.id} and stage = 'storyboard'
              order by approved_at desc, id desc limit 1) is distinct from ${revision}
       returning id`;
     inserted += rows.length;

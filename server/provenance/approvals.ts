@@ -3,7 +3,8 @@
  *
  * A row says "this person approved this stage against this exact revision". Rows are never updated or deleted
  * (the database refuses both); whether an approval still holds is computed by comparing its revision with the
- * current one (chain.ts), so a later edit never needs to touch history.
+ * current one (chain.ts), so a later edit never needs to touch history. Rows belong to the current account workspace:
+ * topic ids repeat across accounts, so every read and write is confined to workspaceId().
  */
 import { APPROVAL_STAGES, type ApprovalStage } from '../../src/types/provenance';
 import { principalToActor, recordAudit } from '../auth/audit';
@@ -11,6 +12,7 @@ import type { Principal } from '../auth/context';
 import { json } from '../db/runRows';
 import { toStorageError } from '../db/errors';
 import type { Sql, TxSql } from '../db/pool';
+import { workspaceId } from '../db/workspaceScope';
 
 export interface ApprovalRecord {
   id: number;
@@ -77,8 +79,8 @@ function approverOf(principal: Principal | null): { userId: string; label: strin
 export async function grantApprovalIn(tx: TxSql, input: GrantApprovalInput): Promise<ApprovalRecord> {
   const { userId, label } = approverOf(input.principal);
   const [row] = await tx<Row[]>`insert into studio.approvals
-    (topic_id, stage, revision, artifact_version_id, approved_by, approved_by_label, source, details)
-    values (${input.topicId}, ${input.stage}, ${input.revision}, ${input.artifactVersionId}, ${userId}, ${label},
+    (workspace_id, topic_id, stage, revision, artifact_version_id, approved_by, approved_by_label, source, details)
+    values (${workspaceId()}, ${input.topicId}, ${input.stage}, ${input.revision}, ${input.artifactVersionId}, ${userId}, ${label},
       ${input.source}, ${json(tx, input.details)})
     returning *`;
   await recordAudit(tx, {
@@ -104,7 +106,7 @@ export async function latestApprovals(sql: Sql | TxSql, topicId: number): Promis
   const out = Object.fromEntries(APPROVAL_STAGES.map((s) => [s, null])) as Record<ApprovalStage, ApprovalRecord | null>;
   try {
     const rows = await sql<Row[]>`select distinct on (stage) * from studio.approvals
-      where topic_id = ${topicId} order by stage, approved_at desc, id desc`;
+      where workspace_id = ${workspaceId()} and topic_id = ${topicId} order by stage, approved_at desc, id desc`;
     for (const row of rows) if (row.stage in out) out[row.stage] = toRecord(row);
     return out;
   } catch (err) {

@@ -8,6 +8,7 @@
  */
 import type { ProductionRun } from '../../src/types/pipeline';
 import type { Sql } from '../db/pool';
+import { workspaceId } from '../db/workspaceScope';
 import { readItem } from '../db/workspaceRepository';
 import { assertSafeFilename, assertSafeTopicCode } from '../storage';
 import { activeVersion } from './artifacts';
@@ -26,8 +27,9 @@ async function topicIdFor(sql: Sql, topicCode: string, topicId: number | undefin
     // A topic id from another topic must not vouch for this topic's file.
     return topic && !topic.deleted && code === topicCode ? topicId : null;
   }
+  // The caller's account library only: another account's Topic 013 must never vouch for this one's master.
   const rows = await sql<{ id: number }[]>`select id from studio.topics
-    where value->>'topicCode' = ${topicCode} and deleted_at is null order by id limit 1`;
+    where workspace_id = ${workspaceId()} and value->>'topicCode' = ${topicCode} and deleted_at is null order by id limit 1`;
   return rows[0]?.id ?? null;
 }
 

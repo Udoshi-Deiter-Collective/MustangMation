@@ -10,6 +10,7 @@ import { APPROVAL_STAGES } from '../../src/types/provenance';
 import { getPrincipal } from '../auth/context';
 import { toStorageError } from '../db/errors';
 import type { Sql } from '../db/pool';
+import { workspaceId } from '../db/workspaceScope';
 import { applyWriteBatch, readItem } from '../db/workspaceRepository';
 import { idempotent } from '../idempotency';
 import { formatApiError } from '../pipelineService';
@@ -110,7 +111,8 @@ export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir
         await sql.begin(async (tx) => {
           const active = await activeVersion(tx, current.topicCode, kind);
           const locked = active
-            ? await tx`select id from studio.artifact_versions where id = ${active.id} and status = 'active' for share`
+            ? await tx`select id from studio.artifact_versions
+                where id = ${active.id} and workspace_id = ${workspaceId()} and status = 'active' for share`
             : [];
           if (!active || locked.length === 0) throw httpError(409, STALE_MESSAGE, 'APPROVAL_STALE');
           const expected = kind === 'voiceover' ? voiceoverApprovalRevision(active, run) : masterApprovalRevision(active);

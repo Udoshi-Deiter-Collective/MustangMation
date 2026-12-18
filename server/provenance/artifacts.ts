@@ -5,18 +5,23 @@
  * overwrites the previous file. The number and file name are reserved before work starts; the version becomes
  * active (superseding the previous one in the same transaction) or failed/cancelled when work ends. The database
  * (artifact_versions_active_key) guarantees at most one active version per topic, kind and scene.
+ *
+ * Every query is confined to the current account workspace (workspaceId()): topic codes repeat across accounts, so
+ * numbering, "current" and file names are per workspace, and a version id of another account reads as missing.
  */
 import fs from 'node:fs/promises';
 import type { ArtifactKind, ArtifactVersionStatus, ArtifactVersionView } from '../../src/types/provenance';
 import { json } from '../db/runRows';
 import { isUniqueViolation, toStorageError } from '../db/errors';
 import type { Sql, TxSql } from '../db/pool';
+import { workspaceId } from '../db/workspaceScope';
 import { assertSafeFilename, assertSafeTopicCode, resolveArtifactFilePath } from '../storage';
 
 type Db = Sql | TxSql;
 
 export interface ArtifactVersionRecord {
   id: number;
+  workspaceId: string;
   topicCode: string;
   kind: ArtifactKind;
   sceneNumber: number | null;
@@ -44,6 +49,7 @@ export interface ArtifactVersionRecord {
 
 interface Row {
   id: string | number;
+  workspace_id: string;
   topic_code: string;
   kind: ArtifactKind;
   scene_number: number | null;
@@ -71,7 +77,7 @@ interface Row {
 
 export function toRecord(r: Row): ArtifactVersionRecord {
   return {
-    id: Number(r.id), topicCode: r.topic_code, kind: r.kind, sceneNumber: r.scene_number, version: r.version,
+    id: Number(r.id), workspaceId: r.workspace_id, topicCode: r.topic_code, kind: r.kind, sceneNumber: r.scene_number, version: r.version,
     filename: r.filename, status: r.status, legacy: r.legacy, fingerprint: r.fingerprint,
     storyboardRevision: r.storyboard_revision, voiceoverRevision: r.voiceover_revision, captionRevision: r.caption_revision,
     visualRevision: r.visual_revision, inputRevision: r.input_revision, jobId: r.job_id, provider: r.provider, model: r.model,
@@ -127,15 +133,16 @@ export async function reserveVersion(sql: Db, input: ReserveInput): Promise<Arti
   const scene = input.kind === 'clip' ? input.sceneNumber : null;
   const explicit = input.filename !== undefined ? assertSafeFilename(input.filename) : null;
   let lastErr: unknown;
+  const scope = workspaceId();
   for (let attempt = 0; attempt < MAX_RESERVE_ATTEMPTS; attempt += 1) {
     const run = async (db: Db): Promise<ArtifactVersionRecord> => {
       const [{ next }] = await db<{ next: number }[]>`select coalesce(max(version), 0) + 1 as next from studio.artifact_versions
-        where topic_code = ${topicCode} and kind = ${input.kind} and coalesce(scene_number, 0) = ${scene ?? 0}`;
+        where workspace_id = ${scope} and topic_code = ${topicCode} and kind = ${input.kind} and coalesce(scene_number, 0) = ${scene ?? 0}`;
       const filename = explicit ?? versionFilename(input.kind, topicCode, next, { sceneNumber: scene ?? undefined, taskId: input.taskId });
       const rows = await db<Row[]>`insert into studio.artifact_versions
-        (topic_code, kind, scene_number, version, filename, status, legacy, fingerprint, storyboard_revision, voiceover_revision,
+        (workspace_id, topic_code, kind, scene_number, version, filename, status, legacy, fingerprint, storyboard_revision, voiceover_revision,
          caption_revision, visual_revision, input_revision, job_id, provider, model, created_by, created_by_label)
-        values (${topicCode}, ${input.kind}, ${scene}, ${next}, ${filename}, 'pending', ${input.legacy ?? false}, ${input.fingerprint},
+        values (${scope}, ${topicCode}, ${input.kind}, ${scene}, ${next}, ${filename}, 'pending', ${input.legacy ?? false}, ${input.fingerprint},
           ${input.revisions.storyboard ?? null}, ${input.revisions.voiceover ?? null}, ${input.revisions.captions ?? null},
           ${input.revisions.visuals ?? null}, ${input.revisions.input ?? null}, ${input.jobId}, ${input.provider}, ${input.model},
           ${input.createdBy}, ${input.createdByLabel})
@@ -167,7 +174,7 @@ export async function completeVersion(
         details = details || ${json(sql, patch.details ?? {})},
         provider = case when ${patch.provider !== undefined} then ${patch.provider ?? null} else provider end,
         model = case when ${patch.model !== undefined} then ${patch.model ?? null} else model end
-      where id = ${id} returning *`;
+      where id = ${id} and workspace_id = ${workspaceId()} returning *`;
     if (!rows[0]) throw Object.assign(new Error('That version no longer exists.'), { statusCode: 404 });
     return toRecord(rows[0]);
   } catch (err) {
@@ -178,14 +185,14 @@ export async function completeVersion(
 export async function activateVersionIn(
   tx: TxSql, id: number,
 ): Promise<{ activated: ArtifactVersionRecord; superseded: ArtifactVersionRecord | null }> {
-  const target = (await tx<Row[]>`select * from studio.artifact_versions where id = ${id} for update`)[0];
+  const target = (await tx<Row[]>`select * from studio.artifact_versions where id = ${id} and workspace_id = ${workspaceId()} for update`)[0];
   if (!target) throw Object.assign(new Error('That version no longer exists.'), { statusCode: 404 });
   if (target.status === 'active') return { activated: toRecord(target), superseded: null };
   if (target.status !== 'pending' && target.status !== 'superseded') {
     throw Object.assign(new Error('This version can no longer be activated.'), { statusCode: 409 });
   }
   const sup = await tx<Row[]>`update studio.artifact_versions set status = 'superseded', superseded_at = now()
-    where topic_code = ${target.topic_code} and kind = ${target.kind} and coalesce(scene_number, 0) = ${target.scene_number ?? 0}
+    where workspace_id = ${target.workspace_id} and topic_code = ${target.topic_code} and kind = ${target.kind} and coalesce(scene_number, 0) = ${target.scene_number ?? 0}
       and status = 'active' and id <> ${id} returning *`;
   const [activated] = await tx<Row[]>`update studio.artifact_versions set status = 'active', superseded_at = null where id = ${id} returning *`;
   return { activated: toRecord(activated), superseded: sup[0] ? toRecord(sup[0]) : null };
@@ -208,7 +215,7 @@ export async function failVersion(
   try {
     const rows = await sql<Row[]>`update studio.artifact_versions set status = 'failed',
         filename = coalesce(${filename}, filename), details = details || ${json(sql, patch.details ?? {})}
-      where id = ${id} and status in ('pending', 'failed') returning *`;
+      where id = ${id} and workspace_id = ${workspaceId()} and status in ('pending', 'failed') returning *`;
     if (!rows[0]) throw Object.assign(new Error('This version can no longer be marked failed.'), { statusCode: 409 });
     return toRecord(rows[0]);
   } catch (err) {
@@ -219,7 +226,8 @@ export async function failVersion(
 export async function cancelVersion(sql: Sql, id: number, dataDir?: string): Promise<void> {
   let row: Row | undefined;
   try {
-    [row] = await sql<Row[]>`update studio.artifact_versions set status = 'cancelled' where id = ${id} and status = 'pending' returning *`;
+    [row] = await sql<Row[]>`update studio.artifact_versions set status = 'cancelled'
+      where id = ${id} and workspace_id = ${workspaceId()} and status = 'pending' returning *`;
   } catch (err) {
     throw toStorageError(err);
   }
@@ -229,7 +237,7 @@ export async function cancelVersion(sql: Sql, id: number, dataDir?: string): Pro
 
 export async function getVersion(sql: Db, id: number): Promise<ArtifactVersionRecord | null> {
   try {
-    const rows = await sql<Row[]>`select * from studio.artifact_versions where id = ${id}`;
+    const rows = await sql<Row[]>`select * from studio.artifact_versions where id = ${id} and workspace_id = ${workspaceId()}`;
     return rows[0] ? toRecord(rows[0]) : null;
   } catch (err) {
     throw toStorageError(err);
@@ -242,7 +250,8 @@ export async function activeVersion(
   const code = assertSafeTopicCode(topicCode);
   try {
     const rows = await sql<Row[]>`select * from studio.artifact_versions
-      where topic_code = ${code} and kind = ${kind} and coalesce(scene_number, 0) = ${sceneNumber ?? 0} and status = 'active'`;
+      where workspace_id = ${workspaceId()} and topic_code = ${code} and kind = ${kind} and coalesce(scene_number, 0) = ${sceneNumber ?? 0}
+        and status = 'active'`;
     return rows[0] ? toRecord(rows[0]) : null;
   } catch (err) {
     throw toStorageError(err);
@@ -256,7 +265,7 @@ export async function listVersions(
   const limit = Math.min(Math.max(opts.limit ?? 200, 1), 500);
   try {
     const rows = await sql<Row[]>`select * from studio.artifact_versions
-      where topic_code = ${code}
+      where workspace_id = ${workspaceId()} and topic_code = ${code}
         and (${opts.kind ?? null}::text is null or kind = ${opts.kind ?? null})
         and (${opts.sceneNumber ?? null}::int is null or scene_number = ${opts.sceneNumber ?? null})
       order by created_at desc, id desc limit ${limit}`;
@@ -271,7 +280,7 @@ export async function markMasterPublished(sql: Sql, topicCode: string, filename:
   const name = assertSafeFilename(filename);
   try {
     const rows = await sql<{ id: number }[]>`update studio.artifact_versions set published_at = coalesce(published_at, now())
-      where topic_code = ${code} and kind = 'master' and filename = ${name} returning id`;
+      where workspace_id = ${workspaceId()} and topic_code = ${code} and kind = 'master' and filename = ${name} returning id`;
     return rows.length > 0;
   } catch (err) {
     throw toStorageError(err);
