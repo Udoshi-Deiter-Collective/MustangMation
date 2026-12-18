@@ -44,6 +44,7 @@ import {
 import { errorReference } from '../utils/apiError';
 import { publishAttemptId, publishAttemptKey, publishPendingMessage, settlePublishAttempt } from '../utils/publishAttempts';
 import { renderVideoFrame } from '../utils/canvasRenderer';
+import { ensureBrandFonts } from '../utils/fonts';
 import { getNextQueuedTopic } from '../utils/feedbackEngine';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { pushErrorToast, pushToast } from '../utils/toast';
@@ -106,13 +107,19 @@ function CatalogueThumbnailCanvas({
     if (!ctx) return;
     const first = scenes[0];
     const sampleSec = first.startSec + (first.endSec - first.startSec) * 0.6;
-    renderVideoFrame(ctx, {
-      scenes,
-      timeSec: sampleSec,
-      topicTitle,
-      overlay: 'none',
-      includeBrandMark: false,
+    let active = true;
+    // Wait for the bundled brand fonts so the thumbnail matches the render; draws with the fallback if they fail.
+    void ensureBrandFonts().then(() => {
+      if (!active) return;
+      renderVideoFrame(ctx, {
+        scenes,
+        timeSec: sampleSec,
+        topicTitle,
+        overlay: 'none',
+        includeBrandMark: false,
+      });
     });
+    return () => { active = false; };
   }, [scenes, topicTitle]);
 
   return (

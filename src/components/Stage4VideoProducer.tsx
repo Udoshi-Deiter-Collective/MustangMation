@@ -23,10 +23,11 @@ import type {
   Stage3StoryboardOutput,
   TopicItem,
 } from '../types/pipeline';
-import type { MasterRenderResult } from '../types/media';
+import type { MasterRenderResult, RequalifyResult } from '../types/media';
 import { PROVIDERS, type ProductionRouting } from '../types/admin';
 import {
   canRecordPublication,
+  claimsStateOf,
   isExternalRun,
   publicationBlockers,
   recordMasterRender,
@@ -47,6 +48,8 @@ import { pushToast } from '../utils/toast';
 import { newIdempotencyKey } from '../utils/studioRequest';
 import type { JobSubmitResponse } from '../types/jobs';
 import { evaluateQAGate } from '../utils/qaValidator';
+import { ensureBrandFonts } from '../utils/fonts';
+import { FileQaReport } from './FileQaReport';
 import { renderVideoFrame, type OverlayTemplate } from '../utils/canvasRenderer';
 import { ClaimFreeAudioEngine } from '../utils/audioEngine';
 import {
@@ -168,12 +171,12 @@ export function Stage4VideoProducer({
   const ttsJob = useControlJob({ topicId: topic.id, kind: 'tts' });
   const renderJobActive = renderJob !== null && (renderJob.state === 'queued' || renderJob.state === 'running');
   const binaryReport = stage4.masterRender?.report;
-  const readyToPublish = canRecordPublication(run, banList, { masterCurrent: provenance?.masterCurrent ?? null });
+  const readyToPublish = canRecordPublication(run, banList, { masterCurrent: provenance?.masterCurrent ?? null, claimsState: claimsStateOf(provenance, topic.id) });
   const narrationStale = provenance !== null && !provenance.narration.current;
   const storyboardState = provenance?.chain.find((n) => n.stage === 'storyboard')?.state ?? null;
   const renderBlockedReason =
     renderBlocker(run, { storyboardState }) ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
-  const blockers = publicationBlockers(run, banList, { masterCurrent: provenance?.masterCurrent ?? null });
+  const blockers = publicationBlockers(run, banList, { masterCurrent: provenance?.masterCurrent ?? null, claimsState: claimsStateOf(provenance, topic.id) });
 
   const voiceoverFile = stage4.ttsFilename ?? `VID_${topic.topicCode}_voiceover.wav`;
   const voiceoverUrl = stage4.ttsGeneratedAt
@@ -195,6 +198,14 @@ export function Stage4VideoProducer({
     return () => { active = false; };
   }, [stage4.ttsAudioBase64, voiceoverUrl]);
 
+  const masterVersions = (provenance?.versions ?? []).filter((v) => v.kind === 'master');
+  const masterVersionLabel = masterVersions.length > 0 ? String(Math.max(...masterVersions.map((v) => v.version))) : null;
+  const handleRequalified = (result: RequalifyResult) => {
+    if (!stage4.masterRender) return;
+    onUpdateStage4({ ...stage4, masterRender: { ...stage4.masterRender, report: result.report } });
+    onRefreshProvenance?.();
+  };
+
   const announceMaster = (result: MasterRenderResult) => {
     const narration = result.narration === 'saved-voiceover' ? 'saved voiceover'
       : result.narration === 'generated-voiceover' ? 'new provider narration' : 'local narration';
@@ -204,7 +215,7 @@ export function Stage4VideoProducer({
     setExportReference(undefined);
     setExportSeverity(result.report.passedAllHardChecks ? 'success' : 'error');
     setExportNote((result.report.passedAllHardChecks
-      ? `Master passed all six file checks using ${narration}.`
+      ? `Master passed every file check using ${narration}.`
       : `Master failed file QA. See the measured results below. Audio source is ${narration}.`) + timing);
   };
 
@@ -248,8 +259,17 @@ export function Stage4VideoProducer({
     };
   }, []);
 
+  // Previews wait for the bundled brand fonts so the first frame matches the render (QA-05).
+  const [fontsReady, setFontsReady] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    void ensureBrandFonts().then((ok) => { if (active) setFontsReady(ok); });
+    return () => { active = false; };
+  }, []);
+
   // Draw current frame on preview canvas
   useEffect(() => {
+    if (fontsReady === null) return;
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -263,7 +283,7 @@ export function Stage4VideoProducer({
       includeBrandMark: stage4.audioDirection.includeBrandMark,
       brandLogoImg: brandLogoRef.current,
     });
-  }, [scenes, currentTime, topic.title, overlay, stage4.audioDirection.includeBrandMark]);
+  }, [scenes, currentTime, topic.title, overlay, stage4.audioDirection.includeBrandMark, fontsReady]);
 
   // Playback animation loop
   useEffect(() => {
@@ -417,6 +437,7 @@ export function Stage4VideoProducer({
         enableBed: enableMusicBed,
       });
 
+      await ensureBrandFonts();
       const draw = (timeSec: number) => renderVideoFrame(ctx, {
         scenes,
         timeSec,
@@ -598,53 +619,15 @@ export function Stage4VideoProducer({
             </section>
 
             <div className="xl:col-span-7 space-y-6">
+              <FileQaReport
+                topicId={topic.id}
+                report={extMaster.report}
+                versionLabel={masterVersionLabel}
+                onRequalified={handleRequalified}
+              />
+
               <section className="ember-card p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                      FFprobe Binary QA Audit
-                    </h2>
-                    <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
-                      Measured directly on <code className="font-mono">{extMaster.filename}</code>.
-                    </p>
-                  </div>
-                  <span
-                    className={`ember-badge ember-data ${
-                      extMaster.report.passedAllHardChecks ? 'ember-badge-success' : 'ember-badge-warning'
-                    }`}
-                  >
-                    {extMaster.report.passedAllHardChecks
-                      ? 'Pass · 6/6 hard checks'
-                      : `${extMaster.report.qaChecks.filter((c) => c.passed).length}/${extMaster.report.qaChecks.length} checks passed`}
-                  </span>
-                </div>
-
-                <div data-testid="file-checks" className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)]">
-                  {extMaster.report.qaChecks.map((chk) => (
-                    <div key={chk.id} data-testid="file-check" data-check-id={chk.id} data-passed={String(chk.passed)} className="py-3 last:pb-0 flex items-start justify-between gap-4 text-sm">
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        {chk.passed ? (
-                          <CheckCircle2 className="size-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                        ) : (
-                          <XCircle className="size-4 text-[var(--color-error)] shrink-0 mt-0.5" />
-                        )}
-                        <div>
-                          <p className="font-semibold text-[var(--color-on-surface)]">{chk.label}</p>
-                          <p className="text-xs text-[var(--color-on-surface-variant)]">{chk.requirement}</p>
-                        </div>
-                      </div>
-                      <span
-                        className={`ember-badge ember-data shrink-0 ${
-                          chk.passed ? 'ember-badge-success' : 'ember-badge-error'
-                        }`}
-                      >
-                        {chk.measured}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="pt-4 border-t border-[var(--color-outline-variant)]">
+                <div>
                   <label className="inline-flex items-center gap-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
                     <input
                       type="checkbox"
@@ -904,6 +887,12 @@ export function Stage4VideoProducer({
               </button>
             ))}
           </div>
+
+          {fontsReady === false && (
+            <div role="status" className="ember-alert ember-alert-warning">
+              Some brand fonts didn&apos;t load, so the preview may not match the rendered video. Reload the page. If this persists, tell an admin.
+            </div>
+          )}
 
           {/* 9:16 Canvas Viewport (isolated Brand Visual Bible canvas) */}
           <div className="relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
@@ -1206,9 +1195,6 @@ export function Stage4VideoProducer({
 
             {binaryReport && (
               <div className="pt-4 border-t border-[var(--color-outline-variant)] space-y-3">
-                <p className="text-sm font-semibold text-[var(--color-on-surface)]">
-                  FFprobe Binary QA Audit (<code className="font-mono text-xs">{binaryReport.filename}</code>)
-                </p>
                 {stage4.masterRender?.captionProvider && (
                   <p className="text-xs text-[var(--color-on-surface-variant)]">
                     Captions · {PROVIDERS[stage4.masterRender.captionProvider].label}
@@ -1216,26 +1202,12 @@ export function Stage4VideoProducer({
                       ` · Voiceover · ${PROVIDERS[stage4.masterRender.voiceoverProvider].label}`}
                   </p>
                 )}
-                <div data-testid="file-checks" className="divide-y divide-[var(--color-outline-variant)]">
-                  {binaryReport.qaChecks.map((chk) => (
-                    <div
-                      key={chk.id}
-                      data-testid="file-check"
-                      data-check-id={chk.id}
-                      data-passed={String(chk.passed)}
-                      className="py-2.5 flex items-center justify-between gap-3 text-sm"
-                    >
-                      <span className="text-[var(--color-on-surface)]">{chk.label}</span>
-                      <span
-                        className={`ember-badge ember-data shrink-0 ${
-                          chk.passed ? 'ember-badge-success' : 'ember-badge-error'
-                        }`}
-                      >
-                        {chk.measured}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                <FileQaReport
+                  topicId={topic.id}
+                  report={binaryReport}
+                  versionLabel={masterVersionLabel}
+                  onRequalified={handleRequalified}
+                />
               </div>
             )}
 

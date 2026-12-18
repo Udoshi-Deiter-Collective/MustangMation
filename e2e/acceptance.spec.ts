@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { ensureStoryboardApproved, openStage, selectTopic013, signIn } from './support/studio';
 
-test('acceptance: render Topic 013 master, six passing file checks, survives reload', async ({ page }) => {
+test('acceptance: render Topic 013 master, eleven passing file checks, survives reload', async ({ page }) => {
   test.setTimeout(300_000);
 
   await signIn(page);
@@ -22,10 +22,13 @@ test('acceptance: render Topic 013 master, six passing file checks, survives rel
 
   const notice = page.getByTestId('export-notice');
   await expect(notice).toHaveAttribute('data-severity', 'success', { timeout: 180_000 });
-  await expect(notice).toContainText('Master passed all six file checks');
+  await expect(notice).toContainText('Master passed every file check');
 
   const checks = page.getByTestId('file-check');
-  await expect(checks).toHaveCount(6);
+  await expect(checks).toHaveCount(11);
+  for (const id of ['bin-loudness', 'bin-speech-start', 'bin-proof', 'bin-safezone', 'bin-fonts']) {
+    await expect(page.locator(`[data-testid="file-check"][data-check-id="${id}"]`)).toHaveAttribute('data-passed', 'true');
+  }
   for (const check of await checks.all()) {
     await expect(check).toHaveAttribute('data-passed', 'true');
   }
@@ -39,7 +42,7 @@ test('acceptance: render Topic 013 master, six passing file checks, survives rel
 
   await expect(page.getByTestId('file-checks')).toBeVisible();
   const reloaded = page.getByTestId('file-check');
-  await expect(reloaded).toHaveCount(6);
+  await expect(reloaded).toHaveCount(11);
   for (const check of await reloaded.all()) {
     await expect(check).toHaveAttribute('data-passed', 'true');
   }
