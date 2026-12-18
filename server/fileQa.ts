@@ -1,6 +1,11 @@
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { CAPTION_FONT } from '../src/utils/canvasRenderer';
 import type { QaCheck } from '../src/types/media';
 import type { LayoutSample, TextBox } from './frameLayout';
+import { getLogger } from './logger';
+
+const execFileAsync = promisify(execFile);
 
 // Thresholds (HANDOFF section 5, Phase 5 decisions D-09..D-12). Kept as named constants so the
 // editorial owner can amend them in one place.
@@ -23,6 +28,7 @@ export const MAX_CAPTION_WORDS_PER_LINE = 7;
 /** Speech formant band so a music bed does not mask the first spoken word. */
 export const SPEECH_BAND_FILTER = 'highpass=f=1200,lowpass=f=4500,silencedetect=n=-45dB:d=0.04';
 export const LAYOUT_SAMPLE_EVERY_N_FRAMES = 3;
+const MAX_NAMED_OFFENDERS = 3;
 
 export type MasterSource = 'studio-render' | 'external-upload' | 'browser-transcode';
 export interface FontStatus {
@@ -266,15 +272,19 @@ export function safeZoneCheck(input: SafeZoneInput | null, source: MasterSource)
   const { regionMaxLuma, captions } = input;
   const failingRegions = Object.values(regionMaxLuma).filter((luma) => luma > OUTSIDE_ZONE_MAX_LUMA).length;
   const bandOffenders = captions.outOfBand.map((box) => `caption "${box.text}" at y=${Math.round(box.y0)}-${Math.round(box.y1)}`);
+  // The verdict is pixel-based: named offenders only explain a failure, they never cause one.
+  const pixelFail = failingRegions > 0 || bandOffenders.length > 0;
   const offenders = input.offenders.length > 0 ? input.offenders : bandOffenders;
-  const outsideCount = Math.max(offenders.length, failingRegions > 0 || bandOffenders.length > 0 ? 1 : 0);
+  const outsideCount = pixelFail ? Math.max(offenders.length, 1) : 0;
   const linesFail = captions.maxLines > MAX_CAPTION_LINES;
   const wordsFail = captions.maxWordsPerLine > MAX_CAPTION_WORDS_PER_LINE;
   const passed = outsideCount === 0 && !linesFail && !wordsFail;
 
   const details: string[] = [];
   if (outsideCount > 0) {
-    const listed = offenders.length > 0 ? ` ${offenders.join('; ')}.` : '';
+    const shown = offenders.slice(0, MAX_NAMED_OFFENDERS).join('; ');
+    const more = offenders.length > MAX_NAMED_OFFENDERS ? ` and ${offenders.length - MAX_NAMED_OFFENDERS} more` : '';
+    const listed = offenders.length > 0 ? ` ${shown}${more}.` : '';
     details.push(`${outsideCount} element(s) fall outside the safe zone:${listed} Move them inside x 90–990, y 270–1250 and render again.`);
   }
   if (linesFail) details.push(`Captions run ${captions.maxLines} lines. Shorten them to 2 lines.`);
@@ -314,4 +324,187 @@ export function fontsCheck(fonts: FontStatus | 'not_recorded' | null, source: Ma
   return verdict(IDS.fonts, FONTS_REQUIREMENT, false, `Missing: ${names}`, {
     detail: `Brand font ${names} did not load on the render host, so text used a fallback. This is a studio setup problem.`,
   });
+}
+
+// ---------------------------------------------------------------------------
+// FFmpeg runners. Every call uses argument arrays (no shell); numeric arguments are rounded
+// integers built here, never taken from file contents or user text.
+// ---------------------------------------------------------------------------
+
+const FFMPEG_TIMEOUT_MS = 60_000;
+const FRAME_WIDTH = 1080;
+const FRAME_HEIGHT = 1920;
+const CAPTION_CROP = { w: 900, h: 300, x: 90, y: 950 } as const;
+
+interface RunOptions {
+  signal?: AbortSignal;
+}
+
+async function ffmpegText(args: string[], options: RunOptions = {}): Promise<{ stdout: string; stderr: string }> {
+  const { stdout, stderr } = await execFileAsync('ffmpeg', args, {
+    timeout: FFMPEG_TIMEOUT_MS,
+    maxBuffer: 8 * 1024 * 1024,
+    signal: options.signal,
+  });
+  return { stdout, stderr };
+}
+
+export async function measureLoudness(file: string, options: RunOptions = {}) {
+  const { stderr } = await ffmpegText(['-nostats', '-hide_banner', '-i', file, '-vn', '-af', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'], options);
+  return parseEbur128Summary(stderr);
+}
+
+export async function measureSpeechOnset(file: string, options: RunOptions = {}): Promise<number> {
+  const { stderr } = await ffmpegText(['-hide_banner', '-nostats', '-i', file, '-vn', '-af', SPEECH_BAND_FILTER, '-f', 'null', '-'], options);
+  return parseSpeechOnsetSec(stderr);
+}
+
+const OUTSIDE_REGIONS = {
+  top: 'crop=1080:270:0:0',
+  bottom: 'crop=1080:670:0:1250',
+  left: 'crop=90:980:0:270',
+  right: 'crop=90:980:990:270',
+} as const;
+
+async function maxYmax(file: string, cropFilter: string, options: RunOptions, seek?: number): Promise<number> {
+  const args = ['-nostdin', '-v', 'error'];
+  if (seek !== undefined) args.push('-ss', seek.toFixed(3));
+  args.push('-i', file);
+  if (seek !== undefined) args.push('-frames:v', '1');
+  const prefix = seek === undefined ? 'fps=10,' : '';
+  args.push('-vf', `${prefix}${cropFilter},signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-`, '-an', '-f', 'null', '-');
+  const { stdout } = await ffmpegText(args, options);
+  const values = parseSignalstatsYmax(stdout);
+  if (values.length === 0) throw new Error('no frames measured');
+  return Math.max(...values);
+}
+
+export async function measureOutsideZoneLuma(file: string, options: RunOptions = {}) {
+  const [top, bottom, left, right] = await Promise.all(
+    (Object.keys(OUTSIDE_REGIONS) as Array<keyof typeof OUTSIDE_REGIONS>).map((region) => maxYmax(file, OUTSIDE_REGIONS[region], options)),
+  );
+  return { top, bottom, left, right };
+}
+
+export async function measureBoxLuma(
+  file: string,
+  timeSec: number,
+  box: { x0: number; y0: number; x1: number; y1: number },
+  options: RunOptions = {},
+): Promise<number> {
+  const pad = 4;
+  const x0 = Math.max(0, Math.floor(box.x0) - pad);
+  const y0 = Math.max(0, Math.floor(box.y0) - pad);
+  const x1 = Math.min(FRAME_WIDTH, Math.ceil(box.x1) + pad);
+  const y1 = Math.min(FRAME_HEIGHT, Math.ceil(box.y1) + pad);
+  const w = x1 - x0;
+  const h = y1 - y0;
+  if (![x0, y0, w, h, timeSec].every(Number.isFinite) || w < 2 || h < 2) throw new Error('degenerate box');
+  return maxYmax(file, `crop=${w}:${h}:${x0}:${y0}`, options, Math.max(0, timeSec));
+}
+
+/** Streams gray caption-band frames from FFmpeg so a long video is never buffered whole. */
+export function measureCaptionLines(file: string, options: RunOptions = {}): Promise<{ maxLines: number; frames: number }> {
+  const frameBytes = CAPTION_CROP.w * CAPTION_CROP.h;
+  const args = ['-nostdin', '-v', 'error', '-i', file, '-an', '-vf', `fps=5,crop=${CAPTION_CROP.w}:${CAPTION_CROP.h}:${CAPTION_CROP.x}:${CAPTION_CROP.y},format=gray`, '-f', 'rawvideo', 'pipe:1'];
+  return new Promise((resolve, reject) => {
+    const child = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'ignore'], signal: options.signal, timeout: FFMPEG_TIMEOUT_MS });
+    let pending: Buffer = Buffer.alloc(0);
+    let maxLines = 0;
+    let frames = 0;
+    child.stdout.on('data', (chunk: Buffer) => {
+      pending = pending.length === 0 ? chunk : Buffer.concat([pending, chunk]);
+      while (pending.length >= frameBytes) {
+        maxLines = Math.max(maxLines, countCaptionLines(pending.subarray(0, frameBytes), CAPTION_CROP.w, CAPTION_CROP.h).lines);
+        frames += 1;
+        pending = pending.subarray(frameBytes);
+      }
+    });
+    child.on('error', reject);
+    child.on('close', (code, signal) => {
+      if (code !== 0 || signal) return reject(new Error('caption measurement failed'));
+      if (frames === 0) return reject(new Error('no frames measured'));
+      resolve({ maxLines, frames });
+    });
+  });
+}
+
+export interface MeasureMasterOptions {
+  source: MasterSource;
+  layout: LayoutSample[] | null;
+  fonts: FontStatus | 'not_recorded' | null;
+  signal?: AbortSignal;
+}
+
+function offenderNames(layout: LayoutSample[]): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const note = (box: TextBox, edge: string, value: number) => {
+    const key = `${box.text}|${edge}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    names.push(`'${box.text}' ${edge} edge ${edge === 'left' || edge === 'right' ? 'x' : 'y'}=${Math.round(value)}`);
+  };
+  for (const sample of layout) {
+    for (const box of sample.boxes) {
+      if (box.y0 < SAFE_ZONE.y0) note(box, 'top', box.y0);
+      if (box.y1 > SAFE_ZONE.y1) note(box, 'bottom', box.y1);
+      if (box.x0 < SAFE_ZONE.x0) note(box, 'left', box.x0);
+      if (box.x1 > SAFE_ZONE.x1) note(box, 'right', box.x1);
+    }
+  }
+  return names;
+}
+
+async function attempt<T>(check: string, work: () => Promise<T>): Promise<T | null> {
+  try {
+    return await work();
+  } catch (err) {
+    // Fixed fields only: ffmpeg stderr and temp paths stay out of the log line.
+    getLogger().warn({ check, reason: err instanceof Error ? err.name : 'unknown' }, 'file QA measurement failed');
+    return null;
+  }
+}
+
+/** Measures the actual master and returns the five measured QA checks. Never throws. */
+export async function measureMaster(file: string, options: MeasureMasterOptions): Promise<QaCheck[]> {
+  const { source, layout, fonts, signal } = options;
+  const run: RunOptions = { signal };
+  const [loudness, onset] = await Promise.all([
+    attempt('loudness', () => measureLoudness(file, run)),
+    attempt('speech-onset', () => measureSpeechOnset(file, run)),
+  ]);
+  const checks: QaCheck[] = [loudnessCheck(loudness), speechOnsetCheck(onset, source)];
+
+  if (source !== 'studio-render') {
+    return [...checks, proofCheck(null, source), safeZoneCheck(null, source), fontsCheck(null, source)];
+  }
+  if (!layout) {
+    return [...checks, notMeasuredCheck(IDS.proof, PROOF_REQUIREMENT), notMeasuredCheck(IDS.safeZone, SAFE_ZONE_REQUIREMENT), fontsCheck(fonts, source)];
+  }
+
+  const [regions, pixelCaptions] = await Promise.all([
+    attempt('outside-zone', () => measureOutsideZoneLuma(file, run)),
+    attempt('caption-lines', () => measureCaptionLines(file, run)),
+  ]);
+  const stats = captionLineStats(layout, CAPTION_FONT);
+  const safeInput: SafeZoneInput | null =
+    regions && pixelCaptions
+      ? {
+          regionMaxLuma: regions,
+          captions: { ...stats, maxLines: Math.max(stats.maxLines, pixelCaptions.maxLines) },
+          offenders: offenderNames(layout),
+        }
+      : null;
+
+  const first = findFirstProof(layout);
+  let proof: ProofInput | 'none' | null;
+  if (!first) {
+    proof = 'none';
+  } else {
+    const luma = await attempt('proof-luma', () => measureBoxLuma(file, first.timeSec, first.box, run));
+    proof = luma === null ? null : { ...first, verifiedLuma: luma };
+  }
+
+  return [...checks, proofCheck(proof, source), safeZoneCheck(safeInput, source), fontsCheck(fonts, source)];
 }
