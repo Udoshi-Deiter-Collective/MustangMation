@@ -185,3 +185,12 @@ test('a new voiceover take drops the previous take\'s cached audio (P3 WR-05)', 
   assert.equal(attachVoiceoverAudio(next, 2, 'TkVX').ttsAudioBase64, 'TkVX');
   assert.equal(attachVoiceoverAudio(next, 1, 'T0xE'), next);
 });
+
+test('renderBlocker puts an unapproved storyboard status ahead of the ledger, whether or not the chain has loaded', () => {
+  const run = readyRun();
+  run.stage3 = { ...run.stage3!, verificationStatus: 'revision_requested' };
+  const expected = /^Approve the storyboard in Stage 3/;
+  assert.match(renderBlocker(run) ?? '', expected);
+  assert.match(renderBlocker(run, { storyboardState: 'needs_reapproval' }) ?? '', expected);
+  assert.match(renderBlocker(run, { storyboardState: 'not_approved' }) ?? '', expected);
+});

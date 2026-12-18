@@ -194,12 +194,14 @@ export function renderBlocker(
 ): string | null {
   const status = run?.stage3?.verificationStatus;
   if (!run?.stage3) return 'Compile and approve a storyboard in Stage 3 before rendering the master MP4.';
-  const ledger = opts?.storyboardState ?? null;
-  if (ledger === 'needs_reapproval') return STORYBOARD_NEEDS_REAPPROVAL;
-  if (ledger !== null && ledger !== 'approved') return STORYBOARD_NOT_APPROVED;
+  // An unapproved workspace status (for example a re-opened critic flag) comes first: it needs action in Stage 3 and
+  // must not depend on whether the approval chain has loaded yet.
   if (status !== 'approved') {
     return 'Approve the storyboard in Stage 3 before rendering the master MP4. Resolve or re-approve the critic flags first.';
   }
+  const ledger = opts?.storyboardState ?? null;
+  if (ledger === 'needs_reapproval') return STORYBOARD_NEEDS_REAPPROVAL;
+  if (ledger !== null && ledger !== 'approved') return STORYBOARD_NOT_APPROVED;
   return null;
 }
 
