@@ -84,6 +84,10 @@ test('failureText', () => {
   );
   assert.equal(failureText(makeJob({ state: 'cancelled' })), 'Cancelled by Sam. The partial result was discarded.');
   assert.equal(
+    failureText(makeJob({ state: 'cancelled', cancelledBy: { userId: 'u2', label: 'Ana' } })),
+    'Cancelled by Ana. The partial result was discarded.',
+  );
+  assert.equal(
     failureText(makeJob({ state: 'cancelled', paid: true, providerAccepted: true })),
     'Cancelled by Sam. The partial result was discarded. If the provider had accepted the work, it may still bill for it.',
   );

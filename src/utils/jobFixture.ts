@@ -24,6 +24,7 @@ export function makeJob(overrides: Partial<JobView> = {}): JobView {
     cancelRequested: false,
     canCancel: true,
     createdBy: { userId: 'u1', label: 'Sam' },
+    cancelledBy: null,
     createdVia: 'ui',
     createdAt: '2026-01-01T00:00:00.000Z',
     startedAt: null,

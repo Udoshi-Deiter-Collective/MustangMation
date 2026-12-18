@@ -69,6 +69,7 @@ export const jobViewSchema = z.object({
   cancelRequested: z.boolean(),
   canCancel: z.boolean(),
   createdBy: z.object({ userId: z.string().nullable(), label: z.string() }),
+  cancelledBy: z.object({ userId: z.string().nullable(), label: z.string() }).nullable(),
   createdVia: z.enum(['ui', 'mcp', 'api', 'adoption']),
   createdAt: z.string(),
   startedAt: z.string().nullable(),

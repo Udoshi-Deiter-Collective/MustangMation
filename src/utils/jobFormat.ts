@@ -131,7 +131,7 @@ export function failureText(job: JobView): string {
   }
   if (job.state === 'cancelled') {
     if (job.error?.code === 'DEPENDENCY_FAILED') return 'Not started: voiceover did not finish.';
-    const base = `Cancelled by ${job.createdBy.label}. The partial result was discarded.`;
+    const base = `Cancelled by ${(job.cancelledBy ?? job.createdBy).label}. The partial result was discarded.`;
     return job.paid && job.providerAccepted
       ? `${base} If the provider had accepted the work, it may still bill for it.`
       : base;

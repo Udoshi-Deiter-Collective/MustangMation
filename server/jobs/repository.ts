@@ -24,6 +24,8 @@ export interface NewJob {
   forced: boolean; paid: boolean; provider: string | null; params: Record<string, unknown>; steps: JobStepId[]; maxAttempts: number;
   dependsOn: string | null; createdBy: string | null; createdByLabel: string; createdVia: 'ui' | 'mcp' | 'api' | 'adoption';
   correlationId: string | null; step?: JobStepId;
+  /** Resume an existing provider task (retry of a job whose task was already accepted): stored with spent_at. */
+  providerTaskId?: string | null;
 }
 
 export type EnqueueResult = { status: 'created' | 'existing_active' | 'existing_succeeded'; job: JobRecord };
@@ -124,11 +126,12 @@ export async function enqueueJob(
       const created = await sql.begin(async (tx) => {
         const rows = await tx<Row[]>`
           insert into studio.jobs (id, kind, topic_id, topic_code, scene_number, fingerprint, serial_key, forced, paid, provider, params,
-            depends_on, step, steps, max_attempts, created_by, created_by_label, created_via, correlation_id)
+            depends_on, step, steps, max_attempts, created_by, created_by_label, created_via, correlation_id, provider_task_id, spent_at)
           values (${randomUUID()}, ${input.kind}, ${input.topicId}, ${input.topicCode}, ${input.sceneNumber}, ${input.fingerprint},
             ${input.serialKey}, ${input.forced}, ${input.paid}, ${input.provider}, ${json(tx, input.params)}, ${input.dependsOn},
             ${input.step ?? (input.dependsOn ? 'waiting_dependency' : 'queued')}, ${json(tx, input.steps)}, ${input.maxAttempts},
-            ${input.createdBy}, ${input.createdByLabel}, ${input.createdVia}, ${input.correlationId})
+            ${input.createdBy}, ${input.createdByLabel}, ${input.createdVia}, ${input.correlationId}, ${input.providerTaskId ?? null},
+            ${input.providerTaskId ? tx`now()` : null})
           on conflict (fingerprint) where state in ('queued', 'running') do nothing
           returning *`;
         if (!rows[0]) return null;

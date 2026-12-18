@@ -390,3 +390,17 @@ test('cleanup: orphan idempotency keys and finished-job retention', async () => 
     await db.drop();
   }
 });
+
+test('enqueue: providerTaskId stores the task and spent_at', async () => {
+  const db = await createTestDatabase();
+  try {
+    const r = await enqueueJob(db.sql, newJob('resume', { providerTaskId: 'task-1' }), never);
+    assert.equal(r.job.providerTaskId, 'task-1');
+    assert.ok(r.job.spentAt);
+    const plain = await enqueueJob(db.sql, newJob('plain'), never);
+    assert.equal(plain.job.providerTaskId, null);
+    assert.equal(plain.job.spentAt, null);
+  } finally {
+    await db.drop();
+  }
+});

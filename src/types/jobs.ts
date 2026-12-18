@@ -69,6 +69,8 @@ export interface JobView {
   cancelRequested: boolean;
   canCancel: boolean;
   createdBy: { userId: string | null; label: string };
+  /** Who requested cancellation; null when nobody did. */
+  cancelledBy: { userId: string | null; label: string } | null;
   createdVia: 'ui' | 'mcp' | 'api' | 'adoption';
   createdAt: string;
   startedAt: string | null;
