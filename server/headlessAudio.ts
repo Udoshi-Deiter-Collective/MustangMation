@@ -27,6 +27,38 @@ export interface NarrationTiming {
   leadTrimSec: number;
 }
 
+export type AudioPlacement =
+  | { kind: 'per-scene'; scenes: { sceneNumber: number; startSec: number; speechSec: number; speed: number }[] }
+  | { kind: 'saved'; leadTrimSec: number; speed: number; voicedStartSec: number; voicedEndSec: number };
+
+/** Atempo factor renderSceneVoice applies: 1 when the speech fits its slot, otherwise a 2% overshoot so it does. */
+export function sceneSpeed(speechSec: number, slotSec: number): number {
+  if (slotSec <= 0 || speechSec <= slotSec) return 1;
+  return (speechSec / slotSec) * 1.02;
+}
+
+/** Speed fitVoiceover applies to a trimmed saved voiceover (1 when it already fits). */
+export function fitSpeed(sourceSec: number, durationSec: number): number {
+  const targetSec = durationSec - NARRATION_TAIL_SEC;
+  return sourceSec <= targetSec ? 1 : sourceSec / targetSec;
+}
+
+// -45 dB, the same floor silencedetect uses for lead trim.
+const VOICED_FLOOR = 0.0056;
+
+/** First and last voiced sample of the mixed narration, in master seconds. */
+function voicedSpan(voice: Float32Array): { startSec: number; endSec: number } {
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i < voice.length; i++) {
+    if (Math.abs(voice[i]) >= VOICED_FLOOR) {
+      if (first < 0) first = i;
+      last = i;
+    }
+  }
+  return first < 0 ? { startSec: 0, endSec: 0 } : { startSec: first / SAMPLE_RATE, endSec: (last + 1) / SAMPLE_RATE };
+}
+
 export const LOUDNORM_TARGET = 'I=-14:TP=-1.5:LRA=11';
 // Keeps a breath of pre-roll so the first consonant is not clipped.
 const LEAD_PREROLL_SEC = 0.1;
@@ -57,7 +89,7 @@ export function parseLoudnormJson(stderr: string): LoudnormMeasurement | null {
   }
 }
 
-async function detectLeadTrimSec(file: string, signal?: AbortSignal): Promise<number> {
+export async function measureLeadTrim(file: string, signal?: AbortSignal): Promise<number> {
   const { stderr } = await run('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'silencedetect=n=-45dB:d=0.05', '-f', 'null', '-'],
     { encoding: 'utf8', timeout: 20000, maxBuffer: DECODE_BUFFER, signal });
   const start = /silence_start: (-?[\d.]+)/.exec(stderr);
@@ -75,8 +107,8 @@ function audioError(statusCode: number, message: string) {
  * Decodes a saved or generated voiceover and, when it runs past the storyboard, speeds it up so the whole
  * narration is heard. Truncating it would silently drop the closing lines (send trigger, loop CTA).
  */
-async function fitVoiceover(file: string, durationSec: number, signal?: AbortSignal): Promise<{ pcm: Buffer; timing: NarrationTiming }> {
-  const leadTrimSec = await detectLeadTrimSec(file, signal);
+export async function fitVoiceover(file: string, durationSec: number, signal?: AbortSignal): Promise<{ pcm: Buffer; timing: NarrationTiming }> {
+  const leadTrimSec = await measureLeadTrim(file, signal);
   // -ss after -i is sample-accurate; the trimmed length drives the fit and the too-long check.
   const trim = leadTrimSec > 0 ? ['-ss', leadTrimSec.toFixed(3)] : [];
   const { stdout: full } = await run('ffmpeg', ['-v', 'error', '-i', file, ...trim, ...PCM_OUTPUT, 'pipe:1'],
@@ -85,7 +117,7 @@ async function fitVoiceover(file: string, durationSec: number, signal?: AbortSig
   const targetSec = durationSec - NARRATION_TAIL_SEC;
   if (sourceSec <= targetSec) return { pcm: full, timing: { sourceSec, speed: 1, leadTrimSec } };
 
-  const speed = sourceSec / targetSec;
+  const speed = fitSpeed(sourceSec, durationSec);
   if (speed > MAX_NARRATION_SPEEDUP) {
     throw audioError(422, `The voiceover runs ${sourceSec.toFixed(1)} s against a ${durationSec.toFixed(1)} s storyboard, ` +
       `too long to fit without rushing the delivery. Shorten the narration or regenerate the voiceover, then render again.`);
@@ -115,13 +147,15 @@ export async function synthesizeLocalSpeech(text: string, opts: { signal?: Abort
   }
 }
 
-async function renderSceneVoice(scene: StoryboardScene, cwd: string, signal?: AbortSignal): Promise<Buffer> {
+async function renderSceneVoice(scene: StoryboardScene, cwd: string, signal?: AbortSignal): Promise<{ pcm: Buffer; speechSec: number; speed: number }> {
   const speech = await synthesizePcm(scene.voiceover, cwd, signal);
+  const speechSec = speech.length / 2 / SAMPLE_RATE;
   const slotSamples = Math.floor((scene.endSec - scene.startSec) * SAMPLE_RATE);
-  if (speech.length / 2 <= slotSamples) return speech;
+  if (speech.length / 2 <= slotSamples) return { pcm: speech, speechSec, speed: 1 };
 
   await writeFile(path.join(cwd, 'speech.pcm'), speech);
-  let speed = (speech.length / 2 / slotSamples) * 1.02;
+  const total = sceneSpeed(speechSec, slotSamples / SAMPLE_RATE);
+  let speed = total;
   const tempo: string[] = [];
   while (speed > 2) {
     tempo.push('atempo=2');
@@ -132,7 +166,16 @@ async function renderSceneVoice(scene: StoryboardScene, cwd: string, signal?: Ab
     '-v', 'error', ...PCM_INPUT, '-i', 'speech.pcm', '-af', tempo.join(','),
     ...PCM_OUTPUT, 'pipe:1',
   ], { cwd, encoding: 'buffer', timeout: 15000, maxBuffer: 8 * 1024 * 1024, signal });
-  return stdout;
+  return { pcm: stdout, speechSec, speed: total };
+}
+
+/** Where a saved voiceover lands on the master without mixing (used by the timing API before any render). */
+export async function measureSavedPlacement(file: string, durationSec: number, signal?: AbortSignal): Promise<Extract<AudioPlacement, { kind: 'saved' }>> {
+  const fitted = await fitVoiceover(file, durationSec, signal);
+  const voice = new Float32Array(Math.round(durationSec * SAMPLE_RATE));
+  for (let i = 0; i < Math.min(voice.length, fitted.pcm.length / 2); i++) voice[i] = fitted.pcm.readInt16LE(i * 2) / 32768;
+  const span = voicedSpan(voice);
+  return { kind: 'saved', leadTrimSec: fitted.timing.leadTrimSec, speed: fitted.timing.speed, voicedStartSec: span.startSec, voicedEndSec: span.endSec };
 }
 
 export async function renderMasterAudio(params: {
@@ -142,11 +185,12 @@ export async function renderMasterAudio(params: {
   savedVoiceover?: string;
   needDryNarration?: boolean;
   signal?: AbortSignal;
-}): Promise<{ audioPath: string; dryNarration?: Buffer; narrationTiming?: NarrationTiming }> {
+}): Promise<{ audioPath: string; dryNarration?: Buffer; narrationTiming?: NarrationTiming; placement: AudioPlacement }> {
   const { scenes, durationSec, workDir, savedVoiceover, signal } = params;
   const sampleCount = Math.round(durationSec * SAMPLE_RATE);
   const voice = new Float32Array(sampleCount);
   let narrationTiming: NarrationTiming | undefined;
+  const sceneSlots: Extract<AudioPlacement, { kind: 'per-scene' }>['scenes'] = [];
   if (savedVoiceover) {
     const fitted = await fitVoiceover(savedVoiceover, durationSec, signal);
     narrationTiming = fitted.timing;
@@ -156,7 +200,8 @@ export async function renderMasterAudio(params: {
   } else {
     for (const scene of scenes) {
       if (!scene.voiceover.trim()) continue;
-      const pcm = await renderSceneVoice(scene, workDir, signal);
+      const { pcm, speechSec, speed } = await renderSceneVoice(scene, workDir, signal);
+      sceneSlots.push({ sceneNumber: scene.sceneNumber, startSec: scene.startSec, speechSec, speed });
       const start = Math.round(scene.startSec * SAMPLE_RATE);
       const end = Math.min(Math.round(scene.endSec * SAMPLE_RATE), sampleCount);
       for (let sample = start; sample < Math.min(end, start + pcm.length / 2); sample++) {
@@ -165,6 +210,10 @@ export async function renderMasterAudio(params: {
     }
   }
 
+  const span = voicedSpan(voice);
+  const placement: AudioPlacement = narrationTiming
+    ? { kind: 'saved', leadTrimSec: narrationTiming.leadTrimSec, speed: narrationTiming.speed, voicedStartSec: span.startSec, voicedEndSec: span.endSec }
+    : { kind: 'per-scene', scenes: sceneSlots };
   const mixed = Buffer.allocUnsafe(sampleCount * 2);
   const dry = params.needDryNarration ? Buffer.allocUnsafe(sampleCount * 2) : undefined;
   const stepSamples = Math.round((30 / MUSIC_BPM) * SAMPLE_RATE);
@@ -190,7 +239,7 @@ export async function renderMasterAudio(params: {
   const audioPath = path.join(workDir, 'mix.wav');
   await writeFile(pcmPath, mixed);
   await normalizeLoudness(pcmPath, audioPath, signal);
-  return { audioPath, dryNarration: dry && pcmToWav(dry, SAMPLE_RATE), narrationTiming };
+  return { audioPath, dryNarration: dry && pcmToWav(dry, SAMPLE_RATE), narrationTiming, placement };
 }
 
 /** Two-pass linear loudnorm: single-pass dynamic mode measured about -15.8 LUFS, outside the -14 +/- 1 gate. */
