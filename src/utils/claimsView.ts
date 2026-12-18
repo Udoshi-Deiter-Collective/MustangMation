@@ -1,0 +1,61 @@
+import type { ClaimFlagView, ClaimsReview, LinkCheckView } from '../types/claims';
+
+export interface FlagBadge { label: string; tone: 'warning' | 'success' | 'neutral' }
+
+const DEAD_TEXT: Record<string, string> = {
+  timeout: 'Dead link · timed out',
+  dns: 'Dead link · address not found',
+  blocked: 'Dead link · blocked address',
+  tls: 'Dead link · secure connection failed',
+  too_many_redirects: 'Dead link · too many redirects',
+  invalid: 'Dead link · not a web address',
+};
+
+export function linkStatusText(link: Pick<LinkCheckView, 'verdict' | 'status'>): string {
+  if (link.verdict === 'ok') return 'Reachable';
+  if (link.verdict === 'not_checked') return 'Not checked';
+  if (link.verdict === 'http_error') {
+    return link.status !== null && link.status >= 400 && link.status < 500
+      ? `Dead link · ${link.status}`
+      : 'Dead link · server error';
+  }
+  return DEAD_TEXT[link.verdict] ?? 'Not checked';
+}
+
+export function linkSummary(results: readonly Pick<LinkCheckView, 'verdict'>[], checking: boolean, total: number = results.length): string {
+  if (checking) return `Checking ${total} ${total === 1 ? 'link' : 'links'}…`;
+  const ok = results.filter((r) => r.verdict === 'ok').length;
+  const nc = results.filter((r) => r.verdict === 'not_checked').length;
+  return `${ok} reachable, ${results.length - ok - nc} dead, ${nc} not checked.`;
+}
+
+export function flagBadge(flag: Pick<ClaimFlagView, 'state'>): FlagBadge {
+  if (flag.state === 'open') return { label: 'Needs decision', tone: 'warning' };
+  if (flag.state === 'fixed') return { label: 'Fixed', tone: 'success' };
+  return { label: 'Acknowledged', tone: 'neutral' };
+}
+
+export function signOffHelper(review: Pick<ClaimsReview, 'hasContent' | 'openFlagCount'>): string | null {
+  if (!review.hasContent) return 'Nothing to sign off yet';
+  if (review.openFlagCount > 0) {
+    return `Resolve ${review.openFlagCount} claim ${review.openFlagCount === 1 ? 'flag' : 'flags'} before signing off.`;
+  }
+  return null;
+}
+
+/** Only absolute http(s) URLs may become links; everything else renders as plain text. */
+export function safeHref(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+export function acknowledgementError(reason: string): string | null {
+  const length = reason.trim().length;
+  if (length < 10) return 'Write at least 10 characters.';
+  if (length > 300) return 'Keep it to 300 characters.';
+  return null;
+}
