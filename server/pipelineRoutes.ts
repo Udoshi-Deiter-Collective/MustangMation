@@ -8,7 +8,7 @@ import { stableEqual, stripStrippedFields } from '../src/utils/itemFields';
 import { readItem } from './db/workspaceRepository';
 import { getSql } from './db/pool';
 import { RUN_CHANGED_MESSAGE, validateStoryboard } from './headlessRenderer';
-import { idempotent } from './idempotency';
+import { idempotent, type IdempotentOptions } from './idempotency';
 import { markIdempotencySpent } from './idempotencySpend';
 import { handleMediaUpload } from './mediaUpload';
 import { probeMediaFile, transcodeMasterMp4 } from './mediaEngine';
@@ -28,6 +28,7 @@ import { recordArtifactOrFail, recordArtifactWithRetry, recordReceiptsWithRetry,
 import { jobConfig } from './jobs/config';
 import { jobError } from './jobs/errors';
 import { requestJobPrincipal } from './jobs/routes';
+import type { JobPrincipal } from './jobs/types';
 import { jobServiceFor, type JobService } from './jobs/service';
 import { activeVersion, cancelVersion, markMasterPublished, reserveVersion, versionFilename } from './provenance/artifacts';
 import { assertMasterPublishable } from './provenance/publishGate';
@@ -76,19 +77,33 @@ async function topicIdForCode(topicCode: string): Promise<number | null> {
   return rows[0]?.id ?? null;
 }
 
-/** Sends the legacy success body, the job's failure as an API error, or 202 with the job when it is still running. */
+/**
+ * Sends the legacy success body, the job's failure as an API error, or 202 with the job when it is still running.
+ *
+ * P2 WR-08 (D-03): a cancelled or interrupted job is a terminal 409, never a transient 5xx that would release the
+ * Idempotency-Key and let a same-key retry submit (and pay for) a new job. A paid job the provider already accepted
+ * is marked spent first, so its failure, whatever the status, is stored for the key and replayed.
+ */
 async function sendJobOutcome(res: Response, job: JobView, onSucceeded: (job: JobView) => unknown | Promise<unknown>): Promise<void> {
   if (job.state === 'succeeded' && job.result) {
     res.json(await onSucceeded(job));
   } else if (job.state === 'failed' || job.state === 'cancelled' || job.state === 'interrupted') {
-    res.status(job.error?.status ?? 500).json({
-      error: job.error?.message ?? 'The job did not finish.',
+    if (job.paid && job.providerAccepted) markIdempotencySpent();
+    const terminal = job.state !== 'failed';
+    res.status(terminal ? 409 : job.error?.status ?? 500).json({
+      error: job.error?.message ?? (job.state === 'cancelled' ? 'The job was cancelled.' : 'The job did not finish.'),
       code: job.error?.code ?? job.state.toUpperCase(),
+      ...(terminal ? { retryable: false } : {}),
       correlationId: job.error?.correlationId ?? undefined,
     });
   } else {
     res.status(202).json({ job });
   }
+}
+
+function isJobBody(body: unknown): body is { job: { id: string } } {
+  const job = (body as { job?: { id?: unknown } } | null)?.job;
+  return typeof job?.id === 'string';
 }
 
 /** Pipeline, media and publish routes. Mount after the session, same-origin and body-parser middleware. */
@@ -183,7 +198,23 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
   });
 
   // STAGE 4: Gemini TTS Voiceover Synthesis (also saves WAV to disk when topicCode is provided)
-  app.post('/api/pipeline/tts', idempotent('pipeline.tts', ttsReplayHooks), async (req, res) => {
+  // A 202 "still running" answer is stored as a pointer to the job, and a same-key replay re-reads the job, so a
+  // retry follows the one job (never a stale queued snapshot, never a new paid job; P2 WR-08).
+  const ttsJobReplayHooks: IdempotentOptions = {
+    compact: (body, req) => (isJobBody(body) ? { jobRef: body.job.id } : ttsReplayHooks.compact?.(body, req) ?? body),
+    expand: async (stored, req) => {
+      const ref = (stored as { jobRef?: unknown } | null)?.jobRef;
+      if (typeof ref !== 'string') return ttsReplayHooks.expand ? ttsReplayHooks.expand(stored, req) : stored;
+      const ctx = getRequestContext();
+      const viewer: JobPrincipal = {
+        userId: ctx?.userId ?? null, label: ctx?.user ?? 'Unknown', role: ctx?.role === 'admin' ? 'admin' : ctx?.userId ? 'editor' : 'service',
+        via: req.get('X-Studio-Request') === '1' ? 'ui' : 'api',
+      };
+      return { job: await service().get(ref, viewer) };
+    },
+  };
+
+  app.post('/api/pipeline/tts', idempotent('pipeline.tts', ttsJobReplayHooks), async (req, res) => {
     try {
       const { text, voice = 'Kore', style, topicCode } = req.body ?? {};
       if (!text || typeof text !== 'string' || !text.trim()) {

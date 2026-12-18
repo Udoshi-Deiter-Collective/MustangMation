@@ -66,6 +66,9 @@ const fakeJobs = {
     async wait() {
       return fakeJobs.job;
     },
+    async get() {
+      return fakeJobs.job;
+    },
   } as unknown as JobService,
 };
 
@@ -389,4 +392,51 @@ test('a failed transcode cancels its reserved version (P2 WR-01)', async () => {
   const versions = await listVersions(db.sql, '013', { kind: 'master' });
   assert.equal(versions.filter((v) => v.status === 'pending').length, 0);
   assert.ok(versions.some((v) => v.status === 'cancelled' && v.provider === 'browser-transcode'));
+});
+
+test('tts job outcomes keep the Idempotency-Key: cancelled/interrupted are 409, a paid failure is stored, 202 re-reads the job (P2 WR-08)', async () => {
+  const tts = (key: string) => post('/api/pipeline/tts', { text: 'ignored', topicCode: '013' }, key);
+  const err = (code: string, status: number | null) => ({ code, message: `${code} message`, status, retryable: false, correlationId: null, attempts: 1 });
+  try {
+    // Interrupted after the provider accepted the paid call: terminal 409, and a same-key retry replays it.
+    fakeJobs.set({ kind: 'tts', state: 'interrupted', paid: true, providerAccepted: true, error: err('INTERRUPTED', null) });
+    fakeJobs.submits.length = 0;
+    const interrupted = await tts('route-tts-interrupted-1');
+    assert.equal(interrupted.status, 409);
+    assert.equal(interrupted.json.code, 'INTERRUPTED');
+    assert.equal(interrupted.json.retryable, false);
+    const again = await tts('route-tts-interrupted-1');
+    assert.equal(again.replayed, 'true');
+    assert.equal(again.status, 409);
+    assert.equal(fakeJobs.submits.length, 1, 'a same-key retry never submits a new job');
+
+    // Cancelled with no HTTP status: 409, not a transient 500.
+    fakeJobs.set({ kind: 'tts', state: 'cancelled', paid: false, error: err('CANCELLED', null) });
+    const cancelled = await tts('route-tts-cancelled-1');
+    assert.equal(cancelled.status, 409);
+    assert.equal((await tts('route-tts-cancelled-1')).replayed, 'true');
+
+    // A paid failure with a 5xx status after the provider accepted it is stored for the key, not released.
+    fakeJobs.set({ kind: 'tts', state: 'failed', paid: true, providerAccepted: true, error: err('PROVIDER_FAILED', 502) });
+    fakeJobs.submits.length = 0;
+    const failed = await tts('route-tts-failed-paid-1');
+    assert.equal(failed.status, 502);
+    const failedAgain = await tts('route-tts-failed-paid-1');
+    assert.equal(failedAgain.replayed, 'true');
+    assert.equal(fakeJobs.submits.length, 1);
+
+    // Still running at the wait limit: 202. A same-key retry re-reads the job instead of replaying the old snapshot.
+    fakeJobs.set({ kind: 'tts', state: 'running', paid: true });
+    fakeJobs.submits.length = 0;
+    const running = await tts('route-tts-running-0001');
+    assert.equal(running.status, 202);
+    assert.equal((running.json.job as { state: string }).state, 'running');
+    fakeJobs.set({ kind: 'tts', state: 'succeeded', paid: true, providerAccepted: true });
+    const later = await tts('route-tts-running-0001');
+    assert.equal(later.replayed, 'true');
+    assert.equal((later.json.job as { state: string }).state, 'succeeded');
+    assert.equal(fakeJobs.submits.length, 1);
+  } finally {
+    fakeJobs.set({});
+  }
 });
