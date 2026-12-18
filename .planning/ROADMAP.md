@@ -9,7 +9,7 @@ Mustangmation is a working single-operator prototype. This roadmap takes it to a
 - [x] **Phase 1: Observability, Acceptance Harness & Housekeeping** - Correlation IDs, structured logs, Playwright acceptance in CI, request limits, single lockfile, doc drift fixed (completed 2026-12-17)
 - [x] **Phase 2: Transactional Storage** - Relational database replaces whole-workspace JSON writes, with lossless migration and concurrency safety (completed 2026-12-17)
 - [x] **Phase 3: Identity, Secrets & Access Control** - Named accounts, persisted sessions, roles, audit trail, external key, rotation, backup/restore (completed 2026-12-17)
-- [ ] **Phase 4: Durable Jobs & Artifact Provenance** - Renders, clips and TTS as durable cancellable jobs; stale narration and approvals invalidated by upstream edits
+- [x] **Phase 4: Durable Jobs & Artifact Provenance** - Renders, clips and TTS as durable cancellable jobs; stale narration and approvals invalidated by upstream edits (completed 2026-12-18)
 - [ ] **Phase 5: Editorial Integrity & Measured File QA** - Cited research, claims review and sign-off; QA measured on the actual master; word-level captions; brand font parity
 - [ ] **Phase 6: Shared Beta Exit - Live Episodes & Accessibility** - Live-provider episodes, fresh-clone and bind-mount verification, keyboard/screen-reader pass, usability run
 - [ ] **Phase 7: Live Publishing** - In-app OAuth, YouTube unlisted-first with claim check, approval-gated publishing, adapters live-verified
@@ -176,7 +176,7 @@ Plans:
 | 1. Observability, Acceptance Harness & Housekeeping | 8/8 | Complete    | 2026-12-17 |
 | 2. Transactional Storage | 15/15 | Complete    | 2026-12-17 |
 | 3. Identity, Secrets & Access Control | 20/20 | Complete    | 2026-12-17 |
-| 4. Durable Jobs & Artifact Provenance | 20/22 | In Progress|  |
+| 4. Durable Jobs & Artifact Provenance | 22/22 | Complete   | 2026-12-18 |
 | 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |
 | 6. Shared Beta Exit - Live Episodes & Accessibility | 0/TBD | Not started | - |
 | 7. Live Publishing | 0/TBD | Not started | - |
