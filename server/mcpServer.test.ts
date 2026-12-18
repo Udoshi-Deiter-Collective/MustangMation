@@ -475,8 +475,10 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
           arguments: { topicId: 1, verificationStatus: 'approved', scenes },
         },
       },
-      // Approving needs a person behind the token (D-18, P2 CR-01).
-      { dataDir: tempDir, identity: principalFor((await createTestUser(db.sql, { role: 'editor' })).user) },
+      // Approving needs a person behind the token (D-18, P2 CR-01). A personal token works in its owner's account library,
+      // so the approver must own the library the service token wrote topic 001 into: the original library, which belongs
+      // to the first administrator. A fresh editor would approve in their own private library, where topic 001 does not exist.
+      { dataDir: tempDir, identity: principalFor((await createTestUser(db.sql, { role: 'admin' })).user) },
     );
     const sbPayload = JSON.parse((sbRes?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(sbPayload.topicCode, '001');
