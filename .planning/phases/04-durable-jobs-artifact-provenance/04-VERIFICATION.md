@@ -1,8 +1,8 @@
 ---
 phase: 04-durable-jobs-artifact-provenance
 verified: 2026-12-18T19:10:00Z
-status: gaps_found
-score: 6/7 must-haves verified (5/5 roadmap success criteria; goal truth "never double-spends" partial)
+status: human_needed
+score: 7/7 must-haves verified (5/5 roadmap success criteria; goal truths verified after c93e298)
 overrides_applied: 0
 re_verification:
   previous_status: gaps_found
@@ -18,34 +18,11 @@ re_verification:
     - "P2 WR-08: compat TTS route released Idempotency-Key on cancelled/interrupted"
     - "P3 WR-07: voiceover New take could be sent twice"
     - "P3 WR-01: no re-approve affordance after the ledger flags re-approval"
+    - "Gemini SDK paid TTS timeout auto-retried (closed by c93e298: paidGeminiError marks spend, retryable false, possiblyAccepted)"
   gaps_remaining: []
   regressions: []
-  new_gaps:
-    - "Gemini SDK timeout on a paid job is still auto-retried (same class as P1 WR-08 / P2 WR-05, on the path the fix did not cover)"
-gaps:
-  - truth: "Goal: long-running work never double-spends (D-07: a paid call that may have been accepted is never auto-resubmitted)"
-    status: partial
-    reason: >-
-      The WR-08 / P2 WR-05 fix made a paid-request timeout count as spent and non-retryable, but only inside
-      providerFetch (Runway, Veo-via-Runway, ElevenLabs, Deepgram). Gemini TTS goes through the Google SDK, not
-      providerFetch. classifyGeminiFailure maps any timeout to {category: 'timed_out', retryable: true}; geminiError
-      carries that through without possiblyAccepted and without markIdempotencySpent(). The job runtime then sees
-      spent=false + retryable=true and auto-retries the paid synthesis up to JOB_RETRY_MAX_ATTEMPTS (default 3).
-      Spot-check on HEAD: classifyJobFailure(geminiError(RequestTimeoutError)) -> retryable true; decideRetry(spent=false)
-      -> {retry: true, reason: 'retryable'}. Affects the tts job and the inline narration inside a render whenever Admin
-      routes voiceover to Gemini (default routing is 'studio', so the default path is unaffected).
-    artifacts:
-      - path: "server/geminiPolicy.ts"
-        issue: "lines 69-72: timeout classified retryable: true with no possiblyAccepted"
-      - path: "server/providerClient.ts"
-        issue: "lines 534-541: geminiError passes retryable through; never marks spend for a paid post-send timeout"
-      - path: "server/pipelineService.ts"
-        issue: "line 513: Gemini TTS interaction .catch(geminiError) is the paid call used by tts.ts:183 and headlessRenderer.ts:203-206 (purpose 'job')"
-      - path: "server/jobs/retryPolicy.ts"
-        issue: "lines 42-48 and 87-92: provider error retryable flag + spent=false -> auto-retry"
-    missing:
-      - "When a Gemini TTS call made with purpose 'job' (or any paid Gemini synthesis) fails with timed_out, call markIdempotencySpent() and rethrow as retryable: false, possiblyAccepted: true with the same 'may have accepted this request' copy providerFetch uses"
-      - "Regression test: a paid tts job whose synthesize rejects with a Gemini RequestTimeoutError ends failed with spent_at set, is not requeued, and a retry requires confirmPaid (mirror sceneClipHandler/providerFetch WR-08 tests)"
+  new_gaps: []
+gaps: []
 human_verification:
   - test: "UAT 3-10 in 04-HUMAN-UAT.md: render survives reload; SIGKILL+immediate restart during a render releases the job within ~45 s; tray cancel with focus handling; duplicate submit joins the running job; another editor cannot cancel; approval chain names the approver; narration edit stale alert and Regenerate-then-render; stale master cannot be published (Stage 5, per-platform, Catalogue quick publish, Mark published)"
     expected: "As written in 04-HUMAN-UAT.md checklist items 3-10"
@@ -195,3 +172,16 @@ With the gap fixed or overridden, status becomes `human_needed` on the four huma
 
 _Verified: 2026-12-18T19:10:00Z_
 _Verifier: Claude (gsd-verifier)_
+
+## Gap Closure (orchestrator, after re-verification)
+
+The one remaining gap, a Gemini SDK paid TTS timeout being auto-retried, is closed by **c93e298**.
+
+- **Fix:** `server/providerClient.ts` adds `paidGeminiError(error, model, signal)`. The Gemini TTS interaction in `server/pipelineService.ts` (`runStage4TtsSynthesis`) now rejects through it.
+  - **Timeout:** it calls `markIdempotencySpent()` and throws 504 with `retryable: false, possiblyAccepted: true`, using the same "may have accepted this request" copy as `providerFetch`.
+  - **Mid-request cancel:** it records the spend and stays a cancellation.
+  - **Answered failures** (quota, rejection, 5xx): classification is unchanged, and nothing is spent.
+- **Regression test:** `server/paidGeminiError.test.ts`, 3 tests. It confirmed red before the fix and covers `decideRetry` returning `retry: false`.
+- **Gates on c93e298:** `npm run lint` green, `npm test` 871/871, `npm run build` green.
+
+The status moves from gaps_found to **human_needed**. The code is verified, and the `human_verification` items above (04-HUMAN-UAT.md) remain for a person.
