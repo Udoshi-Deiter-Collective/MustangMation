@@ -22,6 +22,7 @@ import { createTestDatabase, createdTestDatabaseNames, databaseExists } from '..
 import { readItem } from '../db/workspaceRepository';
 import { LEGACY_WORKSPACE_ID, workspaceId } from '../db/workspaceScope';
 import { apiErrorHandler } from '../errorHandler';
+import { handleMcpJsonRpc } from '../mcpServer';
 import type { runStage4TtsSynthesis } from '../pipelineService';
 import { pcmToWav } from '../providerClient';
 import { adoptLegacyArtifacts } from '../provenance/adoption';
@@ -207,6 +208,26 @@ test('two accounts with Topic 013: jobs, versions, approvals, provenance and ret
     assert.equal(retryOther.status, 404);
     assert.equal((await getJobById(sql, subA.job.id))?.cancelRequestedAt, null, 'the foreign cancel changed nothing');
     assert.equal((await fetch(`${appA.base}/api/jobs/${subA.job.id}`)).status, 200);
+
+    // The MCP job tools follow the same rule for a personal token: the other account's job does not exist.
+    const mcp = async (user: UserRow, name: string, args: Record<string, unknown>): Promise<{ isError: boolean; body: Record<string, unknown> }> => {
+      const res = await handleMcpJsonRpc(
+        { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+        { dataDir, identity: principalFor(user), jobService: service, noJobRuntime: true },
+      );
+      const result = res?.result as { isError?: boolean; content: { text: string }[] };
+      return { isError: result.isError === true, body: JSON.parse(result.content[0].text) as Record<string, unknown> };
+    };
+    for (const [tool, args] of [['get_job', { jobId: subA.job.id }], ['cancel_job', { jobId: subA.job.id }]] as const) {
+      const out = await mcp(bea, tool, args);
+      assert.equal(out.isError, true, tool);
+      assert.equal(out.body.code, 'JOB_NOT_FOUND', tool);
+    }
+    const mcpList = await mcp(bea, 'list_jobs', {});
+    assert.deepEqual((mcpList.body.active as JobView[]).map((j) => j.id), [subB.job.id]);
+    // An MCP submit deduplicates onto the caller's own job, never onto the other account's.
+    const mcpSubmit = await mcp(bea, 'synthesize_voiceover', { topicId: 13, waitSeconds: 0 });
+    assert.equal((mcpSubmit.body.job as JobView).id, subB.job.id);
 
     // The shared runtime runs each job against its own account's run and writes into that account's data directory.
     const runtime = createJobRuntime({ sql, handlers, config, dataDir });
