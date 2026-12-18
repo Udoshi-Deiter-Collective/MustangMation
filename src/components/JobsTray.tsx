@@ -60,7 +60,7 @@ function JobRow({ job, now, onCancel, onRetry, onOpenTopic }: RowProps) {
             Retry
           </button>
         )}
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenTopic(job)}>
+        <button type="button" className="btn btn-ghost btn-sm" data-row-action="open-topic" onClick={() => onOpenTopic(job)}>
           Open topic
         </button>
       </div>
@@ -82,21 +82,45 @@ export function JobsTray({ open, onClose, anchorRef, onOpenTopic }: JobsTrayProp
 
   const lastFocusedId = useRef<string | null>(null);
   const prevActiveIds = useRef<string[]>([]);
+  // A click outside closes the tray but must not pull focus back from what the user clicked (P3 WR-10).
+  const restoreFocusOnClose = useRef(true);
+  // After a row's cancel, its Cancel job button is gone; focus goes to the row's Open topic instead (UI-SPEC).
+  const returnFocusToRow = useRef<string | null>(null);
 
   const close = () => {
     onClose();
     anchorRef.current?.focus();
   };
 
+  useEffect(() => {
+    if (open) restoreFocusOnClose.current = true;
+  }, [open]);
+
+  // Paused while a cancel or retry dialog is open: the dialog renders outside the tray and runs its own trap, and an
+  // active tray trap would pull Tab out of it, so Tab could never reach "Cancel job" or "Retry anyway" (P3 WR-10).
   useFocusTrap({
     active: open,
+    paused: dialogOpen,
     containerRef,
     onEscape: () => {
       if (!dialogOpen) close();
     },
     initialFocusRef: titleRef,
     lockScroll: false,
+    shouldRestoreFocus: () => restoreFocusOnClose.current,
   });
+
+  useEffect(() => {
+    const jobId = returnFocusToRow.current;
+    if (cancelTarget !== null || jobId === null) return;
+    returnFocusToRow.current = null;
+    const frame = requestAnimationFrame(() => {
+      const row = containerRef.current?.querySelector<HTMLElement>(`[data-job-id="${CSS.escape(jobId)}"]`);
+      const target = row?.querySelector<HTMLElement>('[data-row-action="open-topic"]') ?? titleRef.current;
+      target?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [cancelTarget]);
 
   useEffect(() => {
     if (!open || !state.active.some((j) => j.state === 'running' || j.state === 'queued')) return;
@@ -111,6 +135,7 @@ export function JobsTray({ open, onClose, anchorRef, onOpenTopic }: JobsTrayProp
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (containerRef.current?.contains(target) || anchorRef.current?.contains(target)) return;
+      restoreFocusOnClose.current = false;
       onClose();
     };
     document.addEventListener('mousedown', onDown);
@@ -151,6 +176,7 @@ export function JobsTray({ open, onClose, anchorRef, onOpenTopic }: JobsTrayProp
       jobsStore.track(result.job);
       const bills = job.paid && job.providerAccepted;
       pushToast(bills ? `Job cancelled. ${providerLabel(job.provider)} may still bill for it.` : 'Job cancelled.', 'success');
+      returnFocusToRow.current = job.id;
       setCancelTarget(null);
     } catch (err) {
       const notice = toErrorNotice(err, 'Could not cancel the job.');

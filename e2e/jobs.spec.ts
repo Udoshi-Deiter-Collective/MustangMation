@@ -104,6 +104,49 @@ test.describe('jobs UI', () => {
     await expect(panel).toContainText('Cancelled by', { timeout: 60_000 });
   });
 
+  test('tray dialogs keep keyboard focus and hand it back (P3 WR-10)', async ({ page }) => {
+    test.setTimeout(300_000);
+    await openProducer(page);
+
+    // A click outside closes the tray and leaves focus on what was clicked.
+    await trayButton(page).click();
+    const tray = page.getByRole('dialog', { name: 'Jobs' });
+    await expect(tray).toBeVisible();
+    const outside = page.getByRole('button', { name: 'Safe Zone', exact: true });
+    await outside.click();
+    await expect(tray).toBeHidden();
+    await page.waitForTimeout(200);
+    await expect(outside).toBeFocused();
+
+    // A forced render is always new work, so there is a running job to cancel (a plain submit may dedup).
+    const started = await page.request.post('/api/jobs', {
+      data: { kind: 'render', topicId: 13, force: true },
+      headers: { 'X-Studio-Request': '1', 'Idempotency-Key': `e2e-focus-${Date.now()}` },
+    });
+    expect(started.status()).toBe(202);
+    const id = ((await started.json()) as { job: { id: string } }).job.id;
+    await trayButton(page).click();
+    const row = tray.locator(`[data-job-id="${id}"]`);
+    await row.getByRole('button', { name: 'Cancel job' }).click({ timeout: 30_000 });
+    const dialog = page.getByRole('alertdialog');
+    const keep = dialog.getByRole('button', { name: 'Keep job' });
+    const confirm = dialog.getByRole('button', { name: 'Cancel job' });
+    await expect(keep).toBeFocused();
+    // Tab cycles inside the dialog and reaches the confirm button.
+    await page.keyboard.press('Tab');
+    await expect(confirm).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(keep).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(confirm).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('Job cancelled.').first()).toBeVisible({ timeout: 30_000 });
+    await expect(dialog).toBeHidden();
+    // The row's Cancel job button is gone, so focus lands on its Open topic.
+    await expect(tray.locator(`[data-job-id="${id}"]`).getByRole('button', { name: 'Open topic' })).toBeFocused();
+  });
+
   test('another editor cannot cancel', async ({ page, browser }) => {
     test.setTimeout(300_000);
     await openProducer(page);
