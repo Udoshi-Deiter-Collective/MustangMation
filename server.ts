@@ -20,6 +20,11 @@ import { devLoginInfo, seedDevAdmin } from './server/auth/devSeed';
 import { oidcEnvState } from './server/auth/oidc';
 import { purgeEndedSessions } from './server/auth/sessions';
 import { logSwallowedError } from './server/logger';
+import { jobConfig } from './server/jobs/config';
+import { createJobHandlers } from './server/jobs/handlers';
+import { recoverJobs } from './server/jobs/recovery';
+import { createJobRuntime, setCurrentJobRuntime } from './server/jobs/runtime';
+import { adoptLegacyArtifacts } from './server/provenance/adoption';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -71,6 +76,15 @@ async function createApp() {
     }
     next();
   });
+  const jobs = jobConfig();
+  // Adoption failure must never block boot; it retries on the next start.
+  await adoptLegacyArtifacts(sql, { dataDir }).catch((err: unknown) => logSwallowedError(err, 'legacy artifact adoption failed; it will retry on the next start'));
+  const handlers = createJobHandlers({ sql, dataDir });
+  const runtime = jobs.workerEnabled ? createJobRuntime({ sql, handlers, config: jobs, dataDir }) : null;
+  if (runtime) {
+    await recoverJobs(sql, handlers, { leaseSeconds: jobs.leaseSeconds });
+    setCurrentJobRuntime(runtime);
+  }
   installApi(app, { dataDir, sql });
   const httpServer = http.createServer(app);
 
@@ -97,6 +111,8 @@ async function createApp() {
   httpServer.listen(port, bindHost, () => {
     getLogger().info({ port, bindHost }, 'MustangMation Studio server listening');
   });
+  runtime?.start();
+  getLogger().info({ workerEnabled: jobs.workerEnabled, concurrency: jobs.concurrency, instanceId: runtime?.instanceId ?? null }, 'job runtime started');
   const stopBackups = startBackupScheduler(sql, dataDir);
   const stopSweep = startIdempotencySweep(sql);
   // Ended sessions are kept for the audit trail for a while, then removed so the table does not grow forever.
@@ -115,7 +131,12 @@ async function createApp() {
     stopAdminSettingsRefresh();
     httpServer.close();
     httpServer.closeAllConnections();
-    closeSql().catch((err: unknown) => getLogger().error({ err }, 'closing the database pool failed')).finally(() => process.exit(0));
+    // Drain the worker (releasing leases by the restart rules) before the pool closes.
+    Promise.resolve(runtime?.stop(jobs.shutdownGraceMs))
+      .catch((err: unknown) => getLogger().error({ err }, 'stopping the job runtime failed'))
+      .then(() => closeSql())
+      .catch((err: unknown) => getLogger().error({ err }, 'closing the database pool failed'))
+      .finally(() => process.exit(0));
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
