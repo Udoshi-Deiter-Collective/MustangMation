@@ -76,6 +76,7 @@ export function importWorkspaceOnServer(workspace: unknown, idempotencyKey: stri
 }
 
 export function generateStage2Script(params: {
+  references?: import('./scriptReferences').ScriptReferences;
   topic: TopicItem;
   pillarName: string;
   format: VideoFormat;

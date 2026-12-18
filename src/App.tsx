@@ -1,3 +1,4 @@
+import { prepareReferences, type ReferenceDraft } from './utils/scriptReferences';
 import { useEffect, useMemo, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
@@ -133,6 +134,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const [stage4UploadOpen, setStage4UploadOpen] = useState(false);
 
   // Loading & error states per stage
+  const [references, setReferences] = useState<Record<number, ReferenceDraft>>({});
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [isGeneratingStoryboard, setIsGeneratingStoryboard] = useState(false);
   const [isRunningCritic, setIsRunningCritic] = useState(false);
@@ -294,6 +296,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       const pillar =
         workspace.pillars.find((p) => p.id === targetTopic.pillarId) ?? workspace.pillars[0];
       const script = await generateStage2Script({
+        references: await prepareReferences(references[targetTopic.id]),
         topic: targetTopic,
         pillarName: `Pillar ${pillar.code}: ${pillar.name}`,
         format,
@@ -1025,6 +1028,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 2 && (
             <Stage2ScriptWriter
+              key={activeTopic.id}
+              draft={references[activeTopic.id] ?? { notes: '', files: [] }}
+              onDraftChange={(draft) => setReferences((prev) => ({ ...prev, [activeTopic.id]: draft }))}
               topic={activeTopic}
               pillar={activePillar}
               run={activeRun}

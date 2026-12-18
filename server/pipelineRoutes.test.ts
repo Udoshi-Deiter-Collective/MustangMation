@@ -187,3 +187,13 @@ test('a bad topic code is refused before the TTS provider is paid', async () => 
   assert.ok(res.status >= 400 && res.status < 500, String(res.status));
   assert.equal(calls.runStage4TtsSynthesis ?? 0, before);
 });
+
+test('script generation accepts style samples and rejects unsupported media before calling the provider', async () => {
+  const topic = { title: 'Sample topic', learningPearl: 'Sample pearl' };
+  const references = { notes: 'Use short sentences.', media: [{ mime: 'image/png', data: 'YWJj' }] };
+  const before = calls.runStage2ScriptGeneration ?? 0;
+  assert.equal((await post('/api/pipeline/script', { topic, references }, 'style-sample-valid')).status, 200);
+  references.media[0].mime = 'application/pdf';
+  assert.equal((await post('/api/pipeline/script', { topic, references }, 'style-sample-invalid')).status, 400);
+  assert.equal(calls.runStage2ScriptGeneration, before + 1);
+});

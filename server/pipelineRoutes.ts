@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { Express } from 'express';
 import fs from 'fs';
 import type { PublishPlatformId } from '../src/types/admin';
@@ -56,6 +57,14 @@ export const defaultPipelineProviders = {
 
 export type PipelineProviders = typeof defaultPipelineProviders;
 
+const scriptReferenceSchema = z.object({
+  notes: z.string().max(32000),
+  media: z.array(z.object({
+    mime: z.enum(['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm']),
+    data: z.string().min(4).max(6990512).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  })).max(4),
+}).refine(refs => refs.media.reduce((sum, item) => sum + Buffer.byteLength(item.data, 'base64'), 0) <= 5 * 1024 * 1024);
+
 /** Pipeline, media and publish routes. Mount after the session, same-origin and body-parser middleware. */
 export function registerPipelineRoutes(app: Express, providers: Partial<PipelineProviders> = {}): void {
   const d: PipelineProviders = { ...defaultPipelineProviders, ...providers };
@@ -69,7 +78,13 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         res.status(400).json({ error: 'Missing required topic title or learningPearl.' });
         return;
       }
+      const refs = scriptReferenceSchema.optional().safeParse(req.body?.references);
+      if (!refs.success) {
+        res.status(400).json({ error: 'Invalid or oversized script styling references.' });
+        return;
+      }
       const result = await d.runStage2ScriptGeneration({
+        ...(refs.data && { references: refs.data }),
         topic,
         pillarName: String(pillarName ?? ''),
         format,

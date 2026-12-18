@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { referenceBytes, referenceTypes, type ReferenceDraft } from '../utils/scriptReferences';
 import { Loader2, RefreshCw, ArrowRight, AlertTriangle } from 'lucide-react';
 import type {
   ContentPillar,
@@ -22,6 +24,8 @@ interface Stage2ScriptWriterProps {
   banList: string[];
   isGenerating: boolean;
   error: ErrorNotice | null;
+  draft: ReferenceDraft;
+  onDraftChange: (draft: ReferenceDraft) => void;
   onGenerateScript: () => void;
   onUpdateScript: (script: Stage2ScriptOutput) => void;
   onProceedToStage3: () => void;
@@ -47,10 +51,11 @@ export function Stage2ScriptWriter({
   banList,
   isGenerating,
   error,
-  onGenerateScript,
+  draft, onDraftChange, onGenerateScript,
   onUpdateScript,
   onProceedToStage3,
 }: Stage2ScriptWriterProps) {
+  const [fileError, setFileError] = useState('');
   const script = run?.stage2;
 
   const metrics = script ? estimateScriptMetrics(script.beats, script.targetWpm) : null;
@@ -147,6 +152,39 @@ export function Stage2ScriptWriter({
           )}
         </div>
       </div>
+
+      <fieldset disabled={isGenerating} className="ember-card p-5 space-y-3">
+        <legend className="font-semibold">2A. Script tuning and style samples</legend>
+        <label className="block">Script tuning notes
+          <textarea className="block w-full ember-input" maxLength={32000} value={draft.notes}
+            placeholder="Describe the voice, pacing, or visual style to use."
+            onChange={(event) => onDraftChange({ ...draft, notes: event.target.value })} />
+        </label>
+        <label className="block">Upload samples
+          <input className="block" type="file" multiple accept={[...referenceTypes, '.txt'].join(',')}
+            onChange={(event) => {
+              const files = [...draft.files, ...Array.from(event.target.files ?? [])];
+              event.target.value = '';
+              if (files.some(f => !referenceTypes.some(type => type === f.type) && !/\.txt$/i.test(f.name))) {
+                setFileError('Choose TXT, JPEG, PNG, WebP, MP4, or WebM files.');
+              } else if (files.length > 4 || files.reduce((sum, f) => sum + f.size, 0) > referenceBytes || files.some(f => !f.size)) {
+                setFileError('Choose up to four nonempty samples totaling 5 MiB or less.');
+              } else {
+                setFileError('');
+                onDraftChange({ ...draft, files });
+              }
+            }} />
+        </label>
+        <p className="text-xs">Up to four files, 5 MiB total. Samples stay in this tab until you generate a script, then go to the configured script provider. Video requires Gemini.</p>
+        {draft.files.map((file, index) => <div key={index} className="flex items-center gap-3">
+          <span>{file.name}</span>
+          <button type="button" aria-label={'Remove ' + file.name} onClick={() => {
+            setFileError('');
+            onDraftChange({ ...draft, files: draft.files.filter((_, i) => i !== index) });
+          }}>Remove</button>
+        </div>)}
+        {fileError && <p role="alert">{fileError}</p>}
+      </fieldset>
 
       {error && (
         <div role="alert" data-testid="stage-error" className="ember-alert ember-alert-error">
