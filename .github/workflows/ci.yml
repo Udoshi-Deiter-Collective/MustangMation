@@ -88,12 +88,14 @@ jobs:
       - name: Install FFmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core flite
       # Credential-free narration depends on the flite filter; fail early with a clear message if absent.
       - name: Check FFmpeg capabilities
         run: |
           ffmpeg -hide_banner -filters | grep -qw flite || { echo "::error::FFmpeg lacks the flite filter"; exit 1; }
           ffmpeg -hide_banner -encoders | grep -qw libx264 || { echo "::error::FFmpeg lacks libx264"; exit 1; }
+          flite -voice slt -t check -psdur -o none | grep -q 'pau:' || { echo "::error::flite CLI lacks -psdur or the slt voice"; exit 1; }
+          for f in ebur128 loudnorm silencedetect signalstats; do ffmpeg -hide_banner -filters | grep -qw "$f" || { echo "::error::FFmpeg lacks the $f filter"; exit 1; }; done
       - run: npm ci --no-audit --no-fund
       - run: npm run test:render
 
@@ -126,11 +128,13 @@ jobs:
       - name: Install FFmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core flite
       - name: Check FFmpeg capabilities
         run: |
           ffmpeg -hide_banner -filters | grep -qw flite || { echo "::error::FFmpeg lacks the flite filter"; exit 1; }
           ffmpeg -hide_banner -encoders | grep -qw libx264 || { echo "::error::FFmpeg lacks libx264"; exit 1; }
+          flite -voice slt -t check -psdur -o none | grep -q 'pau:' || { echo "::error::flite CLI lacks -psdur or the slt voice"; exit 1; }
+          for f in ebur128 loudnorm silencedetect signalstats; do ffmpeg -hide_banner -filters | grep -qw "$f" || { echo "::error::FFmpeg lacks the $f filter"; exit 1; }; done
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: npm run build

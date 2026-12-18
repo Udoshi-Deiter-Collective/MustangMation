@@ -15,7 +15,7 @@ WORKDIR /app
 
 # Install FFmpeg (includes ffprobe) and curl for container health checks
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl fontconfig fonts-dejavu-core \
+  && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl fontconfig fonts-dejavu-core flite \
   && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production
