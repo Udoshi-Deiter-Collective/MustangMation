@@ -6,7 +6,7 @@
  * does not stale a claims sign-off. Nothing is stored: the revision is recomputed from the run every time.
  */
 import type { ClaimFlag, ProductionRun, PublishingPackage, StoryboardScene } from '../../src/types/pipeline';
-import type { ClaimFlagView, ClaimPart, ClaimsStatView } from '../../src/types/claims';
+import type { ClaimAcknowledgementRecord, ClaimFlagView, ClaimPart, ClaimsStatView } from '../../src/types/claims';
 import { claimLocationLabel, lintRun, quotePresent, segmentText } from '../../src/utils/claimLint';
 import { normaliseNarration, sha256Canonical } from './revisions';
 
@@ -98,3 +98,18 @@ export function evaluateClaims(run: ProductionRun): ClaimsEvaluation {
     unsourcedCount: stats.filter((s) => s.unsourced).length,
   };
 }
+
+/** Distinct citation URLs of the run, in first-seen order. */
+export function citationUrls(run: ProductionRun): string[] {
+  const urls = new Set<string>();
+  for (const stat of run.stage2?.researchStats ?? []) for (const c of stat.citations ?? []) if (c.url) urls.add(c.url);
+  return [...urls];
+}
+
+/** Acknowledgement records for flags currently in state 'acknowledged' (shared with the sign-off branch). */
+export function acknowledgementRecords(run: ProductionRun): ClaimAcknowledgementRecord[] {
+  return evaluateClaims(run).flags
+    .filter((f) => f.state === 'acknowledged' && f.acknowledgement)
+    .map((f) => ({ key: f.key, quote: f.quote, locationLabel: f.locationLabel, reason: f.acknowledgement!.reason }));
+}
+

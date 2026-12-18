@@ -117,6 +117,9 @@ test('server-owned and identity fields are rejected, stripped audio ignored', ()
   const owned = mergeItem('run', 13, run, update('run', 13, [{ field: 'stage5.receipts', next: [] }]));
   assert.equal(owned.status, 'rejected');
   if (owned.status === 'rejected') assert.match(owned.error, /recorded by the server/);
+  const acked = mergeItem('run', 13, run, update('run', 13, [{ field: 'claimAcknowledgements', next: {} }]));
+  assert.equal(acked.status, 'rejected');
+  if (acked.status === 'rejected') assert.match(acked.error, /recorded by the server/);
   assert.equal(mergeItem('topic', 13, live(topic13), update('topic', 13, [{ field: 'id', base: 13, next: 14 }])).status, 'rejected');
   const audio = mergeItem('run', 13, run, update('run', 13, [{ field: 'stage4.ttsAudioBase64', next: 'AAAA' }]));
   assert.equal(audio.status, 'unchanged');

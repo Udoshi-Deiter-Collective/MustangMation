@@ -1,6 +1,6 @@
 import { LEGACY_WORKSPACE_ID, workspaceId } from './workspaceScope';
 import type { MasterRenderResult } from '../../src/types/media';
-import type { PublishReceipt } from '../../src/types/pipeline';
+import type { ClaimAcknowledgement, PublishReceipt } from '../../src/types/pipeline';
 import {
   SECTION_NAMES, type BatchResponse, type ChangeFeed, type FieldExpectation, type IdReservation, type ItemChange, type ItemId,
   type ItemKind, type ItemVersions, type ItemWrite, type ItemWriteResult, type SectionName, type WorkspaceData,
@@ -297,6 +297,27 @@ export async function recordPublishReceipts(
         version = rows[0]?.version ?? null;
       }
       return { inserted, version };
+    });
+  } catch (err) {
+    throw toStorageError(err);
+  }
+}
+
+/** Server-owned write of one claim acknowledgement into the run (clients cannot write this field through sync). */
+export async function recordClaimAcknowledgement(
+  sql: Sql, topicId: number, key: string, ack: ClaimAcknowledgement,
+): Promise<{ version: number }> {
+  try {
+    return await sql.begin(async (tx) => {
+      await withWriterLock(tx);
+      const seq = await nextSeq(tx);
+      const rows = await tx<{ version: number }[]>`update studio.runs set
+          value = jsonb_set(value, '{claimAcknowledgements}',
+            coalesce(value -> 'claimAcknowledgements', '{}'::jsonb) || jsonb_build_object(${key}::text, ${json(tx, ack)}::jsonb), true),
+          version = version + 1, change_seq = ${seq}, updated_at = now()
+        where workspace_id = ${workspaceId()} and topic_id = ${topicId} and deleted_at is null returning version`;
+      if (rows.length === 0) throw Object.assign(new Error('No production run found for this topic.'), { statusCode: 404 });
+      return { version: Number(rows[0].version) };
     });
   } catch (err) {
     throw toStorageError(err);
