@@ -63,7 +63,8 @@ interface Stage4VideoProducerProps {
   voiceProvider?: ProductionRouting['voiceover'];
   captionProvider?: ProductionRouting['captions'];
   error: ErrorNotice | null;
-  onGenerateVoiceover: (voice: AudioDirection['voiceName'], opts?: { force?: boolean; then?: 'render' }) => void;
+  /** Resolves once the server has the job (or rejects); the voiceover controls stay busy until then. */
+  onGenerateVoiceover: (voice: AudioDirection['voiceName'], opts?: { force?: boolean; then?: 'render' }) => Promise<void>;
   provenance?: TopicProvenance | null;
   approving?: ApprovalStage | null;
   onApprove?: (stage: ApprovalStage) => void;
@@ -162,6 +163,7 @@ export function Stage4VideoProducer({
   const [focusRenderPanel, setFocusRenderPanel] = useState(false);
   // Keyed by the take's download URL, so a new take never plays or exports the previous take's audio (P3 WR-05).
   const [lazyAudio, setLazyAudio] = useState<{ url: string; data: string } | null>(null);
+  const [submittingTts, setSubmittingTts] = useState(false);
   const renderJob = useControlJob({ topicId: topic.id, kind: 'render' });
   const ttsJob = useControlJob({ topicId: topic.id, kind: 'tts' });
   const renderJobActive = renderJob !== null && (renderJob.state === 'queued' || renderJob.state === 'running');
@@ -310,6 +312,19 @@ export function Stage4VideoProducer({
       });
     }
   };
+
+  // Every voiceover control is busy until the server returns the job (P3 WR-07, UI-SPEC "aria-busy and disabled until
+  // the server returns the job"). Errors reach the caller: New take shows them in its dialog; the others in the stage
+  // error alert that submitVoiceoverJob sets.
+  const requestVoiceover = async (opts?: { force?: boolean; then?: 'render' }): Promise<void> => {
+    setSubmittingTts(true);
+    try {
+      await onGenerateVoiceover(stage4.audioDirection.voiceName, opts);
+    } finally {
+      setSubmittingTts(false);
+    }
+  };
+  const voiceoverBusy = isGeneratingTts || submittingTts;
 
   const handleRestart = () => {
     setIsPlaying(false);
@@ -801,8 +816,8 @@ export function Stage4VideoProducer({
         <StaleNarrationAlert
           changedScenes={provenance.narration.changedScenes}
           paidProviderLabel={voiceProvider && voiceProvider !== 'studio' ? providerLabel(voiceProvider) : null}
-          busy={isGeneratingTts || submittingRender || renderJobActive}
-          onRegenerateThenRender={() => onGenerateVoiceover(stage4.audioDirection.voiceName, { then: 'render' })}
+          busy={voiceoverBusy || submittingRender || renderJobActive}
+          onRegenerateThenRender={() => void requestVoiceover({ then: 'render' }).catch(() => {})}
         />
       )}
 
@@ -1000,12 +1015,12 @@ export function Stage4VideoProducer({
                 )}
                 <button
                   type="button"
-                  onClick={() => onGenerateVoiceover(stage4.audioDirection.voiceName)}
-                  disabled={isGeneratingTts}
-                  aria-busy={isGeneratingTts}
+                  onClick={() => void requestVoiceover().catch(() => {})}
+                  disabled={voiceoverBusy}
+                  aria-busy={voiceoverBusy}
                   className="btn btn-outline"
                 >
-                  {isGeneratingTts ? (
+                  {voiceoverBusy ? (
                     <Loader2 className="size-4 animate-spin" />
                   ) : (
                     <Mic className="size-4 text-[var(--color-primary-strong)]" />
@@ -1019,9 +1034,7 @@ export function Stage4VideoProducer({
               <JobControlPanel
                 job={ttsJob}
                 testId="voiceover-job-panel"
-                onNewTake={async () => {
-                  onGenerateVoiceover(stage4.audioDirection.voiceName, { force: true });
-                }}
+                onNewTake={() => requestVoiceover({ force: true })}
               />
             )}
 

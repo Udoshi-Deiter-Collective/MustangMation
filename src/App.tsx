@@ -37,6 +37,7 @@ import { announcementText } from './utils/jobFormat';
 import { newIdempotencyKey } from './utils/studioRequest';
 import { useControlJob, useJobs, useJobTransitions } from './hooks/useJobs';
 import { useTopicProvenance } from './hooks/useTopicProvenance';
+import { createInFlightLock, VOICEOVER_IN_FLIGHT } from './utils/inFlightLock';
 import { approveStageApi } from './utils/provenanceApi';
 import { approveToast } from './utils/provenanceView';
 import type { ApprovalStage } from './types/provenance';
@@ -205,6 +206,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     `${activeRun?.updatedAt ?? ''}|${syncState.lastSyncedAt ?? ''}|${finishedJobCount}`,
   );
   const [storyboardApproving, setStoryboardApproving] = useState(false);
+  const [ttsSubmitLock] = useState(() => createInFlightLock<number>());
   const [invalidation, setInvalidation] = useState<{ reset: ApprovalStage[]; cause: 'narration' | 'captions' | 'visuals' | 'storyboard' } | null>(null);
 
   const publishedCount = useMemo(
@@ -446,21 +448,25 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     const hasText = scenes.some((scene) => scene.voiceover.trim().length > 0);
     if (!hasText) return;
 
-    setStageError(null);
-    try {
-      await sync.flush();
-      const response = await submitJobApi(
-        { kind: 'tts', topicId: targetTopic.id, voice, force: opts.force, then: opts.then },
-        newIdempotencyKey(),
-      );
-      jobsStore.track(response.job);
-      if (response.chained) jobsStore.track(response.chained);
-      if (opts.force) pushToast('New take queued.', 'success');
-      setTopicStatus(targetTopic.id, 'producing');
-    } catch (err) {
-      setStageError(toErrorNotice(err, 'Could not start the voiceover.'));
-      throw err;
-    }
+    // One voiceover submission per topic at a time (P3 WR-07): a forced take has a fresh idempotency key, so a
+    // repeat click would otherwise pay twice.
+    await ttsSubmitLock.run(targetTopic.id, async () => {
+      setStageError(null);
+      try {
+        await sync.flush();
+        const response = await submitJobApi(
+          { kind: 'tts', topicId: targetTopic.id, voice, force: opts.force, then: opts.then },
+          newIdempotencyKey(),
+        );
+        jobsStore.track(response.job);
+        if (response.chained) jobsStore.track(response.chained);
+        if (opts.force) pushToast('New take queued.', 'success');
+        setTopicStatus(targetTopic.id, 'producing');
+      } catch (err) {
+        setStageError(toErrorNotice(err, 'Could not start the voiceover.'));
+        throw err;
+      }
+    }, VOICEOVER_IN_FLIGHT);
   };
 
   useJobTransitions((transition) => {
@@ -1178,7 +1184,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               captionProvider={settings?.routing.captions}
               isGeneratingTts={isGeneratingTts}
               error={stageError}
-              onGenerateVoiceover={(voice, opts) => void submitVoiceoverJob(voice, activeTopic, opts).catch(() => {})}
+              onGenerateVoiceover={(voice, opts) => submitVoiceoverJob(voice, activeTopic, opts)}
               onFlushWorkspace={() => sync.flush()}
               onUpdateStage4={(stage4, expectedStoryboard) =>
                 upsertRun(activeTopic.id, (prev) => expectedStoryboard && prev && prev.stage3 !== expectedStoryboard ? prev : ({
