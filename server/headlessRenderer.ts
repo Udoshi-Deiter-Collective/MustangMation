@@ -45,6 +45,8 @@ export interface HeadlessRenderOptions {
   timeoutMs?: number;
   /** The active voiceover version file; null forces local/provider synthesis. Never an implicit fixed-name lookup. */
   voiceoverPath: string | null;
+  /** Voiceover and caption routing frozen when the job was submitted; defaults to the current Admin routing. */
+  routing?: { voiceover: 'studio' | 'gemini' | 'elevenlabs'; captions: 'studio' | 'deepgram' | 'elevenlabs' };
   outputFilename?: string;
   failedFilename?: string;
 }
@@ -186,12 +188,12 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     workDir = await mkdtemp(path.join(topicDir, '.render-'));
     await onStep?.('narration');
     const savedVoiceover = options.voiceoverPath ?? undefined;
-    const { routing } = getProductionSettings();
+    const routing = options.routing ?? getProductionSettings().routing;
     let narration = savedVoiceover;
     let voiceoverProvider = savedVoiceover ? options.voiceoverProvider : routing.voiceover;
     if (routing.captions !== 'studio') requireCredential(routing.captions, routing.captions === 'deepgram' ? 'Deepgram' : 'ElevenLabs');
     if (!narration && routing.voiceover !== 'studio') {
-      const generated = await runStage4TtsSynthesis({ text: scenes.map((scene) => scene.voiceover).join(' '), signal });
+      const generated = await runStage4TtsSynthesis({ text: scenes.map((scene) => scene.voiceover).join(' '), signal, provider: routing.voiceover });
       markIdempotencySpent();
       narration = path.join(workDir, 'generated.wav');
       await writeFile(narration, Buffer.from(generated.audioBase64, 'base64'));

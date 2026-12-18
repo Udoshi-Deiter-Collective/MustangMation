@@ -15,7 +15,7 @@ import { applyWriteBatch, readItem } from '../../db/workspaceRepository';
 import { runStage4TtsSynthesis } from '../../pipelineService';
 import { activateVersion, cancelVersion, completeVersion, failVersion, getVersion, reserveVersion, type ArtifactVersionRecord } from '../../provenance/artifacts';
 import { currentVoiceoverSettings } from '../../provenance/chain';
-import { narrationRevision, sceneNarrationHashes, voiceoverFingerprint, type VoiceoverSettings } from '../../provenance/revisions';
+import { jobFingerprint, narrationRevision, sceneNarrationHashes, voiceoverFingerprint, type VoiceoverSettings } from '../../provenance/revisions';
 import { resolveArtifactFilePath } from '../../storage';
 import type { JobConfig } from '../config';
 import { jobError } from '../errors';
@@ -25,6 +25,7 @@ import type { JobContext, JobHandler, JobHandlerResult, JobPrincipal, JobSubmitI
 const VOICES = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr'] as const;
 const NARRATION_REQUIRED = 'Add narration to the storyboard before generating a voiceover.';
 const MAX_WRITE_ATTEMPTS = 3;
+const INPUTS_CHANGED = 'The narration or voice settings changed after this voiceover was queued, so it was not generated. Generate the voiceover again.';
 
 /** Duration in seconds from a PCM WAV's RIFF/fmt/data headers; null when the bytes are not a readable WAV. */
 export function wavDurationSec(buffer: Buffer): number | null {
@@ -97,7 +98,8 @@ export function createTtsHandler(deps: TtsHandlerDeps): JobHandler {
       serialKey: `tts:${topicCode}`,
       paid,
       provider: paid ? settings.provider : null,
-      params: { voice, durationSec },
+      // The provider is frozen here; run() refuses if the fingerprinted inputs changed and never re-reads the routing.
+      params: { voice, durationSec, provider: settings.provider },
       steps: ['queued', 'synthesizing', 'fitting', 'saving'],
     };
   }
@@ -145,9 +147,14 @@ export function createTtsHandler(deps: TtsHandlerDeps): JobHandler {
     const voice = typeof job.params.voice === 'string' ? job.params.voice : 'Kore';
     const settings: VoiceoverSettings = { ...settingsFor(current), voice };
     const fingerprint = voiceoverFingerprint(scenes, settings);
+    // WR-02: synthesize exactly what was fingerprinted at submit. If narration, voice, provider or model changed while
+    // the job waited, a newer job owns that input; paying for it here would duplicate it and mislabel `paid`.
+    if (jobFingerprint('tts', job.topicCode, { fingerprint }) !== job.fingerprint) {
+      throw jobError(409, 'NARRATION_STALE', INPUTS_CHANGED);
+    }
 
     await ctx.setStep('synthesizing');
-    const generated = await synthesize({ text, voice, style: settings.style, signal: ctx.signal, purpose: 'job' });
+    const generated = await synthesize({ text, voice, style: settings.style, signal: ctx.signal, purpose: 'job', provider: settings.provider });
     // The paid call has returned: from here a failure must never resubmit it.
     if (job.paid) await ctx.markSpent();
     ctx.signal.throwIfAborted();

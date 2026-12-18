@@ -209,6 +209,53 @@ test('cancelling during synthesis cancels the job and leaves no WAV', async () =
   } finally { await cleanup(f); }
 });
 
+test('a queued voiceover whose narration or routing changed is refused before any provider call (WR-02)', async () => {
+  const f = await fixture();
+  try {
+    const queued = await submit(f);
+    const [{ value }] = await f.db.sql<{ value: ProductionRun }[]>`select value from studio.runs where topic_id = 13`;
+    const next = structuredClone(value);
+    next.stage3!.scenes[1].voiceover = `${next.stage3!.scenes[1].voiceover} Edited.`;
+    await f.db.sql`update studio.runs set value = ${f.db.sql.json(next as never)}, version = version + 1 where topic_id = 13`;
+    await withRuntime(f, async () => {
+      const job = await settle(f, queued.id);
+      assert.equal(job.state, 'failed');
+      assert.equal(job.errorCode, 'NARRATION_STALE');
+      assert.equal(f.calls.n, 0, 'no provider call for inputs another job now owns');
+      assert.equal((await listVersions(f.db.sql, '013', { kind: 'voiceover' })).length, 0);
+    });
+  } finally { await cleanup(f); }
+
+  // Admin switches voiceover routing from the free local voice to a paid provider while the job waits.
+  const g = await fixture();
+  const routing = { provider: 'studio' as VoiceoverSettings['provider'] };
+  const seen: Array<string | undefined> = [];
+  const handler = createTtsHandler({
+    sql: g.db.sql, dataDir: g.dataDir, config,
+    synthesize: async (params) => { seen.push(params.provider); return okResult(); },
+    settings: () => ({ provider: routing.provider, voice: 'Kore', style: '', model: null, elevenLabsVoiceId: routing.provider === 'elevenlabs' ? 'v' : null }),
+  });
+  try {
+    const h: F = { ...g, handler };
+    const free = await submit(h);
+    assert.equal(free.paid, false);
+    routing.provider = 'elevenlabs';
+    const rt = createJobRuntime({ sql: g.db.sql, handlers: { tts: handler }, config, dataDir: g.dataDir });
+    rt.start();
+    try {
+      const job = await settle(h, free.id);
+      assert.equal(job.state, 'failed');
+      assert.equal(job.errorCode, 'NARRATION_STALE');
+      assert.deepEqual(seen, [], 'a free job never makes the paid call');
+      // A job queued under the current routing synthesizes with exactly the provider it froze.
+      const paid = await submit(h);
+      assert.equal(paid.paid, true);
+      assert.equal((await settle(h, paid.id)).state, 'succeeded');
+      assert.deepEqual(seen, ['elevenlabs']);
+    } finally { await rt.stop(1000); }
+  } finally { await cleanup(g); }
+});
+
 test('recover: paid in-flight work is interrupted, early or free work reruns', async () => {
   const f = await fixture();
   try {

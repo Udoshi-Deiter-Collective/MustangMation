@@ -62,12 +62,17 @@ export function masterApprovalRevision(master: ArtifactVersionRecord): string {
   return sha256Canonical({ v: 'master-approval-1', versionId: master.id, inputRevision: master.inputRevision });
 }
 
+/**
+ * Without a voiceover version the master synthesizes narration with the routed provider, so that provider (the one a
+ * render will actually use, or the one a queued render froze) is the input, never the provider of the previous master:
+ * otherwise a fresh master is out of date as soon as Admin routing differs from the last render (P2 WR-04).
+ */
 export function currentMasterInputs(
   run: ProductionRun, title: string, voiceover: ArtifactVersionRecord | null, captionProvider: CaptionProvider,
+  localProvider: VoiceoverSettings['provider'] = currentVoiceoverSettings(run).provider,
 ): MasterInputs {
   const revs = runRevisions(run, title);
   if (!revs) throw new Error('This topic has no storyboard yet.');
-  const localProvider = run.stage4?.masterRender?.voiceoverProvider ?? currentVoiceoverSettings(run).provider;
   return {
     storyboard: revs.storyboard, captions: revs.captions, visuals: revs.visuals, narration: revs.narration,
     voiceover: voiceover ? { versionId: voiceover.id, fingerprint: voiceover.fingerprint ?? '' } : { local: { provider: localProvider } },

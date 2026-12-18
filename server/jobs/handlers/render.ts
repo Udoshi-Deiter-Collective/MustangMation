@@ -6,6 +6,7 @@
  * Registered in server/jobs/handlers/index.ts by 04-15.
  */
 import fs from 'node:fs';
+import type { ProductionRouting } from '../../../src/types/admin';
 import { JOB_STEPS } from '../../../src/types/jobs';
 import type { MasterRenderResult } from '../../../src/types/media';
 import type { ProductionRun } from '../../../src/types/pipeline';
@@ -23,7 +24,7 @@ import {
   type ArtifactVersionRecord,
 } from '../../provenance/artifacts';
 import { currentMasterInputs, isStoryboardApproved, narrationCheck } from '../../provenance/chain';
-import { masterInputRevision, runRevisions } from '../../provenance/revisions';
+import { jobFingerprint, masterInputRevision, runRevisions } from '../../provenance/revisions';
 import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath, resolveConfinedPath } from '../../storage';
 import type { JobConfig } from '../config';
 import { jobError } from '../errors';
@@ -32,6 +33,11 @@ import type { JobContext, JobHandler, JobHandlerResult, JobPrincipal, JobSubmitI
 
 const APPROVE_MESSAGE = 'Approve a storyboard before rendering a master.';
 const WORK_DIR_PREFIX = '.render-';
+const INPUTS_CHANGED = 'The storyboard, voiceover or render settings changed after this render was queued, so it was not rendered. Render again.';
+const VOICE_ROUTES: ReadonlySet<string> = new Set(['studio', 'gemini', 'elevenlabs']);
+const CAPTION_ROUTES: ReadonlySet<string> = new Set(['studio', 'deepgram', 'elevenlabs']);
+
+type RenderRouting = Pick<ProductionRouting, 'voiceover' | 'captions'>;
 
 export interface RenderPrepareOptions {
   /** A voiceover job queued ahead of this render: the master will use whatever that job produces. */
@@ -64,6 +70,26 @@ function removeStaleWorkDirs(topicCode: string, dataDir: string | undefined): vo
   }
 }
 
+/** The routing a render froze at submit; null for a job queued before routing was frozen (it uses today's routing). */
+function frozenRouting(params: Record<string, unknown>): RenderRouting | null {
+  const r = params.routing as { voiceover?: unknown; captions?: unknown } | null | undefined;
+  if (!r || typeof r.voiceover !== 'string' || typeof r.captions !== 'string') return null;
+  if (!VOICE_ROUTES.has(r.voiceover) || !CAPTION_ROUTES.has(r.captions)) return null;
+  return { voiceover: r.voiceover, captions: r.captions } as RenderRouting;
+}
+
+/** What a render's fingerprint is built from. `pending` is the job fingerprint of a voiceover job queued ahead of it. */
+function fingerprintInputsFor(loaded: Loaded, voiceover: ArtifactVersionRecord | null, routing: RenderRouting, pending: string | null) {
+  const voiceoverInput = pending
+    ? { pending }
+    : voiceover
+      ? { versionId: voiceover.id, fingerprint: voiceover.fingerprint ?? '' }
+      : { local: { provider: routing.voiceover } };
+  const inputRevision = masterInputRevision(currentMasterInputs(loaded.run, loaded.title, pending ? null : voiceover, routing.captions, routing.voiceover));
+  const includeBrandMark = loaded.run.stage4?.audioDirection.includeBrandMark ?? true;
+  return { inputRevision, voiceover: voiceoverInput, format: loaded.run.format, includeBrandMark };
+}
+
 function isAbort(err: unknown, ctx: JobContext): boolean {
   return ctx.signal.aborted || (err as { name?: unknown } | null)?.name === 'AbortError';
 }
@@ -92,27 +118,27 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       const voiceover = await activeVersion(sql, code, 'voiceover');
       await validateAndCheck(sql, input.topicId, loaded, voiceover, !opts.afterVoiceover);
 
-      const { routing } = getProductionSettings();
+      const { routing: current } = getProductionSettings();
+      const routing: RenderRouting = { voiceover: current.voiceover, captions: current.captions };
       const durationSec = Math.max(...(loaded.run.stage3?.scenes ?? []).map((s) => s.endSec));
-      const includeBrandMark = loaded.run.stage4?.audioDirection.includeBrandMark ?? true;
-      const voiceoverInput = opts.afterVoiceover
-        ? { pending: opts.afterVoiceover.fingerprint }
-        : voiceover
-          ? { versionId: voiceover.id, fingerprint: voiceover.fingerprint ?? '' }
-          : { local: { provider: routing.voiceover } };
-      const inputRevision = masterInputRevision(currentMasterInputs(loaded.run, loaded.title, opts.afterVoiceover ? null : voiceover, routing.captions));
+      const pending = opts.afterVoiceover?.fingerprint ?? null;
+      const fingerprintInputs = fingerprintInputsFor(loaded, voiceover, routing, pending);
       const paidCaptions = routing.captions !== 'studio';
-      const paidVoice = !voiceover && !opts.afterVoiceover && routing.voiceover !== 'studio';
+      const paidVoice = !voiceover && !pending && routing.voiceover !== 'studio';
       const paid = paidCaptions || paidVoice;
       return {
         topicId: input.topicId,
         topicCode: code,
         sceneNumber: null,
-        fingerprintInputs: { inputRevision, voiceover: voiceoverInput, format: loaded.run.format, includeBrandMark },
+        fingerprintInputs,
         serialKey: `render:${code}`,
         paid,
         provider: paid ? (paidCaptions ? routing.captions : routing.voiceover) : null,
-        params: { durationSec, format: loaded.run.format, includeBrandMark, voiceoverVersionId: voiceover?.id ?? null },
+        // routing and afterVoiceover are frozen so run() renders exactly what was fingerprinted (WR-02).
+        params: {
+          durationSec, format: loaded.run.format, includeBrandMark: fingerprintInputs.includeBrandMark, voiceoverVersionId: voiceover?.id ?? null,
+          routing, afterVoiceover: pending, paidVoice,
+        },
         steps: [...JOB_STEPS.render],
       };
     },
@@ -139,10 +165,19 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       await validateAndCheck(sql, ctx.job.topicId, loaded, voiceover, true);
 
       const { run, title } = loaded;
-      const { routing } = getProductionSettings();
+      const frozen = frozenRouting(ctx.job.params);
+      const routing: RenderRouting = frozen ?? getProductionSettings().routing;
+      if (frozen) {
+        // WR-02: the master must be built from the inputs that were fingerprinted (dedup, provenance and the `paid`
+        // flag all describe them), so a storyboard, voiceover or format change while the job waited is refused here.
+        const pending = typeof ctx.job.params.afterVoiceover === 'string' ? ctx.job.params.afterVoiceover : null;
+        const sameInputs = jobFingerprint('render', code, fingerprintInputsFor(loaded, voiceover, frozen, pending)) === ctx.job.fingerprint;
+        const awaitedVoiceover = !pending || (voiceover !== null && jobFingerprint('tts', code, { fingerprint: voiceover.fingerprint ?? '' }) === pending);
+        if (!sameInputs || !awaitedVoiceover) throw jobError(409, 'RUN_CHANGED', INPUTS_CHANGED);
+      }
       const revs = runRevisions(run, title);
       if (!revs) throw jobError(400, 'VALIDATION', APPROVE_MESSAGE);
-      const inputRevision = masterInputRevision(currentMasterInputs(run, title, voiceover, routing.captions));
+      const inputRevision = masterInputRevision(currentMasterInputs(run, title, voiceover, routing.captions, routing.voiceover));
 
       const version = await reserveVersion(sql, {
         topicCode: code, kind: 'master', sceneNumber: null, fingerprint: ctx.job.fingerprint,
@@ -163,6 +198,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
           includeBrandMark: run.stage4?.audioDirection.includeBrandMark ?? true,
           voiceoverProvider: voiceover ? (voiceover.provider as MasterRenderResult['voiceoverProvider']) : undefined,
           voiceoverPath: voiceover ? resolveArtifactFilePath(code, voiceover.filename, dataDir) : null,
+          routing,
           signal: ctx.signal,
           onStep: (step) => ctx.setStep(step),
           onProgress: (pct) => ctx.setProgress(pct),

@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import type { ProductionRun, TopicItem } from '../../src/types/pipeline';
+import { getProductionSettings } from '../adminSettings';
 import { toStorageError } from '../db/errors';
 import { PROVENANCE_ADOPTION_LOCK } from '../db/locks';
 import { withWriterLock, type Sql, type TxSql } from '../db/pool';
@@ -34,6 +35,15 @@ const empty = (): AdoptionReport => ({ topics: 0, versions: 0, resumeJobs: 0, ap
 
 function topicDir(code: string, dataDir?: string): string {
   return resolveConfinedPath(getRendersRootDir(dataDir), `topic_${code}`);
+}
+
+function routedVoiceoverProvider(): 'studio' | 'gemini' | 'elevenlabs' {
+  try {
+    return getProductionSettings().routing.voiceover;
+  } catch {
+    // Admin settings not loaded (tests, early boot): the local synthesiser, as currentVoiceoverSettings does.
+    return 'studio';
+  }
 }
 
 function fileExists(dir: string, filename: string): boolean {
@@ -124,7 +134,8 @@ async function adoptTopic(tx: TxSql, topic: TopicItem, run: ProductionRun, dataD
     const input = revisions
       ? masterInputRevision({
           storyboard: revisions.storyboard, captions: revisions.captions, visuals: revisions.visuals, narration: revisions.narration,
-          voiceover: voiceover ?? { local: { provider: render.voiceoverProvider ?? 'studio' } },
+          // Same derivation as currentMasterInputs: the routed provider, so an adopted master is current after the upgrade.
+          voiceover: voiceover ?? { local: { provider: routedVoiceoverProvider() } },
           captionProvider: render.captionProvider ?? 'studio',
         })
       : null;

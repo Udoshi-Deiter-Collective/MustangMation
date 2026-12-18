@@ -245,3 +245,16 @@ test('an adopted legacy voiceover is stale only because narration changed, not b
     assert.equal(typeof masterApprovalRevision, 'function');
   } finally { await cleanup(f); }
 });
+
+test('without a voiceover version the master input uses the routed provider, not the previous master\'s (P2 WR-04)', () => {
+  const run = structuredClone(stripView(createSeedWorkspace()).runs[13] as ProductionRun);
+  run.stage3!.verificationStatus = 'approved';
+  const routed = currentMasterInputs(run, 'T', null, 'studio');
+  const withOldMaster: ProductionRun = {
+    ...run,
+    stage4: { ...(run.stage4 ?? {}), masterRender: { ...(run.stage4?.masterRender ?? {}), voiceoverProvider: 'elevenlabs' } } as ProductionRun['stage4'],
+  };
+  // The provider the last master happened to use must not leak into what "current" means for the next one.
+  assert.deepEqual(currentMasterInputs(withOldMaster, 'T', null, 'studio').voiceover, routed.voiceover);
+  assert.deepEqual(currentMasterInputs(run, 'T', null, 'studio', 'gemini').voiceover, { local: { provider: 'gemini' } });
+});

@@ -457,11 +457,16 @@ export async function runStage4TtsSynthesis(params: {
   style?: string;
   signal?: AbortSignal;
   purpose?: 'request' | 'job';
+  /**
+   * The provider fixed when a job was submitted. Jobs pass it so a routing change in Admin while the job waited can
+   * never turn free work into a paid call (or the reverse) behind the job's recorded `paid` flag (WR-02).
+   */
+  provider?: 'studio' | 'gemini' | 'elevenlabs';
 }): Promise<{ audioBase64: string; mimeType: string; generatedAt: string; provider: 'studio' | 'gemini' | 'elevenlabs' }> {
   const text = params.text.trim();
   if (!text || text.length > 5000) throw providerError(400, 'Narration must contain between 1 and 5,000 characters.');
   const { routing, elevenLabsVoiceId } = getProductionSettings();
-  const provider = routing.voiceover;
+  const provider = params.provider ?? routing.voiceover;
   if (provider !== 'gemini') {
     params.signal?.throwIfAborted();
     const wave = provider === 'elevenlabs'

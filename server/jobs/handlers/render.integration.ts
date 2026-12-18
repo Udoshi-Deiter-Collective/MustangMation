@@ -276,6 +276,41 @@ test('a stale work directory is removed when the next render starts', async () =
   }
 });
 
+test('a queued render whose fingerprinted inputs changed is refused before rendering (WR-02)', async () => {
+  const handler = createRenderHandler({ sql: db.sql, dataDir, config: baseConfig });
+  const p = await handler.prepare({ kind: 'render', topicId: TOPIC, force: true }, principal);
+  assert.deepEqual((p.params as { routing?: unknown }).routing, { voiceover: 'studio', captions: 'studio' });
+  const { job } = await enqueueJob(db.sql, {
+    kind: 'render', topicId: p.topicId, topicCode: p.topicCode, sceneNumber: null,
+    fingerprint: jobFingerprint('render', p.topicCode, p.fingerprintInputs), serialKey: p.serialKey, forced: true,
+    paid: p.paid, provider: p.provider, params: p.params, steps: p.steps, maxAttempts: 1,
+    dependsOn: null, createdBy: null, createdByLabel: 'Test', createdVia: 'api', correlationId: null,
+  }, handler);
+  const toggleBrandMark = async (): Promise<void> => {
+    const stored = (await readItem(db.sql, 'run', TOPIC))!;
+    const before = stored.value as ProductionRun;
+    const audioDirection = { ...before.stage4!.audioDirection, includeBrandMark: !(before.stage4!.audioDirection.includeBrandMark ?? true) };
+    const next: ProductionRun = { ...before, stage4: { ...before.stage4!, audioDirection } };
+    const res = await applyWriteBatch(db.sql, [{
+      op: 'update', kind: 'run', id: TOPIC, baseVersion: stored.version, changes: diffItem('run', TOPIC, before, next),
+    }], { atomic: true });
+    assert.ok(res.results.every((r) => r.status === 'applied'), JSON.stringify(res.results));
+  };
+  const mastersBefore = (await listVersions(db.sql, CODE, { kind: 'master' })).length;
+  await toggleBrandMark();
+  const rt = createJobRuntime({ sql: db.sql, handlers: { render: handler }, config: baseConfig, dataDir });
+  rt.start();
+  try {
+    const done = await waitTerminal(job.id);
+    assert.equal(done.state, 'failed');
+    assert.equal(done.errorCode, 'RUN_CHANGED');
+    assert.equal((await listVersions(db.sql, CODE, { kind: 'master' })).length, mastersBefore, 'nothing was rendered');
+  } finally {
+    await rt.stop(500);
+    await toggleBrandMark();
+  }
+});
+
 test('a render is refused with 409 NARRATION_STALE naming the changed scenes', async () => {
   const handler = createRenderHandler({ sql: db.sql, dataDir, config: baseConfig });
   const run = await currentRun();
