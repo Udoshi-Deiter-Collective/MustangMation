@@ -519,6 +519,7 @@ export function Stage3Animator({
                     {sceneClipProvider && sceneClipProvider !== 'studio' && (
                       <SceneClipControls
                         key={`${topic.topicCode}-${scene.sceneNumber}`}
+                        topicId={topic.id}
                         topicCode={topic.topicCode}
                         scene={scene}
                         provider={sceneClipProvider}

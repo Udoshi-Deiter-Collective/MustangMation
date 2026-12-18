@@ -2,20 +2,30 @@ import { useEffect, useState } from 'react';
 import { PROVIDERS } from '../types/admin';
 import type { SceneClip } from '../types/media';
 import type { StoryboardScene } from '../types/pipeline';
-import { studioRequest } from '../utils/studioRequest';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
+import { JobControlPanel } from './JobControlPanel';
+import { useControlJob, useJobTransitions } from '../hooks/useJobs';
+import { submitJobApi } from '../utils/jobsApi';
+import { jobsStore } from '../utils/jobsStore';
+import { newIdempotencyKey, studioRequest } from '../utils/studioRequest';
+import { pushToast } from '../utils/toast';
 
-export function SceneClipControls({ topicCode, scene, provider }: {
+export function SceneClipControls({ topicId, topicCode, scene, provider }: {
+  topicId: number;
   topicCode: string;
   scene: StoryboardScene;
   provider: SceneClip['provider'];
 }) {
   const [clip, setClip] = useState<SceneClip | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [dedup, setDedup] = useState<'running' | 'succeeded' | null>(null);
   const [error, setError] = useState<ErrorNotice | null>(null);
   const url = `/api/media/scene-clips/${encodeURIComponent(topicCode)}/${scene.sceneNumber}`;
+  const job = useControlJob({ topicId, kind: 'scene_clip', sceneNumber: scene.sceneNumber });
+  const jobActive = job !== null && (job.state === 'queued' || job.state === 'running');
 
+  // One read of the stored clip so an existing ready clip shows; progress comes from the job.
   useEffect(() => {
     let active = true;
     studioRequest<SceneClip | null>(url).then((result) => { if (active) setClip(result); })
@@ -23,24 +33,41 @@ export function SceneClipControls({ topicCode, scene, provider }: {
     return () => { active = false; };
   }, [url]);
 
-  async function update(refresh: boolean) {
-    setBusy(true);
+  // A finished job supersedes the stored read.
+  useJobTransitions((transition) => {
+    const { job: finished, to } = transition;
+    if (finished.topicId !== topicId || finished.kind !== 'scene_clip' || finished.sceneNumber !== scene.sceneNumber) return;
+    if (to === 'succeeded' && finished.result?.kind === 'scene_clip') setClip(finished.result.clip);
+  });
+
+  async function generate(force: boolean) {
+    await submitJobApi(
+      { kind: 'scene_clip', topicId, sceneNumber: scene.sceneNumber, prompt: scene.visualAction?.trim() || scene.assetPrompt, force: force || undefined },
+      newIdempotencyKey(),
+    ).then((response) => {
+      jobsStore.track(response.job);
+      setDedup(response.deduplicated);
+    });
+  }
+
+  async function start() {
+    setSubmitting(true);
     setError(null);
     try {
-      setClip(await studioRequest<SceneClip | null>(url, 'POST', refresh
-        ? { refresh: true }
-        : { prompt: scene.visualAction?.trim() || scene.assetPrompt }));
+      await generate(false);
     } catch (issue) {
       setError(toErrorNotice(issue, 'The scene clip request failed.'));
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   }
+
+  const shownClip = job?.state === 'succeeded' && job.result?.kind === 'scene_clip' ? job.result.clip : clip;
 
   return (
     <div className="mt-2 space-y-2 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-4">
       <p className="text-xs font-semibold text-[var(--color-on-surface)]">
-        Scene clip · {PROVIDERS[clip?.provider ?? provider].label}
+        Scene clip · {PROVIDERS[shownClip?.provider ?? provider].label}
       </p>
       <p className="text-xs text-[var(--color-on-surface-variant)]">
         Preview or download this clip separately from the master. Generation uses provider credits.
@@ -48,38 +75,40 @@ export function SceneClipControls({ topicCode, scene, provider }: {
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={busy}
-          aria-busy={busy}
-          onClick={() => void update(clip?.status === 'pending')}
+          disabled={submitting || jobActive}
+          aria-busy={submitting || jobActive}
+          onClick={() => void start()}
           className="btn btn-outline btn-sm"
         >
-          {clip?.status === 'pending'
-            ? 'Check clip status'
-            : clip
-              ? 'Generate another clip'
-              : 'Generate scene clip'}
+          {shownClip ? 'Generate another clip' : 'Generate scene clip'}
         </button>
-        {clip?.status === 'pending' && (
-          <span role="status" className="ember-badge ember-badge-info">
-            Processing at provider
-          </span>
-        )}
-        {clip?.status === 'failed' && (
+        {shownClip?.status === 'failed' && !jobActive && (
           <span role="status" className="ember-badge ember-badge-error">
             Provider did not complete this clip
           </span>
         )}
       </div>
-      {clip?.downloadUrl && (
+      {job && (
+        <JobControlPanel
+          job={job}
+          testId={`clip-job-panel-${scene.sceneNumber}`}
+          dedupNotice={dedup}
+          onNewTake={async () => {
+            await generate(true);
+            pushToast('New take queued.', 'success');
+          }}
+        />
+      )}
+      {shownClip?.downloadUrl && (
         <div className="space-y-2">
           <video
             controls
             playsInline
             preload="none"
             className="max-h-64 max-w-full rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[#0E1117]"
-            src={clip.downloadUrl}
+            src={shownClip.downloadUrl}
           />
-          <a className="ember-link inline-block text-xs font-semibold" href={clip.downloadUrl} download>
+          <a className="ember-link inline-block text-xs font-semibold" href={shownClip.downloadUrl} download>
             Download scene clip
           </a>
         </div>

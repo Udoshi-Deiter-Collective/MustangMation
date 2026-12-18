@@ -33,12 +33,19 @@ import {
 } from '../utils/productionRun';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
+import { JobControlPanel } from './JobControlPanel';
+import { useControlJob, useJobTransitions } from '../hooks/useJobs';
+import { submitJobApi } from '../utils/jobsApi';
+import { jobsStore } from '../utils/jobsStore';
+import { pushToast } from '../utils/toast';
+import { newIdempotencyKey } from '../utils/studioRequest';
+import type { JobSubmitResponse } from '../types/jobs';
 import { evaluateQAGate } from '../utils/qaValidator';
 import { renderVideoFrame, type OverlayTemplate } from '../utils/canvasRenderer';
 import { ClaimFreeAudioEngine } from '../utils/audioEngine';
 import {
+  fetchArtifactBase64,
   fetchTopicArtifacts,
-  renderHeadlessMaster,
   type RenderArtifactInfo,
 } from '../utils/apiClient';
 
@@ -50,7 +57,9 @@ interface Stage4VideoProducerProps {
   voiceProvider?: ProductionRouting['voiceover'];
   captionProvider?: ProductionRouting['captions'];
   error: ErrorNotice | null;
-  onGenerateVoiceover: (voice: AudioDirection['voiceName']) => void;
+  onGenerateVoiceover: (voice: AudioDirection['voiceName'], opts?: { force?: boolean }) => void;
+  /** Flushes pending workspace edits so the server renders from the stored run. */
+  onFlushWorkspace: () => Promise<void>;
   onUpdateStage4: (stage4: Stage4ProducerOutput, expectedStoryboard?: Stage3StoryboardOutput) => void;
   onRegenerateFailedRun: () => void;
   onProceedToStage5: () => void;
@@ -76,6 +85,7 @@ export function Stage4VideoProducer({
   captionProvider,
   error,
   onGenerateVoiceover,
+  onFlushWorkspace,
   onUpdateStage4,
   onRegenerateFailedRun,
   onProceedToStage5,
@@ -125,18 +135,61 @@ export function Stage4VideoProducer({
   const [exportNote, setExportNote] = useState<string | null>(null);
   const [exportReference, setExportReference] = useState<string | undefined>();
   const [exportSeverity, setExportSeverity] = useState<'info' | 'success' | 'error'>('info');
+  const [savedArtifacts, setSavedArtifacts] = useState<RenderArtifactInfo[]>([]);
+  const [submittingRender, setSubmittingRender] = useState(false);
+  const [renderDedup, setRenderDedup] = useState<'running' | 'succeeded' | null>(null);
+  const [focusRenderPanel, setFocusRenderPanel] = useState(false);
+  const [lazyAudio, setLazyAudio] = useState<string | undefined>();
+  const renderJob = useControlJob({ topicId: topic.id, kind: 'render' });
+  const ttsJob = useControlJob({ topicId: topic.id, kind: 'tts' });
+  const renderJobActive = renderJob !== null && (renderJob.state === 'queued' || renderJob.state === 'running');
   const binaryReport = stage4.masterRender?.report;
   const readyToPublish = canRecordPublication(run, banList);
   const renderBlockedReason = renderBlocker(run);
   const blockers = publicationBlockers(run, banList);
 
+  const voiceoverFile = stage4.ttsFilename ?? `VID_${topic.topicCode}_voiceover.wav`;
   const voiceoverUrl = stage4.ttsGeneratedAt
-    ? `/api/media/download/${encodeURIComponent(topic.topicCode)}/VID_${encodeURIComponent(topic.topicCode)}_voiceover.wav?v=${encodeURIComponent(stage4.ttsGeneratedAt)}`
+    ? `/api/media/download/${encodeURIComponent(topic.topicCode)}/${encodeURIComponent(voiceoverFile)}?v=${encodeURIComponent(stage4.ttsGeneratedAt)}`
     : undefined;
-  const voiceoverSrc = stage4.ttsAudioBase64
-    ? `data:${stage4.ttsMimeType || 'audio/wav'};base64,${stage4.ttsAudioBase64}`
+  const audioBase64 = stage4.ttsAudioBase64 ?? lazyAudio;
+  const voiceoverSrc = audioBase64
+    ? `data:${stage4.ttsMimeType || 'audio/wav'};base64,${audioBase64}`
     : voiceoverUrl;
-  const [savedArtifacts, setSavedArtifacts] = useState<RenderArtifactInfo[]>([]);
+
+  // The preview audio is local-only (stripped from sync); reload it from the confined download route after a reload.
+  useEffect(() => {
+    if (stage4.ttsAudioBase64 || !voiceoverUrl) return;
+    let active = true;
+    void fetchArtifactBase64(voiceoverUrl)
+      .then((data) => { if (active) setLazyAudio(data); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [stage4.ttsAudioBase64, voiceoverUrl]);
+
+  useJobTransitions((transition) => {
+    const { job, to } = transition;
+    if (job.topicId !== topic.id || job.kind !== 'render') return;
+    if (to === 'succeeded' && job.result?.kind === 'render') {
+      const result = job.result.master;
+      void fetchTopicArtifacts(topic.topicCode).then(setSavedArtifacts).catch(() => {});
+      const narration = result.narration === 'saved-voiceover' ? 'saved voiceover'
+        : result.narration === 'generated-voiceover' ? 'new provider narration' : 'local narration';
+      const timing = result.narrationTiming && result.narrationTiming.speed > 1
+        ? ` The ${result.narrationTiming.sourceSec.toFixed(1)} s voiceover was sped up ${Math.round((result.narrationTiming.speed - 1) * 100)}% to fit; listen for rushed delivery.`
+        : '';
+      setExportReference(undefined);
+      setExportSeverity(result.report.passedAllHardChecks ? 'success' : 'error');
+      setExportNote((result.report.passedAllHardChecks
+        ? `Master passed all six file checks using ${narration}.`
+        : `Master failed file QA. See the measured results below. Audio source is ${narration}.`) + timing);
+    } else if (to === 'failed' || to === 'interrupted') {
+      setExportSeverity('error');
+      setExportNote(job.error?.message ?? 'The master render did not finish.');
+      setExportReference(job.error?.correlationId ?? undefined);
+    }
+  });
+
 
   useEffect(() => {
     let active = true;
@@ -221,7 +274,7 @@ export function Stage4VideoProducer({
       void audioEngineRef.current.startPlayback({
         bpm: stage4.audioDirection.musicBpm,
         duckingDb: stage4.audioDirection.duckingDb,
-        ttsBase64: stage4.ttsAudioBase64,
+        ttsBase64: audioBase64,
         voiceoverUrl,
         startOffsetSec: currentTime,
         enableBed: enableMusicBed,
@@ -259,11 +312,11 @@ export function Stage4VideoProducer({
   };
 
   const handleDownloadWav = () => {
-    if (!stage4.ttsAudioBase64) {
+    if (!audioBase64) {
       if (voiceoverUrl) window.location.assign(voiceoverUrl);
       return;
     }
-    const binary = atob(stage4.ttsAudioBase64);
+    const binary = atob(audioBase64);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     const blob = new Blob([bytes], { type: 'audio/wav' });
@@ -314,7 +367,7 @@ export function Stage4VideoProducer({
       await audioEngine.startPlayback({
         bpm: stage4.audioDirection.musicBpm,
         duckingDb: stage4.audioDirection.duckingDb,
-        ttsBase64: stage4.ttsAudioBase64,
+        ttsBase64: audioBase64,
         voiceoverUrl,
         startOffsetSec: 0,
         enableBed: enableMusicBed,
@@ -359,59 +412,57 @@ export function Stage4VideoProducer({
     }
   };
 
+  const submitRender = async (force: boolean): Promise<JobSubmitResponse> => {
+    await onFlushWorkspace();
+    const response = await submitJobApi({ kind: 'render', topicId: topic.id, force: force || undefined }, newIdempotencyKey());
+    jobsStore.track(response.job);
+    return response;
+  };
+
   const handleExportMasterVideo = async (serverMaster: boolean) => {
-    if (!scenes.length || isExportingVideo) return;
+    if (!scenes.length || isExportingVideo || submittingRender) return;
     setExportReference(undefined);
     if (!serverMaster && typeof MediaRecorder === 'undefined') {
       setExportSeverity('error');
       setExportNote('MediaRecorder is unavailable in this browser.');
       return;
     }
-    const storyboard = run?.stage3;
-    if (!storyboard) return;
+    if (!run?.stage3) return;
 
     setIsPlaying(false);
     audioEngineRef.current?.stop();
+    if (serverMaster) {
+      setSubmittingRender(true);
+      setExportNote(null);
+      try {
+        const response = await submitRender(false);
+        setRenderDedup(response.deduplicated);
+        setFocusRenderPanel(true);
+      } catch (err) {
+        setExportSeverity('error');
+        const notice = toErrorNotice(err, 'Failed to start the master render.');
+        setExportNote(notice.message);
+        setExportReference(notice.correlationId);
+      } finally {
+        setSubmittingRender(false);
+      }
+      return;
+    }
     setIsExportingVideo(true);
     setExportProgressPct(0);
     setExportSeverity('info');
-    setExportNote(serverMaster
-      ? 'Rendering and verifying the MP4 on the server. This can take a minute.'
-      : 'Recording the full timeline as WebM. Keep this tab in the foreground.');
+    setExportNote('Recording the full timeline as WebM. Keep this tab in the foreground.');
 
     try {
-      if (serverMaster) {
-        const result = await renderHeadlessMaster({
-          topicCode: topic.topicCode,
-          title: topic.title,
-          format: run.format,
-          storyboard,
-          includeBrandMark: stage4.audioDirection.includeBrandMark,
-          useSavedVoiceover: Boolean(stage4.ttsGeneratedAt),
-          voiceoverProvider: stage4.ttsProvider,
-        });
-        onUpdateStage4(recordMasterRender(stage4, result), storyboard);
-        setSavedArtifacts(await fetchTopicArtifacts(topic.topicCode));
-        const narration = result.narration === 'saved-voiceover' ? 'saved voiceover'
-          : result.narration === 'generated-voiceover' ? 'new provider narration' : 'local narration';
-        const timing = result.narrationTiming && result.narrationTiming.speed > 1
-          ? ` The ${result.narrationTiming.sourceSec.toFixed(1)} s voiceover was sped up ${Math.round((result.narrationTiming.speed - 1) * 100)}% to fit; listen for rushed delivery.`
-          : '';
-        setExportSeverity(result.report.passedAllHardChecks ? 'success' : 'error');
-        setExportNote((result.report.passedAllHardChecks
-          ? `Master passed all six file checks using ${narration}.`
-          : `Master failed file QA. See the measured results below. Audio source is ${narration}.`) + timing);
-      } else {
-        const blob = await captureCleanMasterBlob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${stage4.manifest.asset_id}_master.webm`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 10000);
-        setExportSeverity('success');
-        setExportNote(`Exported WebM (${(blob.size / (1024 * 1024)).toFixed(2)} MB).`);
-      }
+      const blob = await captureCleanMasterBlob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${stage4.manifest.asset_id}_master.webm`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      setExportSeverity('success');
+      setExportNote(`Exported WebM (${(blob.size / (1024 * 1024)).toFixed(2)} MB).`);
     } catch (err) {
       setExportSeverity('error');
       const notice = toErrorNotice(err, 'Failed to export video master.');
@@ -656,18 +707,18 @@ export function Stage4VideoProducer({
           <button
             type="button"
             onClick={() => void handleExportMasterVideo(true)}
-            disabled={isExportingVideo || renderBlockedReason !== null}
-            aria-busy={isExportingVideo}
+            disabled={isExportingVideo || submittingRender || renderJobActive || renderBlockedReason !== null}
+            aria-busy={isExportingVideo || submittingRender || renderJobActive}
             aria-describedby={renderBlockedReason ? 'render-blocked-reason' : undefined}
             data-testid="render-master-button"
             className={readyToPublish ? 'btn btn-secondary' : 'btn btn-primary'}
           >
-            {isExportingVideo ? (
+            {isExportingVideo || submittingRender || renderJobActive ? (
               <Loader2 className="size-4 animate-spin" />
             ) : (
               <Film className="size-4" />
             )}
-            {isExportingVideo ? 'Export in progress' : 'Master MP4 (FFmpeg)'}
+            {isExportingVideo || submittingRender || renderJobActive ? 'Export in progress' : 'Master MP4 (FFmpeg)'}
           </button>
         </div>
       </div>
@@ -682,6 +733,21 @@ export function Stage4VideoProducer({
           <Info className="size-4 shrink-0 mt-0.5" />
           <p>{renderBlockedReason}</p>
         </div>
+      )}
+
+      {renderJob && (
+        <JobControlPanel
+          job={renderJob}
+          testId="render-job-panel"
+          dedupNotice={renderDedup}
+          focusOnMount={focusRenderPanel}
+          onNewTake={async () => {
+            await submitRender(true);
+            setRenderDedup(null);
+            setFocusRenderPanel(true);
+            pushToast('New take queued.', 'success');
+          }}
+        />
       )}
 
       {error && (
@@ -877,6 +943,16 @@ export function Stage4VideoProducer({
                 </button>
               </div>
             </div>
+
+            {ttsJob && (
+              <JobControlPanel
+                job={ttsJob}
+                testId="voiceover-job-panel"
+                onNewTake={async () => {
+                  onGenerateVoiceover(stage4.audioDirection.voiceName, { force: true });
+                }}
+              />
+            )}
 
             {voiceoverSrc && (
               <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-[var(--radius-md)] bg-[var(--color-surface-container-low)] border border-[var(--color-outline-variant)]">
