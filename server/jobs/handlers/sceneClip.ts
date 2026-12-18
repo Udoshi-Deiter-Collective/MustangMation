@@ -11,7 +11,7 @@ import { readItem } from '../../db/workspaceRepository';
 import { getProductionSettings } from '../../adminSettings';
 import { logSwallowedError } from '../../logger';
 import { cancelVersion, completeVersion, failVersion, getVersion, reserveVersion, activateVersion, versionFilename } from '../../provenance/artifacts';
-import { providerError, providerFetch } from '../../providerClient';
+import { isProviderError, providerError, providerFetch } from '../../providerClient';
 import { trackProviderCall } from '../../providerLog';
 import {
   RUNWAY_API, downloadClipOutput, runwayHeaders, writeClipMetadata, type StoredClip,
@@ -133,16 +133,25 @@ export function createSceneClipHandler(deps: SceneClipHandlerDeps): JobHandler {
     const model = typeof params.model === 'string' ? params.model : fallback.model;
     const duration = typeof params.duration === 'number' ? params.duration : fallback.duration;
     await ctx.setStep('submitted');
-    const { id } = await trackProviderCall({ provider: 'runway', operation: 'text_to_video', model }, async () => {
-      const response = await providerFetch('Runway', `${RUNWAY_API}/text_to_video`, {
-        method: 'POST',
-        headers: headers(),
-        body: JSON.stringify({ model, ratio: '720:1280', duration, promptText: prompt.trim().slice(0, 1000) }),
-        signal: ctx.signal,
-        fetchImpl,
-      });
-      return await response.json() as { id?: string };
-    }, (r) => ({ taskId: r.id }));
+    let id: string | undefined;
+    try {
+      ({ id } = await trackProviderCall({ provider: 'runway', operation: 'text_to_video', model }, async () => {
+        const response = await providerFetch('Runway', `${RUNWAY_API}/text_to_video`, {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({ model, ratio: '720:1280', duration, promptText: prompt.trim().slice(0, 1000) }),
+          signal: ctx.signal,
+          fetchImpl,
+          paid: true,
+        });
+        return await response.json() as { id?: string };
+      }, (r) => ({ taskId: r.id })));
+    } catch (err) {
+      // WR-08: Runway may have created (and billed) the task even though no id came back. Record the spend before the
+      // runtime decides on a retry, so the clip is never submitted twice without an explicit, confirmed retry.
+      if (ctx.signal.aborted || (isProviderError(err) && err.possiblyAccepted)) await ctx.markSpent();
+      throw err;
+    }
     if (!id || !TASK_ID_RE.test(id)) {
       // The provider accepted a paid request but gave nothing usable; never submit again.
       await ctx.markSpent();

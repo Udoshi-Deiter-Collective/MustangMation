@@ -311,3 +311,43 @@ test('reusing a superseded clip take makes it the scene clip again (WR-07)', asy
     await cleanup(env);
   }
 });
+
+test('a submit that fails after it may have reached Runway is never resubmitted automatically (WR-08)', async () => {
+  const counts = { submit: 0 };
+  const dropAfterSend = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input) === `${RUNWAY_API}/text_to_video` && init?.method === 'POST') {
+      counts.submit += 1;
+      throw new TypeError('fetch failed', { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) });
+    }
+    throw new Error(`unexpected fetch ${String(input)}`);
+  }) as typeof fetch;
+  const env = await setup({ counts: { submit: 0, poll: 0, del: 0, out: 0 }, fetchImpl: dropAfterSend });
+  try {
+    const job = await runJob(env, (await enqueueClip(env)).id);
+    assert.equal(job.state, 'failed');
+    assert.equal(counts.submit, 1, 'a possibly accepted paid submit is not retried');
+    assert.ok(job.spentAt, 'it counts as spent, so a retry needs confirmation');
+    assert.equal(job.errorRetryable, false);
+  } finally {
+    await cleanup(env);
+  }
+
+  // A connect-phase failure cannot have been accepted: it is retried within the bounds.
+  const refused = { submit: 0 };
+  const refusedFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input) === `${RUNWAY_API}/text_to_video` && init?.method === 'POST') {
+      refused.submit += 1;
+      throw new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
+    }
+    throw new Error(`unexpected fetch ${String(input)}`);
+  }) as typeof fetch;
+  const env2 = await setup({ counts: { submit: 0, poll: 0, del: 0, out: 0 }, fetchImpl: refusedFetch });
+  try {
+    const job = await runJob(env2, (await enqueueClip(env2)).id);
+    assert.equal(job.state, 'failed');
+    assert.equal(refused.submit, 3);
+    assert.equal(job.spentAt, null);
+  } finally {
+    await cleanup(env2);
+  }
+});

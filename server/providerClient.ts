@@ -14,15 +14,23 @@ import type { CaptionWord } from '../src/types/media';
 import { getCredential, getProductionSettings, resolveClaudeCliModel, resolveProviderModel } from './adminSettings';
 import { checkClaudeCliModel as runCheckClaudeCliModel, runClaudeCliPrompt, type ClaudeCliExecutor } from './claudeCli';
 import { classifyGeminiFailure, geminiRequestOptions, geminiRetryAttempts, type GeminiFailureCategory } from './geminiPolicy';
+import { markIdempotencySpent } from './idempotencySpend';
 import { logProviderCall, trackProviderCall } from './providerLog';
 
 const PROVIDER_ERROR = Symbol('providerError');
 
 export type ProviderFailureCategory = GeminiFailureCategory | 'unreachable' | 'no_credits';
 
-export type ProviderError = Error & { statusCode: number; category?: ProviderFailureCategory; retryable?: boolean; retryAfterMs?: number };
+export type ProviderError = Error & {
+  statusCode: number; category?: ProviderFailureCategory; retryable?: boolean; retryAfterMs?: number;
+  /** A paid request failed after it may have reached the provider: treat it as charged and never resubmit it automatically. */
+  possiblyAccepted?: boolean;
+};
 
-export function providerError(statusCode: number, message: string, detail?: { category: ProviderFailureCategory; retryable: boolean; retryAfterMs?: number }): ProviderError {
+export function providerError(
+  statusCode: number, message: string,
+  detail?: { category: ProviderFailureCategory; retryable: boolean; retryAfterMs?: number; possiblyAccepted?: boolean },
+): ProviderError {
   return Object.assign(new Error(message), { statusCode, [PROVIDER_ERROR]: true }, detail ?? {});
 }
 
@@ -327,17 +335,59 @@ export function parseRetryAfterMs(header: string | null, now = Date.now()): numb
   return Number.isNaN(at) ? null : Math.min(MAX, Math.max(0, at - now));
 }
 
-export type ProviderFetchOptions = RequestInit & { signal?: AbortSignal; fetchImpl?: typeof fetch };
+export type ProviderFetchOptions = RequestInit & {
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+  /**
+   * The request starts paid provider work (a Runway submit, a synthesis or transcription POST). Only a failure before
+   * the request could have been sent (DNS, refused connection, TLS handshake) is then retryable; a timeout, reset or
+   * cancel after that may have been accepted and billed, so it counts as spent and is never retried automatically (D-07).
+   */
+  paid?: boolean;
+  /** Overall time limit; 90 s by default. */
+  timeoutMs?: number;
+};
+
+// Failures that happen before any request byte reaches the provider: nothing can have been accepted or charged.
+const CONNECT_PHASE_CODES = new Set([
+  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EAI_NONAME', 'EHOSTUNREACH', 'ENETUNREACH', 'EADDRNOTAVAIL', 'UND_ERR_CONNECT_TIMEOUT',
+  'CERT_HAS_EXPIRED', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+]);
+
+/** True when a fetch rejection (or its cause chain) is a connect-phase failure. */
+export function isConnectPhaseFailure(err: unknown): boolean {
+  let current: unknown = err;
+  for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth += 1) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === 'string' && CONNECT_PHASE_CODES.has(code)) return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
 
 export async function providerFetch(label: string, url: string, options: ProviderFetchOptions) {
-  const { signal, fetchImpl, ...init } = options;
+  const { signal, fetchImpl, paid = false, timeoutMs = 90_000, ...init } = options;
   const doFetch = fetchImpl ?? fetch;
-  const timeout = AbortSignal.timeout(90000);
+  const timeout = AbortSignal.timeout(timeoutMs);
   let response: Response;
   try {
     response = await doFetch(url, { ...init, redirect: 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
-  } catch {
-    if (signal?.aborted) throw Object.assign(new Error('The job was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
+  } catch (err) {
+    const cancelled = Boolean(signal?.aborted);
+    const timedOut = !cancelled && timeout.aborted;
+    // WR-08 / P2 WR-05: once a paid request may have been sent, the provider may have accepted (and billed) it. Mark the
+    // spend so neither the job runtime nor the idempotency layer resubmits it; a person retries after checking.
+    if (paid && (cancelled || timedOut || !isConnectPhaseFailure(err))) markIdempotencySpent();
+    if (cancelled) throw Object.assign(new Error('The job was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
+    if (paid && (timedOut || !isConnectPhaseFailure(err))) {
+      throw providerError(
+        timedOut ? 504 : 502,
+        `${label} may have accepted this request before the connection ${timedOut ? 'timed out' : 'was lost'}, so it was not retried automatically. Check for the result before trying again.`,
+        { category: timedOut ? 'timed_out' : 'failed', retryable: false, possiblyAccepted: true },
+      );
+    }
+    if (timedOut) throw providerError(504, `${label} did not answer in time. Try again.`, { category: 'timed_out', retryable: true });
     throw providerError(502, `${label} could not be reached. Try again.`, { category: 'unreachable', retryable: true });
   }
   if (response.status === 401 || response.status === 403) {
@@ -515,7 +565,7 @@ export async function elevenLabsVoiceover(text: string, voiceId: string, opts: {
       method: 'POST',
       headers: { 'xi-api-key': requireCredential('elevenlabs', 'ElevenLabs'), 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
-      signal: opts.signal, fetchImpl: opts.fetchImpl,
+      signal: opts.signal, fetchImpl: opts.fetchImpl, paid: true,
     });
     return Buffer.from(await response.arrayBuffer());
   });
@@ -531,7 +581,7 @@ export async function transcribeCaptions(provider: 'deepgram' | 'elevenlabs', wa
       const response = await providerFetch('Deepgram', 'https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true', {
         method: 'POST',
         headers: { Authorization: `Token ${requireCredential('deepgram', 'Deepgram')}`, 'Content-Type': 'audio/wav' },
-        body: new Uint8Array(wav), signal: opts.signal, fetchImpl: opts.fetchImpl,
+        body: new Uint8Array(wav), signal: opts.signal, fetchImpl: opts.fetchImpl, paid: true,
       });
       return await response.json() as { results?: { channels?: Array<{ alternatives?: Array<{ words?: Transcribed[] }> }> } };
     });
@@ -545,7 +595,7 @@ export async function transcribeCaptions(provider: 'deepgram' | 'elevenlabs', wa
     const transcript = await trackProviderCall({ provider: 'elevenlabs', operation: 'speech_to_text', model: 'scribe_v2' }, async () => {
       const response = await providerFetch('ElevenLabs', 'https://api.elevenlabs.io/v1/speech-to-text', {
         method: 'POST', headers: { 'xi-api-key': requireCredential('elevenlabs', 'ElevenLabs') }, body: form,
-        signal: opts.signal, fetchImpl: opts.fetchImpl,
+        signal: opts.signal, fetchImpl: opts.fetchImpl, paid: true,
       });
       return await response.json() as { words?: Transcribed[] };
     });
