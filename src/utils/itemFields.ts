@@ -342,6 +342,9 @@ const FIELD_LABELS: Record<string, string> = {
   'stage4.manifest': 'Output manifest',
   'stage4.ttsGeneratedAt': 'Narration generated at',
   'stage4.ttsProvider': 'Narration provider',
+  'stage4.ttsFilename': 'Voiceover file',
+  'stage4.ttsVersionId': 'Voiceover version',
+  'stage4.ttsFingerprint': 'Voiceover inputs',
   [ITEM_FIELD]: 'Whole item',
   [LIST_FIELD]: 'Whole list',
 };

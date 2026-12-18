@@ -456,18 +456,26 @@ export async function runStage4TtsSynthesis(params: {
   voice?: string;
   style?: string;
   signal?: AbortSignal;
+  purpose?: 'request' | 'job';
 }): Promise<{ audioBase64: string; mimeType: string; generatedAt: string; provider: 'studio' | 'gemini' | 'elevenlabs' }> {
   const text = params.text.trim();
   if (!text || text.length > 5000) throw providerError(400, 'Narration must contain between 1 and 5,000 characters.');
   const { routing, elevenLabsVoiceId } = getProductionSettings();
   const provider = routing.voiceover;
   if (provider !== 'gemini') {
-    const wave = provider === 'elevenlabs' ? await elevenLabsVoiceover(text, elevenLabsVoiceId, { signal: params.signal }) : await synthesizeLocalSpeech(text, { signal: params.signal });
+    params.signal?.throwIfAborted();
+    const wave = provider === 'elevenlabs'
+      ? await elevenLabsVoiceover(text, elevenLabsVoiceId, { signal: params.signal })
+      : await synthesizeLocalSpeech(text, { signal: params.signal });
+    params.signal?.throwIfAborted();
     return { audioBase64: wave.toString('base64'), mimeType: 'audio/wav', generatedAt: new Date().toISOString(), provider };
   }
   const voice = params.voice || 'Kore';
 
   const ttsModel = geminiTtsModel();
+  const baseOptions = geminiRequestOptions(params.purpose === 'job' ? 'job' : 'generate');
+  const requestOptions = params.signal ? { ...baseOptions, signal: params.signal } : baseOptions;
+  params.signal?.throwIfAborted();
   const interaction = await trackProviderCall(
     { provider: 'gemini', operation: 'interactions.create:tts', model: ttsModel, maxAttempts: geminiRetryAttempts() },
     () => geminiClient().interactions.create({
@@ -496,8 +504,9 @@ export async function runStage4TtsSynthesis(params: {
       ],
     },
     store: false,
-  }, geminiRequestOptions('generate')),
+  }, requestOptions),
   ).catch((error) => { throw geminiError(error, ttsModel); });
+  params.signal?.throwIfAborted();
 
   const audio = interaction.output_audio;
   if (!audio?.data) {
