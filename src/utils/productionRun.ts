@@ -14,7 +14,19 @@ export function buildStage4FromStoryboard(
     ).toFixed(1),
   );
 
+  // The voiceover is a versioned server artifact; whether it still matches the
+  // narration is decided by provenance, so storyboard edits must not drop it.
+  const voiceover: Partial<Stage4ProducerOutput> = {};
+  if (existing?.ttsGeneratedAt !== undefined) voiceover.ttsGeneratedAt = existing.ttsGeneratedAt;
+  if (existing?.ttsProvider !== undefined) voiceover.ttsProvider = existing.ttsProvider;
+  if (existing?.ttsMimeType !== undefined) voiceover.ttsMimeType = existing.ttsMimeType;
+  if (existing?.ttsFilename !== undefined) voiceover.ttsFilename = existing.ttsFilename;
+  if (existing?.ttsVersionId !== undefined) voiceover.ttsVersionId = existing.ttsVersionId;
+  if (existing?.ttsFingerprint !== undefined) voiceover.ttsFingerprint = existing.ttsFingerprint;
+  if (existing?.ttsAudioBase64 !== undefined) voiceover.ttsAudioBase64 = existing.ttsAudioBase64;
+
   return {
+    ...voiceover,
     audioDirection: existing?.audioDirection ?? {
       voicePersona:
         'Conversational, sharp, 24-year-old gender-neutral narrator (a curious peer, not a lecturing professor).',
@@ -145,7 +157,13 @@ export function renderBlocker(run: ProductionRun | undefined): string | null {
   return null;
 }
 
-export function publicationBlockers(run: ProductionRun | undefined, banList: string[]): string[] {
+const MASTER_NOT_CURRENT = 'Render a master MP4 from the current storyboard, narration and captions.';
+
+export function publicationBlockers(
+  run: ProductionRun | undefined,
+  banList: string[],
+  opts?: { masterCurrent?: boolean | null },
+): string[] {
   const blockers: string[] = [];
   const master = run?.stage4?.masterRender;
   if (isExternalRun(run)) {
@@ -153,10 +171,12 @@ export function publicationBlockers(run: ProductionRun | undefined, banList: str
       blockers.push('Upload a master that passes all six file checks.');
     }
     if (!run?.stage4?.youtubeUnlistedVerified) blockers.push('YouTube Unlisted Copyright Pre-Check');
+    if (opts?.masterCurrent === false) blockers.push(MASTER_NOT_CURRENT);
     return blockers;
   }
   if (run?.stage3?.verificationStatus !== 'approved') blockers.push('Approve the storyboard in Stage 3.');
   if (!master?.report.passedAllHardChecks) blockers.push('Render a master MP4 that passes all six file checks.');
+  if (opts?.masterCurrent === false) blockers.push(MASTER_NOT_CURRENT);
   if (run) {
     for (const check of evaluateQAGate(run, banList).checks) {
       if (check.severity === 'hard' && !check.passed && !blockers.includes(check.label)) blockers.push(check.label);

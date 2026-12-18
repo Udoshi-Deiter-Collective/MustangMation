@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_BAN_LIST, SAMPLE_RUN_TOPIC_13 } from '../data/sampleRun';
 import type { MasterRenderResult } from '../types/media';
 import type { ProductionRun } from '../types/pipeline';
-import { canRecordPublication, publicationBlockers, renderBlocker } from './productionRun';
+import { buildStage4FromStoryboard, canRecordPublication, publicationBlockers, renderBlocker } from './productionRun';
 
 function passingMaster(): MasterRenderResult {
   return {
@@ -62,4 +62,33 @@ test('publicationBlockers names a draft storyboard', () => {
   const run: ProductionRun = { ...readyRun(), stage3: { ...readyRun().stage3!, verificationStatus: 'draft' } };
   assert.ok(publicationBlockers(run, DEFAULT_BAN_LIST).includes('Approve the storyboard in Stage 3.'));
   assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST), false);
+});
+
+test('buildStage4FromStoryboard keeps voiceover fields and drops the master', () => {
+  const run = readyRun();
+  const existing = {
+    ...run.stage4!,
+    ttsGeneratedAt: '2026-01-01T00:00:00.000Z',
+    ttsProvider: 'studio' as const,
+    ttsMimeType: 'audio/wav',
+    ttsFilename: 'v1.wav',
+    ttsVersionId: 7,
+    ttsFingerprint: 'abc',
+    ttsAudioBase64: 'AAAA',
+  };
+  const next = buildStage4FromStoryboard('T13', run.stage3!, existing);
+  assert.equal(next.ttsVersionId, 7);
+  assert.equal(next.ttsFingerprint, 'abc');
+  assert.equal(next.ttsFilename, 'v1.wav');
+  assert.equal(next.ttsAudioBase64, 'AAAA');
+  assert.equal(next.ttsProvider, 'studio');
+  assert.equal(next.masterRender, undefined);
+  assert.equal(next.youtubeUnlistedVerified, false);
+});
+
+test('publicationBlockers flags a master that is not current', () => {
+  const msg = 'Render a master MP4 from the current storyboard, narration and captions.';
+  assert.ok(publicationBlockers(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: false }).includes(msg));
+  assert.ok(!publicationBlockers(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: true }).includes(msg));
+  assert.ok(!publicationBlockers(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: null }).includes(msg));
 });
