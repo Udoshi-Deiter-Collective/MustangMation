@@ -104,3 +104,24 @@ test('POST approvals: storyboard approval, stale revision, blocked master, bad b
     assert.equal(run.stage3!.verificationStatus, 'approved');
   });
 });
+
+test('POST approvals on a run already marked "approved" writes exactly one attributed row and resolves the flags (P2/P3 CR-01)', async () => {
+  await withApp(async (base, db) => {
+    // The old client wrote "approved" before calling the server; the server must not turn that into a migrated row.
+    await db.sql`update studio.runs set value = jsonb_set(value, '{stage3,verificationStatus}', '"approved"') where topic_id = 13`;
+    await db.sql`update studio.runs set value = jsonb_set(value, '{stage3,criticFlags}',
+      '[{"id":"f1","category":"Safe Zone","sceneNumber":1,"issue":"Text too low","refinement":"Move it up","resolved":false}]'::jsonb) where topic_id = 13`;
+    const before = (await (await fetch(`${base}/api/topics/13/provenance`)).json()) as TopicProvenance;
+    assert.equal(before.chain[0].state, 'not_approved');
+    assert.equal(before.chain[0].legacy, false);
+    const ok = await post(base, { stage: 'storyboard', revision: before.chain[0].currentRevision! });
+    assert.equal(ok.status, 201);
+    const rows = await db.sql<{ source: string; approved_by: string | null }[]>`select source, approved_by from studio.approvals`;
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].source, 'user');
+    assert.ok(rows[0].approved_by);
+    const run = (await readItem(db.sql, 'run', 13))!.value as ProductionRun;
+    assert.equal(run.stage3!.verificationStatus, 'approved');
+    assert.ok(run.stage3!.criticFlags.every((f) => f.resolved));
+  });
+});

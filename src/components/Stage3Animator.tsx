@@ -106,7 +106,12 @@ export function Stage3Animator({
 }: Stage3AnimatorProps) {
   const storyboard = run?.stage3;
   const hasScript = Boolean(run?.stage2?.beats?.length);
-  const isApproved = storyboard?.verificationStatus === 'approved';
+  // Shown as approved only when the workspace status (written only by the server's approval route) AND, once loaded,
+  // this topic's approval ledger agree (P3 CR-01). Either one saying otherwise offers the approve action again.
+  const storyboardNode = provenance && run && provenance.topicId === run.topicId
+    ? provenance.chain.find((n) => n.stage === 'storyboard')
+    : undefined;
+  const isApproved = storyboard?.verificationStatus === 'approved' && (!storyboardNode || storyboardNode.state === 'approved');
 
   const handleSceneChange = (
     sceneNumber: number,

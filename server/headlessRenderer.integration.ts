@@ -15,6 +15,10 @@ import { createTestDatabase } from './db/testDb';
 import { setSqlForTests } from './db/pool';
 import { bootstrapStorage } from './db/firstStart';
 import { applyWriteBatch, readSnapshot } from './db/workspaceRepository';
+import { adoptLegacyArtifacts } from './provenance/adoption';
+import { grantApproval } from './provenance/approvals';
+import { storyboardApprovalRevision } from './provenance/revisions';
+import { createTestUser, principalFor } from './testSupport/authHarness';
 
 test('renders the rapid sample and a 65-second MCP fixture with all six file checks passing', async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-render-test-'));
@@ -22,6 +26,8 @@ test('renders the rapid sample and a 65-second MCP fixture with all six file che
   setSqlForTests(db.sql);
   try {
     await bootstrapStorage(db.sql, { dataDir });
+    // As at studio boot: the one-time legacy adoption records the seed's pre-tracking storyboard approvals (P2 CR-01).
+    await adoptLegacyArtifacts(db.sql, { dataDir });
     const workspace = (await readSnapshot(db.sql)).workspace;
     const seed = workspace.runs[13];
     const topic = workspace.topics.find((entry) => entry.id === 13)!;
@@ -66,6 +72,12 @@ test('renders the rapid sample and a 65-second MCP fixture with all six file che
       { op: 'create', kind: 'run', id: 145, value: { ...seed, topicId: 145, format: 'crosspost-65s', stage3: { ...storyboard, scenes } } as unknown as Record<string, unknown> },
     ], { atomic: true });
     assert.ok(created.results.every((r) => r.status === 'applied'), JSON.stringify(created.results));
+    // A topic created after boot is approved only by a recorded, attributed approval.
+    const { user } = await createTestUser(db.sql, { role: 'editor' });
+    await grantApproval(db.sql, {
+      topicId: 145, topicCode: '145', stage: 'storyboard', revision: storyboardApprovalRevision('crosspost-65s', scenes),
+      artifactVersionId: null, details: {}, principal: principalFor(user), source: 'user', correlationId: null,
+    });
     // The agent path runs through the durable job service; a runtime in this process plays the worker.
     const runtime = createJobRuntime({ sql: db.sql, handlers: createJobHandlers({ sql: db.sql, dataDir, config }), config, dataDir });
     setCurrentJobRuntime(runtime);

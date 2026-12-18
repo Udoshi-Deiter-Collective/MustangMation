@@ -36,7 +36,7 @@ import { announcementText } from './utils/jobFormat';
 import { newIdempotencyKey } from './utils/studioRequest';
 import { useControlJob, useJobs, useJobTransitions } from './hooks/useJobs';
 import { useTopicProvenance } from './hooks/useTopicProvenance';
-import { approveStageApi, fetchTopicProvenance } from './utils/provenanceApi';
+import { approveStageApi } from './utils/provenanceApi';
 import { approveToast } from './utils/provenanceView';
 import type { ApprovalStage } from './types/provenance';
 import {
@@ -1110,37 +1110,37 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               approving={storyboardApproving}
               onApproveStoryboard={() => {
                 if (!activeRun?.stage3) return;
-                const approved: Stage3StoryboardOutput = {
-                  ...activeRun.stage3,
-                  verificationStatus: 'approved',
-                  criticFlags: activeRun.stage3.criticFlags.map((f) => ({ ...f, resolved: true })),
-                };
-                upsertRun(activeTopic.id, (prev) => ({
-                  ...(prev ?? {
-                    topicId: activeTopic.id,
-                    format: effectiveFormat,
+                // No optimistic "approved" write (P3 CR-01): only the server's approval row approves, and it writes the
+                // run's status in the same transaction. The revision sent is the one on screen (P3 WR-02); if the
+                // storyboard moved on since, the server answers 409 and the editor reviews the latest version.
+                const shown = topicProvenance.provenance?.topicId === activeTopic.id ? topicProvenance.provenance : null;
+                const revision = shown?.chain.find((n) => n.stage === 'storyboard')?.currentRevision ?? null;
+                if (!revision) {
+                  pushToast('The approval chain is still loading. Try again in a moment.', 'error');
+                  topicProvenance.refresh();
+                  return;
+                }
+                if (!activeRun.stage4) {
+                  const storyboard = activeRun.stage3;
+                  upsertRun(activeTopic.id, (prev) => ({
+                    ...(prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() }),
+                    stage4: prev?.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, prev?.stage3 ?? storyboard),
                     updatedAt: new Date().toISOString(),
-                  }),
-                  stage3: approved,
-                  stage4: prev?.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, approved),
-                  updatedAt: new Date().toISOString(),
-                }));
-                // The server records the revision it stored, so flush and reload before approving.
+                  }));
+                }
                 setStoryboardApproving(true);
                 void (async () => {
                   try {
                     await sync.flush();
-                    const fresh = await fetchTopicProvenance(activeTopic.id);
-                    const node = fresh.chain.find((n) => n.stage === 'storyboard');
-                    if (!node?.currentRevision) throw new Error('The storyboard is not saved yet.');
-                    await approveStageApi(activeTopic.id, { stage: 'storyboard', revision: node.currentRevision });
+                    await approveStageApi(activeTopic.id, { stage: 'storyboard', revision });
                     pushToast(approveToast('storyboard'), 'success');
-                    void sync.refresh();
                   } catch (err) {
                     const notice = toErrorNotice(err, 'Please try again.');
                     pushToast(`Could not approve. ${notice.message}`, 'error', { correlationId: notice.correlationId });
                   } finally {
                     setStoryboardApproving(false);
+                    // Pull the server's status and flags either way, so nothing shows as approved that is not.
+                    void sync.refresh();
                     topicProvenance.refresh();
                   }
                 })();

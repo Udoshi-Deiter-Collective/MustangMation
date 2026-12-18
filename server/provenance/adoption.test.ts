@@ -9,6 +9,7 @@ import { replaceWorkspaceData } from '../db/replaceWorkspace';
 import { createTestDatabase, type TestDatabase } from '../db/testDb';
 import { createSeedWorkspace } from '../storage';
 import { PROVENANCE_ADOPTION_LOCK } from '../db/locks';
+import { importWorkspaceDocument } from '../db/workspaceImport';
 import { adoptLegacyArtifacts, adoptTopicIfNeeded } from './adoption';
 import { listVersions } from './artifacts';
 import {
@@ -182,5 +183,40 @@ test('adoptTopicIfNeeded adopts once and is a no-op when versions exist', async 
     const second = await adoptTopicIfNeeded(f.db.sql, 13, { dataDir: f.dataDir });
     assert.deepEqual(second, { topics: 0, versions: 0, resumeJobs: 0, approvals: 0 });
     assert.equal((await adoptTopicIfNeeded(f.db.sql, 999, { dataDir: f.dataDir })).versions, 0);
+  } finally { await cleanup(f); }
+});
+
+test('per-topic adoption never mints a storyboard approval, even for an approved run (P2 CR-01)', async () => {
+  const f = await fixture();
+  try {
+    const report = await adoptTopicIfNeeded(f.db.sql, 13, { dataDir: f.dataDir });
+    assert.equal(report.versions, 3);
+    assert.equal(report.approvals, 0);
+    const [{ n }] = await f.db.sql<{ n: number }[]>`select count(*)::int as n from studio.approvals`;
+    assert.equal(n, 0);
+  } finally { await cleanup(f); }
+});
+
+test('an admin workspace import carries approved storyboards into the ledger once (compatibility, P2 CR-01)', async () => {
+  const f = await fixture();
+  try {
+    const doc = { ...stripView(createSeedWorkspace()), runs: { ...stripView(createSeedWorkspace()).runs, 13: f.run } };
+    await importWorkspaceDocument(f.db.sql, f.dataDir, doc, { source: 'cli' });
+    const rows = await f.db.sql<{ revision: string; source: string; approved_by: string | null; approved_by_label: string }[]>`
+      select revision, source, approved_by, approved_by_label from studio.approvals where topic_id = 13`;
+    assert.equal(rows.length, 1);
+    assert.deepEqual(rows[0], {
+      revision: storyboardApprovalRevision(f.run.format, f.run.stage3!.scenes), source: 'migrated', approved_by: null,
+      approved_by_label: 'Approved in an imported workspace',
+    });
+    // Re-importing the same file adds nothing; a draft run in the file gets nothing.
+    await importWorkspaceDocument(f.db.sql, f.dataDir, doc, { source: 'import' });
+    const [{ n, drafts }] = await f.db.sql<{ n: number; drafts: number }[]>`select
+      (select count(*)::int from studio.approvals where topic_id = 13) as n,
+      (select count(*)::int from studio.approvals where topic_id <> 13) as drafts`;
+    assert.equal(n, 1);
+    const seedApproved = Object.values(stripView(createSeedWorkspace()).runs)
+      .filter((r) => r && (r as ProductionRun).stage3?.verificationStatus === 'approved' && (r as ProductionRun).topicId !== 13).length;
+    assert.equal(drafts, seedApproved);
   } finally { await cleanup(f); }
 });

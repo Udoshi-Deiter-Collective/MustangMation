@@ -9,6 +9,9 @@ import { stripView } from '../../src/utils/workspaceDiff';
 import { replaceWorkspaceData } from '../db/replaceWorkspace';
 import { createTestDatabase, type TestDatabase } from '../db/testDb';
 import { createSeedWorkspace } from '../storage';
+import type { Principal } from '../auth/context';
+import { createTestUser, principalFor } from '../testSupport/authHarness';
+import { adoptLegacyArtifacts } from './adoption';
 import { grantApproval } from './approvals';
 import { activateVersion, completeVersion, reserveVersion } from './artifacts';
 import {
@@ -18,7 +21,7 @@ import { masterInputRevision, runRevisions, sceneNarrationHashes, voiceoverFinge
 import { activeVersion } from './artifacts';
 import { readItem } from '../db/workspaceRepository';
 
-interface F { db: TestDatabase; dataDir: string; title: string }
+interface F { db: TestDatabase; dataDir: string; title: string; principal: Principal }
 
 async function fixture(opts: { status?: 'approved' | 'draft'; media?: boolean } = {}): Promise<F> {
   const ws = structuredClone(stripView(createSeedWorkspace()));
@@ -27,7 +30,8 @@ async function fixture(opts: { status?: 'approved' | 'draft'; media?: boolean } 
   const db = await createTestDatabase();
   await db.sql.begin((tx) => replaceWorkspaceData(tx, ws));
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'));
-  return { db, dataDir, title: ws.topics.find((t) => t.id === 13)!.title };
+  const { user } = await createTestUser(db.sql, { role: 'editor' });
+  return { db, dataDir, title: ws.topics.find((t) => t.id === 13)!.title, principal: principalFor(user) };
 }
 
 async function cleanup(f: F): Promise<void> {
@@ -85,7 +89,7 @@ async function approve(f: F, stage: ApprovalStage): Promise<void> {
     : stage === 'master' ? { versionId: ma!.id, inputRevision: ma!.inputRevision } : {};
   await grantApproval(f.db.sql, {
     topicId: 13, topicCode: '013', stage, revision: node.currentRevision!,
-    artifactVersionId: stage === 'voiceover' ? vo!.id : stage === 'master' ? ma!.id : null, details, principal: null, source: 'user', correlationId: null,
+    artifactVersionId: stage === 'voiceover' ? vo!.id : stage === 'master' ? ma!.id : null, details, principal: f.principal, source: 'user', correlationId: null,
   });
 }
 
@@ -106,13 +110,13 @@ async function fullyApproved(f: F): Promise<void> {
 test('grantApproval writes one approval and one audit row; failure rolls both back', async () => {
   const f = await fixture();
   try {
-    await grantApproval(f.db.sql, { topicId: 13, topicCode: '013', stage: 'storyboard', revision: 'a'.repeat(64), artifactVersionId: null, details: {}, principal: null, source: 'user', correlationId: null });
+    await grantApproval(f.db.sql, { topicId: 13, topicCode: '013', stage: 'storyboard', revision: 'a'.repeat(64), artifactVersionId: null, details: {}, principal: f.principal, source: 'user', correlationId: null });
     const [{ a, e }] = await f.db.sql<{ a: number; e: number }[]>`select
       (select count(*)::int from studio.approvals where topic_id = 13 and source = 'user') as a,
       (select count(*)::int from studio.audit_events where action = 'approval.granted') as e`;
     assert.deepEqual([a, e], [1, 1]);
     await f.db.sql`alter table studio.audit_events add constraint boom check (action <> 'approval.granted') not valid`;
-    await assert.rejects(() => grantApproval(f.db.sql, { topicId: 13, topicCode: '013', stage: 'voiceover', revision: 'b'.repeat(64), artifactVersionId: null, details: {}, principal: null, source: 'user', correlationId: null }));
+    await assert.rejects(() => grantApproval(f.db.sql, { topicId: 13, topicCode: '013', stage: 'voiceover', revision: 'b'.repeat(64), artifactVersionId: null, details: {}, principal: f.principal, source: 'user', correlationId: null }));
     const [{ n }] = await f.db.sql<{ n: number }[]>`select count(*)::int as n from studio.approvals where stage = 'voiceover'`;
     assert.equal(n, 0);
   } finally { await cleanup(f); }
@@ -190,9 +194,11 @@ test('replaced voiceover and replaced master are reported', async () => {
   } finally { await cleanup(f); }
 });
 
-test('legacy storyboard approval and re-opened critic flag', async () => {
+test('legacy storyboard approval (boot adoption) and re-opened critic flag', async () => {
   const f = await fixture();
   try {
+    // A run approved before approvals were tracked is honoured only through the one-time boot adoption's row.
+    await adoptLegacyArtifacts(f.db.sql, { dataDir: f.dataDir });
     const run = await getRun(f);
     assert.equal(await isStoryboardApproved(f.db.sql, 13, run), true);
     let p = await prov(f);
@@ -207,6 +213,39 @@ test('legacy storyboard approval and re-opened critic flag', async () => {
     // Adoption must not re-insert a migrated approval on every read.
     const [{ n }] = await f.db.sql<{ n: number }[]>`select count(*)::int as n from studio.approvals where topic_id = 13`;
     assert.equal(n, 1);
+  } finally { await cleanup(f); }
+});
+
+test('a workspace "approved" status with no approval row never approves, and reads mint no row (P2 CR-01)', async () => {
+  const f = await fixture();
+  try {
+    // Boot adoption already ran on this database (before the topic was approved), as it has on every live studio.
+    await f.db.sql`insert into studio.studio_meta (key, value) values ('provenance_adopted_at', ${f.db.sql.json({ at: 'earlier' })})`;
+    const run = await getRun(f);
+    assert.equal(run.stage3!.verificationStatus, 'approved');
+    assert.equal(await isStoryboardApproved(f.db.sql, 13, run), false);
+    const p = await prov(f);
+    assert.equal(node(p, 'storyboard').state, 'not_approved');
+    assert.equal(node(p, 'storyboard').legacy, false);
+    assert.equal(node(p, 'storyboard').canApprove, true);
+    await prov(f);
+    const [{ n }] = await f.db.sql<{ n: number }[]>`select count(*)::int as n from studio.approvals where topic_id = 13`;
+    assert.equal(n, 0, 'a provenance read must never fabricate an approval');
+  } finally { await cleanup(f); }
+});
+
+test('a storyboard row that names no approver does not open the gate (P2 CR-01)', async () => {
+  const f = await fixture();
+  try {
+    const p0 = await prov(f);
+    const revision = node(p0, 'storyboard').currentRevision!;
+    // A pre-fix service-token row: source mcp, no approved_by.
+    await f.db.sql`insert into studio.approvals (topic_id, stage, revision, approved_by, approved_by_label, source)
+      values (13, 'storyboard', ${revision}, null, 'Service', 'mcp')`;
+    assert.equal(await isStoryboardApproved(f.db.sql, 13, await getRun(f)), false);
+    assert.notEqual(node(await prov(f), 'storyboard').state, 'approved');
+    await approve(f, 'storyboard');
+    assert.equal(await isStoryboardApproved(f.db.sql, 13, await getRun(f)), true);
   } finally { await cleanup(f); }
 });
 

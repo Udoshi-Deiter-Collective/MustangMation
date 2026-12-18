@@ -5,6 +5,7 @@ import type {
   FeedbackLoopAction,
   PipelineWorkspaceState,
   PlatformTelemetryRow,
+  ProductionRun,
   PublishingPackage,
   Stage2ScriptOutput,
   Stage3StoryboardOutput,
@@ -26,7 +27,7 @@ import { estimateScriptMetrics, evaluateQAGate, findBannedTerms } from '../src/u
 import { parseWorkspacePayload } from '../src/utils/workspaceSchema';
 import { listTopicArtifacts, resolveArtifactFilePath } from './storage';
 import { getSql } from './db/pool';
-import { commitWorkspaceEdit, readSnapshot } from './db/workspaceRepository';
+import { commitWorkspaceEdit, readItem, readSnapshot } from './db/workspaceRepository';
 import { runIdempotentTool } from './idempotency';
 import { markIdempotencySpent } from './idempotencySpend';
 import { stripView } from '../src/utils/workspaceDiff';
@@ -46,7 +47,7 @@ import { jobConfig } from './jobs/config';
 import { jobServiceFor, type JobService } from './jobs/service';
 import type { JobPrincipal } from './jobs/types';
 import { principalToJobPrincipal } from './jobs/views';
-import { grantApproval } from './provenance/approvals';
+import { grantApprovalIn } from './provenance/approvals';
 import { storyboardApprovalRevision } from './provenance/revisions';
 import { principalToActor, recordAuditBestEffort } from './auth/audit';
 import type { Principal, RequiredRole } from './auth/context';
@@ -331,7 +332,7 @@ export const MCP_TOOLS = [
   {
     name: 'save_storyboard',
     description:
-      'Persist an agent-authored Stage 3 storyboard directly into the workspace (sanitizing graphicLabels, initializing Stage 4 manifest, and returning live QA Gate results) without calling any external LLM API. Pass verificationStatus: "approved" once self-audited against the Critic Gate checklist so render_master_mp4 can render immediately.',
+      'Persist an agent-authored Stage 3 storyboard directly into the workspace (sanitizing graphicLabels, initializing Stage 4 manifest, and returning live QA Gate results) without calling any external LLM API. Pass verificationStatus: "approved" once self-audited against the Critic Gate checklist so render_master_mp4 can render immediately. An approved save records an approval in your name, so it needs a personal MCP token; if the approval cannot be recorded, nothing is saved and the call returns an error.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1369,29 +1370,43 @@ async function executeMcpTool(
       }
 
       await mcpTestHooks.beforeCommit?.(toolName);
-      await commitWorkspaceEdit(getSql(), snapshot, stripView(parsed.workspace));
-      const savedRun = parsed.workspace.runs[topic.id];
-      let approvalRecorded: boolean | undefined;
-      if (verificationStatus === 'approved') {
-        // The save has committed; a failed approval record is reported, never allowed to fail or undo the save.
-        try {
-          await grantApproval(getSql(), {
-            topicId: topic.id,
-            topicCode: topic.topicCode,
-            stage: 'storyboard',
-            revision: storyboardApprovalRevision(format, savedRun.stage3?.scenes ?? []),
-            artifactVersionId: null,
-            details: {},
-            principal: identity,
-            source: 'mcp',
-            correlationId: getCorrelationId() ?? null,
-          });
-          approvalRecorded = true;
-        } catch (err) {
-          approvalRecorded = false;
-          getLogger().warn({ err, topicId: topic.id }, 'mcp storyboard approval could not be recorded');
-        }
+      const approve = verificationStatus === 'approved';
+      let approvalFailure: Error | null = null;
+      try {
+        // An approved save and its approval row commit together (P2 CR-01): a save that says "approved" with no row
+        // would read as approved in the workspace but never pass the render gate, so either both land or neither.
+        await commitWorkspaceEdit(getSql(), snapshot, stripView(parsed.workspace), approve ? {
+          onCommit: async (tx) => {
+            const stored = (await readItem(tx, 'run', topic.id))?.value as ProductionRun | undefined;
+            try {
+              await grantApprovalIn(tx, {
+                topicId: topic.id,
+                topicCode: topic.topicCode,
+                stage: 'storyboard',
+                revision: storyboardApprovalRevision(stored?.format ?? format, stored?.stage3?.scenes ?? []),
+                artifactVersionId: null,
+                details: {},
+                principal: identity,
+                source: 'mcp',
+                correlationId: getCorrelationId() ?? null,
+              });
+            } catch (err) {
+              approvalFailure = err instanceof Error ? err : new Error('The approval could not be recorded.');
+              throw approvalFailure;
+            }
+          },
+        } : {});
+      } catch (err) {
+        if (!approvalFailure) throw err;
+        getLogger().warn({ topicId: topic.id, code: (approvalFailure as { code?: unknown }).code }, 'mcp storyboard approval could not be recorded');
+        return textResult({
+          error: `The storyboard was not saved, because its approval could not be recorded: ${(approvalFailure as Error).message} `
+            + 'Nothing was changed. Fix the cause and call save_storyboard again, or save it as a draft.',
+          approvalRecorded: false,
+        }, true);
       }
+      const savedRun = parsed.workspace.runs[topic.id];
+      const approvalRecorded: boolean | undefined = approve ? true : undefined;
       return textResult({
         topicCode: topic.topicCode,
         format,

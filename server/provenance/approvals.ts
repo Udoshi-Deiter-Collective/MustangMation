@@ -59,25 +59,42 @@ export interface GrantApprovalInput {
   correlationId: string | null;
 }
 
+/**
+ * An approval must name a person (D-18): a session user or a personal MCP token. The shared service principal (the
+ * legacy MCP token) cannot approve, because the gate only honours attributed rows (P2 CR-01) and a row it would ignore
+ * must not be written.
+ */
+function approverOf(principal: Principal | null): { userId: string; label: string } {
+  if (principal?.kind !== 'user' || !principal.userId) {
+    throw Object.assign(new Error('Approvals must be recorded by a signed-in person or a personal MCP token.'), {
+      statusCode: 403, code: 'APPROVER_REQUIRED',
+    });
+  }
+  return { userId: principal.userId, label: (principal.displayName || principal.email || 'Editor').slice(0, 120) };
+}
+
+/** Writes the approval row and its audit event on the caller's transaction, so they commit with the caller's writes. */
+export async function grantApprovalIn(tx: TxSql, input: GrantApprovalInput): Promise<ApprovalRecord> {
+  const { userId, label } = approverOf(input.principal);
+  const [row] = await tx<Row[]>`insert into studio.approvals
+    (topic_id, stage, revision, artifact_version_id, approved_by, approved_by_label, source, details)
+    values (${input.topicId}, ${input.stage}, ${input.revision}, ${input.artifactVersionId}, ${userId}, ${label},
+      ${input.source}, ${json(tx, input.details)})
+    returning *`;
+  await recordAudit(tx, {
+    action: 'approval.granted', outcome: 'success', actor: principalToActor(input.principal),
+    target: { type: 'topic', id: String(input.topicId), label: input.topicCode },
+    method: input.principal?.method ?? null, correlationId: input.correlationId,
+    details: { stage: input.stage, revision: input.revision.slice(0, 8), source: input.source, versionId: input.artifactVersionId },
+  });
+  return toRecord(row);
+}
+
 /** The approval row and its audit event commit together: an audit failure rolls the approval back (fail closed). */
 export async function grantApproval(sql: Sql, input: GrantApprovalInput): Promise<ApprovalRecord> {
-  const userId = input.principal?.kind === 'user' ? input.principal.userId : null;
-  const label = (input.principal?.displayName ?? 'Service').slice(0, 120) || 'Service';
+  approverOf(input.principal);
   try {
-    return await sql.begin(async (tx) => {
-      const [row] = await tx<Row[]>`insert into studio.approvals
-        (topic_id, stage, revision, artifact_version_id, approved_by, approved_by_label, source, details)
-        values (${input.topicId}, ${input.stage}, ${input.revision}, ${input.artifactVersionId}, ${userId}, ${label},
-          ${input.source}, ${json(tx, input.details)})
-        returning *`;
-      await recordAudit(tx, {
-        action: 'approval.granted', outcome: 'success', actor: principalToActor(input.principal),
-        target: { type: 'topic', id: String(input.topicId), label: input.topicCode },
-        method: input.principal?.method ?? null, correlationId: input.correlationId,
-        details: { stage: input.stage, revision: input.revision.slice(0, 8), source: input.source, versionId: input.artifactVersionId },
-      });
-      return toRecord(row);
-    });
+    return await sql.begin((tx) => grantApprovalIn(tx, input));
   } catch (err) {
     throw toStorageError(err);
   }

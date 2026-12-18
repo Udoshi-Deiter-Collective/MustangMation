@@ -12,6 +12,7 @@ import { bootstrapStorage } from './db/firstStart';
 import { applyWriteBatch, readSnapshot, recordPublishReceipts } from './db/workspaceRepository';
 import { mcpTestHooks, MCP_TOOLS, MCP_TOOL_ROLES, mcpToolDenial } from './mcpServer';
 import { SERVICE_PRINCIPAL, type Principal } from './auth/context';
+import { createTestUser, principalFor } from './testSupport/authHarness';
 
 interface McpDb { db: TestDatabase; tempDir: string; close(): Promise<void> }
 
@@ -40,10 +41,10 @@ async function withMcpDb(fn: (ctx: { db: TestDatabase; tempDir: string }) => Pro
   }
 }
 
-async function callTool(tempDir: string, name: string, args: Record<string, unknown>, id = 900) {
+async function callTool(tempDir: string, name: string, args: Record<string, unknown>, id = 900, identity: Principal = SERVICE_PRINCIPAL) {
   const response = await handleMcpJsonRpc(
     { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } },
-    { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
+    { dataDir: tempDir, identity },
   );
   const result = response?.result as { isError?: boolean; content: { text: string }[] };
   return { isError: result.isError === true, body: JSON.parse(result.content[0].text) as Record<string, any> };
@@ -474,7 +475,8 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
           arguments: { topicId: 1, verificationStatus: 'approved', scenes },
         },
       },
-      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
+      // Approving needs a person behind the token (D-18, P2 CR-01).
+      { dataDir: tempDir, identity: principalFor((await createTestUser(db.sql, { role: 'editor' })).user) },
     );
     const sbPayload = JSON.parse((sbRes?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(sbPayload.topicCode, '001');
@@ -999,15 +1001,34 @@ test('mcp-stdio (no job runtime) returns the queued job with a clear message ins
 test('save_storyboard with verificationStatus approved records one mcp approval; draft records none', () => withMcpDb(async ({ db, tempDir }) => {
   const seed = (await readSnapshot(db.sql)).workspace.runs[13];
   const scenes = seed.stage3!.scenes;
+  const editor = principalFor((await createTestUser(db.sql, { role: 'editor' })).user);
   const before = (await db.sql`select 1 from studio.approvals where topic_id = 13 and source = 'mcp'`).length;
-  const draft = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes, verificationStatus: 'draft' });
+  const draft = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes, verificationStatus: 'draft' }, 900, editor);
   assert.equal(draft.isError, false, JSON.stringify(draft.body));
   assert.equal((await db.sql`select 1 from studio.approvals where topic_id = 13 and source = 'mcp'`).length, before);
-  const approved = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes, verificationStatus: 'approved' });
+  const approved = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes, verificationStatus: 'approved' }, 901, editor);
   assert.equal(approved.isError, false, JSON.stringify(approved.body));
   assert.equal(approved.body.approvalRecorded, true);
-  const rows = await db.sql<{ revision: string }[]>`select revision from studio.approvals where topic_id = 13 and source = 'mcp'`;
+  const rows = await db.sql<{ revision: string; approved_by: string | null }[]>`select revision, approved_by from studio.approvals where topic_id = 13 and source = 'mcp'`;
   assert.equal(rows.length, before + 1);
+  assert.equal(rows[rows.length - 1].approved_by, editor.userId);
   const saved = (await readSnapshot(db.sql)).workspace.runs[13];
   assert.equal(rows[rows.length - 1].revision, storyboardApprovalRevision(saved.format, saved.stage3!.scenes));
+}));
+
+test('save_storyboard approved fails closed when the approval cannot be recorded: nothing is saved (P2 CR-01)', () => withMcpDb(async ({ db, tempDir }) => {
+  const seed = (await readSnapshot(db.sql)).workspace.runs[13];
+  const scenes = seed.stage3!.scenes.map((s, i) => (i === 0 ? { ...s, voiceover: `${s.voiceover} changed` } : s));
+  const draft = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes: seed.stage3!.scenes, verificationStatus: 'draft' });
+  assert.equal(draft.isError, false, JSON.stringify(draft.body));
+  const beforeRun = (await readSnapshot(db.sql)).workspace.runs[13];
+  // The shared service token names no person, so it cannot approve.
+  const approved = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes, verificationStatus: 'approved' });
+  assert.equal(approved.isError, true);
+  assert.equal(approved.body.approvalRecorded, false);
+  assert.match(String(approved.body.error), /not saved/);
+  const after = (await readSnapshot(db.sql)).workspace.runs[13];
+  assert.deepEqual(after.stage3, beforeRun.stage3, 'the save rolled back with the approval');
+  assert.equal(after.stage3!.verificationStatus, 'draft');
+  assert.equal((await db.sql`select 1 from studio.approvals where topic_id = 13`).length, 0);
 }));

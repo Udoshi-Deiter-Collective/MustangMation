@@ -119,10 +119,16 @@ async function loadTopic(sql: Sql, topicId: number): Promise<Loaded | null> {
   return { topicId, topicCode: t.topicCode, title: t.title, run: run.value as ProductionRun };
 }
 
+/**
+ * The storyboard stands only on a ledger row for the current revision that names its approver, or on a migrated row
+ * written by the one-time legacy adoption (P2 CR-01). The workspace's `verificationStatus` alone never approves: any
+ * editor can write that field, so a run with no row is not approved, whatever it says.
+ */
 function storyboardGate(run: ProductionRun, row: ApprovalRecord | null, current: string | null): { approved: boolean; legacy: boolean } {
-  const status = run.stage3?.verificationStatus;
-  if (!row) return { approved: status === 'approved' && current !== null, legacy: true };
-  return { approved: row.revision === current && status === 'approved', legacy: false };
+  if (!row || current === null) return { approved: false, legacy: false };
+  const migrated = row.source === 'migrated';
+  const attributed = migrated || row.approvedBy !== null;
+  return { approved: attributed && row.revision === current && run.stage3?.verificationStatus === 'approved', legacy: migrated };
 }
 
 export async function isStoryboardApproved(sql: Sql, topicId: number, run: ProductionRun): Promise<boolean> {
@@ -136,8 +142,8 @@ export async function isStoryboardApproved(sql: Sql, topicId: number, run: Produ
 export async function computeProvenance(sql: Sql, topicId: number, opts: { dataDir?: string; viewer?: Principal | null } = {}): Promise<TopicProvenance | null> {
   const loaded = await loadTopic(sql, topicId);
   if (!loaded) return null;
+  // Adopts legacy media only; approvals are never minted here (P2 CR-01).
   await adoptTopicIfNeeded(sql, topicId, { dataDir: opts.dataDir });
-  // Adoption may have just written the migrated approval; the run itself is unchanged.
   const { run, title, topicCode } = loaded;
   const scenes = run.stage3?.scenes ?? [];
   const revs = scenes.length > 0 ? runRevisions(run, title) : null;
@@ -218,12 +224,11 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
     } else if (!approvedNow.voiceover) blockedReason = 'Approve the voiceover first.';
     else if (!master || masterCurrent !== true || master.details.passedAllHardChecks === false) blockedReason = 'Render a current master first.';
 
-    const legacyApproved = stage === 'storyboard' && sb.legacy && state === 'approved';
     return {
       stage, state, currentRevision: currents[stage], approvedRevision: row?.revision ?? null,
       approvedBy: row ? { userId: row.approvedBy, label: row.approvedByLabel } : null,
       approvedAt: row ? row.approvedAt.toISOString() : null,
-      legacy: legacyApproved || row?.source === 'migrated',
+      legacy: row?.source === 'migrated',
       reasons: state === 'needs_reapproval' ? reasonsFor(stage) : [],
       waitingOn: state === 'waiting' ? blocker : null,
       canApprove: blockedReason === null,

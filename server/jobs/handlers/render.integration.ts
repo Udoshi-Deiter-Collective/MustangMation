@@ -14,6 +14,7 @@ import { setSqlForTests } from '../../db/pool';
 import { createTestDatabase, type TestDatabase } from '../../db/testDb';
 import { applyWriteBatch, readItem, readSnapshot } from '../../db/workspaceRepository';
 import { RUN_CHANGED_MESSAGE } from '../../headlessRenderer';
+import { adoptLegacyArtifacts } from '../../provenance/adoption';
 import {
   activateVersion, activeVersion, completeVersion, listVersions, reserveVersion,
 } from '../../provenance/artifacts';
@@ -44,6 +45,8 @@ before(async () => {
   db = await createTestDatabase();
   setSqlForTests(db.sql);
   await bootstrapStorage(db.sql, { dataDir });
+  // As at studio boot: the one-time legacy adoption records the seed's pre-tracking storyboard approvals (P2 CR-01).
+  await adoptLegacyArtifacts(db.sql, { dataDir });
 });
 
 after(async () => {

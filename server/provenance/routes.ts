@@ -18,6 +18,7 @@ import { activeVersion } from './artifacts';
 import { computeProvenance } from './chain';
 import { REVISION_RE, sceneNarrationHashes } from './revisions';
 import type { ProductionRun } from '../../src/types/pipeline';
+import type { FieldChange } from '../../src/types/storage';
 
 const bodySchema = z.strictObject({ stage: z.enum(APPROVAL_STAGES as unknown as [string, ...string[]]), revision: z.string().regex(REVISION_RE) });
 
@@ -73,9 +74,15 @@ export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir
       let artifactVersionId: number | null = null;
       let details: Record<string, unknown> = {};
       if (stage === 'storyboard') {
+        // The server alone writes "approved" (P2/P3 CR-01): the client no longer sets it optimistically. Approving
+        // resolves the critic flags too, as the Stage 3 approve action always has.
+        const flags = run.stage3?.criticFlags ?? [];
+        const resolved = flags.map((f) => (f.resolved ? f : { ...f, resolved: true }));
+        const changes: FieldChange[] = [{ field: 'stage3.verificationStatus', base: run.stage3?.verificationStatus, next: 'approved' }];
+        if (resolved.some((f, i) => f !== flags[i])) changes.push({ field: 'stage3.criticFlags', base: flags, next: resolved });
         const result = await applyWriteBatch(sql, [{
           op: 'update', kind: 'run', id: topicId, baseVersion: stored.version,
-          changes: [{ field: 'stage3.verificationStatus', base: run.stage3?.verificationStatus, next: 'approved' }],
+          changes,
           expect: [{ field: 'stage3.scenes', base: run.stage3?.scenes }, { field: 'format', base: run.format }],
         }], { atomic: true });
         const outcome = result.results[0];

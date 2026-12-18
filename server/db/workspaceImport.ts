@@ -1,6 +1,7 @@
 import type { ViewState, WorkspaceData } from '../../src/types/storage';
 import { stripView } from '../../src/utils/workspaceDiff';
 import { getLogger } from '../logger';
+import { adoptImportedApprovals } from '../provenance/adoption';
 import { getCorrelationId } from '../requestContext';
 import { normalizeWorkspaceDocument } from '../storage';
 import { toStorageError } from './errors';
@@ -56,6 +57,8 @@ export async function importWorkspaceDocument(
         }
       }
       const result = await replaceWorkspaceData(tx, prepared.data, { extras: prepared.extras, artifactSource: 'imported' });
+      // The file's approvals were never in this ledger; carry them over in the same transaction (P2 CR-01).
+      await adoptImportedApprovals(tx, prepared.data, { source: opts.source });
       const meta = { source: opts.source, at: new Date().toISOString() };
       await tx`insert into studio.studio_meta (key, value) values ('workspace_initialized', ${tx.json(meta)})
         on conflict (key) do update set value = excluded.value, updated_at = now()`;
