@@ -154,3 +154,29 @@ test('runRevisions returns null without stage3 and full set with it', () => {
 test('shortRevision returns the first 8 chars', () => {
   assert.equal(shortRevision('0123456789abcdef'), '01234567');
 });
+
+const GOLDEN_CAPTION_REVISION = '8ab7eea25c82777478d6abfb00fbc50bde721bab087ca61a75127fa4a118b227';
+
+function runWith(captionTimings: unknown): ProductionRun {
+  return {
+    format: 'rapid-30s',
+    stage3: { scenes: scenes() },
+    stage4: captionTimings === undefined ? {} : { captionTimings },
+  } as unknown as ProductionRun;
+}
+
+test('captionRevision keeps its pre-editor hash when no edited timings exist (Pitfall 1)', () => {
+  assert.equal(captionRevision(scenes()), GOLDEN_CAPTION_REVISION);
+  assert.equal(captionRevision(scenes(), null), GOLDEN_CAPTION_REVISION);
+  assert.equal(runRevisions(runWith(undefined), 'T')?.captions, GOLDEN_CAPTION_REVISION);
+  assert.equal(runRevisions(runWith({ basis: 'b', baselineSource: 'flite' }), 'T')?.captions, GOLDEN_CAPTION_REVISION);
+});
+
+test('edited caption timings change the caption revision; by/at do not', () => {
+  const words = [{ text: 'a', start: 0, end: 0.4 }, { text: 'b', start: 0.4, end: 0.9 }];
+  const edited = (w: typeof words, by = 'u1', at = '2026-01-01') => ({ basis: 'b', baselineSource: 'flite', edited: { basis: 'b', words: w, by, at } });
+  const base = runRevisions(runWith(edited(words)), 'T')?.captions;
+  assert.notEqual(base, GOLDEN_CAPTION_REVISION);
+  assert.notEqual(runRevisions(runWith(edited([words[0], { ...words[1], start: 0.45 }])), 'T')?.captions, base);
+  assert.equal(runRevisions(runWith(edited(words, 'u2', '2027-02-02')), 'T')?.captions, base);
+});
