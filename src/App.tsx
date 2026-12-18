@@ -11,6 +11,7 @@ import type {
   PublishReceipt,
   Stage2ScriptOutput,
   Stage3StoryboardOutput,
+  StoryboardScene,
   TopicStatus,
   VideoFormat,
 } from './types/pipeline';
@@ -430,13 +431,15 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   };
 
   // STAGE 4: voiceover runs as a durable job; the server works from the stored run, so flush first.
+  // `opts.scenes` is the storyboard the caller just produced: autopilot calls this from the same async run that wrote the
+  // storyboard, when this render's `workspace` does not have it yet (P3 WR-04). The server checks narration again.
   const submitVoiceoverJob = async (
     voice: AudioDirection['voiceName'],
     targetTopic = activeTopic,
-    opts: { force?: boolean; then?: 'render' } = {},
+    opts: { force?: boolean; then?: 'render'; scenes?: StoryboardScene[] } = {},
   ) => {
-    const run = workspace.runs[targetTopic.id];
-    const hasText = (run?.stage3?.scenes ?? []).some((scene) => scene.voiceover.trim().length > 0);
+    const scenes = opts.scenes ?? workspace.runs[targetTopic.id]?.stage3?.scenes ?? [];
+    const hasText = scenes.some((scene) => scene.voiceover.trim().length > 0);
     if (!hasText) return;
 
     setStageError(null);
@@ -697,11 +700,11 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       if (!storyboard) return;
 
       setAutopilotLabel(`Stage 3/5 · Critic Verification Gate`);
-      await runStage3Critic(targetTopic, storyboard);
+      const refined = await runStage3Critic(targetTopic, storyboard);
 
       setWorkspace((prev) => ({ ...prev, activeStage: 4 }));
       setAutopilotLabel(`Stage 4/5 · Synthesizing Voiceover`);
-      await submitVoiceoverJob('Kore', targetTopic);
+      await submitVoiceoverJob('Kore', targetTopic, { scenes: (refined ?? storyboard).scenes });
 
       setWorkspace((prev) => ({ ...prev, activeStage: 5 }));
       setAutopilotLabel(`Stage 5/5 · Compiling Cross-Platform Package`);
