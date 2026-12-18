@@ -50,14 +50,14 @@ export function ApprovalChain({ provenance, approving, onApprove, showStoryboard
   return (
     <section className="ember-card p-6" aria-labelledby="approval-chain-heading">
       <h3 id="approval-chain-heading" className="text-base font-semibold">Approvals</h3>
-      <p className="mt-1 text-sm text-muted">
+      <p className="mt-1 text-sm text-[var(--color-on-surface-variant)]">
         Each approval is tied to the exact version it was given for. Changing something resets only the approvals that depend on it.
       </p>
       {invalidation && (
         <div className="ember-alert ember-alert-warning mt-4 flex items-start justify-between gap-3">
           <p className="text-sm">{selectiveInvalidationSummary(invalidation.reset, invalidation.cause)}</p>
           {onDismissInvalidation && (
-            <button type="button" className="btn-ghost btn-sm" onClick={onDismissInvalidation} aria-label="Dismiss" title="Dismiss">
+            <button type="button" className="btn btn-ghost btn-icon shrink-0" onClick={onDismissInvalidation} aria-label="Dismiss" title="Dismiss">
               <X size={14} aria-hidden="true" />
             </button>
           )}
@@ -85,7 +85,7 @@ export function ApprovalChain({ provenance, approving, onApprove, showStoryboard
                   <BadgeIcon state={node.state} />
                   {badge.label}
                 </span>
-                {meta && <p className="text-xs text-muted">{meta}</p>}
+                {meta && <p className="text-xs text-[var(--color-on-surface-variant)]">{meta}</p>}
                 {node.state === 'needs_reapproval' && node.reasons.map((reason) => (
                   <p
                     key={reason.kind}
@@ -99,14 +99,14 @@ export function ApprovalChain({ provenance, approving, onApprove, showStoryboard
                   <div className="flex flex-col gap-1">
                     <button
                       type="button"
-                      className="btn-secondary btn-sm w-fit"
+                      className="btn btn-secondary w-fit"
                       disabled={!node.canApprove || approving !== null}
                       aria-busy={busy}
                       onClick={() => onApprove(node.stage)}
                     >
                       {actionLabel(node.stage)}
                     </button>
-                    {!node.canApprove && node.blockedReason && <p className="text-xs text-muted">{node.blockedReason}</p>}
+                    {!node.canApprove && node.blockedReason && <p className="text-xs text-[var(--color-on-surface-variant)]">{node.blockedReason}</p>}
                   </div>
                 )}
               </div>
@@ -121,7 +121,7 @@ export function ApprovalChain({ provenance, approving, onApprove, showStoryboard
 
 export function ApprovalChainSummary({ provenance }: { provenance: TopicProvenance }) {
   return (
-    <p className="text-xs text-muted">
+    <p className="text-xs text-[var(--color-on-surface-variant)]">
       {provenance.chain.map((node) => `${stageLabel(node.stage)} ${nodeBadge(node).label}`).join(' · ')}
     </p>
   );

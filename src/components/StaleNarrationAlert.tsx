@@ -17,7 +17,7 @@ export function StaleNarrationAlert({ changedScenes, paidProviderLabel, busy, on
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn-primary" onClick={onRegenerateThenRender} disabled={busy} aria-busy={busy}>
+        <button type="button" className="btn btn-primary" onClick={onRegenerateThenRender} disabled={busy} aria-busy={busy}>
           Regenerate voiceover, then render
         </button>
         {paidProviderLabel && (

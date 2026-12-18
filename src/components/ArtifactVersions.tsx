@@ -22,7 +22,7 @@ function Badges({ version }: { version: ArtifactVersionView }) {
 
 function BuiltFrom({ version }: { version: ArtifactVersionView }) {
   const line = builtFromLine(version);
-  if (!line) return <span className="text-xs text-muted">Unknown</span>;
+  if (!line) return <span className="text-xs text-[var(--color-on-surface-variant)]">Unknown</span>;
   const parts: Array<[BuiltFromPart, string | null, string]> = [
     ['storyboard', version.storyboardRevision, 'Storyboard'],
     ['voiceover', version.voiceoverRevision, 'Voiceover'],
@@ -44,8 +44,8 @@ function BuiltFrom({ version }: { version: ArtifactVersionView }) {
 function Notes({ version }: { version: ArtifactVersionView }) {
   return (
     <>
-      {version.legacy && <p className="text-xs text-muted">{LEGACY_CAPTION}</p>}
-      {(version.status === 'purged' || version.purgedAt) && <p className="text-xs text-muted">{purgedText(version.purgedAt)}</p>}
+      {version.legacy && <p className="text-xs text-[var(--color-on-surface-variant)]">{LEGACY_CAPTION}</p>}
+      {(version.status === 'purged' || version.purgedAt) && <p className="text-xs text-[var(--color-on-surface-variant)]">{purgedText(version.purgedAt)}</p>}
     </>
   );
 }
@@ -54,7 +54,7 @@ function Action({ version }: { version: ArtifactVersionView }) {
   const removed = version.status === 'purged' || Boolean(version.purgedAt);
   if (removed || !version.downloadUrl) return null;
   return (
-    <a className="btn-outline btn-sm inline-flex items-center gap-1" href={version.downloadUrl} download>
+    <a className="btn btn-outline btn-sm" href={version.downloadUrl} download>
       <Download size={14} aria-hidden="true" />
       Download
     </a>
@@ -74,7 +74,7 @@ export function ArtifactVersions({ versions, kind = 'master', defaultOpen }: {
     <div className="flex flex-col gap-3">
       <button
         type="button"
-        className="btn-ghost btn-sm inline-flex w-fit items-center gap-1"
+        className="btn btn-ghost w-fit"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((v) => !v)}
@@ -86,13 +86,13 @@ export function ArtifactVersions({ versions, kind = 'master', defaultOpen }: {
         {rows.length === 0 ? (
           <div>
             <p className="text-sm font-semibold">No master yet</p>
-            <p className="text-sm text-muted">Render a master to see how it was made.</p>
+            <p className="text-sm text-[var(--color-on-surface-variant)]">Render a master to see how it was made.</p>
           </div>
         ) : (
           <>
             <table className="hidden w-full text-left text-sm md:table">
               <thead>
-                <tr className="text-xs text-muted">
+                <tr className="text-xs text-[var(--color-on-surface-variant)]">
                   <th scope="col" className="py-2 pr-3 font-medium">Version</th>
                   <th scope="col" className="py-2 pr-3 font-medium">Made</th>
                   <th scope="col" className="py-2 pr-3 font-medium">By</th>
@@ -121,14 +121,14 @@ export function ArtifactVersions({ versions, kind = 'master', defaultOpen }: {
                     <span className="text-sm font-semibold tabular-nums">v{v.version}</span>
                     <Badges version={v} />
                   </div>
-                  <p className="text-xs text-muted">{madeAt(v.createdAt)} · {v.createdBy}</p>
+                  <p className="text-xs text-[var(--color-on-surface-variant)]">{madeAt(v.createdAt)} · {v.createdBy}</p>
                   <BuiltFrom version={v} />
                   <Notes version={v} />
                   <Action version={v} />
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-xs text-muted">Superseded versions are removed after 30 days unless published. Failed versions after 7 days.</p>
+            <p className="mt-3 text-xs text-[var(--color-on-surface-variant)]">Superseded versions are removed after 30 days unless published. Failed versions after 7 days.</p>
           </>
         )}
       </div>
