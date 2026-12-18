@@ -52,9 +52,10 @@ export async function selectTopic013(page: Page): Promise<void> {
 
 export async function ensureStoryboardApproved(page: Page): Promise<void> {
   await openStage(page, 'AI Animator');
-  const approve = page.getByRole('button', { name: 'Approve gate' });
+  const approve = page.getByRole('button', { name: 'Approve storyboard' });
   if (await approve.isVisible()) {
     await approve.click();
+    await expect(page.getByText('Storyboard approved.').first()).toBeVisible();
     await expect(approve).toBeHidden();
   }
 }

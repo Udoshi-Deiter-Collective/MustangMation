@@ -14,7 +14,7 @@ test.describe('failure paths', () => {
   test('an unapproved storyboard cannot be rendered and the UI says why', async ({ page }) => {
     await openStage(page, 'AI Animator');
     await page.getByRole('button', { name: 'Re-open flag' }).first().click();
-    await expect(page.getByRole('button', { name: 'Approve gate' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve storyboard' })).toBeVisible();
 
     await openStage(page, 'Video Producer');
     await expect(page.getByTestId('render-master-button')).toBeDisabled();
