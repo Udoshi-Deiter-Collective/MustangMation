@@ -131,11 +131,11 @@ Plans:
 **UI hint**: yes
 
 Plans:
-- [ ] 05-01-PLAN.md — Wave 1: Phase 5 type contracts, bounded workspace schema, deterministic claim lint
-- [ ] 05-02-PLAN.md — Wave 1: Measured QA engine (FFmpeg parsers/runners) and render text-box recorder
-- [ ] 05-03-PLAN.md — Wave 1: Bundled brand fonts + tightened CSP; two-pass loudnorm and voiceover lead trim
-- [ ] 05-04-PLAN.md — Wave 1: flite forced alignment module; flite in Docker image and CI
-- [ ] 05-05-PLAN.md — Wave 1: SSRF-safe link checker and grounding annotation-to-stat mapping
+- [x] 05-01-PLAN.md — Wave 1: Phase 5 type contracts, bounded workspace schema, deterministic claim lint
+- [x] 05-02-PLAN.md — Wave 1: Measured QA engine (FFmpeg parsers/runners) and render text-box recorder
+- [x] 05-03-PLAN.md — Wave 1: Bundled brand fonts + tightened CSP; two-pass loudnorm and voiceover lead trim
+- [x] 05-04-PLAN.md — Wave 1: flite forced alignment module; flite in Docker image and CI
+- [x] 05-05-PLAN.md — Wave 1: SSRF-safe link checker and grounding annotation-to-stat mapping
 - [ ] 05-06-PLAN.md — Wave 2: Claims ledger stage (migration 0008), claims revision/evaluation, Claims chain node
 - [ ] 05-07-PLAN.md — Wave 2: Measured QA wired into render, transcode and upload; qaSchema in versions
 - [ ] 05-08-PLAN.md — Wave 2: Grounded Stage 2, critic and Stage 5 claim flags, MCP editor citations
@@ -199,7 +199,7 @@ Plans:
 | 2. Transactional Storage | 15/15 | Complete    | 2026-12-17 |
 | 3. Identity, Secrets & Access Control | 20/20 | Complete    | 2026-12-17 |
 | 4. Durable Jobs & Artifact Provenance | 22/22 | Complete    | 2026-12-18 |
-| 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |
+| 5. Editorial Integrity & Measured File QA | 5/20 | In Progress|  |
 | 6. Shared Beta Exit - Live Episodes & Accessibility | 0/TBD | Not started | - |
 | 7. Live Publishing | 0/TBD | Not started | - |
 | 8. Analytics, Feedback Loop & Production Runtime | 0/TBD | Not started | - |
