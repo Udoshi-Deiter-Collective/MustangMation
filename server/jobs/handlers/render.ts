@@ -220,7 +220,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
         const passed = result.report.passedAllHardChecks;
         await completeVersion(sql, version.id, {
           details: {
-            passedAllHardChecks: passed, narration: result.narration, captionProvider: result.captionProvider,
+            passedAllHardChecks: passed, qaSchema: result.report.qaSchema ?? null, narration: result.narration, captionProvider: result.captionProvider,
             voiceoverProvider: result.voiceoverProvider ?? null, durationSec: result.report.durationSec, sizeBytes: result.report.sizeBytes,
           },
         });

@@ -18,6 +18,9 @@ import { providerError, requireCredential, transcribeCaptions } from './provider
 import { wavDurationSec } from './jobs/handlers/tts';
 import { renderMasterAudio } from './headlessAudio';
 import { detectMediaBinaries, finalizeMasterArtifact } from './mediaEngine';
+import { registerBrandFonts } from './brandFonts';
+import { LAYOUT_SAMPLE_EVERY_N_FRAMES } from './fileQa';
+import { recordTextBoxes, type LayoutSample } from './frameLayout';
 import { assertSafeTopicCode, getTopicRenderDir } from './storage';
 import { markIdempotencySpent } from './idempotencySpend';
 
@@ -234,18 +237,26 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       await options.markSpent?.();
     }
 
+    // Fonts must be registered before the first draw; the load proof goes into the QA report (QA-05).
+    const fonts = registerBrandFonts();
     const canvas = createCanvas(WIDTH, HEIGHT);
     const context = canvas.getContext('2d') as unknown as CanvasRenderingContext2D;
+    const recorder = recordTextBoxes(context);
+    const layout: LayoutSample[] = [];
     const logo = includeBrandMark
       ? await loadImage(fileURLToPath(new URL('../public/assets/aistudio/mustangmation_0fe0acca.png', import.meta.url)))
       : undefined;
     function* frames() {
       for (let frame = 0; frame < frameCount; frame++) {
-        renderVideoFrame(context, {
+        const sampled = frame % LAYOUT_SAMPLE_EVERY_N_FRAMES === 0;
+        recorder.boxes.length = 0;
+        renderVideoFrame(sampled ? recorder.ctx : context, {
           scenes, topicTitle: title, timeSec: frame / FPS, overlay: 'none', includeBrandMark: Boolean(logo),
           captionWords,
           brandLogoImg: logo as unknown as HTMLImageElement | undefined,
         });
+        // Bounded memory: every third frame, at most 200 boxes per sample (T-05-07-03).
+        if (sampled) layout.push({ timeSec: frame / FPS, boxes: recorder.boxes.slice(0, 200) });
         yield Buffer.from(canvas.data());
       }
     }
@@ -257,6 +268,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     await onStep?.('qa_checks');
     const result = await finalizeMasterArtifact({
       temporaryMaster, topicCode: code, format, dataDir, filename: options.outputFilename, failedFilename: options.failedFilename,
+      measure: { source: 'studio-render', layout, fonts, signal },
     });
     // A finished master is irreversible work; later bookkeeping failures must not let a retry render (and pay) again.
     markIdempotencySpent();
