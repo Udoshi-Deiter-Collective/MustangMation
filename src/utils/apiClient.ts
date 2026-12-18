@@ -105,6 +105,7 @@ export function runStage3CriticGate(params: {
   }>('/api/pipeline/critic', params, options?.idempotencyKey);
 }
 
+/** @deprecated legacy synchronous endpoints; the UI submits jobs. */
 export function generateStage4Voiceover(params: {
   text: string;
   voice: string;
@@ -188,6 +189,7 @@ export function generateStage5Feedback(params: {
   }>('/api/pipeline/feedback', params, options?.idempotencyKey);
 }
 
+/** @deprecated legacy synchronous endpoints; the UI submits jobs. */
 export function renderHeadlessMaster(params: {
   topicCode: string;
   title: string;
@@ -351,4 +353,20 @@ export function publishToAllPlatforms(
   options?: IdempotencyOptions,
 ): Promise<{ results: PublishAllResultItem[]; receiptsRecorded?: boolean }> {
   return postJson<{ results: PublishAllResultItem[]; receiptsRecorded?: boolean }>('/api/publish/all', payload, options?.idempotencyKey);
+}
+
+/** Loads a confined artifact download (editor-authorized route) as base64 for local preview. */
+export async function fetchArtifactBase64(downloadUrl: string): Promise<string> {
+  const res = await fetch(downloadUrl, { cache: 'no-store', headers: studioUserHeaders(downloadUrl) });
+  if (!res.ok) {
+    const body: unknown = await res.json().catch(() => null);
+    throw apiErrorFromResponse(res.status, body, res.headers.get('X-Correlation-Id'), `Could not load the audio (HTTP ${res.status}).`);
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const CHUNK = 32 * 1024;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
 }

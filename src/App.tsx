@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
 import type {
   AudioDirection,
+  Stage4ProducerOutput,
   PipelineStage,
   PipelineWorkspaceState,
   PlatformTelemetryRow,
@@ -21,19 +22,25 @@ import {
 import {
   generateStage2Script,
   generateStage3Storyboard,
-  generateStage4Voiceover,
   generateStage5Feedback,
   generateStage5PublishPackage,
   fetchWorkspaceExport,
   importWorkspaceOnServer,
   reserveWorkspaceId,
   runStage3CriticGate,
+  fetchArtifactBase64,
 } from './utils/apiClient';
+import { submitJobApi } from './utils/jobsApi';
+import { jobsStore } from './utils/jobsStore';
+import { announcementText } from './utils/jobFormat';
+import { newIdempotencyKey } from './utils/studioRequest';
+import { useControlJob, useJobTransitions } from './hooks/useJobs';
 import {
   buildStage4ForExternalUpload,
   buildStage4FromStoryboard,
   canRecordPublication,
   invalidateDownstreamApproval,
+  recordMasterRender,
 } from './utils/productionRun';
 import { CREDENTIALS, type CredentialId } from './types/admin';
 import type { SettingsSummary } from './types/auth';
@@ -136,7 +143,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [isGeneratingStoryboard, setIsGeneratingStoryboard] = useState(false);
   const [isRunningCritic, setIsRunningCritic] = useState(false);
-  const [isGeneratingTts, setIsGeneratingTts] = useState(false);
   const [isGeneratingPackage, setIsGeneratingPackage] = useState(false);
   const [isGeneratingFeedback, setIsGeneratingFeedback] = useState(false);
 
@@ -179,6 +185,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
   const activeRun = workspace.runs[activeTopic.id];
   const effectiveFormat: VideoFormat = activeRun?.format ?? selectedFormat;
+  const ttsJob = useControlJob({ topicId: activeTopic.id, kind: 'tts' });
+  const isGeneratingTts = ttsJob !== null && (ttsJob.state === 'queued' || ttsJob.state === 'running');
 
   const publishedCount = useMemo(
     () => activeTopics.filter((t) => t.status === 'published').length,
@@ -205,6 +213,15 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         [topicId]: updater(prev.runs[topicId]),
       },
     }));
+  };
+
+  /** Updates stage 4 only when the run already has one; never creates a run. */
+  const patchStage4 = (topicId: number, updater: (stage4: Stage4ProducerOutput) => Stage4ProducerOutput) => {
+    setWorkspace((prev) => {
+      const run = prev.runs[topicId];
+      if (!run?.stage4) return prev;
+      return { ...prev, runs: { ...prev.runs, [topicId]: { ...run, stage4: updater(run.stage4), updatedAt: new Date().toISOString() } } };
+    });
   };
 
   const handleSelectTopic = (topicId: number, goToStage2 = false) => {
@@ -395,66 +412,78 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     }
   };
 
-  // STAGE 4: Gemini TTS Voiceover
-  const runStage4Tts = async (
+  // STAGE 4: voiceover runs as a durable job; the server works from the stored run, so flush first.
+  const submitVoiceoverJob = async (
     voice: AudioDirection['voiceName'],
     targetTopic = activeTopic,
-    scenesOverride?: Stage3StoryboardOutput['scenes'],
+    opts: { force?: boolean; then?: 'render' } = {},
   ) => {
     const run = workspace.runs[targetTopic.id];
-    const scenes = scenesOverride ?? run?.stage3?.scenes ?? [];
-    const combinedText = scenes.map((s) => s.voiceover).join(' ');
-    if (!combinedText.trim()) return;
+    const hasText = (run?.stage3?.scenes ?? []).some((scene) => scene.voiceover.trim().length > 0);
+    if (!hasText) return;
 
     setStageError(null);
-    setIsGeneratingTts(true);
     try {
-      const res = await generateStage4Voiceover({
-        text: combinedText,
-        voice,
-        style: run?.stage4?.audioDirection.voicePersona,
-        topicCode: targetTopic.topicCode,
-      });
+      await sync.flush();
+      const response = await submitJobApi(
+        { kind: 'tts', topicId: targetTopic.id, voice, force: opts.force, then: opts.then },
+        newIdempotencyKey(),
+      );
+      jobsStore.track(response.job);
+      if (response.chained) jobsStore.track(response.chained);
+      if (opts.force) pushToast('New take queued.', 'success');
+      setTopicStatus(targetTopic.id, 'producing');
+    } catch (err) {
+      setStageError(toErrorNotice(err, 'Could not start the voiceover.'));
+      throw err;
+    }
+  };
 
-      upsertRun(targetTopic.id, (prev) => {
+  useJobTransitions((transition) => {
+    const { job, to } = transition;
+    const topic = workspace.topics.find((candidate) => candidate.id === job.topicId);
+    if (topic === undefined) return;
+    if (to === 'succeeded' && job.result?.kind === 'tts') {
+      const result = job.result;
+      // Same values the server wrote; masterRender is deliberately untouched.
+      upsertRun(topic.id, (prev) => {
         const baseStage4 =
           prev?.stage4 ??
           buildStage4FromStoryboard(
-            targetTopic.topicCode,
-            prev?.stage3 ?? {
-              generatedAt: new Date().toISOString(),
-              verificationStatus: 'approved',
-              scenes,
-              criticFlags: [],
-            },
+            topic.topicCode,
+            prev?.stage3 ?? { generatedAt: new Date().toISOString(), verificationStatus: 'approved', scenes: [], criticFlags: [] },
           );
         return {
-          ...(prev ?? {
-            topicId: targetTopic.id,
-            format: effectiveFormat,
-            updatedAt: new Date().toISOString(),
-          }),
+          ...(prev ?? { topicId: topic.id, format: effectiveFormat, updatedAt: new Date().toISOString() }),
           stage4: {
             ...baseStage4,
-            masterRender: undefined,
-            youtubeUnlistedVerified: false,
-            manifest: { ...baseStage4.manifest, youtube_unlisted_verified: false },
-            ttsAudioBase64: res.audioBase64,
-            ttsMimeType: res.mimeType,
-            ttsGeneratedAt: res.generatedAt,
-            ttsProvider: res.provider,
+            ttsGeneratedAt: result.generatedAt,
+            ttsProvider: result.provider,
+            ttsMimeType: result.mimeType,
+            ttsFilename: result.filename,
+            ttsVersionId: result.artifactVersionId,
+            ttsFingerprint: result.fingerprint,
           },
           updatedAt: new Date().toISOString(),
         };
       });
-      setTopicStatus(targetTopic.id, 'producing');
-    } catch (err) {
-      setStageError(toErrorNotice(err, 'Voiceover synthesis failed.'));
-      throw err;
-    } finally {
-      setIsGeneratingTts(false);
+      void fetchArtifactBase64(result.downloadUrl)
+        .then((audioBase64) => {
+          patchStage4(topic.id, (stage4) => ({ ...stage4, ttsAudioBase64: audioBase64 }));
+        })
+        .catch(() => {});
+      void sync.refresh();
+    } else if (to === 'succeeded' && job.result?.kind === 'render') {
+      const master = job.result.master;
+      patchStage4(topic.id, (stage4) => recordMasterRender(stage4, master));
+      void sync.refresh();
+    } else if (to === 'succeeded') {
+      void sync.refresh();
     }
-  };
+    if (user.id === job.createdBy.userId && (to === 'succeeded' || to === 'failed' || to === 'interrupted')) {
+      pushToast(announcementText(job), to === 'succeeded' ? 'success' : 'error');
+    }
+  });
 
   // STAGE 5A: Generate Multi-Platform Publishing Package
   const runStage5Package = async (
@@ -611,11 +640,11 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       if (!storyboard) return;
 
       setAutopilotLabel(`Stage 3/5 · Critic Verification Gate`);
-      const refined = await runStage3Critic(targetTopic, storyboard);
+      await runStage3Critic(targetTopic, storyboard);
 
       setWorkspace((prev) => ({ ...prev, activeStage: 4 }));
       setAutopilotLabel(`Stage 4/5 · Synthesizing Voiceover`);
-      await runStage4Tts('Kore', targetTopic, refined?.scenes ?? storyboard.scenes);
+      await submitVoiceoverJob('Kore', targetTopic);
 
       setWorkspace((prev) => ({ ...prev, activeStage: 5 }));
       setAutopilotLabel(`Stage 5/5 · Compiling Cross-Platform Package`);
@@ -953,6 +982,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onOpenAdmin={() => openAdmin('overview')}
           onOpenAccount={() => setAccountOpen(true)}
+          onOpenTopic={(topicId) => handleOpenTopicInStage(topicId, 4)}
           onSignOut={async () => {
             try {
               await onSignOut();
@@ -1104,7 +1134,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               captionProvider={settings?.routing.captions}
               isGeneratingTts={isGeneratingTts}
               error={stageError}
-              onGenerateVoiceover={(voice) => void runStage4Tts(voice).catch(() => {})}
+              onGenerateVoiceover={(voice, opts) => void submitVoiceoverJob(voice, activeTopic, opts).catch(() => {})}
+              onFlushWorkspace={() => sync.flush()}
               onUpdateStage4={(stage4, expectedStoryboard) =>
                 upsertRun(activeTopic.id, (prev) => expectedStoryboard && prev && prev.stage3 !== expectedStoryboard ? prev : ({
                   ...(prev ?? {
