@@ -36,7 +36,7 @@ let dataDir = '';
 let prevDataDir: string | undefined;
 const calls: Record<string, number> = {};
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const control = { ttsDelayMs: 0, receiptStatus: 'published' as PublishReceipt['status'], realPublishGate: false, transcodeFails: false, lastStage2Args: null as null | Record<string, unknown> };
+const control = { ttsDelayMs: 0, receiptStatus: 'published' as PublishReceipt['status'], realPublishGate: false, gateInputs: [] as unknown[], gateError: null as Error | null, transcodeFails: false, lastStage2Args: null as null | Record<string, unknown> };
 
 const baseJob: JobView = {
   id: '11111111-1111-4111-8111-111111111111', kind: 'render', topicId: 13, topicCode: '013', sceneNumber: null, state: 'succeeded',
@@ -121,6 +121,8 @@ const stubs: Partial<PipelineProviders> = {
   publishEpisodeToPlatform: counted('publishEpisodeToPlatform', () => ({ ...receipt('tiktok'), status: control.receiptStatus })),
   // Idempotency tests publish files with no provenance; the gate's own tests switch the real one on.
   assertMasterPublishable: async (input) => {
+    control.gateInputs.push(input);
+    if (control.gateError) throw control.gateError;
     if (control.realPublishGate) await assertMasterPublishable(db.sql, input);
   },
 };
@@ -586,4 +588,23 @@ test('script reference link-preview validates URLs and script generation forward
     'ref-links-over-limit',
   );
   assert.equal(overLimit.status, 400);
+});
+
+test('publish routes hand the posted package to the gate; a stale claims sign-off stops publishing (D-16)', async () => {
+  const pkg = { tiktok: { caption: 'Posted caption', pinnedComment: '' } };
+  control.gateInputs = [];
+  const before = { all: calls.publishEpisodeToAll ?? 0, one: calls.publishEpisodeToPlatform ?? 0 };
+  const ok = await post('/api/publish/tiktok', { topicCode: '013', filename: TRANSCODED, topicId: 13, package: pkg }, 'gate-pkg-one-000001');
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  const sent = control.gateInputs[0] as { postedPackage?: { tiktok?: { caption?: string } } };
+  assert.equal(sent.postedPackage?.tiktok?.caption, 'Posted caption');
+
+  control.gateError = Object.assign(new Error('Claims need re-sign-off: the content changed after sign-off.'), { statusCode: 409, code: 'CLAIMS_NOT_CURRENT' });
+  try {
+    const all = await post('/api/publish/all', { topicCode: '013', filename: TRANSCODED, topicId: 13, package: pkg }, 'gate-pkg-all-0000001');
+    assert.equal(all.status, 409);
+    assert.equal(all.json.code, 'CLAIMS_NOT_CURRENT');
+    assert.equal((control.gateInputs[1] as { postedPackage?: unknown }).postedPackage !== undefined, true);
+    assert.equal(calls.publishEpisodeToAll ?? 0, before.all);
+  } finally { control.gateError = null; }
 });

@@ -81,7 +81,7 @@ export const defaultPipelineProviders = {
   publishEpisodeToAll,
   publishEpisodeToPlatform,
   // The publish gate (P3 CR-02). Route-level idempotency tests that are not about the gate may open it.
-  assertMasterPublishable: (input: { topicCode: string; filename: string; topicId?: number }) => assertMasterPublishable(getSql(), input),
+  assertMasterPublishable: (input: { topicCode: string; filename: string; topicId?: number; postedPackage?: PublishingPackage }) => assertMasterPublishable(getSql(), input),
   fetchReferenceLinkPreview,
 };
 
@@ -747,7 +747,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       const input = parsePublishBody(req.body);
       const { topicId, ...publishInput } = input;
       // Never post a master that is not the topic's current one (P3 CR-02); refused before any platform is called.
-      await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId });
+      await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId, postedPackage: publishInput.pkg });
       const results = await d.publishEpisodeToAll(publishInput);
       markIdempotencySpent();
       const receipts = results.flatMap((outcome) => (outcome.ok && outcome.receipt ? [outcome.receipt] : []));
@@ -772,7 +772,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       }
       const input = parsePublishBody(req.body);
       const { topicId, ...publishInput } = input;
-      await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId });
+      await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId, postedPackage: publishInput.pkg });
       const receipt = await d.publishEpisodeToPlatform(platform, publishInput);
       markIdempotencySpent();
       await markPublished(publishInput.topicCode, publishInput.filename, [receipt]);
