@@ -176,7 +176,7 @@ Plans:
 | 1. Observability, Acceptance Harness & Housekeeping | 8/8 | Complete    | 2026-12-17 |
 | 2. Transactional Storage | 15/15 | Complete    | 2026-12-17 |
 | 3. Identity, Secrets & Access Control | 20/20 | Complete    | 2026-12-17 |
-| 4. Durable Jobs & Artifact Provenance | 0/TBD | Not started | - |
+| 4. Durable Jobs & Artifact Provenance | 3/22 | In Progress|  |
 | 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |
 | 6. Shared Beta Exit - Live Episodes & Accessibility | 0/TBD | Not started | - |
 | 7. Live Publishing | 0/TBD | Not started | - |
