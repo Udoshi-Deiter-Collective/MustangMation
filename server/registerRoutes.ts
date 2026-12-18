@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express, { type Express } from 'express';
 import { registerAdminRoutes, sameOriginMutation } from './adminAuth';
 import { registerAccountRoutes } from './auth/accountRoutes';
@@ -132,6 +135,28 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
 
   registerWorkspaceRoutes(app, { dataDir });
   registerPipelineRoutes(app);
+
+  const docsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');
+  const allowedDocs = new Set([
+    'Mustangmation_New_User_Onboarding_Guide.pdf',
+    'Mustangmation_Admin_Credentials_HOWTO_Guide.pdf',
+    'Mustangmation_Zero_API_MCP_Authoring_Guide.pdf',
+  ]);
+  app.get('/api/docs/:filename', (req, res) => {
+    const { filename } = req.params;
+    if (!allowedDocs.has(filename)) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    const filePath = path.join(docsDir, filename);
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.sendFile(filePath);
+  });
 
   // MODEL CONTEXT PROTOCOL (MCP) Streamable HTTP JSON-RPC 2.0 Endpoint
   app.post('/api/mcp', async (req, res) => {

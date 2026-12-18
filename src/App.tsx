@@ -58,6 +58,8 @@ import { UploadVideoModal, type ExternalUploadCompletion } from './components/Up
 import { PlaybookRulesView } from './components/PlaybookRulesView';
 import { ConflictDraftsPanel } from './components/ConflictDraftsPanel';
 import { ImportConfirmDialog } from './components/ImportConfirmDialog';
+import { OnboardingModal } from './components/OnboardingModal';
+import { hasSeenOnboarding, markOnboardingSeen } from './utils/onboarding';
 import { useWorkspaceSync } from './hooks/useWorkspaceSync';
 import type { SyncState, WorkspaceSync } from './utils/workspaceSync';
 import type { ViewState } from './types/storage';
@@ -131,6 +133,11 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   }, [adminOpen]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [stage4UploadOpen, setStage4UploadOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(() => !hasSeenOnboarding());
+  const closeOnboarding = () => {
+    markOnboardingSeen();
+    setOnboardingOpen(false);
+  };
 
   // Loading & error states per stage
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
@@ -953,6 +960,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onOpenAdmin={() => openAdmin('overview')}
           onOpenAccount={() => setAccountOpen(true)}
+          onOpenOnboarding={() => setOnboardingOpen(true)}
           onSignOut={async () => {
             try {
               await onSignOut();
@@ -1237,6 +1245,30 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         onCancel={() => {
           setPendingImport(null);
           setImportError(null);
+        }}
+      />
+
+      <OnboardingModal
+        open={onboardingOpen}
+        onClose={closeOnboarding}
+        onOpenPillarsAdmin={() => {
+          closeOnboarding();
+          openAdmin('pillars-topics');
+        }}
+        onOpenStarterSample={() => {
+          closeOnboarding();
+          const starter =
+            workspace.topics.find((t) => t.id === 13 || t.topicCode === '013') ??
+            activeTopics[0];
+          if (starter) {
+            handleOpenTopicInStage(starter.id, 4);
+          } else {
+            handleSelectStage(1);
+          }
+        }}
+        onOpenPlaybook={() => {
+          closeOnboarding();
+          handleSelectStage('playbook');
         }}
       />
     </div>

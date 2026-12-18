@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Menu, Play, Loader2, LogOut, Moon, Settings2, Sun, UserRound, X } from 'lucide-react';
+import { AlertTriangle, HelpCircle, Menu, Play, Loader2, LogOut, Moon, Settings2, Sun, UserRound, X } from 'lucide-react';
 import type { PipelineStage, TopicItem } from '../types/pipeline';
 import { useTheme } from '../utils/theme';
 import { useFocusTrap } from '../utils/useFocusTrap';
@@ -15,6 +15,7 @@ interface TopBarProps {
   onOpenMobileMenu: () => void;
   onOpenAdmin: () => void;
   onOpenAccount?: () => void;
+  onOpenOnboarding?: () => void;
   onSignOut: () => Promise<void>;
 }
 
@@ -38,6 +39,7 @@ export function TopBar({
   onOpenMobileMenu,
   onOpenAdmin,
   onOpenAccount,
+  onOpenOnboarding,
   onSignOut,
 }: TopBarProps) {
   const user = useOptionalSessionUser();
@@ -169,6 +171,18 @@ export function TopBar({
             <Loader2 className="size-3 animate-spin" />
             {autopilotLabel}
           </span>
+        )}
+
+        {onOpenOnboarding && (
+          <button
+            type="button"
+            onClick={onOpenOnboarding}
+            aria-label="Open onboarding guide"
+            title="Quick-start onboarding guide"
+            className="btn-icon border border-[var(--color-outline-variant)]"
+          >
+            <HelpCircle className="size-4" />
+          </button>
         )}
 
         <button

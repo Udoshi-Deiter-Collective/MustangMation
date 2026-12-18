@@ -66,6 +66,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = [
   { method: 'DELETE', path: '/api/account/tokens/:tokenId', access: 'editor' },
   { method: 'PUT', path: '/api/account/preferences', access: 'editor' },
   { method: 'GET', path: '/api/settings/summary', access: 'editor' },
+  { method: 'GET', path: '/api/docs/:filename', access: 'editor' },
 
   // admin
   { method: 'GET', path: '/api/workspace/export', access: 'admin' },
