@@ -2,6 +2,10 @@ import type { CaptionWord } from '../types/media';
 import type { StoryboardScene } from '../types/pipeline';
 import { resolveSceneTemplate } from '../data/visualTemplates';
 
+/** Burned-caption font and chunk size, exported so file QA can recognise caption boxes. */
+export const CAPTION_FONT = '700 48px "DM Sans", "DejaVu Sans", sans-serif';
+export const CAPTION_CHUNK_SIZE = 9;
+
 export type OverlayTemplate = 'none' | 'safezone' | 'tiktok' | 'reels' | 'shorts';
 
 export interface RenderFrameOptions {
@@ -525,7 +529,7 @@ function drawBurnedCaptions(
   const words = captionWords?.map((word) => word.text) ?? scene.voiceover.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return;
 
-  const chunkSize = 9;
+  const chunkSize = CAPTION_CHUNK_SIZE;
   const totalChunks = Math.ceil(words.length / chunkSize);
   const activeWordInScene = captionWords
     ? captionWords.findIndex((word) => timeSec >= word.start && timeSec < word.end + 0.18)
@@ -553,7 +557,7 @@ function drawBurnedCaptions(
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  ctx.font = '700 48px "DM Sans", "DejaVu Sans", sans-serif';
+  ctx.font = CAPTION_FONT;
   ctx.textBaseline = 'middle';
 
   let globalWordIdx = activeChunkIdx * chunkSize;

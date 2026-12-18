@@ -1,3 +1,18 @@
+export type QaCheckStatus = 'pass' | 'fail' | 'not_measured' | 'not_assessed';
+export const MEASURED_QA_SCHEMA = 'measured-1';
+
+export interface QaCheck {
+  id: string;
+  label: string;
+  passed: boolean;
+  measured: string;
+  requirement: string;
+  group?: 'format' | 'measured';
+  status?: QaCheckStatus;
+  detail?: string;
+  secondary?: string;
+}
+
 export interface MediaProbeReport {
   filename: string;
   sizeBytes: number;
@@ -9,13 +24,9 @@ export interface MediaProbeReport {
   audioCodec: string | null;
   videoBitrateMbps: number;
   maxSilenceSec: number;
-  qaChecks: {
-    id: string;
-    label: string;
-    passed: boolean;
-    measured: string;
-    requirement: string;
-  }[];
+  qaChecks: QaCheck[];
+  /** Present on reports produced by the measured QA engine. Reports without it fail closed for publishing. */
+  qaSchema?: typeof MEASURED_QA_SCHEMA;
   passedAllHardChecks: boolean;
 }
 
@@ -24,14 +35,19 @@ export interface MasterRenderResult {
   downloadUrl: string;
   report: MediaProbeReport;
   narration: 'saved-voiceover' | 'local-synthesis' | 'generated-voiceover' | 'external-upload';
-  source?: 'studio-render' | 'external-upload';
+  source?: 'studio-render' | 'external-upload' | 'browser-transcode';
   originalFilename?: string;
   externalSourceTool?: string;
   uploadedAt?: string;
   captionProvider?: 'studio' | 'deepgram' | 'elevenlabs';
   voiceoverProvider?: 'studio' | 'gemini' | 'elevenlabs';
   /** Present when a saved or generated voiceover was used. speed > 1 means it was sped up to fit. */
-  narrationTiming?: { sourceSec: number; speed: number };
+  narrationTiming?: { sourceSec: number; speed: number; leadTrimSec?: number };
+}
+
+export interface RequalifyResult {
+  report: MediaProbeReport;
+  versionId: number | null;
 }
 
 export interface CaptionWord { text: string; start: number; end: number; }
