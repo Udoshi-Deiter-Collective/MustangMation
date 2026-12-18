@@ -14,6 +14,7 @@ import { StartupRefusal } from './server/db/errors';
 import { initAdminSettings, stopAdminSettingsRefresh } from './server/adminSettingsStore';
 import { assertSettingsKeyForStartup, getCredential } from './server/adminSettings';
 import { startBackupScheduler, startIdempotencySweep } from './server/backupScheduler';
+import { startRetentionScheduler } from './server/retention';
 import { createStudioApp, installApi } from './server/registerRoutes';
 import { assertDevLoginNotExposed, assertProductionAccountStartup, startupWarnings } from './server/auth/startupGuards';
 import { devLoginInfo, seedDevAdmin } from './server/auth/devSeed';
@@ -115,6 +116,8 @@ async function createApp() {
   getLogger().info({ workerEnabled: jobs.workerEnabled, concurrency: jobs.concurrency, instanceId: runtime?.instanceId ?? null }, 'job runtime started');
   const stopBackups = startBackupScheduler(sql, dataDir);
   const stopSweep = startIdempotencySweep(sql);
+  // Worker instances own maintenance; API-only instances never purge.
+  const stopRetention = jobs.workerEnabled ? startRetentionScheduler(sql, dataDir, jobs.retention) : () => {};
   // Ended sessions are kept for the audit trail for a while, then removed so the table does not grow forever.
   const sessionPurge = setInterval(() => {
     purgeEndedSessions(sql).catch((err: unknown) => logSwallowedError(err, 'purging ended sessions failed'));
@@ -126,6 +129,7 @@ async function createApp() {
     shuttingDown = true;
     getLogger().info({ signal }, 'MustangMation Studio shutting down');
     stopBackups();
+    stopRetention();
     stopSweep();
     clearInterval(sessionPurge);
     stopAdminSettingsRefresh();
