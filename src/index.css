@@ -728,6 +728,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes job-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(333%); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
