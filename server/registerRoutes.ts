@@ -16,6 +16,7 @@ import { handleMcpJsonRpc, type JsonRpcRequest } from './mcpServer';
 import { detectMediaBinaries } from './mediaEngine';
 import { formatApiError, hasConfiguredGeminiKey } from './pipelineService';
 import { registerPipelineRoutes } from './pipelineRoutes';
+import { registerProvenanceRoutes } from './provenance/routes';
 import { installBodyParsers } from './requestLimits';
 import { registerWorkspaceRoutes } from './workspaceRoutes';
 
@@ -132,6 +133,7 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
 
   registerWorkspaceRoutes(app, { dataDir });
   registerPipelineRoutes(app);
+  registerProvenanceRoutes(app, { sql, dataDir });
 
   // MODEL CONTEXT PROTOCOL (MCP) Streamable HTTP JSON-RPC 2.0 Endpoint
   app.post('/api/mcp', async (req, res) => {
