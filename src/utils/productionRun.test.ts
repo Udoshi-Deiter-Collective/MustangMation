@@ -13,6 +13,8 @@ import {
   masterPublishState,
   publicationBlockers,
   renderBlocker,
+  STORYBOARD_NEEDS_REAPPROVAL,
+  STORYBOARD_NOT_APPROVED,
 } from './productionRun';
 
 function passingMaster(): MasterRenderResult {
@@ -152,4 +154,12 @@ test('masterPublishState allows only a current master, or an uploaded one', () =
   const external: ProductionRun = { ...run, origin: 'external' };
   assert.equal(masterPublishState(external, 13, provenanceFor(13, null)).publishable, true);
   assert.equal(masterPublishState(external, 13, null).publishable, false);
+});
+
+test('renderBlocker follows the ledger once the chain is loaded (P3 WR-01)', () => {
+  // The workspace still says "approved" after the storyboard moved on; the server would refuse the render.
+  assert.equal(renderBlocker(readyRun(), { storyboardState: 'needs_reapproval' }), STORYBOARD_NEEDS_REAPPROVAL);
+  assert.equal(renderBlocker(readyRun(), { storyboardState: 'not_approved' }), STORYBOARD_NOT_APPROVED);
+  assert.equal(renderBlocker(readyRun(), { storyboardState: 'approved' }), null);
+  assert.equal(renderBlocker(readyRun(), { storyboardState: null }), null);
 });

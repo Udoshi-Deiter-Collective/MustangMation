@@ -1,5 +1,5 @@
 import type { MasterRenderResult } from '../types/media';
-import type { ApprovalStage, TopicProvenance } from '../types/provenance';
+import type { ApprovalNodeState, ApprovalStage, TopicProvenance } from '../types/provenance';
 import type { ProductionRun, Stage3StoryboardOutput, Stage4ProducerOutput } from '../types/pipeline';
 import { evaluateQAGate } from './qaValidator';
 
@@ -154,9 +154,23 @@ export function invalidateDownstreamApproval(run: ProductionRun, topicCode: stri
   };
 }
 
-export function renderBlocker(run: ProductionRun | undefined): string | null {
+export const STORYBOARD_NEEDS_REAPPROVAL =
+  'The storyboard changed after it was approved. Re-approve it under Approvals before rendering the master MP4.';
+export const STORYBOARD_NOT_APPROVED = 'Approve the storyboard under Approvals before rendering the master MP4.';
+
+/**
+ * Why a master render would be refused. Once this topic's approval chain is loaded, its storyboard node decides (P3
+ * WR-01): the workspace status can still read "approved" after the storyboard moved on, and the server refuses then.
+ */
+export function renderBlocker(
+  run: ProductionRun | undefined,
+  opts?: { storyboardState?: ApprovalNodeState | null },
+): string | null {
   const status = run?.stage3?.verificationStatus;
   if (!run?.stage3) return 'Compile and approve a storyboard in Stage 3 before rendering the master MP4.';
+  const ledger = opts?.storyboardState ?? null;
+  if (ledger === 'needs_reapproval') return STORYBOARD_NEEDS_REAPPROVAL;
+  if (ledger !== null && ledger !== 'approved') return STORYBOARD_NOT_APPROVED;
   if (status !== 'approved') {
     return 'Approve the storyboard in Stage 3 before rendering the master MP4. Resolve or re-approve the critic flags first.';
   }

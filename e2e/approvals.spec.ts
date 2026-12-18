@@ -137,4 +137,26 @@ test.describe('approvals and provenance', () => {
     await openStage(page, 'Publisher & Monitor');
     await expect(page.getByTestId('publish-blocker')).toContainText(STALE_MASTER);
   });
+
+  test('a storyboard that needs re-approval can be re-approved from Stage 4', async ({ page }) => {
+    test.setTimeout(120_000);
+    await signIn(page);
+    await selectTopic013(page);
+    // Re-opening a flag drops the storyboard's status, so its ledger approval no longer stands (P3 WR-01).
+    await openStage(page, 'AI Animator');
+    await page.getByRole('button', { name: 'Re-open flag' }).first().click();
+    await waitForSaved(page);
+    await openStage(page, 'Video Producer');
+
+    const storyboard = chainNode(page, 'Storyboard');
+    await expect(storyboard).toContainText('Needs re-approval');
+    await expect(page.getByTestId('render-master-button')).toBeDisabled();
+    await expect(page.getByTestId('render-blocked-reason')).toContainText('storyboard');
+    const approve = storyboard.getByRole('button', { name: 'Approve storyboard' });
+    await expect(approve).toBeEnabled();
+    await approve.click();
+    await expect(page.getByText('Storyboard approved.').first()).toBeVisible();
+    await expect(storyboard).toContainText('Approved by');
+    await expect(storyboard.getByRole('button', { name: 'Approve storyboard' })).toHaveCount(0);
+  });
 });

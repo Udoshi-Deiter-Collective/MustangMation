@@ -628,6 +628,46 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     }
   };
 
+  // Stage 3's button and Stage 4's approval chain both approve the storyboard here (P3 WR-01), so a topic that
+  // needs re-approval can be re-approved from wherever the editor is sent.
+  const approveStoryboard = () => {
+    if (!activeRun?.stage3) return;
+    // No optimistic "approved" write (P3 CR-01): only the server's approval row approves, and it writes the
+    // run's status in the same transaction. The revision sent is the one on screen (P3 WR-02); if the
+    // storyboard moved on since, the server answers 409 and the editor reviews the latest version.
+    const shown = topicProvenance.provenance?.topicId === activeTopic.id ? topicProvenance.provenance : null;
+    const revision = shown?.chain.find((n) => n.stage === 'storyboard')?.currentRevision ?? null;
+    if (!revision) {
+      pushToast('The approval chain is still loading. Try again in a moment.', 'error');
+      topicProvenance.refresh();
+      return;
+    }
+    if (!activeRun.stage4) {
+      const storyboard = activeRun.stage3;
+      upsertRun(activeTopic.id, (prev) => ({
+        ...(prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() }),
+        stage4: prev?.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, prev?.stage3 ?? storyboard),
+        updatedAt: new Date().toISOString(),
+      }));
+    }
+    setStoryboardApproving(true);
+    void (async () => {
+      try {
+        await sync.flush();
+        await approveStageApi(activeTopic.id, { stage: 'storyboard', revision });
+        pushToast(approveToast('storyboard'), 'success');
+      } catch (err) {
+        const notice = toErrorNotice(err, 'Please try again.');
+        pushToast(`Could not approve. ${notice.message}`, 'error', { correlationId: notice.correlationId });
+      } finally {
+        setStoryboardApproving(false);
+        // Pull the server's status and flags either way, so nothing shows as approved that is not.
+        void sync.refresh();
+        topicProvenance.refresh();
+      }
+    })();
+  };
+
   // FULL PIPELINE AUTOPILOT (Stages 2 -> 3A -> 3B -> 4 -> 5A)
   const handleRunFullPipeline = async () => {
     if (isAutopilotRunning) return;
@@ -1109,43 +1149,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onRunCriticGate={() => void runStage3Critic().catch(() => {})}
               provenance={topicProvenance.provenance}
               approving={storyboardApproving}
-              onApproveStoryboard={() => {
-                if (!activeRun?.stage3) return;
-                // No optimistic "approved" write (P3 CR-01): only the server's approval row approves, and it writes the
-                // run's status in the same transaction. The revision sent is the one on screen (P3 WR-02); if the
-                // storyboard moved on since, the server answers 409 and the editor reviews the latest version.
-                const shown = topicProvenance.provenance?.topicId === activeTopic.id ? topicProvenance.provenance : null;
-                const revision = shown?.chain.find((n) => n.stage === 'storyboard')?.currentRevision ?? null;
-                if (!revision) {
-                  pushToast('The approval chain is still loading. Try again in a moment.', 'error');
-                  topicProvenance.refresh();
-                  return;
-                }
-                if (!activeRun.stage4) {
-                  const storyboard = activeRun.stage3;
-                  upsertRun(activeTopic.id, (prev) => ({
-                    ...(prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() }),
-                    stage4: prev?.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, prev?.stage3 ?? storyboard),
-                    updatedAt: new Date().toISOString(),
-                  }));
-                }
-                setStoryboardApproving(true);
-                void (async () => {
-                  try {
-                    await sync.flush();
-                    await approveStageApi(activeTopic.id, { stage: 'storyboard', revision });
-                    pushToast(approveToast('storyboard'), 'success');
-                  } catch (err) {
-                    const notice = toErrorNotice(err, 'Please try again.');
-                    pushToast(`Could not approve. ${notice.message}`, 'error', { correlationId: notice.correlationId });
-                  } finally {
-                    setStoryboardApproving(false);
-                    // Pull the server's status and flags either way, so nothing shows as approved that is not.
-                    void sync.refresh();
-                    topicProvenance.refresh();
-                  }
-                })();
-              }}
+              onApproveStoryboard={approveStoryboard}
               onUpdateStoryboard={(storyboard) => {
                 const previous = activeRun?.stage3;
                 if (previous) setInvalidation(describeInvalidation(previous, storyboard, topicProvenance.provenance));
@@ -1191,8 +1195,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onProceedToStage5={() => handleSelectStage(5)}
               onOpenExternalUpload={() => setStage4UploadOpen(true)}
               provenance={topicProvenance.provenance}
-              approving={topicProvenance.approving}
-              onApprove={(stage) => void topicProvenance.approve(stage)}
+              approving={topicProvenance.approving ?? (storyboardApproving ? 'storyboard' : null)}
+              onApprove={(stage) => (stage === 'storyboard' ? approveStoryboard() : void topicProvenance.approve(stage))}
               onRefreshProvenance={topicProvenance.refresh}
               provenanceError={topicProvenance.error}
               invalidation={invalidation}

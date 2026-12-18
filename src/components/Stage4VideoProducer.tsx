@@ -167,8 +167,9 @@ export function Stage4VideoProducer({
   const binaryReport = stage4.masterRender?.report;
   const readyToPublish = canRecordPublication(run, banList, { masterCurrent: provenance?.masterCurrent ?? null });
   const narrationStale = provenance !== null && !provenance.narration.current;
+  const storyboardState = provenance?.chain.find((n) => n.stage === 'storyboard')?.state ?? null;
   const renderBlockedReason =
-    renderBlocker(run) ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
+    renderBlocker(run, { storyboardState }) ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
   const blockers = publicationBlockers(run, banList, { masterCurrent: provenance?.masterCurrent ?? null });
 
   const voiceoverFile = stage4.ttsFilename ?? `VID_${topic.topicCode}_voiceover.wav`;
@@ -776,6 +777,7 @@ export function Stage4VideoProducer({
           provenance={provenance}
           approving={approving}
           onApprove={onApprove}
+          showStoryboardAction
           invalidation={invalidation}
           onDismissInvalidation={onDismissInvalidation}
         />
