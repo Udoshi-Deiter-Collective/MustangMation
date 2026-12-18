@@ -345,6 +345,7 @@ const FIELD_LABELS: Record<string, string> = {
   'stage4.ttsFilename': 'Voiceover file',
   'stage4.ttsVersionId': 'Voiceover version',
   'stage4.ttsFingerprint': 'Voiceover inputs',
+  'stage4.captionTimings': 'Caption timings',
   [ITEM_FIELD]: 'Whole item',
   [LIST_FIELD]: 'Whole list',
 };

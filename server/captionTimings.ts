@@ -106,3 +106,34 @@ export function effectiveCaptionWords(timings: CaptionTimings | undefined, basis
   if (edited && edited.basis === basis && edited.words.length === baseline.words.length) return edited.words;
   return baseline.words;
 }
+
+/** The basis a render computes. A generated (paid) voiceover has no version yet, so its provider name stands in. */
+export function renderCaptionBasis(input: {
+  scenes: readonly StoryboardScene[];
+  voiceover: { id: number; fingerprint: string | null; provider: string } | null;
+  routing: { voiceover: string; captions: string };
+}): string {
+  return captionBasis({
+    scenes: input.scenes,
+    voiceover: input.voiceover ? { id: input.voiceover.id, fingerprint: input.voiceover.fingerprint } : null,
+    ttsProvider: input.voiceover ? input.voiceover.provider : input.routing.voiceover,
+    captionsRoute: input.routing.captions,
+  });
+}
+
+/**
+ * A stored provider transcript can be reused only while the audio it transcribed is reproducible: a saved voiceover
+ * take or deterministic local synthesis. A freshly generated paid voiceover is a new take every render.
+ */
+export function providerBaselineReusable(input: {
+  stored: CaptionTimings | undefined;
+  basis: string;
+  captionsRoute: string;
+  hasSavedVoiceover: boolean;
+  voiceRoute: string;
+}): boolean {
+  const { stored } = input;
+  if (input.captionsRoute === 'studio') return false;
+  if (!input.hasSavedVoiceover && input.voiceRoute !== 'studio') return false;
+  return stored?.baselineSource === 'provider' && stored.basis === input.basis && Boolean(stored.baseline?.length);
+}

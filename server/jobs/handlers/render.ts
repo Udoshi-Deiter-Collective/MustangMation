@@ -17,7 +17,8 @@ import { getProductionSettings } from '../../adminSettings';
 import { toStorageError } from '../../db/errors';
 import type { Sql } from '../../db/pool';
 import { applyWriteBatch, readItem, recordRenderArtifact } from '../../db/workspaceRepository';
-import { RENDER_INPUT_FIELDS, RUN_CHANGED_MESSAGE, renderHeadlessMaster, validateStoryboard } from '../../headlessRenderer';
+import { providerBaselineReusable, renderCaptionBasis } from '../../captionTimings';
+import { RENDER_INPUT_FIELDS, RUN_CHANGED_MESSAGE, renderHeadlessMaster, validateStoryboard, type HeadlessRenderResult } from '../../headlessRenderer';
 import { adoptTopicIfNeeded } from '../../provenance/adoption';
 import {
   activateVersion, activeVersion, cancelVersion, completeVersion, failVersion, getVersion, reserveVersion, versionFilename,
@@ -123,7 +124,16 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       const durationSec = Math.max(...(loaded.run.stage3?.scenes ?? []).map((s) => s.endSec));
       const pending = opts.afterVoiceover?.fingerprint ?? null;
       const fingerprintInputs = fingerprintInputsFor(loaded, voiceover, routing, pending);
-      const paidCaptions = routing.captions !== 'studio';
+      const providerBaselineCurrent = providerBaselineReusable({
+        stored: loaded.run.stage4?.captionTimings,
+        basis: renderCaptionBasis({
+          scenes: loaded.run.stage3?.scenes ?? [],
+          voiceover: voiceover && !pending ? { id: voiceover.id, fingerprint: voiceover.fingerprint, provider: voiceover.provider ?? '' } : null,
+          routing,
+        }),
+        captionsRoute: routing.captions, hasSavedVoiceover: Boolean(voiceover) && !pending, voiceRoute: routing.voiceover,
+      });
+      const paidCaptions = routing.captions !== 'studio' && !providerBaselineCurrent;
       const paidVoice = !voiceover && !pending && routing.voiceover !== 'studio';
       const paid = paidCaptions || paidVoice;
       return {
@@ -201,12 +211,14 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       };
 
       try {
-        const result: MasterRenderResult = await renderHeadlessMaster({
+        const { captionTimings: renderedTimings, captionWordsUsed: _wordsUsed, ...result }: MasterRenderResult & HeadlessRenderResult = await renderHeadlessMaster({
           topicCode: code, title, format: run.format, storyboard: run.stage3,
           includeBrandMark: run.stage4?.audioDirection.includeBrandMark ?? true,
           voiceoverProvider: voiceover ? (voiceover.provider as MasterRenderResult['voiceoverProvider']) : undefined,
           voiceoverPath: voiceover ? resolveArtifactFilePath(code, voiceover.filename, dataDir) : null,
           routing,
+          captionTimings: run.stage4?.captionTimings,
+          voiceoverVersion: voiceover ? { id: voiceover.id, fingerprint: voiceover.fingerprint } : null,
           markSpent: () => ctx.markSpent(),
           signal: ctx.signal,
           onStep: (step) => ctx.setStep(step),
@@ -237,7 +249,12 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
           await markFailed({ reason: 'run_changed' }, passed ? undefined : result.filename);
           throw jobError(409, 'RUN_CHANGED', RUN_CHANGED_MESSAGE);
         }
-        const next: ProductionRun = { ...latestRun, stage4: recordMasterRender(stage4, result), updatedAt: new Date().toISOString() };
+        // Only a paid provider transcript is worth keeping; flite and estimated timings are recomputed for free.
+        const recorded = recordMasterRender(stage4, result);
+        const withTimings = renderedTimings?.baselineSource === 'provider'
+          ? { ...recorded, captionTimings: { ...renderedTimings, ...(stage4.captionTimings?.edited ? { edited: stage4.captionTimings.edited } : {}) } }
+          : recorded;
+        const next: ProductionRun = { ...latestRun, stage4: withTimings, updatedAt: new Date().toISOString() };
         const base = fieldsOf('run', run.topicId, run);
         const response = await applyWriteBatch(sql, [{
           op: 'update', kind: 'run', id: run.topicId, baseVersion: latest.version,
