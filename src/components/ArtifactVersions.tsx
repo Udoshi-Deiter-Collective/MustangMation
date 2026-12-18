@@ -1,0 +1,137 @@
+import { useId, useState } from 'react';
+import { ChevronDown, Download } from 'lucide-react';
+import type { ArtifactKind, ArtifactVersionView } from '../types/provenance';
+import { builtFromLine, builtFromTitle, purgedText, versionBadges, type BuiltFromPart } from '../utils/provenanceView';
+
+const DATE_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const LEGACY_CAPTION = "Made before provenance was tracked. We don't know which storyboard or voiceover produced it.";
+
+function madeAt(iso: string): string {
+  return Number.isNaN(Date.parse(iso)) ? iso : DATE_FORMAT.format(new Date(iso));
+}
+
+function Badges({ version }: { version: ArtifactVersionView }) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      {versionBadges(version).map((badge) => (
+        <span key={badge.label} className={`ember-badge ember-badge-${badge.tone}`}>{badge.label}</span>
+      ))}
+    </div>
+  );
+}
+
+function BuiltFrom({ version }: { version: ArtifactVersionView }) {
+  const line = builtFromLine(version);
+  if (!line) return <span className="text-xs text-muted">Unknown</span>;
+  const parts: Array<[BuiltFromPart, string | null, string]> = [
+    ['storyboard', version.storyboardRevision, 'Storyboard'],
+    ['voiceover', version.voiceoverRevision, 'Voiceover'],
+    ['captions', version.captionRevision, 'Captions'],
+  ];
+  const shown = parts.filter(([, revision]) => revision);
+  return (
+    <span className="font-mono text-xs">
+      {shown.map(([part, revision, label], index) => (
+        <span key={part} title={builtFromTitle(version, part)}>
+          {index > 0 && ' · '}
+          {label} {revision?.slice(0, 8)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function Notes({ version }: { version: ArtifactVersionView }) {
+  return (
+    <>
+      {version.legacy && <p className="text-xs text-muted">{LEGACY_CAPTION}</p>}
+      {(version.status === 'purged' || version.purgedAt) && <p className="text-xs text-muted">{purgedText(version.purgedAt)}</p>}
+    </>
+  );
+}
+
+function Action({ version }: { version: ArtifactVersionView }) {
+  const removed = version.status === 'purged' || Boolean(version.purgedAt);
+  if (removed || !version.downloadUrl) return null;
+  return (
+    <a className="btn-outline btn-sm inline-flex items-center gap-1" href={version.downloadUrl} download>
+      <Download size={14} aria-hidden="true" />
+      Download
+    </a>
+  );
+}
+
+export function ArtifactVersions({ versions, kind = 'master', defaultOpen }: {
+  versions: ArtifactVersionView[];
+  kind?: ArtifactKind;
+  defaultOpen?: boolean;
+}) {
+  const rows = versions.filter((v) => v.kind === kind).sort((a, b) => b.version - a.version);
+  const [open, setOpen] = useState(() => Boolean(defaultOpen) || rows.some((v) => v.legacy));
+  const panelId = useId();
+
+  return (
+    <div className="flex flex-col gap-3">
+      <button
+        type="button"
+        className="btn-ghost btn-sm inline-flex w-fit items-center gap-1"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <ChevronDown size={14} aria-hidden="true" className={open ? '' : '-rotate-90'} />
+        Versions ({rows.length})
+      </button>
+      <div id={panelId} hidden={!open}>
+        {rows.length === 0 ? (
+          <div>
+            <p className="text-sm font-semibold">No master yet</p>
+            <p className="text-sm text-muted">Render a master to see how it was made.</p>
+          </div>
+        ) : (
+          <>
+            <table className="hidden w-full text-left text-sm md:table">
+              <thead>
+                <tr className="text-xs text-muted">
+                  <th scope="col" className="py-2 pr-3 font-medium">Version</th>
+                  <th scope="col" className="py-2 pr-3 font-medium">Made</th>
+                  <th scope="col" className="py-2 pr-3 font-medium">By</th>
+                  <th scope="col" className="py-2 pr-3 font-medium">Built from</th>
+                  <th scope="col" className="py-2 pr-3 font-medium">Status</th>
+                  <th scope="col" className="py-2 font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((v) => (
+                  <tr key={v.id} className="align-top">
+                    <td className="py-2 pr-3 tabular-nums">v{v.version}</td>
+                    <td className="py-2 pr-3">{madeAt(v.createdAt)}</td>
+                    <td className="py-2 pr-3">{v.createdBy}</td>
+                    <td className="py-2 pr-3"><BuiltFrom version={v} /><Notes version={v} /></td>
+                    <td className="py-2 pr-3"><Badges version={v} /></td>
+                    <td className="py-2"><Action version={v} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <ul className="flex flex-col gap-3 md:hidden">
+              {rows.map((v) => (
+                <li key={v.id} className="ember-card flex flex-col gap-2 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold tabular-nums">v{v.version}</span>
+                    <Badges version={v} />
+                  </div>
+                  <p className="text-xs text-muted">{madeAt(v.createdAt)} · {v.createdBy}</p>
+                  <BuiltFrom version={v} />
+                  <Notes version={v} />
+                  <Action version={v} />
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-xs text-muted">Superseded versions are removed after 30 days unless published. Failed versions after 7 days.</p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
