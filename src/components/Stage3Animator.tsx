@@ -18,6 +18,7 @@ import type {
   TopicItem,
 } from '../types/pipeline';
 import { renderVideoFrame } from '../utils/canvasRenderer';
+import { ensureBrandFonts } from '../utils/fonts';
 import { SceneLabelFields } from './SceneLabelFields';
 import type { ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
@@ -69,13 +70,19 @@ function SceneThumbnailCanvas({ scene, topicTitle }: { scene: StoryboardScene; t
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const midTime = scene.startSec + (scene.endSec - scene.startSec) * 0.65;
-    renderVideoFrame(ctx, {
-      scenes: [scene],
-      timeSec: midTime,
-      topicTitle,
-      overlay: 'none',
-      includeBrandMark: false,
+    let active = true;
+    // Wait for the bundled brand fonts so the thumbnail matches the render; draws with the fallback if they fail.
+    void ensureBrandFonts().then(() => {
+      if (!active) return;
+      renderVideoFrame(ctx, {
+        scenes: [scene],
+        timeSec: midTime,
+        topicTitle,
+        overlay: 'none',
+        includeBrandMark: false,
+      });
     });
+    return () => { active = false; };
   }, [scene, topicTitle]);
 
   return (
