@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getAdminSettings, getProductionSettings, updateProductionSettings } from './adminSettings';
-import { formatApiError, geminiTextModel, geminiTtsModel, sanitizeScenes } from './pipelineService';
+import { CLAIM_FLAG_SCHEMAS, formatApiError, geminiTextModel, groundingEnabled, geminiTtsModel, sanitizeScenes } from './pipelineService';
 import { setLogDestination } from './logger';
 import { useAdminSettingsTestDatabase } from './testSupport/adminSettingsDb';
 import { providerError } from './providerClient';
@@ -132,3 +132,23 @@ test('unclassified errors return a fixed message with a reference and log the fu
   }
 });
 
+
+test('groundingEnabled is on by default and off only for STAGE2_GROUNDING_ENABLED=false', () => {
+  const saved = process.env.STAGE2_GROUNDING_ENABLED;
+  try {
+    delete process.env.STAGE2_GROUNDING_ENABLED;
+    assert.equal(groundingEnabled(), true);
+    process.env.STAGE2_GROUNDING_ENABLED = 'true';
+    assert.equal(groundingEnabled(), true);
+    process.env.STAGE2_GROUNDING_ENABLED = 'false';
+    assert.equal(groundingEnabled(), false);
+  } finally {
+    if (saved === undefined) delete process.env.STAGE2_GROUNDING_ENABLED;
+    else process.env.STAGE2_GROUNDING_ENABLED = saved;
+  }
+});
+
+test('claim flag schemas require a verbatim quote and location', () => {
+  assert.deepEqual(CLAIM_FLAG_SCHEMAS.critic.items.required, ['sceneNumber', 'field', 'quote', 'issue', 'suggestion']);
+  assert.deepEqual(CLAIM_FLAG_SCHEMAS.package.items.required, ['field', 'quote', 'issue']);
+});
