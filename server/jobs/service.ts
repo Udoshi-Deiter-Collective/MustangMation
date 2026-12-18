@@ -130,15 +130,18 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
               details: { kind: created.kind, jobId: created.id },
             })
         : undefined;
+      const renderHandler = input.then === 'render' ? handlerFor('render') : null;
+      const prepareRender = (afterVoiceover: { fingerprint: string } | undefined): Promise<PreparedJob> =>
+        (renderHandler!.prepare as PrepareFn).call(renderHandler, { kind: 'render', topicId: input.topicId }, principal, afterVoiceover ? { afterVoiceover } : undefined);
+      // WR-06: validate the render (approved, valid storyboard) before the paid voiceover is queued, so a refused chain
+      // never leaves a voiceover job behind that runs and charges while the client was told the submission failed.
+      const pendingRender = renderHandler ? await prepareRender({ fingerprint: job.fingerprint }) : null;
       const first = fromEnqueue(await enqueueWith(handler, job, onCreated));
       let chained: JobRecord | null = null;
-      if (input.then === 'render') {
-        const renderHandler = handlerFor('render');
-        const renderInput: JobSubmitInput = { kind: 'render', topicId: input.topicId };
-        const prepareRender = renderHandler.prepare as PrepareFn;
+      if (renderHandler && pendingRender) {
         // A voiceover that is already current needs no wait; otherwise the render waits for it and never runs if it fails (D-15).
         const voiceoverPending = first.deduplicated !== 'succeeded';
-        const renderPrepared = await prepareRender.call(renderHandler, renderInput, principal, voiceoverPending ? { afterVoiceover: { fingerprint: job.fingerprint } } : undefined);
+        const renderPrepared = voiceoverPending ? pendingRender : await prepareRender(undefined);
         const renderJob = baseJob(renderPrepared, 'render', principal, opts.correlationId);
         if (voiceoverPending) {
           renderJob.dependsOn = first.job.id;

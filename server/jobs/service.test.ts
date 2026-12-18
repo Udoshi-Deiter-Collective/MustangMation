@@ -129,6 +129,37 @@ test('submit: voiceover then render creates two linked jobs', async () => {
   }
 });
 
+test('submit: voiceover then render validates the render before queueing the paid voiceover (WR-06)', async () => {
+  const { db, service, f, A } = await setup();
+  try {
+    f.paid.value = true;
+    const render = f.handlers.render as JobHandler;
+    const original = render.prepare;
+    render.prepare = () => Promise.reject(jobError(400, 'VALIDATION', 'Approve a storyboard before rendering a master.'));
+    await expectError(service.submit({ kind: 'tts', topicId: 1, then: 'render' }, A), 400, 'VALIDATION', 'Approve a storyboard before rendering a master.');
+    const [{ n }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.jobs`;
+    assert.equal(n, 0, 'no paid voiceover job was queued');
+    render.prepare = original;
+  } finally {
+    await db.drop();
+  }
+});
+
+test('submit: voiceover then render on an already-current voiceover renders it directly', async () => {
+  const { db, service, f, A } = await setup();
+  try {
+    const first = await service.submit({ kind: 'tts', topicId: 1 }, A);
+    await db.sql`update studio.jobs set state = 'succeeded', finished_at = now() where id = ${first.job.id}`;
+    f.reuse.value = true;
+    const r = await service.submit({ kind: 'tts', topicId: 1, then: 'render' }, A);
+    assert.equal(r.deduplicated, 'succeeded');
+    assert.equal(r.chained?.dependsOn, null);
+    assert.equal(f.renderOpts.at(-1), undefined, 'the render is prepared against the current voiceover');
+  } finally {
+    await db.drop();
+  }
+});
+
 test('submit: stale narration propagates and queues nothing; bad input is rejected', async () => {
   const { db, service, f, A } = await setup();
   try {
