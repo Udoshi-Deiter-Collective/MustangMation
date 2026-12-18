@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import type { JobView } from '../types/jobs';
-import { toErrorNotice } from '../utils/apiError';
+import { StudioApiError, toErrorNotice } from '../utils/apiError';
 import { cancelJobApi, retryJobApi } from '../utils/jobsApi';
 import { formatElapsed, jobBadge, kindLabel, providerLabel, stepLabel } from '../utils/jobFormat';
 import { jobsStore } from '../utils/jobsStore';
@@ -170,6 +170,11 @@ export function JobsTray({ open, onClose, anchorRef, onOpenTopic }: JobsTrayProp
       pushToast('Job queued again.', 'success');
       setRetryTarget(null);
     } catch (err) {
+      // The server also asks for confirmation when a failed paid job already spent: show the cost warning then.
+      if (!confirmPaid && err instanceof StudioApiError && err.code === 'JOB_RETRY_CONFIRM_REQUIRED') {
+        setRetryTarget(job);
+        return;
+      }
       const notice = toErrorNotice(err, 'Could not retry the job.');
       pushToast(notice.message, 'error', { correlationId: notice.correlationId });
       setRetryTarget(null);

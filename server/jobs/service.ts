@@ -184,21 +184,22 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
       const old = await getJob(sql, jobId);
       if (!old) throw jobError(404, 'JOB_NOT_FOUND', 'This job no longer exists.');
       if (old.state !== 'failed' && old.state !== 'interrupted') throw jobError(409, 'JOB_NOT_RETRYABLE', 'Only failed or interrupted jobs can be retried.');
-      const needsConfirm = old.state === 'interrupted' && old.paid && old.providerTaskId === null;
+      // A known provider task is resumed (polled/downloaded), never submitted again.
+      const resume = old.providerTaskId !== null && old.artifactVersionId === null;
+      // Any retry that submits paid work again after the provider may have started or charged it (interrupted, spent_at
+      // recorded, or a task id that will not be resumed) is a deliberate, warned and audited action (D-06, D-07; WR-05).
+      const needsConfirm = old.paid && !resume && (old.state === 'interrupted' || old.spentAt !== null || old.providerTaskId !== null);
       if (needsConfirm && !body.confirmPaid) {
         throw jobError(409, 'JOB_RETRY_CONFIRM_REQUIRED', 'Retrying could charge twice because the provider may already have started this work. Confirm to retry.');
       }
       const handler = handlerFor(old.kind);
-      // A known provider task is resumed (polled/downloaded), never submitted again.
-      const resume = old.providerTaskId !== null && old.artifactVersionId === null;
       const job: NewJob = {
         kind: old.kind, topicId: old.topicId, topicCode: old.topicCode, sceneNumber: old.sceneNumber, fingerprint: old.fingerprint,
         serialKey: old.serialKey, forced: false, paid: old.paid, provider: old.provider, params: old.params, steps: old.steps,
         maxAttempts: config.retry.maxAttempts, dependsOn: null, createdBy: principal.userId, createdByLabel: principal.label,
         createdVia: principal.via, correlationId: opts.correlationId ?? null, providerTaskId: resume ? old.providerTaskId : null,
       };
-      const audited = needsConfirm && !resume;
-      const onCreated = audited
+      const onCreated = needsConfirm
         ? (tx: TxSql, created: JobRecord) =>
             recordAudit(tx, {
               action: 'job.retried',

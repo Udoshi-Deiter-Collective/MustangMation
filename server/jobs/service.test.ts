@@ -213,6 +213,40 @@ test('retry: only failed or interrupted; paid interrupted needs confirmation and
   }
 });
 
+test('retry: a failed paid job that already spent needs confirmation and is audited (WR-05)', async () => {
+  const { db, service, f, A, B } = await setup();
+  try {
+    f.paid.value = true;
+    const j = await service.submit({ kind: 'tts', topicId: 1 }, A);
+    // The paid call returned (spent_at), then saving the audio failed.
+    await db.sql`update studio.jobs set state = 'failed', spent_at = now(), finished_at = now() where id = ${j.job.id}`;
+    await expectError(service.retry(j.job.id, B, {}), 409, 'JOB_RETRY_CONFIRM_REQUIRED');
+    assert.equal(await auditCount(db.sql, 'job.retried'), 0);
+    const r = await service.retry(j.job.id, B, { confirmPaid: true });
+    assert.notEqual(r.job.id, j.job.id);
+    assert.equal(await auditCount(db.sql, 'job.retried'), 1);
+
+    // A task whose result was already downloaded is not resumed, so retrying submits (and pays) again.
+    const k = await service.submit({ kind: 'tts', topicId: 2 }, A);
+    const [{ id: versionId }] = await db.sql<{ id: string }[]>`
+      insert into studio.artifact_versions (topic_code, kind, version, filename, status, created_by_label)
+      values ('013', 'voiceover', 1, 'VID_013_voiceover_v1.wav', 'active', 'Test') returning id`;
+    await db.sql`update studio.jobs set state = 'failed', provider_task_id = 'task-7', artifact_version_id = ${versionId}, spent_at = now(),
+      finished_at = now() where id = ${k.job.id}`;
+    await expectError(service.retry(k.job.id, B, {}), 409, 'JOB_RETRY_CONFIRM_REQUIRED');
+
+    // A free job that recorded spend (a finished local master) never asks.
+    f.paid.value = false;
+    const free = await service.submit({ kind: 'render', topicId: 3 }, A);
+    await db.sql`update studio.jobs set state = 'failed', spent_at = now(), finished_at = now() where id = ${free.job.id}`;
+    const ok = await service.retry(free.job.id, B, {});
+    assert.equal(ok.job.state, 'queued');
+    assert.equal(await auditCount(db.sql, 'job.retried'), 1);
+  } finally {
+    await db.drop();
+  }
+});
+
 test('retry: failed job with a provider task resumes it without confirmation or audit', async () => {
   const { db, service, f, A, B } = await setup();
   try {
