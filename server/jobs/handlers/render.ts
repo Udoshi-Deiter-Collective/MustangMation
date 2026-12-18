@@ -1,0 +1,221 @@
+/**
+ * Master render job handler (JOB-01/02/05/06, PROV-01/02; D-10, D-11, D-15, D-16).
+ *
+ * The engine lives in server/headlessRenderer.ts; this wraps it with a reserved artifact version (a render never
+ * overwrites an earlier file), the revisions the master was built from, the stale-narration refusal, and cleanup.
+ * Registered in server/jobs/handlers/index.ts by 04-15.
+ */
+import fs from 'node:fs';
+import { JOB_STEPS } from '../../../src/types/jobs';
+import type { MasterRenderResult } from '../../../src/types/media';
+import type { ProductionRun } from '../../../src/types/pipeline';
+import { diffItem, fieldsOf } from '../../../src/utils/itemFields';
+import { buildStage4FromStoryboard, recordMasterRender } from '../../../src/utils/productionRun';
+import { narrationStaleMessage } from '../../../src/utils/provenanceCopy';
+import { getProductionSettings } from '../../adminSettings';
+import { toStorageError } from '../../db/errors';
+import type { Sql } from '../../db/pool';
+import { applyWriteBatch, readItem, recordRenderArtifact } from '../../db/workspaceRepository';
+import { RENDER_INPUT_FIELDS, RUN_CHANGED_MESSAGE, renderHeadlessMaster, validateStoryboard } from '../../headlessRenderer';
+import { adoptTopicIfNeeded } from '../../provenance/adoption';
+import {
+  activateVersion, activeVersion, cancelVersion, completeVersion, failVersion, getVersion, reserveVersion, versionFilename,
+  type ArtifactVersionRecord,
+} from '../../provenance/artifacts';
+import { currentMasterInputs, isStoryboardApproved, narrationCheck } from '../../provenance/chain';
+import { masterInputRevision, runRevisions } from '../../provenance/revisions';
+import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath, resolveConfinedPath } from '../../storage';
+import type { JobConfig } from '../config';
+import { jobError } from '../errors';
+import type { JobRecord } from '../repository';
+import type { JobContext, JobHandler, JobHandlerResult, JobPrincipal, JobSubmitInput, PreparedJob, RecoveryDecision } from '../types';
+
+const APPROVE_MESSAGE = 'Approve a storyboard before rendering a master.';
+const WORK_DIR_PREFIX = '.render-';
+
+export interface RenderPrepareOptions {
+  /** A voiceover job queued ahead of this render: the master will use whatever that job produces. */
+  afterVoiceover?: { fingerprint: string };
+}
+
+export type RenderHandler = Omit<JobHandler, 'prepare'> & {
+  prepare(input: JobSubmitInput, principal: JobPrincipal, opts?: RenderPrepareOptions): Promise<PreparedJob>;
+};
+
+interface Loaded { topicCode: string; title: string; run: ProductionRun; version: number }
+
+async function loadRun(sql: Sql, topicId: number): Promise<Loaded> {
+  const [topic, run] = await Promise.all([readItem(sql, 'topic', topicId), readItem(sql, 'run', topicId)]).catch((err: unknown) => {
+    throw toStorageError(err);
+  });
+  if (!topic?.value || topic.deleted || !run?.value || run.deleted) {
+    throw jobError(404, 'VALIDATION', 'No production run found for this topic.');
+  }
+  const t = topic.value as { topicCode: string; title: string };
+  return { topicCode: t.topicCode, title: t.title, run: run.value as ProductionRun, version: run.version };
+}
+
+/** Removes `.render-*` directories a crashed render left behind. The serial key allows one render per topic, so none can be live. */
+function removeStaleWorkDirs(topicCode: string, dataDir: string | undefined): void {
+  const topicDir = getTopicRenderDir(assertSafeTopicCode(topicCode), dataDir);
+  for (const entry of fs.readdirSync(topicDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith(WORK_DIR_PREFIX)) continue;
+    fs.rmSync(resolveConfinedPath(topicDir, entry.name), { force: true, recursive: true });
+  }
+}
+
+function isAbort(err: unknown, ctx: JobContext): boolean {
+  return ctx.signal.aborted || (err as { name?: unknown } | null)?.name === 'AbortError';
+}
+
+async function validateAndCheck(sql: Sql, topicId: number, loaded: Loaded, voiceover: ArtifactVersionRecord | null, checkNarration: boolean): Promise<void> {
+  validateStoryboard(loaded.run.stage3, loaded.run.format);
+  if (!(await isStoryboardApproved(sql, topicId, loaded.run))) throw jobError(400, 'VALIDATION', APPROVE_MESSAGE);
+  if (!checkNarration) return;
+  const narration = narrationCheck(loaded.run, voiceover);
+  if (!narration.current) {
+    throw jobError(409, 'NARRATION_STALE', narrationStaleMessage(narration.changedScenes), { changedScenes: narration.changedScenes });
+  }
+}
+
+export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: JobConfig }): RenderHandler {
+  const { sql, dataDir, config } = deps;
+
+  return {
+    kind: 'render',
+
+    async prepare(input, _principal, opts = {}): Promise<PreparedJob> {
+      const loaded = await loadRun(sql, input.topicId);
+      const code = assertSafeTopicCode(loaded.topicCode);
+      // Legacy voiceovers must be versions before the staleness check can judge them.
+      await adoptTopicIfNeeded(sql, input.topicId, { dataDir });
+      const voiceover = await activeVersion(sql, code, 'voiceover');
+      await validateAndCheck(sql, input.topicId, loaded, voiceover, !opts.afterVoiceover);
+
+      const { routing } = getProductionSettings();
+      const durationSec = Math.max(...(loaded.run.stage3?.scenes ?? []).map((s) => s.endSec));
+      const includeBrandMark = loaded.run.stage4?.audioDirection.includeBrandMark ?? true;
+      const voiceoverInput = opts.afterVoiceover
+        ? { pending: opts.afterVoiceover.fingerprint }
+        : voiceover
+          ? { versionId: voiceover.id, fingerprint: voiceover.fingerprint ?? '' }
+          : { local: { provider: routing.voiceover } };
+      const inputRevision = masterInputRevision(currentMasterInputs(loaded.run, loaded.title, opts.afterVoiceover ? null : voiceover, routing.captions));
+      const paidCaptions = routing.captions !== 'studio';
+      const paidVoice = !voiceover && !opts.afterVoiceover && routing.voiceover !== 'studio';
+      const paid = paidCaptions || paidVoice;
+      return {
+        topicId: input.topicId,
+        topicCode: code,
+        sceneNumber: null,
+        fingerprintInputs: { inputRevision, voiceover: voiceoverInput, format: loaded.run.format, includeBrandMark },
+        serialKey: `render:${code}`,
+        paid,
+        provider: paid ? (paidCaptions ? routing.captions : routing.voiceover) : null,
+        params: { durationSec, format: loaded.run.format, includeBrandMark, voiceoverVersionId: voiceover?.id ?? null },
+        steps: [...JOB_STEPS.render],
+      };
+    },
+
+    async reuseSucceeded(job: JobRecord): Promise<boolean> {
+      const id = (job.result as { artifactVersionId?: unknown } | null)?.artifactVersionId;
+      if (typeof id !== 'number') return false;
+      const version = await getVersion(sql, id);
+      if (!version || (version.status !== 'active' && version.status !== 'superseded')) return false;
+      return fs.existsSync(resolveArtifactFilePath(version.topicCode, version.filename, dataDir));
+    },
+
+    recover(job: JobRecord): RecoveryDecision {
+      return !job.paid || (job.spentAt === null && ['queued', 'narration'].includes(job.step)) ? 'rerun' : 'interrupt';
+    },
+
+    async run(ctx: JobContext): Promise<JobHandlerResult> {
+      const code = assertSafeTopicCode(ctx.job.topicCode);
+      removeStaleWorkDirs(code, dataDir);
+
+      const loaded = await loadRun(sql, ctx.job.topicId);
+      const voiceover = await activeVersion(sql, code, 'voiceover');
+      // Enforced again here: a chained render sees the voiceover its predecessor made, and every submit path is covered (D-15).
+      await validateAndCheck(sql, ctx.job.topicId, loaded, voiceover, true);
+
+      const { run, title } = loaded;
+      const { routing } = getProductionSettings();
+      const revs = runRevisions(run, title);
+      if (!revs) throw jobError(400, 'VALIDATION', APPROVE_MESSAGE);
+      const inputRevision = masterInputRevision(currentMasterInputs(run, title, voiceover, routing.captions));
+
+      const version = await reserveVersion(sql, {
+        topicCode: code, kind: 'master', sceneNumber: null, fingerprint: ctx.job.fingerprint,
+        revisions: { storyboard: revs.storyboard, voiceover: voiceover?.fingerprint ?? null, captions: revs.captions, visuals: revs.visuals, input: inputRevision },
+        jobId: ctx.job.id, provider: ctx.job.provider, model: null,
+        createdBy: ctx.job.createdBy, createdByLabel: ctx.job.createdByLabel,
+      });
+
+      let settled = false;
+      const markFailed = async (details: Record<string, unknown>, filename?: string): Promise<void> => {
+        settled = true;
+        await failVersion(sql, version.id, { filename, details }).catch((err: unknown) => ctx.log.warn({ err }, 'marking the master version failed did not apply'));
+      };
+
+      try {
+        const result: MasterRenderResult = await renderHeadlessMaster({
+          topicCode: code, title, format: run.format, storyboard: run.stage3,
+          includeBrandMark: run.stage4?.audioDirection.includeBrandMark ?? true,
+          voiceoverProvider: voiceover ? (voiceover.provider as MasterRenderResult['voiceoverProvider']) : undefined,
+          voiceoverPath: voiceover ? resolveArtifactFilePath(code, voiceover.filename, dataDir) : null,
+          signal: ctx.signal,
+          onStep: (step) => ctx.setStep(step),
+          onProgress: (pct) => ctx.setProgress(pct),
+          timeoutMs: config.renderTimeoutMs,
+          outputFilename: version.filename,
+          failedFilename: versionFilename('master', code, version.version, { failed: true }),
+          skipActiveGuard: true,
+          dataDir,
+        });
+        await recordRenderArtifact(sql, { topicCode: code, source: 'studio-render', result });
+        const passed = result.report.passedAllHardChecks;
+        await completeVersion(sql, version.id, {
+          details: {
+            passedAllHardChecks: passed, narration: result.narration, captionProvider: result.captionProvider,
+            voiceoverProvider: result.voiceoverProvider ?? null, durationSec: result.report.durationSec, sizeBytes: result.report.sizeBytes,
+          },
+        });
+
+        await ctx.assertOwned();
+        const latest = await readItem(sql, 'run', ctx.job.topicId).catch((err: unknown) => { throw toStorageError(err); });
+        if (!latest?.value || latest.deleted) {
+          await markFailed({ reason: 'run_changed' }, passed ? undefined : result.filename);
+          throw jobError(409, 'RUN_CHANGED', RUN_CHANGED_MESSAGE);
+        }
+        const latestRun = latest.value as ProductionRun;
+        const stage4 = latestRun.stage4 ?? (latestRun.stage3 ? buildStage4FromStoryboard(code, latestRun.stage3) : null);
+        if (!stage4) {
+          await markFailed({ reason: 'run_changed' }, passed ? undefined : result.filename);
+          throw jobError(409, 'RUN_CHANGED', RUN_CHANGED_MESSAGE);
+        }
+        const next: ProductionRun = { ...latestRun, stage4: recordMasterRender(stage4, result), updatedAt: new Date().toISOString() };
+        const base = fieldsOf('run', run.topicId, run);
+        const response = await applyWriteBatch(sql, [{
+          op: 'update', kind: 'run', id: run.topicId, baseVersion: latest.version,
+          changes: diffItem('run', run.topicId, latestRun, next),
+          expect: RENDER_INPUT_FIELDS.map((field) => ({ field, base: base.get(field) })),
+        }], { atomic: true });
+        if (response.results.some((r) => r.status === 'conflict' || r.status === 'rejected')) {
+          await markFailed({ reason: 'run_changed' }, passed ? undefined : result.filename);
+          throw jobError(409, 'RUN_CHANGED', RUN_CHANGED_MESSAGE);
+        }
+
+        if (passed) await activateVersion(sql, version.id);
+        else await markFailed({ reason: 'qa_failed' }, result.filename);
+        settled = true;
+        return { result: { kind: 'render', master: result, artifactVersionId: version.id }, artifactVersionId: version.id };
+      } catch (err) {
+        if (!settled) {
+          if (isAbort(err, ctx)) await cancelVersion(sql, version.id, dataDir).catch((e: unknown) => ctx.log.warn({ err: e }, 'cancelling the master version failed'));
+          else await markFailed({ reason: 'render_failed' });
+        }
+        throw err;
+      }
+    },
+  };
+}
