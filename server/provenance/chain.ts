@@ -11,7 +11,7 @@
  */
 import type { ProductionRun, StoryboardScene } from '../../src/types/pipeline';
 import {
-  APPROVAL_STAGES, type ApprovalNode, type ApprovalStage, type NarrationStatus, type ReapprovalReason, type TopicProvenance,
+  APPROVAL_DISPLAY_ORDER, STAGE_UPSTREAM, type ApprovalNode, type ApprovalStage, type NarrationStatus, type ReapprovalReason, type TopicProvenance,
 } from '../../src/types/provenance';
 import type { Principal } from '../auth/context';
 import type { Sql } from '../db/pool';
@@ -167,7 +167,7 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
   const sbCurrent = revs?.storyboardApproval ?? null;
   const voCurrent = voiceover ? voiceoverApprovalRevision(voiceover, run) : null;
   const maCurrent = master ? masterApprovalRevision(master) : null;
-  const currents: Record<ApprovalStage, string | null> = { storyboard: sbCurrent, voiceover: voCurrent, master: maCurrent };
+  const currents: Record<ApprovalStage, string | null> = { storyboard: sbCurrent, voiceover: voCurrent, master: maCurrent, claims: null };
 
   const sb = storyboardGate(run, approvals.storyboard, sbCurrent);
   // An approval only stands while everything upstream of it stands too (chain order, D-13).
@@ -177,6 +177,7 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
     storyboard: sb.approved,
     voiceover: sb.approved && voMatch,
     master: sb.approved && voMatch && maMatch,
+    claims: false,
   };
 
   const reasonsFor = (stage: ApprovalStage): ReapprovalReason[] => {
@@ -204,9 +205,9 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
     return out;
   };
 
-  const chain: ApprovalNode[] = APPROVAL_STAGES.map((stage) => {
+  const chain: ApprovalNode[] = APPROVAL_DISPLAY_ORDER.map((stage) => {
     const row = approvals[stage];
-    const upstream = APPROVAL_STAGES.slice(0, APPROVAL_STAGES.indexOf(stage));
+    const upstream = STAGE_UPSTREAM[stage];
     const blocker = upstream.find((s) => !approvedNow[s]) ?? null;
     let state: ApprovalNode['state'];
     if (approvedNow[stage]) state = 'approved';

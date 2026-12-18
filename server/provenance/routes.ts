@@ -23,7 +23,8 @@ import type { ProductionRun } from '../../src/types/pipeline';
 import type { FieldChange } from '../../src/types/storage';
 
 const bodySchema = z.strictObject({
-  stage: z.enum(APPROVAL_STAGES as unknown as [string, ...string[]]),
+  // 'claims' has its own branch (05-09); until then it must not reach the voiceover/master path.
+  stage: z.enum(['storyboard', 'voiceover', 'master']),
   revision: z.string().regex(REVISION_RE),
   // The voiceover or master version the editor was shown (P2/P3 WR-02); checked against the version approved.
   versionId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),

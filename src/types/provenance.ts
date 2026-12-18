@@ -1,6 +1,13 @@
-export type ApprovalStage = 'storyboard' | 'voiceover' | 'master';
-/** Rendered left to right; Phase 5 inserts an editorial stage between voiceover and master (D-13). */
-export const APPROVAL_STAGES: readonly ApprovalStage[] = ['storyboard', 'voiceover', 'master'];
+import type { ClaimPart } from './claims';
+
+export type ApprovalStage = 'storyboard' | 'voiceover' | 'master' | 'claims';
+/** Ledger stages. 'claims' is appended last (D-16); it is displayed between voiceover and master via APPROVAL_DISPLAY_ORDER. */
+export const APPROVAL_STAGES: readonly ApprovalStage[] = ['storyboard', 'voiceover', 'master', 'claims'];
+export const APPROVAL_DISPLAY_ORDER: readonly ApprovalStage[] = ['storyboard', 'voiceover', 'claims', 'master'];
+/** Claims has no upstream dependency and nothing depends on it (D-16). */
+export const STAGE_UPSTREAM: Record<ApprovalStage, readonly ApprovalStage[]> = {
+  storyboard: [], voiceover: ['storyboard'], master: ['storyboard', 'voiceover'], claims: [],
+};
 export type ApprovalNodeState = 'approved' | 'needs_reapproval' | 'not_approved' | 'waiting';
 export type ReapprovalReason =
   | { kind: 'narration_changed'; scenes: number[] }
@@ -8,7 +15,8 @@ export type ReapprovalReason =
   | { kind: 'visuals_changed' }
   | { kind: 'storyboard_changed' }
   | { kind: 'voiceover_replaced' }
-  | { kind: 'master_replaced' };
+  | { kind: 'master_replaced' }
+  | { kind: 'claims_changed'; parts: ClaimPart[] };
 
 export interface ApprovalNode {
   stage: ApprovalStage;

@@ -27,6 +27,11 @@ test('reapprovalReasonText', () => {
   assert.equal(reapprovalReasonText({ kind: 'storyboard_changed' }, m), 'Storyboard was edited after approval; the voiceover and master depend on it.');
   assert.equal(reapprovalReasonText({ kind: 'voiceover_replaced' }, m), 'A new voiceover replaced the one the master was approved with.');
   assert.equal(reapprovalReasonText({ kind: 'master_replaced' }, m), 'A new master replaced the approved one.');
+  const c = { stage: 'claims' as const, approvedBy: 'Ana', approvedAt: '2026-12-17T10:00:00Z' };
+  assert.equal(reapprovalReasonText({ kind: 'claims_changed', parts: ['script', 'labels'] }, c), 'Script text changed after Ana signed off the claims on Dec 17, 2026.');
+  assert.equal(reapprovalReasonText({ kind: 'claims_changed', parts: ['research'] }, c), 'Research sources changed after Ana signed off the claims on Dec 17, 2026.');
+  assert.equal(reapprovalReasonText({ kind: 'claims_changed', parts: ['package'] }, { ...c, approvedBy: null }), 'Publish copy changed after the claims were signed off.');
+  assert.equal(reapprovalReasonText({ kind: 'claims_changed', parts: [] }, c), 'Claim content changed after Ana signed off the claims on Dec 17, 2026.');
 });
 
 test('selectiveInvalidationSummary', () => {
