@@ -157,10 +157,13 @@ async function adoptTopic(tx: TxSql, topic: TopicItem, run: ProductionRun, dataD
 
   // Migrated storyboard approval (D-13).
   if (run.stage3?.verificationStatus === 'approved' && scenes.length > 0) {
-    await tx`insert into studio.approvals (topic_id, stage, revision, approved_by, approved_by_label, source, details)
-      values (${topic.id}, 'storyboard', ${storyboardApprovalRevision(run.format, scenes)}, null, ${MIGRATED_APPROVAL_LABEL}, 'migrated',
-        ${json(tx, { adoptedFrom: 'legacy-approval' })})`;
-    report.approvals += 1;
+    // Topics without media have no version rows to mark them adopted, so guard against re-inserting on every call.
+    const inserted = await tx`insert into studio.approvals (topic_id, stage, revision, approved_by, approved_by_label, source, details)
+      select ${topic.id}, 'storyboard', ${storyboardApprovalRevision(run.format, scenes)}, null, ${MIGRATED_APPROVAL_LABEL}, 'migrated',
+        ${json(tx, { adoptedFrom: 'legacy-approval' })}
+      where not exists (select 1 from studio.approvals where topic_id = ${topic.id})
+      returning id`;
+    report.approvals += inserted.length;
   }
 
   if (report.versions + report.resumeJobs + report.approvals > 0) report.topics = 1;

@@ -1,0 +1,247 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import type { ProductionRun } from '../../src/types/pipeline';
+import type { ApprovalStage, TopicProvenance } from '../../src/types/provenance';
+import { stripView } from '../../src/utils/workspaceDiff';
+import { replaceWorkspaceData } from '../db/replaceWorkspace';
+import { createTestDatabase, type TestDatabase } from '../db/testDb';
+import { createSeedWorkspace } from '../storage';
+import { grantApproval } from './approvals';
+import { activateVersion, completeVersion, reserveVersion } from './artifacts';
+import {
+  computeProvenance, currentMasterInputs, isStoryboardApproved, masterApprovalRevision, narrationCheck, voiceoverApprovalRevision,
+} from './chain';
+import { masterInputRevision, runRevisions, sceneNarrationHashes, voiceoverFingerprint } from './revisions';
+import { activeVersion } from './artifacts';
+import { readItem } from '../db/workspaceRepository';
+
+interface F { db: TestDatabase; dataDir: string; title: string }
+
+async function fixture(opts: { status?: 'approved' | 'draft'; media?: boolean } = {}): Promise<F> {
+  const ws = structuredClone(stripView(createSeedWorkspace()));
+  const run = ws.runs[13] as ProductionRun;
+  run.stage3!.verificationStatus = opts.status ?? 'approved';
+  const db = await createTestDatabase();
+  await db.sql.begin((tx) => replaceWorkspaceData(tx, ws));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'));
+  return { db, dataDir, title: ws.topics.find((t) => t.id === 13)!.title };
+}
+
+async function cleanup(f: F): Promise<void> {
+  fs.rmSync(f.dataDir, { recursive: true, force: true });
+  await f.db.drop();
+}
+
+async function getRun(f: F): Promise<ProductionRun> {
+  return (await readItem(f.db.sql, 'run', 13))!.value as ProductionRun;
+}
+
+async function editRun(f: F, mutate: (run: ProductionRun) => void): Promise<void> {
+  const [{ value }] = await f.db.sql<{ value: ProductionRun }[]>`select value from studio.runs where topic_id = 13`;
+  const next = structuredClone(value);
+  mutate(next);
+  await f.db.sql`update studio.runs set value = ${f.db.sql.json(next as never)}, version = version + 1 where topic_id = 13`;
+}
+
+async function addVoiceover(f: F): Promise<number> {
+  const run = await getRun(f);
+  const scenes = run.stage3!.scenes;
+  const rec = await reserveVersion(f.db.sql, {
+    topicCode: '013', kind: 'voiceover', sceneNumber: null, fingerprint: voiceoverFingerprint(scenes, { provider: 'studio', voice: 'Kore', style: '', model: null, elevenLabsVoiceId: null }),
+    revisions: { voiceover: runRevisions(run, f.title)!.narration }, jobId: null, provider: 'studio', model: null, createdBy: null, createdByLabel: 'Test',
+  });
+  await completeVersion(f.db.sql, rec.id, { details: { sceneNarration: sceneNarrationHashes(scenes) } });
+  await activateVersion(f.db.sql, rec.id);
+  return rec.id;
+}
+
+async function addMaster(f: F): Promise<number> {
+  const run = await getRun(f);
+  const vo = await activeVersion(f.db.sql, '013', 'voiceover');
+  const revs = runRevisions(run, f.title)!;
+  const input = masterInputRevision(currentMasterInputs(run, f.title, vo, 'studio'));
+  const rec = await reserveVersion(f.db.sql, {
+    topicCode: '013', kind: 'master', sceneNumber: null, fingerprint: null,
+    revisions: { storyboard: revs.storyboard, captions: revs.captions, visuals: revs.visuals, voiceover: revs.narration, input },
+    jobId: null, provider: 'studio-render', model: null, createdBy: null, createdByLabel: 'Test',
+  });
+  await completeVersion(f.db.sql, rec.id, { details: { passedAllHardChecks: true } });
+  await activateVersion(f.db.sql, rec.id);
+  return rec.id;
+}
+
+async function approve(f: F, stage: ApprovalStage): Promise<void> {
+  const prov = (await computeProvenance(f.db.sql, 13, { dataDir: f.dataDir }))!;
+  const node = prov.chain.find((n) => n.stage === stage)!;
+  assert.ok(node.currentRevision, `no revision for ${stage}`);
+  const run = await getRun(f);
+  const vo = await activeVersion(f.db.sql, '013', 'voiceover');
+  const ma = await activeVersion(f.db.sql, '013', 'master');
+  const details = stage === 'voiceover'
+    ? { versionId: vo!.id, sceneNarration: sceneNarrationHashes(run.stage3!.scenes) }
+    : stage === 'master' ? { versionId: ma!.id, inputRevision: ma!.inputRevision } : {};
+  await grantApproval(f.db.sql, {
+    topicId: 13, topicCode: '013', stage, revision: node.currentRevision!,
+    artifactVersionId: stage === 'voiceover' ? vo!.id : stage === 'master' ? ma!.id : null, details, principal: null, source: 'user', correlationId: null,
+  });
+}
+
+async function prov(f: F): Promise<TopicProvenance> {
+  return (await computeProvenance(f.db.sql, 13, { dataDir: f.dataDir }))!;
+}
+
+const node = (p: TopicProvenance, s: ApprovalStage) => p.chain.find((n) => n.stage === s)!;
+
+async function fullyApproved(f: F): Promise<void> {
+  await addVoiceover(f);
+  await addMaster(f);
+  await approve(f, 'storyboard');
+  await approve(f, 'voiceover');
+  await approve(f, 'master');
+}
+
+test('grantApproval writes one approval and one audit row; failure rolls both back', async () => {
+  const f = await fixture();
+  try {
+    await grantApproval(f.db.sql, { topicId: 13, topicCode: '013', stage: 'storyboard', revision: 'a'.repeat(64), artifactVersionId: null, details: {}, principal: null, source: 'user', correlationId: null });
+    const [{ a, e }] = await f.db.sql<{ a: number; e: number }[]>`select
+      (select count(*)::int from studio.approvals where topic_id = 13 and source = 'user') as a,
+      (select count(*)::int from studio.audit_events where action = 'approval.granted') as e`;
+    assert.deepEqual([a, e], [1, 1]);
+    await f.db.sql`alter table studio.audit_events add constraint boom check (action <> 'approval.granted') not valid`;
+    await assert.rejects(() => grantApproval(f.db.sql, { topicId: 13, topicCode: '013', stage: 'voiceover', revision: 'b'.repeat(64), artifactVersionId: null, details: {}, principal: null, source: 'user', correlationId: null }));
+    const [{ n }] = await f.db.sql<{ n: number }[]>`select count(*)::int as n from studio.approvals where stage = 'voiceover'`;
+    assert.equal(n, 0);
+  } finally { await cleanup(f); }
+});
+
+test('all approved at current revisions', async () => {
+  const f = await fixture();
+  try {
+    await fullyApproved(f);
+    const p = await prov(f);
+    assert.deepEqual(p.chain.map((n) => n.state), ['approved', 'approved', 'approved']);
+    assert.equal(p.narration.current, true);
+    assert.equal(p.masterCurrent, true);
+  } finally { await cleanup(f); }
+});
+
+test('narration edit resets voiceover and master, not storyboard', async () => {
+  const f = await fixture();
+  try {
+    await fullyApproved(f);
+    await editRun(f, (r) => { r.stage3!.scenes[1].voiceover += ' extra words'; });
+    const p = await prov(f);
+    assert.equal(node(p, 'storyboard').state, 'approved');
+    assert.equal(node(p, 'voiceover').state, 'needs_reapproval');
+    assert.deepEqual(node(p, 'voiceover').reasons, [{ kind: 'narration_changed', scenes: [2] }]);
+    assert.equal(node(p, 'master').state, 'waiting');
+    assert.equal(node(p, 'master').waitingOn, 'voiceover');
+    assert.equal(p.narration.current, false);
+    assert.deepEqual(p.narration.changedScenes, [2]);
+    assert.equal(p.masterCurrent, false);
+  } finally { await cleanup(f); }
+});
+
+test('caption edit resets only the master', async () => {
+  const f = await fixture();
+  try {
+    await fullyApproved(f);
+    await editRun(f, (r) => { r.stage3!.scenes[1].kineticText += ' NEW'; });
+    const p = await prov(f);
+    assert.equal(node(p, 'storyboard').state, 'approved');
+    assert.equal(node(p, 'voiceover').state, 'approved');
+    assert.equal(node(p, 'master').state, 'needs_reapproval');
+    assert.deepEqual(node(p, 'master').reasons, [{ kind: 'captions_changed' }]);
+    assert.equal(p.narration.current, true);
+  } finally { await cleanup(f); }
+});
+
+test('timing change resets the storyboard and holds the rest', async () => {
+  const f = await fixture();
+  try {
+    await fullyApproved(f);
+    await editRun(f, (r) => { r.stage3!.scenes[0].endSec += 1; });
+    const p = await prov(f);
+    assert.equal(node(p, 'storyboard').state, 'needs_reapproval');
+    assert.deepEqual(node(p, 'storyboard').reasons, [{ kind: 'storyboard_changed' }]);
+    for (const s of ['voiceover', 'master'] as const) {
+      assert.equal(node(p, s).state, 'waiting');
+      assert.equal(node(p, s).waitingOn, 'storyboard');
+    }
+  } finally { await cleanup(f); }
+});
+
+test('replaced voiceover and replaced master are reported', async () => {
+  const f = await fixture();
+  try {
+    await fullyApproved(f);
+    await addVoiceover(f);
+    let p = await prov(f);
+    assert.deepEqual(node(p, 'voiceover').reasons, [{ kind: 'voiceover_replaced' }]);
+    await approve(f, 'voiceover');
+    await addMaster(f);
+    p = await prov(f);
+    assert.equal(node(p, 'master').state, 'needs_reapproval');
+    assert.deepEqual(node(p, 'master').reasons, [{ kind: 'master_replaced' }]);
+  } finally { await cleanup(f); }
+});
+
+test('legacy storyboard approval and re-opened critic flag', async () => {
+  const f = await fixture();
+  try {
+    const run = await getRun(f);
+    assert.equal(await isStoryboardApproved(f.db.sql, 13, run), true);
+    let p = await prov(f);
+    assert.equal(node(p, 'storyboard').state, 'approved');
+    assert.equal(node(p, 'storyboard').legacy, true);
+    assert.equal(await isStoryboardApproved(f.db.sql, 13, await getRun(f)), true);
+    await editRun(f, (r) => { r.stage3!.verificationStatus = 'revision_requested'; });
+    p = await prov(f);
+    assert.equal(node(p, 'storyboard').state, 'needs_reapproval');
+    assert.deepEqual(node(p, 'storyboard').reasons, [{ kind: 'storyboard_changed' }]);
+    assert.equal(await isStoryboardApproved(f.db.sql, 13, await getRun(f)), false);
+    // Adoption must not re-insert a migrated approval on every read.
+    const [{ n }] = await f.db.sql<{ n: number }[]>`select count(*)::int as n from studio.approvals where topic_id = 13`;
+    assert.equal(n, 1);
+  } finally { await cleanup(f); }
+});
+
+test('draft with no rows is not approved; missing artifacts block approval', async () => {
+  const f = await fixture({ status: 'draft' });
+  try {
+    const p = await prov(f);
+    assert.equal(node(p, 'storyboard').state, 'not_approved');
+    assert.equal(await isStoryboardApproved(f.db.sql, 13, await getRun(f)), false);
+    assert.equal(node(p, 'voiceover').canApprove, false);
+    assert.equal(node(p, 'voiceover').blockedReason, 'Generate a voiceover first.');
+    assert.equal(node(p, 'master').canApprove, false);
+    assert.equal(node(p, 'master').blockedReason, 'Approve the voiceover first.');
+    assert.deepEqual(p.narration, { activeVoiceoverVersionId: null, current: true, changedScenes: [], legacy: false });
+  } finally { await cleanup(f); }
+});
+
+test('an adopted legacy voiceover is stale only because narration changed, not because of provider fields', async () => {
+  const f = await fixture();
+  try {
+    const run = await getRun(f);
+    const scenes = run.stage3!.scenes;
+    // Legacy-style row: fingerprint from defaults that differ from today's admin routing, baseline from the run.
+    const rec = await reserveVersion(f.db.sql, {
+      topicCode: '013', kind: 'voiceover', sceneNumber: null, fingerprint: 'f'.repeat(64), revisions: {}, jobId: null,
+      provider: 'studio', model: null, createdBy: null, createdByLabel: 'Studio upgrade', legacy: true,
+    });
+    await completeVersion(f.db.sql, rec.id, { details: { sceneNarration: sceneNarrationHashes(scenes) } });
+    await activateVersion(f.db.sql, rec.id);
+    const vo = (await activeVersion(f.db.sql, '013', 'voiceover'))!;
+    assert.equal(narrationCheck(run, vo).current, true);
+    const edited = structuredClone(run);
+    edited.stage3!.scenes[2].voiceover = 'something else entirely';
+    assert.deepEqual(narrationCheck(edited, vo).changedScenes, [3]);
+    assert.equal(voiceoverApprovalRevision(vo, run).length, 64);
+    assert.equal(typeof masterApprovalRevision, 'function');
+  } finally { await cleanup(f); }
+});
