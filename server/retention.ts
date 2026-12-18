@@ -1,5 +1,7 @@
 import fs from 'node:fs';
-import { recordAudit } from './auth/audit';
+import type { AuditMethod } from '../src/types/auth';
+import { recordAudit, type AuditActor } from './auth/audit';
+import { toStorageError } from './db/errors';
 import { RETENTION_LOCK } from './db/locks';
 import type { Sql } from './db/pool';
 import { deleteFinishedJobsBefore } from './jobs/repository';
@@ -176,4 +178,47 @@ export function startRetentionScheduler(sql: Sql, dataDir: string, config: JobCo
     clearTimeout(first);
     clearInterval(timer);
   };
+}
+
+/**
+ * Admin "delete topic artifacts" (P2 WR-10): the version rows are marked purged, and audited, in the same
+ * transaction that decides the delete may happen, BEFORE any file is removed, so no active or approvable row ever
+ * points at a deleted file. Rows are kept (soft mark), never deleted. A topic with a published master, or with a job
+ * still queued or running, is refused: published masters are never purged (D-17), and a live job would write into
+ * the directory being removed.
+ */
+export async function markTopicArtifactsDeleted(
+  sql: Sql, topicCode: string, audit: { actor: AuditActor; method: AuditMethod | null; correlationId: string | null },
+): Promise<{ versions: number }> {
+  const code = assertSafeTopicCode(topicCode);
+  try {
+    return await sql.begin(async (tx) => {
+      const rows = await tx<{ id: string; published_at: Date | null }[]>`select id, published_at from studio.artifact_versions
+        where topic_code = ${code} and status <> 'purged' order by id for update`;
+      if (rows.some((r) => r.published_at !== null)) {
+        throw Object.assign(new Error('This topic has a published master, so its files cannot be deleted.'), {
+          statusCode: 409, code: 'ARTIFACTS_PUBLISHED',
+        });
+      }
+      const [{ live }] = await tx<{ live: number }[]>`select count(*)::int as live from studio.jobs
+        where topic_code = ${code} and state in ('queued', 'running')`;
+      if (live > 0) {
+        throw Object.assign(new Error('A job for this topic is still queued or running. Cancel it or let it finish, then delete the files.'), {
+          statusCode: 409, code: 'JOBS_ACTIVE',
+        });
+      }
+      if (rows.length > 0) {
+        await tx`update studio.artifact_versions set status = 'purged', purged_at = now()
+          where id = any(${rows.map((r) => r.id)}::bigint[])`;
+      }
+      await recordAudit(tx, {
+        action: 'retention.purged', outcome: 'success', actor: audit.actor, method: audit.method, correlationId: audit.correlationId,
+        target: { type: 'topic', label: code },
+        details: { reason: 'admin_delete', versions: rows.length },
+      });
+      return { versions: rows.length };
+    });
+  } catch (err) {
+    throw toStorageError(err);
+  }
 }

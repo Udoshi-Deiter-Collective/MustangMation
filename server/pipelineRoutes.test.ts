@@ -19,7 +19,7 @@ import { readItem } from './db/workspaceRepository';
 import { createTestDatabase, databaseExists, type TestDatabase } from './db/testDb';
 import { jobError } from './jobs/errors';
 import type { JobService } from './jobs/service';
-import { activateVersion, completeVersion, listVersions, reserveVersion } from './provenance/artifacts';
+import { activateVersion, completeVersion, listVersions, markMasterPublished, reserveVersion } from './provenance/artifacts';
 import { recordArtifactOrFail } from './routeRecording';
 import { writeClipMetadata } from './sceneClips';
 import { apiErrorHandler } from './errorHandler';
@@ -439,4 +439,52 @@ test('tts job outcomes keep the Idempotency-Key: cancelled/interrupted are 409, 
   } finally {
     fakeJobs.set({});
   }
+});
+
+async function activeFile(code: string, kind: 'voiceover' | 'master'): Promise<string> {
+  const rec = await reserveVersion(db.sql, {
+    topicCode: code, kind, sceneNumber: null, fingerprint: null, revisions: {}, jobId: null, provider: 'studio', model: null,
+    createdBy: null, createdByLabel: 'Test',
+  });
+  fs.writeFileSync(resolveArtifactFilePath(code, rec.filename), 'bytes');
+  await completeVersion(db.sql, rec.id, { details: { passedAllHardChecks: true } });
+  await activateVersion(db.sql, rec.id);
+  return rec.filename;
+}
+
+const del = (code: string) => fetch(`${base}/api/media/artifacts/${code}`, { method: 'DELETE' });
+
+test('deleting a topic\'s artifacts marks its versions purged (rows kept, audited) before removing files (P2 WR-10)', async () => {
+  const vo = await activeFile('012', 'voiceover');
+  const res = await del('012');
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { versionsPurged: number; removedFiles: number };
+  assert.equal(body.versionsPurged, 1);
+  assert.equal(fs.existsSync(resolveArtifactFilePath('012', vo)), false);
+  const versions = await listVersions(db.sql, '012');
+  assert.equal(versions.length, 1, 'the version row is kept');
+  assert.equal(versions[0].status, 'purged');
+  assert.ok(versions[0].purgedAt);
+  const [{ n }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.audit_events
+    where action = 'retention.purged' and target_label = '012' and details->>'reason' = 'admin_delete'`;
+  assert.equal(n, 1);
+});
+
+test('deleting artifacts is refused with 409 when the topic has a published master or a live job; nothing is removed (P2 WR-10)', async () => {
+  const master = await activeFile('011', 'master');
+  assert.equal(await markMasterPublished(db.sql, '011', master), true);
+  const published = await del('011');
+  assert.equal(published.status, 409);
+  assert.equal(((await published.json()) as { code: string }).code, 'ARTIFACTS_PUBLISHED');
+  assert.ok(fs.existsSync(resolveArtifactFilePath('011', master)));
+  assert.equal((await listVersions(db.sql, '011'))[0].status, 'active');
+
+  const vo = await activeFile('010', 'voiceover');
+  await db.sql`insert into studio.jobs (id, kind, topic_id, topic_code, state, fingerprint, serial_key, created_by_label, created_via)
+    values ('22222222-2222-4222-8222-222222222222', 'tts', 10, '010', 'running', ${'7'.repeat(64)}, 'tts:010', 'Test', 'api')`;
+  const live = await del('010');
+  assert.equal(live.status, 409);
+  assert.equal(((await live.json()) as { code: string }).code, 'JOBS_ACTIVE');
+  assert.ok(fs.existsSync(resolveArtifactFilePath('010', vo)));
+  assert.equal((await listVersions(db.sql, '010'))[0].status, 'active');
 });

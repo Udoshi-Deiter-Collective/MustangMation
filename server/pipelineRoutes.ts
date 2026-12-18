@@ -5,6 +5,8 @@ import type { JobView } from '../src/types/jobs';
 import type { SceneClip } from '../src/types/media';
 import type { ProductionRun, PublishReceipt, PublishingPackage, VideoFormat } from '../src/types/pipeline';
 import { stableEqual, stripStrippedFields } from '../src/utils/itemFields';
+import { principalToActor } from './auth/audit';
+import { getPrincipal } from './auth/context';
 import { readItem } from './db/workspaceRepository';
 import { getSql } from './db/pool';
 import { RUN_CHANGED_MESSAGE, validateStoryboard } from './headlessRenderer';
@@ -32,6 +34,7 @@ import type { JobPrincipal } from './jobs/types';
 import { jobServiceFor, type JobService } from './jobs/service';
 import { activeVersion, cancelVersion, markMasterPublished, reserveVersion, versionFilename } from './provenance/artifacts';
 import { assertMasterPublishable } from './provenance/publishGate';
+import { markTopicArtifactsDeleted } from './retention';
 import { readClipMetadata } from './sceneClips';
 import {
   assertSafeFilename,
@@ -462,11 +465,17 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
     }
   });
 
-  app.delete('/api/media/artifacts/:topicCode', (req, res) => {
+  app.delete('/api/media/artifacts/:topicCode', async (req, res) => {
     try {
       const safeCode = assertSafeTopicCode(req.params.topicCode);
+      // Rows first, files second (P2 WR-10): the versions are marked purged and audited before anything is removed,
+      // and a topic with a published master or a live job is refused (409) with nothing deleted.
+      const principal = getPrincipal(res);
+      const marked = await markTopicArtifactsDeleted(getSql(), safeCode, {
+        actor: principalToActor(principal), method: principal?.method ?? null, correlationId: getCorrelationId() ?? null,
+      });
       const result = deleteTopicArtifacts(safeCode);
-      res.json({ ok: true, topicCode: safeCode, ...result });
+      res.json({ ok: true, topicCode: safeCode, ...result, versionsPurged: marked.versions });
     } catch (err) {
       const { status, ...body } = formatApiError(err);
       res.status(status).json(body);
