@@ -300,3 +300,48 @@ test('a failed dependency cancels its waiting dependent', async () => {
     await db.drop();
   }
 });
+
+test('a job stranded by a crashed instance with a still-live lease is recovered once the lease lapses (CR-01)', async () => {
+  const db = await createTestDatabase();
+  const rt = createJobRuntime({
+    sql: db.sql, config: { ...config, recoveryIntervalMs: 200 },
+    handlers: { render: handler('render', async () => ok) },
+  });
+  try {
+    const job = await enqueue(db.sql, 'stranded');
+    // The dead instance heartbeated just before it died: its lease is still live when this worker starts.
+    await db.sql`update studio.jobs set state = 'running', attempt = 1, locked_by = ${randomUUID()}, locked_until = now() + interval '1 second'
+      where id = ${job.id}`;
+    rt.start();
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal((await getJob(db.sql, job.id))?.state, 'running', 'a live lease is never touched');
+    const done = await waitState(db.sql, job.id, ['succeeded']);
+    assert.equal(done.resumedAfterRestart, true);
+    assert.equal(done.attempt, 2);
+  } finally {
+    await rt.stop(200);
+    await db.drop();
+  }
+});
+
+test('the periodic sweep never touches a lease another live instance keeps renewing', async () => {
+  const db = await createTestDatabase();
+  const rt = createJobRuntime({ sql: db.sql, config: { ...config, recoveryIntervalMs: 100 }, handlers: { render: handler('render', async () => ok) } });
+  const other = randomUUID();
+  try {
+    const job = await enqueue(db.sql, 'live-elsewhere');
+    await db.sql`update studio.jobs set state = 'running', attempt = 1, locked_by = ${other}, locked_until = now() + interval '1 second' where id = ${job.id}`;
+    rt.start();
+    for (let i = 0; i < 6; i += 1) {
+      await new Promise((r) => setTimeout(r, 250));
+      await db.sql`update studio.jobs set locked_until = now() + interval '1 second' where id = ${job.id} and locked_by = ${other}`;
+    }
+    const row = await getJob(db.sql, job.id);
+    assert.equal(row?.state, 'running');
+    assert.equal(row?.lockedBy, other);
+    assert.equal(row?.attempt, 1);
+  } finally {
+    await rt.stop(200);
+    await db.drop();
+  }
+});

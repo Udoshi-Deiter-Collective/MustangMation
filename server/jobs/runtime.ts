@@ -5,7 +5,7 @@ import { runWithSpendTracking, type SpendState } from '../idempotencySpend';
 import { getLogger } from '../logger';
 import { newCorrelationId, runWithContext } from '../requestContext';
 import type { JobConfig } from './config';
-import { interruptedFailure, recoveryDecisionFor } from './recovery';
+import { interruptedFailure, recoverJobs, recoveryDecisionFor } from './recovery';
 import {
   cancelBlockedDependents, claimJobs, completeJob, failJob, getJob, heartbeatJob, markJobSpent, recordProviderTask, requeueJob,
   updateJobProgress, type JobRecord,
@@ -53,6 +53,8 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
   const timers = new Map<JobKind, NodeJS.Timeout>();
   const ticking = new Set<JobKind>();
   const again = new Set<JobKind>();
+  let sweepTimer: NodeJS.Timeout | null = null;
+  let sweeping: Promise<void> | null = null;
   let started = false;
   let stopped = false;
 
@@ -91,6 +93,34 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
       ticking.delete(kind);
       const immediate = again.delete(kind);
       scheduleTick(kind, immediate ? 0 : config.pollIntervalMs);
+    }
+  }
+
+  /**
+   * Periodic lease recovery (CR-01): a job left `running` by a crashed instance is requeued, interrupted or cancelled
+   * by the restart rules once its lease lapses, even when this process booted before that happened. Jobs this
+   * instance is still running are excluded, and recovery itself only ever touches expired leases.
+   */
+  function scheduleSweep(): void {
+    if (stopped || !started) return;
+    if (sweepTimer) clearTimeout(sweepTimer);
+    sweepTimer = setTimeout(() => {
+      sweepTimer = null;
+      sweeping = sweep().finally(() => {
+        sweeping = null;
+        scheduleSweep();
+      });
+    }, config.recoveryIntervalMs);
+    sweepTimer.unref();
+  }
+
+  async function sweep(): Promise<void> {
+    if (stopped) return;
+    try {
+      const res = await recoverJobs(sql, handlers, { leaseSeconds: config.leaseSeconds, excludeIds: [...runs.keys()], quiet: true });
+      if (!stopped && res.requeued > 0) runtime.kick();
+    } catch (err) {
+      getLogger().warn({ err }, 'periodic job recovery failed; it will run again');
     }
   }
 
@@ -281,6 +311,7 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
       started = true;
       stopped = false;
       for (const kind of kinds) scheduleTick(kind, 0);
+      scheduleSweep();
     },
     kick(kind?: JobKind) {
       for (const k of kind ? [kind] : kinds) {
@@ -293,6 +324,9 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
       stopped = true;
       for (const t of timers.values()) clearTimeout(t);
       timers.clear();
+      if (sweepTimer) clearTimeout(sweepTimer);
+      sweepTimer = null;
+      if (sweeping) await sweeping;
       const active = [...runs.values()];
       for (const r of active) r.abort({ type: 'shutdown' });
       let graceTimer: NodeJS.Timeout | undefined;

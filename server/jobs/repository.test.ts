@@ -183,6 +183,19 @@ test('claim: global per-kind limit across instances and lease fields', async () 
   }
 });
 
+test('claim: a running job whose lease lapsed does not hold a concurrency slot', async () => {
+  const db = await createTestDatabase();
+  try {
+    const dead = (await enqueueJob(db.sql, newJob('dead', { serialKey: 'render:a' }), never)).job;
+    await db.sql`update studio.jobs set state = 'running', locked_by = ${randomUUID()}, locked_until = now() - interval '1 second' where id = ${dead.id}`;
+    const next = (await enqueueJob(db.sql, newJob('next', { serialKey: 'render:b' }), never)).job;
+    const got = await claimJobs(db.sql, { instanceId: randomUUID(), kind: 'render', limit: 1, maxRunning: 1, leaseSeconds: 30 });
+    assert.deepEqual(got.map((j) => j.id), [next.id]);
+  } finally {
+    await db.drop();
+  }
+});
+
 test('claim: concurrent claims never return the same job', async () => {
   const db = await createTestDatabase();
   try {

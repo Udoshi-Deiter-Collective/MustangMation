@@ -36,17 +36,25 @@ export function interruptedFailure(job: JobRecord, correlationId: string | null 
   };
 }
 
+/**
+ * Applies the restart rules to every running job whose lease has lapsed. Runs at boot and then periodically from each
+ * worker (JOB_RECOVERY_INTERVAL_SECONDS), so a restart faster than the lease, or a lost outcome write, still heals once
+ * the lease lapses. Only expired leases are touched (every write is fenced on `locked_until < now()`), and
+ * `excludeIds` lets a worker skip jobs it is itself still running, so a live job is never disturbed.
+ */
 export async function recoverJobs(
   sql: Sql,
   handlers: JobHandlerRegistry,
-  opts: { leaseSeconds: number },
+  opts: { leaseSeconds: number; excludeIds?: readonly string[]; quiet?: boolean },
 ): Promise<{ requeued: number; interrupted: number; releasedKeys: number; skipped?: 'locked' }> {
+  const excluded = new Set(opts.excludeIds ?? []);
   const outcome = await sql.begin(async (tx) => {
     const [{ locked }] = await tx<{ locked: boolean }[]>`select pg_try_advisory_xact_lock(${JOB_RECOVERY_LOCK}) as locked`;
     if (!locked) return null;
     let requeued = 0;
     let interrupted = 0;
     for (const job of await expiredLeases(tx)) {
+      if (excluded.has(job.id)) continue;
       const decision = recoveryDecisionFor(handlers[job.kind], job);
       if (decision === 'interrupt') {
         if (await failJob(tx, job.id, null, interruptedFailure(job), 'interrupted')) interrupted += 1;
@@ -59,6 +67,8 @@ export async function recoverJobs(
   if (!outcome) return { requeued: 0, interrupted: 0, releasedKeys: 0, skipped: 'locked' };
   const releasedKeys = await releaseOrphanIdempotencyKeys(sql, JOB_IDEMPOTENCY_SCOPES, opts.leaseSeconds);
   await cancelBlockedDependents(sql);
-  getLogger().info({ ...outcome, releasedKeys }, 'job recovery finished');
+  if (!opts.quiet || outcome.requeued > 0 || outcome.interrupted > 0 || releasedKeys > 0) {
+    getLogger().info({ ...outcome, releasedKeys }, 'job recovery finished');
+  }
   return { ...outcome, releasedKeys };
 }

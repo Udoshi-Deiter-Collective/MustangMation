@@ -239,7 +239,9 @@ export async function claimJobs(
     sql.begin(async (tx) => {
       // Short transaction serialised across instances so the per-kind limit holds globally.
       await tx`select pg_advisory_xact_lock(${JOB_CLAIM_LOCK})`;
-      const [{ n }] = await tx<{ n: string }[]>`select count(*) as n from studio.jobs where state = 'running' and kind = ${opts.kind}`;
+      // A running row whose lease lapsed belongs to a dead instance: it must not hold a slot until recovery requeues it.
+      const [{ n }] = await tx<{ n: string }[]>`
+        select count(*) as n from studio.jobs where state = 'running' and kind = ${opts.kind} and locked_until >= now()`;
       const free = Math.min(opts.limit, opts.maxRunning - Number(n));
       if (free <= 0) return [];
       const candidates = await tx<{ id: string; serial_key: string }[]>`

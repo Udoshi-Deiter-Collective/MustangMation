@@ -11,6 +11,8 @@ export interface RetryPolicy {
 
 export interface JobConfig {
   concurrency: Record<JobKind, number>; pollIntervalMs: number; leaseSeconds: number; heartbeatSeconds: number;
+  /** How often a running worker sweeps for expired leases (a crashed instance's jobs), not just at boot. */
+  recoveryIntervalMs: number;
   retry: RetryPolicy; shutdownGraceMs: number; renderTimeoutMs: number; clipPollIntervalMs: number; clipPollTimeoutMs: number;
   compatWaitMs: number; mcpWaitDefaultMs: number; mcpWaitMaxMs: number; workerEnabled: boolean;
   retention: { failedDays: number; supersededDays: number; jobDays: number; intervalHours: number };
@@ -36,6 +38,7 @@ export function jobConfig(env: NodeJS.ProcessEnv = process.env): JobConfig {
     pollIntervalMs: clampedInt(env.JOB_POLL_INTERVAL_MS, 1000, 250, 10_000),
     leaseSeconds,
     heartbeatSeconds,
+    recoveryIntervalMs: clampedInt(env.JOB_RECOVERY_INTERVAL_SECONDS, 10, 1, 600) * 1000,
     retry: {
       maxAttempts: clampedInt(env.JOB_RETRY_MAX_ATTEMPTS, 3, 1, 5),
       baseDelayMs: clampedInt(env.JOB_RETRY_BASE_MS, 5000, 100, 60_000),

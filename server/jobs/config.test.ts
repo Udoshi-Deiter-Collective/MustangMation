@@ -7,6 +7,7 @@ test('defaults', () => {
   assert.deepEqual(c.concurrency, { render: 2, tts: 4, scene_clip: 4 });
   assert.equal(c.leaseSeconds, 30);
   assert.equal(c.heartbeatSeconds, 5);
+  assert.equal(c.recoveryIntervalMs, 10_000);
   assert.deepEqual(c.retry, { maxAttempts: 3, baseDelayMs: 5000, maxDelayMs: 60000, totalCapMs: 120000 });
   assert.equal(c.renderTimeoutMs, 180_000);
   assert.equal(c.compatWaitMs, 300_000);
@@ -20,6 +21,7 @@ test('values clamp or fall back', () => {
   assert.equal(jobConfig({ JOB_CONCURRENCY_RENDER: 'abc' }).concurrency.render, 2);
   assert.equal(jobConfig({ JOB_CONCURRENCY_RENDER: '1.5' }).concurrency.render, 2);
   assert.equal(jobConfig({ RENDER_TIMEOUT_SECONDS: '0' }).renderTimeoutMs, 1000);
+  assert.equal(jobConfig({ JOB_RECOVERY_INTERVAL_SECONDS: '0' }).recoveryIntervalMs, 1000);
 });
 
 test('heartbeat stays below half the lease', () => {

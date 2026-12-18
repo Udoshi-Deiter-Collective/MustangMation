@@ -1,6 +1,7 @@
 /**
- * JOB-03 at the process level: a render killed mid-encode is rerun by the next process, paid work that may have
- * started is interrupted (never resubmitted), a known provider task is resumed, and SIGTERM drains and releases leases.
+ * JOB-03 at the process level: a render killed mid-encode is rerun by another process without anyone waiting for the
+ * lease to lapse first (CR-01: recovery is continuous, not boot-only), paid work that may have started is interrupted
+ * (never resubmitted), a known provider task is resumed, and SIGTERM drains and releases leases.
  * Real studio processes, scratch database, local FFmpeg only.
  */
 import assert from 'node:assert/strict';
@@ -11,7 +12,12 @@ import { createJobProcessFixture, login, RAPID_TOPIC, submitJob, workDirsUnder }
 import { ffmpegProcessesUnder, waitFor, type StudioProcess } from '../testSupport/studioProcess';
 
 const TERMINAL = ['succeeded', 'failed', 'cancelled', 'interrupted'];
-const ENV = { JOB_LEASE_SECONDS: '5', JOB_HEARTBEAT_SECONDS: '1', JOB_POLL_INTERVAL_MS: '200', JOB_SHUTDOWN_GRACE_SECONDS: '5' };
+const LEASE_SECONDS = 5;
+const SWEEP_SECONDS = 2;
+const ENV = {
+  JOB_LEASE_SECONDS: String(LEASE_SECONDS), JOB_HEARTBEAT_SECONDS: '1', JOB_POLL_INTERVAL_MS: '200', JOB_SHUTDOWN_GRACE_SECONDS: '5',
+  JOB_RECOVERY_INTERVAL_SECONDS: String(SWEEP_SECONDS),
+};
 
 interface Row {
   id: string; state: string; step: string; attempt: number; resumed_after_restart: boolean; locked_by: string | null;
@@ -33,7 +39,14 @@ test('JOB-03: SIGKILL recovery, interruption rules, and SIGTERM drain', { timeou
     assert.equal(submitted.status, 202);
     const renderId = submitted.job.id;
     await waitFor(async () => (await jobRow(renderId)).step === 'encoding', 120_000, 100);
+    // The replacement is already up (a restart faster than the lease): its boot-time recovery has nothing to see, so
+    // only the periodic sweep can heal the job the killed process leaves behind.
+    const b = await fx.start(ENV);
+    procs.push(b);
+    const deadOwner = (await jobRow(renderId)).locked_by;
+    assert.ok(deadOwner);
     a.kill('SIGKILL');
+    const killedAt = Date.now();
     await a.exit;
 
     // Paid work that may have started (no task id) and a paid job with a known provider task, both with dead leases.
@@ -55,10 +68,13 @@ test('JOB-03: SIGKILL recovery, interruption rules, and SIGTERM drain', { timeou
       insert into studio.idempotency_keys (scope, key, request_hash, state, locked_until, created_at, expires_at)
       values (${`jobs.submit|${fx.userId}`}, ${keyId}, ${hex()}, 'in_progress', now() + interval '30 seconds', now() - interval '1 minute', now() + interval '1 day')`;
 
-    // Startup recovery only sees expired leases, so let the killed render's lease lapse before restarting.
-    await waitFor(async () => (await fx.db.sql`select 1 from studio.jobs where id = ${renderId} and locked_until < now()`).length > 0, 30_000, 250);
-    const b = await fx.start(ENV);
-    procs.push(b);
+    // No waiting for the lease: the running process releases the dead lease within about lease + sweep interval.
+    await waitFor(async () => {
+      const r = await jobRow(renderId);
+      return r.state !== 'running' || r.locked_by !== deadOwner;
+    }, 60_000, 100);
+    const healedMs = Date.now() - killedAt;
+    assert.ok(healedMs < (LEASE_SECONDS + SWEEP_SECONDS + 4) * 1000, `the dead lease was released after ${healedMs} ms`);
 
     const rendered = await waitFor(async () => {
       const r = await jobRow(renderId);
