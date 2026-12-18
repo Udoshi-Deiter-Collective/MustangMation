@@ -147,7 +147,7 @@ test.describe('jobs UI', () => {
     await expect(tray.locator(`[data-job-id="${id}"]`).getByRole('button', { name: 'Open topic' })).toBeFocused();
   });
 
-  test('another editor cannot cancel', async ({ page, browser }) => {
+  test('another account can neither see nor cancel the job', async ({ page, browser }) => {
     test.setTimeout(300_000);
     await openProducer(page);
     const { context, page: editor } = await signInFresh(browser, 'editor');
@@ -160,17 +160,21 @@ test.describe('jobs UI', () => {
       expect(started.status()).toBe(202);
       const id = ((await started.json()) as { job: { id: string } }).job.id;
 
+      // Jobs belong to the account workspace they were started in: for the editor's account this job does not exist,
+      // so cancelling, reading and listing it all answer as for an unknown job (404), never 403.
       const res = await editor.request.post(`/api/jobs/${id}/cancel`, { headers: { 'X-Studio-Request': '1' } });
-      expect(res.status()).toBe(403);
-      expect(((await res.json()) as { error: string }).error).toBe(
-        'Only the person who started this job or an admin can cancel it.',
-      );
+      expect(res.status()).toBe(404);
+      expect(((await res.json()) as { code: string }).code).toBe('JOB_NOT_FOUND');
+      expect((await editor.request.get(`/api/jobs/${id}`)).status()).toBe(404);
+      const listed = (await (await editor.request.get('/api/jobs')).json()) as { active: { id: string }[]; recent: { id: string }[] };
+      expect([...listed.active, ...listed.recent].map((j) => j.id)).not.toContain(id);
+      expect((await page.request.get(`/api/jobs/${id}`)).status()).toBe(200);
 
-      // The tray never offers Cancel on someone else's job, whatever state it is in.
+      // The editor's tray never shows the other account's job.
       await trayButton(editor).click();
-      const row = editor.getByRole('dialog', { name: 'Jobs' }).locator(`[data-job-id="${id}"]`);
-      await expect(row).toBeVisible({ timeout: 30_000 });
-      await expect(row.getByRole('button', { name: 'Cancel job' })).toHaveCount(0);
+      const dialog = editor.getByRole('dialog', { name: 'Jobs' });
+      await expect(dialog).toBeVisible({ timeout: 30_000 });
+      await expect(dialog.locator(`[data-job-id="${id}"]`)).toHaveCount(0);
     } finally {
       await context.close();
     }
