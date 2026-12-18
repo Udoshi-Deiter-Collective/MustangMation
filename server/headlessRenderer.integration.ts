@@ -6,6 +6,9 @@ import test from 'node:test';
 import type { MasterRenderResult } from '../src/types/media';
 import { renderWorkspaceMaster } from './headlessRenderer';
 import { handleMcpJsonRpc } from './mcpServer';
+import { jobConfig } from './jobs/config';
+import { createJobHandlers } from './jobs/handlers';
+import { createJobRuntime, setCurrentJobRuntime } from './jobs/runtime';
 import { SERVICE_PRINCIPAL } from './auth/context';
 import { resolveArtifactFilePath } from './storage';
 import { createTestDatabase } from './db/testDb';
@@ -40,24 +43,40 @@ test('renders the rapid sample and a 65-second MCP fixture with all six file che
       { op: 'create', kind: 'run', id: 145, value: { ...seed, topicId: 145, format: 'crosspost-65s', stage3: { ...storyboard, scenes } } as unknown as Record<string, unknown> },
     ], { atomic: true });
     assert.ok(created.results.every((r) => r.status === 'applied'), JSON.stringify(created.results));
-    const response = await handleMcpJsonRpc({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'tools/call',
-      params: { name: 'render_master_mp4', arguments: { topicId: 145 } },
-    }, { dataDir, identity: SERVICE_PRINCIPAL });
-    const body = response?.result as { isError?: boolean; content: { text: string }[] } | undefined;
-    assert.ok(body, JSON.stringify(response));
-    assert.ok(!body.isError, body.content[0].text);
-    const result: MasterRenderResult = JSON.parse(body.content[0].text);
+    // The agent path runs through the durable job service; a runtime in this process plays the worker.
+    const config = { ...jobConfig(), pollIntervalMs: 100 };
+    const runtime = createJobRuntime({ sql: db.sql, handlers: createJobHandlers({ sql: db.sql, dataDir, config }), config, dataDir });
+    setCurrentJobRuntime(runtime);
+    runtime.start();
+    let result: MasterRenderResult & { jobId: string; artifactVersionId: number };
+    try {
+      const response = await handleMcpJsonRpc({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'render_master_mp4', arguments: { topicId: 145, waitSeconds: 300 } },
+      }, { dataDir, identity: SERVICE_PRINCIPAL });
+      const body = response?.result as { isError?: boolean; content: { text: string }[] } | undefined;
+      assert.ok(body, JSON.stringify(response));
+      assert.ok(!body.isError, body.content[0].text);
+      result = JSON.parse(body.content[0].text);
+    } finally {
+      await runtime.stop(2000);
+      setCurrentJobRuntime(null);
+    }
     assert.equal(result.report.durationSec, 65);
     assert.equal(result.report.qaChecks.length, 6);
     assert.equal(result.report.passedAllHardChecks, true);
+    assert.match(result.filename, /^VID_145_1080x1920_30fps_master_v1\.mp4$/);
+    assert.ok(result.jobId);
+    assert.equal(typeof result.artifactVersionId, 'number');
     const artifact = await stat(resolveArtifactFilePath('145', result.filename, dataDir));
     assert.equal(artifact.size, result.report.sizeBytes);
-    assert.deepEqual((await readSnapshot(db.sql)).workspace.runs[145].stage4?.masterRender, result);
+    assert.equal((await readSnapshot(db.sql)).workspace.runs[145].stage4?.masterRender?.filename, result.filename);
     const [artifacts] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.render_artifacts where topic_code = '145' and source = 'studio-render'`;
     assert.equal(artifacts.n, 1);
+    const [active] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.artifact_versions where topic_code = '145' and kind = 'master' and status = 'active'`;
+    assert.equal(active.n, 1);
   } finally {
     setSqlForTests(null);
     await db.drop();

@@ -1,4 +1,3 @@
-import { randomUUID } from 'crypto';
 import fs from 'fs';
 import { z } from 'zod';
 import type {
@@ -25,25 +24,30 @@ import {
 import { buildStage4FromStoryboard, invalidateDownstreamApproval } from '../src/utils/productionRun';
 import { estimateScriptMetrics, evaluateQAGate, findBannedTerms } from '../src/utils/qaValidator';
 import { parseWorkspacePayload } from '../src/utils/workspaceSchema';
-import { getTopicRenderDir, listTopicArtifacts, resolveArtifactFilePath, resolveConfinedPath } from './storage';
+import { listTopicArtifacts, resolveArtifactFilePath } from './storage';
 import { getSql } from './db/pool';
 import { commitWorkspaceEdit, readSnapshot } from './db/workspaceRepository';
 import { runIdempotentTool } from './idempotency';
 import { markIdempotencySpent } from './idempotencySpend';
 import { stripView } from '../src/utils/workspaceDiff';
-import { renderWorkspaceMaster } from './headlessRenderer';
 import { probeMediaFile } from './mediaEngine';
 import {
   formatApiError,
   runStage2ScriptGeneration,
   runStage3CriticAudit,
   runStage3StoryboardGeneration,
-  runStage4TtsSynthesis,
   runStage5FeedbackGeneration,
   runStage5PackageGeneration,
   sanitizeScenes,
 } from './pipelineService';
 import { getLogger } from './logger';
+import type { JobKind, JobSubmitResponse, JobView } from '../src/types/jobs';
+import { jobConfig } from './jobs/config';
+import { jobServiceFor, type JobService } from './jobs/service';
+import type { JobPrincipal } from './jobs/types';
+import { principalToJobPrincipal } from './jobs/views';
+import { grantApproval } from './provenance/approvals';
+import { storyboardApprovalRevision } from './provenance/revisions';
 import { principalToActor, recordAuditBestEffort } from './auth/audit';
 import type { Principal, RequiredRole } from './auth/context';
 import { roleAllows } from './auth/context';
@@ -154,7 +158,7 @@ export const MCP_TOOLS = [
   {
     name: 'synthesize_voiceover',
     description:
-      'Run Stage 4A Gemini TTS synthesis for a topic storyboard and save the WAV voiceover directly to data/renders/topic_<code)/.',
+      'Start a Stage 4A voiceover as a durable job (same service, de-duplication and audit as the studio). Refuses a stale or unapproved storyboard. Waits up to waitSeconds, otherwise returns the job to follow with get_job.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -164,17 +168,71 @@ export const MCP_TOOLS = [
           type: 'string',
           enum: ['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr'],
         },
+        force: { type: 'boolean', description: 'Make a new take even if the same inputs were already rendered. Paid providers charge again; recorded in the audit trail.' },
+        waitSeconds: { type: 'integer', minimum: 0, maximum: 900, description: 'How long to wait for the job (default 300). 0 returns the queued job immediately.' },
       },
       required: ['topicId'],
     },
   },
   {
     name: 'render_master_mp4',
-    description: 'Render an approved storyboard as a 1080×1920 MP4 and return the measured file QA report.',
+    description:
+      'Render an approved storyboard as a 1080×1920 MP4 master as a durable job (same service, de-duplication and audit as the studio) and return the measured file QA report. Refuses stale narration. Waits up to waitSeconds, otherwise returns the job to follow with get_job.',
     inputSchema: {
       type: 'object',
-      properties: { idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' }, topicId: { type: 'integer' } },
+      properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
+        topicId: { type: 'integer' },
+        force: { type: 'boolean', description: 'Make a new take even if the same inputs were already rendered. Paid providers charge again; recorded in the audit trail.' },
+        waitSeconds: { type: 'integer', minimum: 0, maximum: 900, description: 'How long to wait for the job (default 300). 0 returns the queued job immediately.' },
+      },
       required: ['topicId'],
+    },
+  },
+  {
+    name: 'generate_scene_clip',
+    description:
+      'Start a paid AI scene clip for one scene as a durable job. Returns the queued job by default; pass waitSeconds to wait, or follow it with get_job.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
+        topicId: { type: 'integer' },
+        sceneNumber: { type: 'integer', minimum: 1 },
+        prompt: { type: 'string', description: 'Optional. Overrides the scene visual prompt (max 1000 characters).' },
+        force: { type: 'boolean', description: 'Make a new take even if the same inputs were already rendered. Paid providers charge again; recorded in the audit trail.' },
+        waitSeconds: { type: 'integer', minimum: 0, maximum: 900, description: 'How long to wait for the job (default 0). 0 returns the queued job immediately.' },
+      },
+      required: ['topicId', 'sceneNumber'],
+    },
+  },
+  {
+    name: 'get_job',
+    description: 'Read one durable job: state, step, progress, result or error.',
+    inputSchema: {
+      type: 'object',
+      properties: { jobId: { type: 'string' } },
+      required: ['jobId'],
+    },
+  },
+  {
+    name: 'list_jobs',
+    description: 'List active and recent durable jobs, optionally for one topic.',
+    inputSchema: {
+      type: 'object',
+      properties: { topicId: { type: 'integer' } },
+    },
+  },
+  {
+    name: 'cancel_job',
+    description: 'Cancel a queued or running job. Only the person who started it, or an admin, can cancel it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
+        jobId: { type: 'string' },
+      },
+      required: ['jobId'],
     },
   },
   {
@@ -439,6 +497,10 @@ export const MCP_TOOL_ROLES = {
   save_storyboard: 'editor',
   save_publish_package: 'editor',
   save_feedback_actions: 'editor',
+  get_job: 'editor',
+  list_jobs: 'editor',
+  cancel_job: 'editor',
+  generate_scene_clip: 'editor',
 } as const satisfies Record<string, RequiredRole>;
 
 export interface McpJsonRpcError {
@@ -455,7 +517,14 @@ export function mcpToolDenial(identity: Principal | null, required: RequiredRole
 
 export async function handleMcpJsonRpc(
   input: unknown,
-  options: { dataDir?: string; identity?: Principal | null } = {},
+  options: {
+    dataDir?: string;
+    identity?: Principal | null;
+    /** Tests inject a fake; production resolves the shared job service. */
+    jobService?: JobService;
+    /** True for mcp-stdio, which runs no job runtime: jobs it submits are executed by the web process. */
+    noJobRuntime?: boolean;
+  } = {},
 ): Promise<JsonRpcResponse | null> {
   // Inputs come straight from JSON.parse (stdio) or the body parser, so `null`, arrays and
   // primitives must be rejected before any property access.
@@ -661,8 +730,10 @@ export async function handleMcpJsonRpc(
           const { idempotencyKey, ...toolArgs } = args;
           // isError results (missing topic, missing storyboard, ...) are not stored under the key: the agent fixes the
           // precondition and retries the same call.
-          const result = await runIdempotentTool('mcp.' + toolName, idempotencyKey, toolArgs, () =>
-            executeMcpTool(toolName, toolArgs, options?.dataDir), { store: (value) => value.isError !== true });
+          const result = JOB_TOOLS.has(toolName)
+            ? await executeJobTool(toolName, toolArgs, idempotencyKey, identity, options.jobService ?? jobServiceFor(getSql(), options.dataDir), options.noJobRuntime === true)
+            : await runIdempotentTool('mcp.' + toolName, idempotencyKey, toolArgs, () =>
+              executeMcpTool(toolName, toolArgs, options?.dataDir, identity), { store: (value) => value.isError !== true });
           const failed = (result as { isError?: boolean }).isError === true;
           logToolCall(failed);
           await auditToolCall(identity, toolName, failed);
@@ -725,7 +796,7 @@ export async function handleMcpStdioLine(
       };
     }
     try {
-      return await handleMcpJsonRpc(parsed, { dataDir: options.dataDir, identity });
+      return await handleMcpJsonRpc(parsed, { dataDir: options.dataDir, identity, noJobRuntime: true });
     } catch (err) {
       const { error, correlationId } = formatApiError(err);
       return { jsonrpc: '2.0', id: requestId(parsed), error: { code: -32603, message: error, data: { correlationId } } };
@@ -744,10 +815,110 @@ async function auditToolCall(identity: Principal, toolName: string, failed: bool
   });
 }
 
+const JOB_TOOLS = new Set(['render_master_mp4', 'synthesize_voiceover', 'generate_scene_clip', 'get_job', 'list_jobs', 'cancel_job']);
+const JOB_LABEL: Record<JobKind, string> = { render: 'render', tts: 'voiceover', scene_clip: 'scene clip' };
+
+function jobWaitMs(raw: unknown, defaultMs: number): number {
+  const { mcpWaitMaxMs } = jobConfig();
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return Math.min(defaultMs, mcpWaitMaxMs);
+  return Math.min(Math.max(0, Math.floor(raw) * 1000), mcpWaitMaxMs);
+}
+
+function jobErrorBody(err: unknown): Record<string, unknown> {
+  const { status: _status, ...formatted } = formatApiError(err);
+  const details = (formatted as { details?: Record<string, unknown> }).details;
+  return details && 'changedScenes' in details ? { ...formatted, changedScenes: details.changedScenes } : formatted;
+}
+
+/** Agent-facing shape of a finished (or still active) job. Render keeps the MasterRenderResult fields agents rely on. */
+function formatJobToolResult(view: JobView, opts: { noRuntime?: boolean } = {}) {
+  const ids = { jobId: view.id };
+  if (view.state === 'succeeded' && view.result) {
+    const r = view.result;
+    if (r.kind === 'render') return textResult({ ...r.master, ...ids, artifactVersionId: r.artifactVersionId }, !r.master.report.passedAllHardChecks);
+    if (r.kind === 'tts') {
+      return textResult({
+        topicCode: view.topicCode, voice: view.params.voice ?? null, filename: r.filename, downloadUrl: r.downloadUrl,
+        generatedAt: r.generatedAt, ...ids, artifactVersionId: r.artifactVersionId,
+      });
+    }
+    return textResult({ ...r.clip, ...ids, artifactVersionId: r.artifactVersionId });
+  }
+  if (view.state === 'failed' || view.state === 'interrupted' || view.state === 'cancelled') {
+    return textResult({
+      error: view.error?.message ?? `The ${JOB_LABEL[view.kind]} ${view.state}.`,
+      code: view.error?.code ?? view.state.toUpperCase(),
+      jobId: view.id,
+      state: view.state,
+      correlationId: view.error?.correlationId ?? getCorrelationId() ?? newCorrelationId(),
+    }, true);
+  }
+  const message = opts.noRuntime
+    ? `The ${JOB_LABEL[view.kind]} is queued. mcp-stdio runs no job worker, so the studio web server runs it; call get_job with this jobId to follow it.`
+    : `The ${JOB_LABEL[view.kind]} is queued or running. Call get_job with this jobId to follow it.`;
+  return textResult({ job: view, message });
+}
+
+async function executeJobTool(
+  toolName: string,
+  args: Record<string, unknown>,
+  idempotencyKey: unknown,
+  identity: Principal,
+  service: JobService,
+  noRuntime: boolean,
+) {
+  const principal: JobPrincipal = principalToJobPrincipal(identity, 'mcp');
+  const correlationId = getCorrelationId() ?? null;
+  const cfg = jobConfig();
+
+  if (toolName === 'get_job') {
+    if (typeof args.jobId !== 'string' || !args.jobId) return textResult('get_job requires a jobId.', true);
+    return textResult({ job: await service.get(args.jobId, principal) });
+  }
+  if (toolName === 'list_jobs') {
+    const topicId = typeof args.topicId === 'number' && Number.isInteger(args.topicId) ? args.topicId : undefined;
+    const { active, recent } = await service.list(principal, topicId === undefined ? {} : { topicId });
+    return textResult({ active, recent });
+  }
+  if (toolName === 'cancel_job') {
+    if (typeof args.jobId !== 'string' || !args.jobId) return textResult('cancel_job requires a jobId.', true);
+    const jobId = args.jobId;
+    const outcome = await runIdempotentTool('mcp.cancel_job', idempotencyKey, args, () => service.cancel(jobId, principal, { correlationId }), { settings: { lockSeconds: 30 } });
+    return textResult({ job: outcome.job, effect: outcome.effect });
+  }
+
+  const kind: JobKind = toolName === 'render_master_mp4' ? 'render' : toolName === 'synthesize_voiceover' ? 'tts' : 'scene_clip';
+  const input: Record<string, unknown> = { kind, topicId: args.topicId, force: args.force === true };
+  if (kind === 'tts' && typeof args.voice === 'string') input.voice = args.voice;
+  if (kind === 'scene_clip') {
+    input.sceneNumber = args.sceneNumber;
+    if (typeof args.prompt === 'string') input.prompt = args.prompt;
+  }
+  // The submission is the idempotent, paid part: a retried call with the same key returns the same job. Waiting is not
+  // stored, so a long wait never holds the key and a retry just re-follows the same job. Refusals are returned as
+  // markers (not thrown) so they are released rather than stored under the key.
+  type Submitted = JobSubmitResponse | { refused: Record<string, unknown> };
+  const submitted = await runIdempotentTool<Submitted>('mcp.' + toolName, idempotencyKey, args, async () => {
+    try {
+      return await service.submit(input, principal, { correlationId });
+    } catch (err) {
+      const status = (err as { statusCode?: unknown }).statusCode;
+      if (typeof status === 'number' && status < 500) return { refused: jobErrorBody(err) };
+      throw err;
+    }
+  }, { settings: { lockSeconds: 30 }, store: (value) => !('refused' in value) });
+  if ('refused' in submitted) return textResult(submitted.refused, true);
+
+  const waitMs = noRuntime ? 0 : jobWaitMs(args.waitSeconds, kind === 'scene_clip' ? 0 : cfg.mcpWaitDefaultMs);
+  const view = await service.wait(submitted.job.id, waitMs, principal);
+  return formatJobToolResult(view, { noRuntime });
+}
+
 async function executeMcpTool(
   toolName: string,
   args: Record<string, unknown>,
   dataDir?: string,
+  identity: Principal | null = null,
 ) {
   const snapshot = await readSnapshot(getSql());
   const workspace = toPipelineState(snapshot.workspace);
@@ -915,70 +1086,6 @@ async function executeMcpTool(
       };
       await commitWorkspaceEdit(getSql(), snapshot, stripView(updated));
       return textResult(approvedStoryboard);
-    }
-
-    case 'synthesize_voiceover': {
-      const topicId = Number(args.topicId);
-      const topic = workspace.topics.find((t) => t.id === topicId);
-      const run = workspace.runs[topicId];
-      const scenes = run?.stage3?.scenes ?? [];
-      if (!topic || !run?.stage3 || !scenes.length) {
-        return textResult(`Topic ${topicId} requires storyboard scenes before TTS synthesis.`, true);
-      }
-      const combinedText = scenes.map((s) => s.voiceover).join(' ');
-      const voice = typeof args.voice === 'string' ? args.voice : 'Kore';
-
-      const tts = await runStage4TtsSynthesis({ text: combinedText, voice });
-      markIdempotencySpent();
-      const filename = `VID_${topic.topicCode}_voiceover.wav`;
-      const wavPath = resolveArtifactFilePath(topic.topicCode, filename, dataDir);
-      // The WAV replaces the saved voiceover only once the run commit succeeds, so an EDIT_CONFLICT or a storage
-      // failure never leaves a file on disk that disagrees with the run's stage4 metadata.
-      const tempPath = resolveConfinedPath(getTopicRenderDir(topic.topicCode, dataDir), `.voiceover-${randomUUID()}.tmp`);
-      fs.writeFileSync(tempPath, Buffer.from(tts.audioBase64, 'base64'));
-      const stage4 = run.stage4 ?? buildStage4FromStoryboard(topic.topicCode, run.stage3);
-      try {
-        await commitWorkspaceEdit(getSql(), snapshot, stripView({
-          ...workspace,
-          runs: {
-            ...workspace.runs,
-            [topicId]: {
-              ...run,
-              updatedAt: new Date().toISOString(),
-              stage4: {
-                ...stage4,
-                masterRender: undefined,
-                youtubeUnlistedVerified: false,
-                manifest: { ...stage4.manifest, youtube_unlisted_verified: false },
-                ttsMimeType: tts.mimeType,
-                ttsGeneratedAt: tts.generatedAt,
-                ttsProvider: tts.provider,
-              },
-            },
-          },
-        }));
-        fs.renameSync(tempPath, wavPath);
-      } finally {
-        fs.rmSync(tempPath, { force: true });
-      }
-
-      return textResult({
-        topicCode: topic.topicCode,
-        voice,
-        filename,
-        savedPath: wavPath,
-        downloadUrl: `/api/media/download/${encodeURIComponent(topic.topicCode)}/${encodeURIComponent(filename)}`,
-        generatedAt: tts.generatedAt,
-      });
-    }
-
-    case 'render_master_mp4': {
-      const topicId = Number(args.topicId);
-      const topic = workspace.topics.find((candidate) => candidate.id === topicId);
-      const run = workspace.runs[topicId];
-      if (!topic || !run?.stage3) return textResult(`No storyboard found for topic ${topicId}.`, true);
-      const result = await renderWorkspaceMaster(topic, run, dataDir);
-      return textResult(result, !result.report.passedAllHardChecks);
     }
 
     case 'run_qa_gate': {
@@ -1264,11 +1371,33 @@ async function executeMcpTool(
       await mcpTestHooks.beforeCommit?.(toolName);
       await commitWorkspaceEdit(getSql(), snapshot, stripView(parsed.workspace));
       const savedRun = parsed.workspace.runs[topic.id];
+      let approvalRecorded: boolean | undefined;
+      if (verificationStatus === 'approved') {
+        // The save has committed; a failed approval record is reported, never allowed to fail or undo the save.
+        try {
+          await grantApproval(getSql(), {
+            topicId: topic.id,
+            topicCode: topic.topicCode,
+            stage: 'storyboard',
+            revision: storyboardApprovalRevision(format, savedRun.stage3?.scenes ?? []),
+            artifactVersionId: null,
+            details: {},
+            principal: identity,
+            source: 'mcp',
+            correlationId: getCorrelationId() ?? null,
+          });
+          approvalRecorded = true;
+        } catch (err) {
+          approvalRecorded = false;
+          getLogger().warn({ err, topicId: topic.id }, 'mcp storyboard approval could not be recorded');
+        }
+      }
       return textResult({
         topicCode: topic.topicCode,
         format,
         storyboard: savedRun.stage3,
         qaGate: evaluateQAGate(savedRun, parsed.workspace.banList),
+        ...(approvalRecorded === undefined ? {} : { approvalRecorded }),
       });
     }
 
