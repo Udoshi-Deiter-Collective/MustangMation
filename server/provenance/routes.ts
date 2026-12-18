@@ -13,7 +13,7 @@ import { applyWriteBatch, readItem } from '../db/workspaceRepository';
 import { idempotent } from '../idempotency';
 import { formatApiError } from '../pipelineService';
 import { getCorrelationId } from '../requestContext';
-import { grantApproval } from './approvals';
+import { grantApproval, grantApprovalIn } from './approvals';
 import { activeVersion } from './artifacts';
 import { computeProvenance } from './chain';
 import { REVISION_RE, sceneNarrationHashes } from './revisions';
@@ -71,8 +71,10 @@ export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir
       const run = stored?.value as ProductionRun | null;
       if (!stored || !run) throw httpError(404, NO_RUN);
 
-      let artifactVersionId: number | null = null;
-      let details: Record<string, unknown> = {};
+      const grant = (artifactVersionId: number | null, details: Record<string, unknown>) => ({
+        topicId, topicCode: current.topicCode, stage, revision, artifactVersionId, details,
+        principal: getPrincipal(res), source: 'user' as const, correlationId: getCorrelationId() ?? null,
+      });
       if (stage === 'storyboard') {
         // The server alone writes "approved" (P2/P3 CR-01): the client no longer sets it optimistically. Approving
         // resolves the critic flags too, as the Stage 3 approve action always has.
@@ -80,29 +82,24 @@ export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir
         const resolved = flags.map((f) => (f.resolved ? f : { ...f, resolved: true }));
         const changes: FieldChange[] = [{ field: 'stage3.verificationStatus', base: run.stage3?.verificationStatus, next: 'approved' }];
         if (resolved.some((f, i) => f !== flags[i])) changes.push({ field: 'stage3.criticFlags', base: flags, next: resolved });
+        // The run's status and the approval row commit in one transaction (P2 WR-03): if the row or its audit event
+        // cannot be written, the run is not left saying "approved" without one.
         const result = await applyWriteBatch(sql, [{
           op: 'update', kind: 'run', id: topicId, baseVersion: stored.version,
           changes,
           expect: [{ field: 'stage3.scenes', base: run.stage3?.scenes }, { field: 'format', base: run.format }],
-        }], { atomic: true });
+        }], { atomic: true, onCommit: async (tx) => { await grantApprovalIn(tx, grant(null, {})); } });
         const outcome = result.results[0];
         if (outcome.status === 'conflict' || outcome.status === 'rejected') {
           throw httpError(409, 'The storyboard changed while you were approving it. Review the latest version, then approve again.', 'RUN_CHANGED');
         }
       } else if (stage === 'voiceover') {
         const vo = await activeVersion(sql, current.topicCode, 'voiceover');
-        artifactVersionId = vo?.id ?? null;
-        details = { versionId: vo?.id ?? null, sceneNarration: sceneNarrationHashes(run.stage3?.scenes ?? []) };
+        await grantApproval(sql, grant(vo?.id ?? null, { versionId: vo?.id ?? null, sceneNarration: sceneNarrationHashes(run.stage3?.scenes ?? []) }));
       } else {
         const master = await activeVersion(sql, current.topicCode, 'master');
-        artifactVersionId = master?.id ?? null;
-        details = { versionId: master?.id ?? null, inputRevision: master?.inputRevision ?? null };
+        await grantApproval(sql, grant(master?.id ?? null, { versionId: master?.id ?? null, inputRevision: master?.inputRevision ?? null }));
       }
-
-      await grantApproval(sql, {
-        topicId, topicCode: current.topicCode, stage, revision, artifactVersionId, details,
-        principal: getPrincipal(res), source: 'user', correlationId: getCorrelationId() ?? null,
-      });
       res.status(201).json({ provenance: await computeProvenance(sql, topicId, { dataDir }) });
     } catch (err) {
       fail(res, err);

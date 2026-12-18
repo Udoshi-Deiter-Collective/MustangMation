@@ -125,3 +125,17 @@ test('POST approvals on a run already marked "approved" writes exactly one attri
     assert.ok(run.stage3!.criticFlags.every((f) => f.resolved));
   });
 });
+
+test('a storyboard approval whose ledger row cannot be written leaves the run unapproved (P2 WR-03)', async () => {
+  await withApp(async (base, db) => {
+    const before = (await (await fetch(`${base}/api/topics/13/provenance`)).json()) as TopicProvenance;
+    // The audit event commits with the approval row; make it fail so the row cannot be written.
+    await db.sql`alter table studio.audit_events add constraint boom check (action <> 'approval.granted') not valid`;
+    const res = await post(base, { stage: 'storyboard', revision: before.chain[0].currentRevision! });
+    assert.ok(res.status >= 500, `expected a server error, got ${res.status}`);
+    const run = (await readItem(db.sql, 'run', 13))!.value as ProductionRun;
+    assert.equal(run.stage3!.verificationStatus, 'draft', 'the status write rolled back with the approval');
+    const [{ n }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.approvals`;
+    assert.equal(n, 0);
+  });
+});
