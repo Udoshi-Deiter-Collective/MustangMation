@@ -541,6 +541,28 @@ export function geminiError(error: unknown, model?: string): ProviderError {
   });
 }
 
+/**
+ * geminiError for a paid Gemini call (TTS). Once the request was sent, a timeout or a mid-request cancel may follow a
+ * call Google already accepted and billed, so this applies providerFetch's paid-POST rule (WR-08) to the SDK path:
+ * record the spend and refuse automatic retry; a person retries after checking. Failures that came back with an answer
+ * (quota, rejection, 5xx) keep their normal classification.
+ */
+export function paidGeminiError(error: unknown, model?: string, signal?: AbortSignal): Error {
+  if (signal?.aborted) {
+    markIdempotencySpent();
+    return Object.assign(new Error('The job was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
+  }
+  const failure = geminiError(error, model);
+  if (failure.category !== 'timed_out') return failure;
+  markIdempotencySpent();
+  const subject = model ? `Google Gemini (${model})` : 'Google Gemini';
+  return providerError(
+    504,
+    `${subject} may have accepted this request before it timed out, so it was not retried automatically. Check for the result before trying again.`,
+    { category: 'timed_out', retryable: false, possiblyAccepted: true },
+  );
+}
+
 /** Wraps 16-bit little-endian PCM in a RIFF/WAVE header. */
 export function pcmToWav(pcm: Buffer, sampleRate: number, channels = 1) {
   const wav = Buffer.allocUnsafe(44 + pcm.length);

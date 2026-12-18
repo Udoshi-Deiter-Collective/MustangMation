@@ -4,7 +4,7 @@ import { getCredential, getProductionSettings, resolveGeminiModel } from './admi
 import { synthesizeLocalSpeech } from './headlessAudio';
 import { geminiRequestOptions, geminiRetryAttempts } from './geminiPolicy';
 import { trackProviderCall } from './providerLog';
-import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, isProviderError, pcmToWav, providerError, type ProviderFailureCategory } from './providerClient';
+import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, isProviderError, paidGeminiError, pcmToWav, providerError, type ProviderFailureCategory } from './providerClient';
 import { cleanGraphicLabels, describeVisualTemplatesForPrompt, GRAPHIC_LABEL_MAX_LENGTH, GRAPHIC_LABEL_SLOTS } from '../src/data/visualTemplates';
 import type {
   CriticFlag,
@@ -510,7 +510,7 @@ export async function runStage4TtsSynthesis(params: {
     },
     store: false,
   }, requestOptions),
-  ).catch((error) => { throw geminiError(error, ttsModel); });
+  ).catch((error) => { throw paidGeminiError(error, ttsModel, params.signal); });
   params.signal?.throwIfAborted();
 
   const audio = interaction.output_audio;
