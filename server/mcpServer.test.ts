@@ -933,6 +933,19 @@ test('a retried MCP call with the same idempotencyKey submits once', () => withM
   assert.equal(a.body.job.id, b.body.job.id);
 }));
 
+test('a same-key retry with a different waitSeconds re-follows the same job; force is still part of the key (P2 WR-09)', () => withMcpDb(async ({ tempDir }) => {
+  const fake = fakeJobs();
+  const key = 'render-wait-key-01';
+  const a = await callWith(fake.service, tempDir, 'render_master_mp4', { topicId: 13, waitSeconds: 300, idempotencyKey: key });
+  const b = await callWith(fake.service, tempDir, 'render_master_mp4', { topicId: 13, waitSeconds: 0, idempotencyKey: key });
+  assert.equal(b.isError, false, JSON.stringify(b.body));
+  assert.equal(fake.submits.length, 1);
+  assert.equal(a.body.job.id, b.body.job.id);
+  const forced = await callWith(fake.service, tempDir, 'render_master_mp4', { topicId: 13, force: true, waitSeconds: 0, idempotencyKey: key });
+  assert.equal(forced.isError, true, 'a New take under a reused key is refused, not silently replayed');
+  assert.equal(fake.submits.length, 1);
+}));
+
 test('a refused submit (stale narration) is an error result and is not stored under the key', () => withMcpDb(async ({ db, tempDir }) => {
   const stale = jobError(409, 'NARRATION_STALE', 'The narration changed after the voiceover was made.', { changedScenes: [2, 3] });
   const fake = fakeJobs({ submitError: stale });

@@ -898,8 +898,13 @@ async function executeJobTool(
   // The submission is the idempotent, paid part: a retried call with the same key returns the same job. Waiting is not
   // stored, so a long wait never holds the key and a retry just re-follows the same job. Refusals are returned as
   // markers (not thrown) so they are released rather than stored under the key.
+  // Only the submission inputs are hashed (P2 WR-09): waitSeconds changes how long this call waits, not what is
+  // submitted, so a retry with the same key and a different wait (e.g. 0 after a client-side timeout) gets the same
+  // job. `force` stays in the hash: it changes what is submitted (a new, paid take), so reusing a key across it is a
+  // key-reuse error rather than a silently ignored "New take".
   type Submitted = JobSubmitResponse | { refused: Record<string, unknown> };
-  const submitted = await runIdempotentTool<Submitted>('mcp.' + toolName, idempotencyKey, args, async () => {
+  const { waitSeconds: _wait, ...submitArgs } = args;
+  const submitted = await runIdempotentTool<Submitted>('mcp.' + toolName, idempotencyKey, submitArgs, async () => {
     try {
       return await service.submit(input, principal, { correlationId });
     } catch (err) {
