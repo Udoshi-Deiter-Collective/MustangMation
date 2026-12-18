@@ -79,4 +79,6 @@ export interface TopicProvenance {
 export interface ApprovalRequest {
   stage: ApprovalStage;
   revision: string;
+  /** The voiceover or master version on screen; the server refuses with 409 when another one is current. */
+  versionId?: number;
 }

@@ -56,11 +56,18 @@ export function useTopicProvenance(topicId: number | null, refreshKey: unknown):
   const approve = useCallback(
     async (stage: ApprovalStage): Promise<boolean> => {
       const current = provenanceRef.current;
-      const node = current?.chain.find((n) => n.stage === stage);
-      if (topicId === null || !node?.currentRevision) return false;
+      // Only what is on screen for this topic is ever approved (P3 WR-02): its revision and, for media, its version.
+      if (topicId === null || current?.topicId !== topicId) return false;
+      const node = current.chain.find((n) => n.stage === stage);
+      if (!node?.currentRevision) return false;
+      const versionId = stage === 'voiceover'
+        ? current.narration.activeVoiceoverVersionId ?? undefined
+        : stage === 'master'
+          ? current.versions.find((v) => v.kind === 'master' && v.status === 'active')?.id
+          : undefined;
       setApproving(stage);
       try {
-        const next = await approveStageApi(topicId, { stage, revision: node.currentRevision });
+        const next = await approveStageApi(topicId, { stage, revision: node.currentRevision, ...(versionId !== undefined ? { versionId } : {}) });
         setProvenance(next);
         pushToast(approveToast(stage), 'success');
         return true;
