@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { CAPTION_FONT } from '../src/utils/canvasRenderer';
+import type { LayoutSample, TextBox } from './frameLayout';
+import {
+  captionLineStats,
+  countCaptionLines,
+  findFirstProof,
+  fontsCheck,
+  loudnessCheck,
+  parseEbur128Summary,
+  parseSignalstatsYmax,
+  parseSpeechOnsetSec,
+  proofCheck,
+  safeZoneCheck,
+  speechOnsetCheck,
+} from './fileQa';
+
+const box = (text: string, y0: number, y1: number, px: number, font = '700 84px x', x0 = 100): TextBox => ({
+  text,
+  x0,
+  x1: x0 + 50,
+  y0,
+  y1,
+  px,
+  font,
+});
+
+test('ebur128 summary is parsed, and missing summary is null', () => {
+  const stderr = '[Parsed_ebur128_0] t: 1\n  Summary:\n\n  Integrated loudness:\n    I:         -14.1 LUFS\n    Threshold: -24.1 LUFS\n\n  Loudness range:\n    LRA:         5.2 LU\n\n  True peak:\n    Peak:       -1.5 dBFS\n';
+  assert.deepEqual(parseEbur128Summary(stderr), { lufs: -14.1, lra: 5.2, truePeakDbfs: -1.5 });
+  assert.equal(parseEbur128Summary('nothing here'), null);
+});
+
+test('speech onset is the end of a silence that starts at zero', () => {
+  assert.equal(parseSpeechOnsetSec('silence_start: 0\n[silencedetect] silence_end: 0.2184 | silence_duration: 0.2184'), 0.2184);
+  assert.equal(parseSpeechOnsetSec('silence_start: 1.5\nsilence_end: 2.0'), 0);
+  assert.equal(parseSpeechOnsetSec('no silence at all'), 0);
+});
+
+test('signalstats YMAX values are collected per frame', () => {
+  assert.deepEqual(parseSignalstatsYmax('frame:0 pts:0\nlavfi.signalstats.YMAX=33\nframe:1\nlavfi.signalstats.YMAX=31\n'), [33, 31]);
+});
+
+function grayWithBands(bands: Array<[number, number]>, width = 900, height = 300) {
+  const gray = new Uint8Array(width * height);
+  for (const [start, rows] of bands) {
+    for (let row = start; row < start + rows; row++) gray.fill(255, row * width + 100, row * width + 400);
+  }
+  return gray;
+}
+
+test('caption lines are counted from row runs', () => {
+  assert.equal(countCaptionLines(grayWithBands([[40, 20], [120, 20]]), 900, 300).lines, 2);
+  assert.equal(countCaptionLines(grayWithBands([[20, 20], [100, 20], [180, 20]]), 900, 300).lines, 3);
+  const thin = countCaptionLines(grayWithBands([[40, 8]]), 900, 300);
+  assert.equal(thin.lines, 0);
+  assert.deepEqual(countCaptionLines(grayWithBands([[40, 20]]), 900, 300).runs, [[40, 59]]);
+});
+
+test('first proof ignores digit-free boxes and small kicker digits', () => {
+  const layout: LayoutSample[] = [
+    { timeSec: 0, boxes: [box('HOOK', 400, 460, 84), box('26 kicker', 1190, 1210, 26)] },
+    { timeSec: 0.1, boxes: [box('0% APR', 417, 481, 84)] },
+  ];
+  const found = findFirstProof(layout);
+  assert.equal(found?.timeSec, 0.1);
+  assert.equal(found?.box.text, '0% APR');
+  assert.equal(findFirstProof([layout[0]]), null);
+});
+
+test('caption stats group boxes into lines and flag boxes outside the band', () => {
+  const layout: LayoutSample[] = [
+    {
+      timeSec: 0,
+      boxes: [
+        box('ONE', 1010, 1050, 48, CAPTION_FONT, 100),
+        box('TWO', 1010, 1050, 48, CAPTION_FONT, 200),
+        box('THREE', 1074, 1114, 48, CAPTION_FONT, 100),
+        box('ignored', 1300, 1340, 20),
+      ],
+    },
+  ];
+  const stats = captionLineStats(layout, CAPTION_FONT);
+  assert.equal(stats.maxLines, 2);
+  assert.equal(stats.maxWordsPerLine, 2);
+  assert.equal(stats.minWordsPerLine, 1);
+  assert.equal(stats.outOfBand.length, 0);
+  const off = captionLineStats([{ timeSec: 0, boxes: [box('LOW', 1240, 1280, 48, CAPTION_FONT)] }], CAPTION_FONT);
+  assert.equal(off.outOfBand.length, 1);
+});
+
+test('loudness verdicts', () => {
+  const pass = loudnessCheck({ lufs: -14.6, truePeakDbfs: -1.2 });
+  assert.equal(pass.passed, true);
+  assert.equal(pass.status, 'pass');
+  assert.equal(pass.measured, '-14.6 LUFS');
+  assert.equal(pass.secondary, 'Peak -1.2 dBTP');
+  assert.equal(pass.requirement, '-14 LUFS ±1');
+  const fail = loudnessCheck({ lufs: -15.8, truePeakDbfs: -1.5 });
+  assert.equal(fail.passed, false);
+  assert.equal(fail.detail, 'Loudness is -15.8 LUFS, 1.8 LU away from the -14 target. Re-render after adjusting the voiceover level.');
+  const none = loudnessCheck(null);
+  assert.equal(none.status, 'not_measured');
+  assert.equal(none.passed, false);
+  assert.equal(none.measured, 'Not measured');
+  assert.equal(none.detail, 'Could not measure this check. Render again; if it keeps happening, contact an admin.');
+});
+
+test('speech onset verdicts', () => {
+  const pass = speechOnsetCheck(0.31, 'studio-render');
+  assert.equal(pass.passed, true);
+  assert.equal(pass.measured, '0.31 s');
+  assert.equal(pass.requirement, 'at or before 0.33 s');
+  const fail = speechOnsetCheck(0.6, 'studio-render');
+  assert.equal(fail.passed, false);
+  assert.equal(fail.detail, 'Speech starts at 0.60 s, 0.27 s too late. Trim leading silence in the voiceover and render again.');
+  assert.equal(speechOnsetCheck(0.1, 'external-upload').secondary, 'Uploaded file: music may mask the onset');
+  assert.equal(speechOnsetCheck(null, 'studio-render').status, 'not_measured');
+});
+
+test('proof verdicts', () => {
+  const found = { timeSec: 3.8, box: box('0% APR', 417, 481, 84), verifiedLuma: 235 };
+  const pass = proofCheck(found, 'studio-render');
+  assert.equal(pass.passed, true);
+  assert.equal(pass.measured, '3.8 s');
+  assert.equal(pass.requirement, 'before 5.0 s');
+  const late = proofCheck({ ...found, timeSec: 6.0 }, 'studio-render');
+  assert.equal(late.passed, false);
+  assert.match(late.detail ?? '', /The first proof figure appears at 6\.0 s\. Move a stat or source earlier in the storyboard and render again\./);
+  assert.equal(proofCheck('none', 'studio-render').detail, 'No proof figure was found in the video. Add a stat scene and render again.');
+  const unseen = proofCheck({ ...found, verifiedLuma: 40 }, 'studio-render');
+  assert.equal(unseen.passed, false);
+  assert.match(unseen.detail ?? '', /declared .* not visible in the encoded frame/);
+  assert.equal(proofCheck({ ...found, verifiedLuma: null }, 'studio-render').passed, false);
+  const upload = proofCheck(null, 'external-upload');
+  assert.equal(upload.status, 'not_assessed');
+  assert.equal(upload.passed, true);
+  assert.equal(upload.measured, 'Not assessed (uploaded file)');
+  assert.equal(proofCheck(null, 'browser-transcode').measured, 'Not assessed (browser recording)');
+  assert.equal(proofCheck(null, 'studio-render').status, 'not_measured');
+});
+
+test('safe zone verdicts', () => {
+  const clean = { maxLines: 2, maxWordsPerLine: 5, minWordsPerLine: 1, outOfBand: [] };
+  const ok = safeZoneCheck({ regionMaxLuma: { top: 33, bottom: 32, left: 31, right: 33 }, captions: clean, offenders: [] }, 'studio-render');
+  assert.equal(ok.passed, true);
+  assert.equal(ok.measured, 'All text inside');
+  assert.equal(ok.secondary, 'Captions: up to 2 lines, 1–5 words per line');
+  const outside = safeZoneCheck(
+    { regionMaxLuma: { top: 33, bottom: 210, left: 31, right: 33 }, captions: clean, offenders: ["'BNPL: UP TO 6%' bottom edge y=1262"] },
+    'studio-render',
+  );
+  assert.equal(outside.passed, false);
+  assert.equal(outside.measured, '1 outside');
+  assert.ok(outside.detail?.startsWith('1 element(s) fall outside the safe zone:'));
+  const three = safeZoneCheck({ regionMaxLuma: { top: 33, bottom: 32, left: 31, right: 33 }, captions: { ...clean, maxLines: 3 }, offenders: [] }, 'studio-render');
+  assert.equal(three.passed, false);
+  assert.equal(three.detail, 'Captions run 3 lines. Shorten them to 2 lines.');
+  const wide = safeZoneCheck({ regionMaxLuma: { top: 33, bottom: 32, left: 31, right: 33 }, captions: { ...clean, maxWordsPerLine: 8 }, offenders: [] }, 'studio-render');
+  assert.equal(wide.passed, false);
+  assert.equal(safeZoneCheck(null, 'external-upload').status, 'not_assessed');
+});
+
+test('fonts verdicts and identities', () => {
+  const pass = fontsCheck({ loaded: ['JetBrains Mono', 'Bricolage Grotesque', 'DM Sans'], missing: [] }, 'studio-render');
+  assert.equal(pass.passed, true);
+  assert.equal(pass.measured, 'JetBrains Mono, Bricolage Grotesque, DM Sans');
+  assert.equal(pass.requirement, 'all 3 loaded');
+  const fail = fontsCheck({ loaded: [], missing: ['DM Sans'] }, 'studio-render');
+  assert.equal(fail.measured, 'Missing: DM Sans');
+  assert.equal(fail.detail, 'Brand font DM Sans did not load on the render host, so text used a fallback. This is a studio setup problem.');
+  const old = fontsCheck('not_recorded', 'studio-render');
+  assert.equal(old.status, 'not_assessed');
+  assert.equal(old.measured, 'Not recorded (rendered before bundled fonts)');
+  const ids = [
+    loudnessCheck(null),
+    speechOnsetCheck(null, 'studio-render'),
+    proofCheck(null, 'studio-render'),
+    safeZoneCheck(null, 'studio-render'),
+    fontsCheck(null, 'studio-render'),
+  ];
+  assert.deepEqual(ids.map((check) => check.id), ['bin-loudness', 'bin-speech-start', 'bin-proof', 'bin-safezone', 'bin-fonts']);
+  assert.deepEqual(ids.map((check) => check.label), ['Loudness', 'First spoken word', 'First proof figure', 'Safe zones', 'Brand fonts loaded']);
+  assert.ok(ids.every((check) => check.group === 'measured'));
+});
