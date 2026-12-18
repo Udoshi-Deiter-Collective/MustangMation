@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { JobListResponse, JobView } from '../types/jobs';
 import { StudioApiError } from './apiError';
 import { makeJob } from './jobFixture';
-import { createJobsStore, RECENT_PAGE_SIZE, TRACKED_FETCH_MAX_FAILURES, type JobTransition } from './jobsStore';
+import { createJobsStore, RECENT_PAGE_SIZE, selectControlJob, TRACKED_FETCH_MAX_FAILURES, type JobTransition } from './jobsStore';
 
 function harness(initial: JobListResponse | (() => Promise<JobListResponse>)) {
   const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
@@ -274,4 +274,51 @@ test('Recent keeps at most 20 polled rows and drops jobs that age out, but keeps
   // "aged" dropped off the server's window without being loaded by Show older, so it is not kept.
   assert.deepEqual(h.store.getSnapshot().recent.map((j) => j.id), ['fresh', 'older']);
   assert.equal(h.store.getSnapshot().olderCursor, 'c2');
+});
+
+test('a control follows a dedup hit outside the 24 h list window (P3 WR-06)', async () => {
+  const clip = { topicId: 13, kind: 'scene_clip' as const, sceneNumber: 2 };
+  const old = makeJob({ id: 'old', kind: 'scene_clip', sceneNumber: 2, state: 'succeeded', createdAt: '2026-12-15T00:00:00.000Z' });
+  const h = harness(list([]));
+  h.store.start();
+  await flush();
+  // The server answered deduplicated: 'succeeded' with a clip made three days ago.
+  h.store.track(old);
+  assert.equal(selectControlJob(h.store.getSnapshot(), clip)?.id, 'old');
+  // It is not in any list page, yet it survives the next polls, so the panel and New take stay reachable.
+  await h.store.refresh();
+  await h.store.refresh();
+  assert.equal(selectControlJob(h.store.getSnapshot(), clip)?.id, 'old');
+  assert.equal(selectControlJob(h.store.getSnapshot(), { ...clip, sceneNumber: 3 }), null);
+});
+
+test('a new job for the same control takes over from the pin (P3 WR-06)', async () => {
+  const match = { topicId: 13, kind: 'tts' as const };
+  const old = makeJob({ id: 'old', kind: 'tts', state: 'succeeded', createdAt: '2026-12-15T00:00:00.000Z' });
+  const h = harness(list([]));
+  h.store.start();
+  await flush();
+  h.store.track(old);
+  // Another editor starts a voiceover for the topic: active wins, and once it finishes it stays the control's job.
+  const theirs = makeJob({ id: 'theirs', kind: 'tts', state: 'running', createdAt: '2026-12-18T00:00:00.000Z' });
+  h.setImpl(async () => list([theirs]));
+  await h.store.refresh();
+  assert.equal(selectControlJob(h.store.getSnapshot(), match)?.id, 'theirs');
+  h.setImpl(async () => list([], [{ ...theirs, state: 'succeeded' }]));
+  await h.store.refresh();
+  assert.equal(selectControlJob(h.store.getSnapshot(), match)?.id, 'theirs');
+});
+
+test('a pinned job that no longer exists is dropped (P3 WR-06)', async () => {
+  const match = { topicId: 13, kind: 'render' as const };
+  const h = harness(list([]));
+  h.setGet(async () => {
+    throw new StudioApiError('Job not found.', { status: 404, code: 'JOB_NOT_FOUND' });
+  });
+  h.store.start();
+  await flush();
+  h.store.track(makeJob({ id: 'gone', state: 'running' }));
+  await h.store.refresh();
+  assert.equal(selectControlJob(h.store.getSnapshot(), match), null);
+  assert.deepEqual(h.store.getSnapshot().pins, {});
 });

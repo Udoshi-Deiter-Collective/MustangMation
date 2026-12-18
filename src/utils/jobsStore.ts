@@ -1,5 +1,5 @@
 import { TERMINAL_JOB_STATES } from '../types/jobs';
-import type { JobState, JobView } from '../types/jobs';
+import type { JobKind, JobState, JobView } from '../types/jobs';
 import { StudioApiError } from './apiError';
 import { getJobApi, listJobsApi } from './jobsApi';
 
@@ -15,6 +15,11 @@ export interface JobsState {
   active: JobView[];
   recent: JobView[];
   byId: Readonly<Record<string, JobView>>;
+  /**
+   * The job each control last submitted, cancelled or retried (controlKey -> job id). The job stays in byId even when
+   * it is outside the list window, e.g. a dedup hit on a clip made days ago, so its panel and New take stay reachable.
+   */
+  pins: Readonly<Record<string, string>>;
   olderCursor: string | null;
   loaded: boolean;
   error: unknown | null;
@@ -55,6 +60,7 @@ const INITIAL_STATE: JobsState = {
   active: [],
   recent: [],
   byId: {},
+  pins: {},
   olderCursor: null,
   loaded: false,
   error: null,
@@ -64,6 +70,38 @@ const INITIAL_STATE: JobsState = {
 
 function isTerminal(state: JobState): boolean {
   return TERMINAL_JOB_STATES.includes(state);
+}
+
+export interface ControlMatch {
+  topicId: number;
+  kind: JobKind;
+  sceneNumber?: number | null;
+}
+
+/** One inline control: a topic's voiceover, master render, or one scene's clip. */
+export function controlKey(match: ControlMatch): string {
+  return `${match.topicId}:${match.kind}:${match.sceneNumber ?? ''}`;
+}
+
+function newest(jobs: JobView[]): JobView | null {
+  let best: JobView | null = null;
+  for (const job of jobs) if (best === null || job.createdAt > best.createdAt) best = job;
+  return best;
+}
+
+/**
+ * The job an inline control shows: its newest active job, else the job it last submitted (wherever that job sits,
+ * P3 WR-06), else its newest recent job.
+ */
+export function selectControlJob(state: JobsState, match: ControlMatch): JobView | null {
+  const fits = (job: JobView): boolean =>
+    job.topicId === match.topicId && job.kind === match.kind && (job.sceneNumber ?? null) === (match.sceneNumber ?? null);
+  const active = newest(state.active.filter(fits));
+  if (active) return active;
+  const pinnedId = state.pins[controlKey(match)];
+  const pinned = pinnedId === undefined ? undefined : state.byId[pinnedId];
+  if (pinned && fits(pinned)) return pinned;
+  return newest(state.recent.filter(fits));
 }
 
 export function createJobsStore(deps: JobsStoreDeps): JobsStore {
@@ -155,6 +193,7 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
     // Tracked jobs older than the list window are fetched individually so inline panels keep working.
     for (const id of tracked) if (byId[id]) trackedFailures.delete(id);
     const missing = [...tracked].filter((id) => !byId[id]);
+    const gone = new Set<string>();
     const now = deps.now();
     await Promise.all(
       missing.map(async (id) => {
@@ -171,6 +210,7 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
           // Gone (purged after 90 days, or its topic deleted): stop polling it and drop it.
           if (err instanceof StudioApiError && err.status === 404) {
             untrack(id);
+            gone.add(id);
             return;
           }
           const count = (failure?.count ?? 0) + 1;
@@ -187,12 +227,24 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
       .filter((j) => olderIds.has(j.id) && !listedIds.has(j.id))
       .map((j) => byId[j.id] ?? j);
     for (const job of olderLoaded) byId[job.id] = job;
+    // A pinned job outside the list keeps its last copy. A job for the same control seen for the first time (started
+    // by someone else, or elsewhere) takes over from the pin; so does a pinned job that no longer exists.
+    const pins: Record<string, string> = { ...state.pins };
+    for (const job of [...list.active, ...latest]) {
+      const key = controlKey(job);
+      if (!lastStates.has(job.id) && pins[key] !== undefined && pins[key] !== job.id) delete pins[key];
+    }
+    for (const [key, id] of Object.entries(pins)) {
+      if (gone.has(id)) delete pins[key];
+      else if (!byId[id] && state.byId[id]) byId[id] = state.byId[id];
+    }
     failures = 0;
     setState({
       ...state,
       active: list.active,
       recent: [...latest, ...olderLoaded],
       byId,
+      pins,
       olderCursor: olderExhausted ? null : olderIds.size > 0 ? state.olderCursor : list.olderCursor,
       loaded: true,
       error: null,
@@ -246,7 +298,7 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
       // A terminal copy (a cancelled_queued cancel, a succeeded dedup) replaces any active copy (P3 WR-08).
       const others = state.active.filter((j) => j.id !== job.id);
       const active = isTerminal(job.state) ? others : [job, ...others];
-      setState({ ...state, active, byId: { ...state.byId, [job.id]: job } });
+      setState({ ...state, active, byId: { ...state.byId, [job.id]: job }, pins: { ...state.pins, [controlKey(job)]: job.id } });
       schedule();
     },
     setTrayOpen(open) {
