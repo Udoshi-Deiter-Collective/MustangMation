@@ -14,6 +14,7 @@ export interface JobRecord {
   dependsOn: string | null; step: JobStepId; steps: JobStepId[]; progressPct: number | null; attempt: number; maxAttempts: number;
   nextAttemptAt: Date; firstAttemptAt: Date | null; providerTaskId: string | null; spentAt: Date | null; resumedAfterRestart: boolean;
   cancelRequestedAt: Date | null; cancelRequestedBy: string | null; lockedBy: string | null; lockedUntil: Date | null; heartbeatAt: Date | null;
+  recoveryCount: number;
   result: Record<string, unknown> | null; artifactVersionId: number | null; errorCode: string | null; errorMessage: string | null;
   errorStatus: number | null; errorRetryable: boolean | null; correlationId: string | null; createdBy: string | null;
   createdByLabel: string; createdVia: 'ui' | 'mcp' | 'api' | 'adoption'; createdAt: Date; startedAt: Date | null; finishedAt: Date | null; updatedAt: Date;
@@ -69,6 +70,7 @@ function toJobRecord(r: Row): JobRecord {
     lockedBy: (r.locked_by as string | null) ?? null,
     lockedUntil: (r.locked_until as Date | null) ?? null,
     heartbeatAt: (r.heartbeat_at as Date | null) ?? null,
+    recoveryCount: Number(r.recovery_count ?? 0),
     result: (r.result as Record<string, unknown> | null) ?? null,
     artifactVersionId: num(r.artifact_version_id),
     errorCode: (r.error_code as string | null) ?? null,
@@ -382,6 +384,8 @@ export async function requeueJob(
     delayMs: number; failure?: JobFailureFields; resumedAfterRestart?: boolean; step?: JobStepId;
     /** Hand back a claim that never started (shutdown raced the claim): the attempt it counted is undone. */
     undoClaim?: boolean;
+    /** Recovery restarting a job whose instance died: counted against JOB_MAX_RECOVERIES (WR-09). */
+    countRecovery?: boolean;
   },
 ): Promise<boolean> {
   if (!UUID_RE.test(id)) return false;
@@ -400,6 +404,7 @@ export async function requeueJob(
         error_retryable = case when cancel_requested_at is not null then false else coalesce(${opts.failure?.retryable ?? null}, error_retryable) end,
         resumed_after_restart = resumed_after_restart or ${opts.resumedAfterRestart ?? false},
         attempt = case when ${opts.undoClaim ?? false} then greatest(attempt - 1, 0) else attempt end,
+        recovery_count = recovery_count + case when ${opts.countRecovery ?? false} then 1 else 0 end,
         locked_by = null, locked_until = null, updated_at = now()
       where id = ${id} and ${fence(sql, instanceId)}
       returning id`;

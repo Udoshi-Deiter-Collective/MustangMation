@@ -11,6 +11,8 @@ import type { JobHandler, JobHandlerRegistry, RecoveryDecision } from './types';
 // idempotency lock), so an in-progress row older than the lease belongs to a dead process.
 export const JOB_IDEMPOTENCY_SCOPES = ['jobs.submit', 'jobs.retry', 'mcp.render_master_mp4', 'mcp.synthesize_voiceover', 'mcp.generate_scene_clip'] as const;
 
+const DEFAULT_MAX_RECOVERIES = 2;
+
 const PROVIDER_LABELS: Record<string, string> = { runway: 'Runway', gemini: 'Gemini', elevenlabs: 'ElevenLabs', deepgram: 'Deepgram' };
 
 export function providerDisplayName(provider: string | null): string {
@@ -27,6 +29,18 @@ export function defaultRecoveryDecision(job: JobRecord): RecoveryDecision {
 
 export function recoveryDecisionFor(handler: JobHandler | undefined, job: JobRecord): RecoveryDecision {
   return handler?.recover?.(job) ?? defaultRecoveryDecision(job);
+}
+
+/** WR-09: the job was running every time its instance died, so restarting it again could crash-loop the studio. */
+export function recoveryLimitFailure(job: JobRecord): JobFailureFields {
+  const deaths = job.recoveryCount + 1;
+  return {
+    code: 'RECOVERY_LIMIT',
+    message: `The studio stopped ${deaths} times while this job was running, so it was not restarted again. Check the server log before retrying it.`,
+    status: null,
+    retryable: false,
+    correlationId: null,
+  };
 }
 
 export function interruptedFailure(job: JobRecord, correlationId: string | null = null): JobFailureFields {
@@ -61,8 +75,9 @@ export async function cancelProviderTasks(handlers: JobHandlerRegistry, jobs: re
 export async function recoverJobs(
   sql: Sql,
   handlers: JobHandlerRegistry,
-  opts: { leaseSeconds: number; excludeIds?: readonly string[]; quiet?: boolean },
-): Promise<{ requeued: number; interrupted: number; cancelled: number; releasedKeys: number; skipped?: 'locked' }> {
+  opts: { leaseSeconds: number; maxRecoveries?: number; excludeIds?: readonly string[]; quiet?: boolean },
+): Promise<{ requeued: number; interrupted: number; cancelled: number; failed: number; releasedKeys: number; skipped?: 'locked' }> {
+  const maxRecoveries = opts.maxRecoveries ?? DEFAULT_MAX_RECOVERIES;
   const excluded = new Set(opts.excludeIds ?? []);
   const stopProvider: JobRecord[] = [];
   const outcome = await sql.begin(async (tx) => {
@@ -71,6 +86,7 @@ export async function recoverJobs(
     let requeued = 0;
     let interrupted = 0;
     let cancelled = 0;
+    let failed = 0;
     for (const job of await expiredLeases(tx)) {
       if (excluded.has(job.id)) continue;
       // A cancel request wins over the restart rules: rerunning or resuming it would leave it unclaimable (WR-01).
@@ -84,7 +100,11 @@ export async function recoverJobs(
       const decision = recoveryDecisionFor(handlers[job.kind], job);
       if (decision === 'interrupt') {
         if (await failJob(tx, job.id, null, interruptedFailure(job), 'interrupted')) interrupted += 1;
-      } else if (await requeueJob(tx, job.id, null, { delayMs: 0, resumedAfterRestart: true, step: decision === 'resume' ? job.step : 'queued' })) {
+      } else if (job.recoveryCount >= maxRecoveries) {
+        if (await failJob(tx, job.id, null, recoveryLimitFailure(job), 'failed')) failed += 1;
+      } else if (await requeueJob(tx, job.id, null, {
+        delayMs: 0, resumedAfterRestart: true, step: decision === 'resume' ? job.step : 'queued', countRecovery: true,
+      })) {
         requeued += 1;
       }
     }
@@ -92,13 +112,13 @@ export async function recoverJobs(
       cancelled += 1;
       stopProvider.push(job);
     }
-    return { requeued, interrupted, cancelled };
+    return { requeued, interrupted, cancelled, failed };
   });
-  if (!outcome) return { requeued: 0, interrupted: 0, cancelled: 0, releasedKeys: 0, skipped: 'locked' };
+  if (!outcome) return { requeued: 0, interrupted: 0, cancelled: 0, failed: 0, releasedKeys: 0, skipped: 'locked' };
   await cancelProviderTasks(handlers, stopProvider);
   const releasedKeys = await releaseOrphanIdempotencyKeys(sql, JOB_IDEMPOTENCY_SCOPES, opts.leaseSeconds);
   await cancelBlockedDependents(sql);
-  if (!opts.quiet || outcome.requeued > 0 || outcome.interrupted > 0 || outcome.cancelled > 0 || releasedKeys > 0) {
+  if (!opts.quiet || outcome.requeued > 0 || outcome.interrupted > 0 || outcome.cancelled > 0 || outcome.failed > 0 || releasedKeys > 0) {
     getLogger().info({ ...outcome, releasedKeys }, 'job recovery finished');
   }
   return { ...outcome, releasedKeys };

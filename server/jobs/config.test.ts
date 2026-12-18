@@ -8,6 +8,7 @@ test('defaults', () => {
   assert.equal(c.leaseSeconds, 30);
   assert.equal(c.heartbeatSeconds, 5);
   assert.equal(c.recoveryIntervalMs, 10_000);
+  assert.equal(c.maxRecoveries, 2);
   assert.deepEqual(c.retry, { maxAttempts: 3, baseDelayMs: 5000, maxDelayMs: 60000, totalCapMs: 120000 });
   assert.equal(c.renderTimeoutMs, 180_000);
   assert.equal(c.compatWaitMs, 300_000);

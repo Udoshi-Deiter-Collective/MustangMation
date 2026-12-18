@@ -132,7 +132,9 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
   async function sweep(): Promise<void> {
     if (stopped) return;
     try {
-      const res = await recoverJobs(sql, handlers, { leaseSeconds: config.leaseSeconds, excludeIds: [...runs.keys()], quiet: true });
+      const res = await recoverJobs(sql, handlers, {
+        leaseSeconds: config.leaseSeconds, maxRecoveries: config.maxRecoveries, excludeIds: [...runs.keys()], quiet: true,
+      });
       if (!stopped && res.requeued > 0) runtime.kick();
     } catch (err) {
       getLogger().warn({ err }, 'periodic job recovery failed; it will run again');

@@ -168,3 +168,33 @@ test('render restart rules: a paid render reruns only when nothing paid can have
   assert.equal(rec({ ...base, step: 'captions', params: { paidVoice: false } }), 'interrupt');
   assert.equal(rec({ ...base, spentAt: new Date() }), 'interrupt');
 });
+
+test('a job whose instance keeps dying is failed after the recovery limit instead of crash-looping (WR-09)', async () => {
+  const db = await createTestDatabase();
+  try {
+    const job = await orphan(db.sql, 'crashy', {}, { step: 'encoding' });
+    const crashAgain = async (): Promise<void> => {
+      // The rerun was claimed and its instance died again mid-run.
+      await db.sql`update studio.jobs set state = 'running', attempt = attempt + 1, locked_by = gen_random_uuid(),
+        locked_until = now() - interval '1 minute', step = 'encoding' where id = ${job.id}`;
+    };
+    for (let restarts = 1; restarts <= 2; restarts += 1) {
+      const res = await recoverJobs(db.sql, handlers, { leaseSeconds: 30, maxRecoveries: 2 });
+      assert.equal(res.requeued, 1);
+      const row = await getJob(db.sql, job.id);
+      assert.equal(row?.state, 'queued');
+      assert.equal(row?.recoveryCount, restarts);
+      await crashAgain();
+    }
+    const res = await recoverJobs(db.sql, handlers, { leaseSeconds: 30, maxRecoveries: 2 });
+    assert.equal(res.requeued, 0);
+    assert.equal(res.failed, 1);
+    const row = await getJob(db.sql, job.id);
+    assert.equal(row?.state, 'failed');
+    assert.equal(row?.errorCode, 'RECOVERY_LIMIT');
+    assert.equal(row?.errorRetryable, false);
+    assert.equal(row?.errorMessage, 'The studio stopped 3 times while this job was running, so it was not restarted again. Check the server log before retrying it.');
+  } finally {
+    await db.drop();
+  }
+});

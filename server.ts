@@ -83,7 +83,7 @@ async function createApp() {
   const handlers = createJobHandlers({ sql, dataDir });
   const runtime = jobs.workerEnabled ? createJobRuntime({ sql, handlers, config: jobs, dataDir }) : null;
   if (runtime) {
-    await recoverJobs(sql, handlers, { leaseSeconds: jobs.leaseSeconds });
+    await recoverJobs(sql, handlers, { leaseSeconds: jobs.leaseSeconds, maxRecoveries: jobs.maxRecoveries });
     setCurrentJobRuntime(runtime);
   }
   installApi(app, { dataDir, sql });
