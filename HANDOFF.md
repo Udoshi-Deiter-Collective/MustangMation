@@ -79,10 +79,18 @@
 | `POST /api/pipeline/script` | Stage 2 Gemini script + research + 3 hook variants. |
 | `POST /api/pipeline/storyboard` | Stage 3A Gemini Brand Visual Bible storyboard. |
 | `POST /api/pipeline/critic` | Stage 3B Gemini Critic Gate audit & auto-refinement. |
-| `POST /api/pipeline/tts` | Stage 4A Gemini TTS WAV synthesis; saves `VID_<code>_voiceover.wav` when `topicCode` is passed. |
+| `POST /api/pipeline/tts` | Stage 4A TTS. With a `topicCode` that matches a live topic it submits a voiceover job (see Durable jobs below) and ignores `text`: it synthesizes the stored narration and returns the versioned `savedFilename` (e.g. `VID_013_voiceover_v7.wav`). A `topicCode` that matches no live topic, or no `topicCode`, uses the old synchronous path. |
 | `POST /api/media/transcode` | Stage 4B FFmpeg transcode (base64 WebM + optional WAV → 1080×1920 30fps H.264/AAC ≥5 Mbps `.mp4`) + FFprobe QA report. |
+| `POST /api/media/render-headless` | Master render. Submits a render job (renders the stored run; the posted storyboard is only validated, `409 RUN_CHANGED` if it differs for more than 5 s). Waits up to `JOB_COMPAT_WAIT_SECONDS`, then answers `202 { job }`. |
+| `GET /api/jobs`, `POST /api/jobs` | List `{ active, recent, olderCursor }` (`?topicId=`, `?before=<cursor>`; 24 h window plus an `olderCursor`) / submit `{ kind: render\|tts\|scene_clip, topicId, sceneNumber?, prompt?, voice?, force?, then?: 'render' }`. Submit answers `202 { job, deduplicated: 'running'\|'succeeded'\|null, chained }`; `Idempotency-Key` honoured. Role editor. |
+| `GET /api/jobs/:jobId` | One job: `state`, `step`, `percent`, `attempt`, `result` or `error`, `cancelledBy`, queue position. |
+| `POST /api/jobs/:jobId/cancel` | Cancel a queued or running job. Starter or admin only. |
+| `POST /api/jobs/:jobId/retry` | Retry a failed or interrupted job. Paid work needs `{ "confirmPaid": true }` (cost confirmation). |
+| `GET /api/topics/:topicId/provenance` | Storyboard -> voiceover -> master chain: active versions, approvals, computed validity and re-approval reasons. |
+| `POST /api/topics/:topicId/approvals` | Body `{ stage: storyboard\|voiceover\|master, revision }`: appends an approval for that stage at the revision the client saw (`APPROVAL_STALE` if it moved, `APPROVAL_BLOCKED` if upstream is not approved). Append-only; source `user` (or `mcp` / `migrated`). Role editor. |
 | `POST /api/media/probe` | Runs FFprobe + FFmpeg `silencedetect` on an existing artifact on disk. |
 | `GET /api/media/artifacts/:topicCode` | Lists saved `.mp4`/`.wav` renders for a topic. |
+| `/api/media/scene-clips*` | Scene clip start/refresh. Start submits a scene clip job (waits up to `JOB_COMPAT_WAIT_SECONDS`, then `202 { job }`). Refresh no longer calls the provider: status comes from the active clip version, then the newest clip job, then `.clips` metadata. |
 | `GET /api/media/download/:topicCode/:filename` | Downloads a saved render artifact (path-confined). |
 | `POST /api/pipeline/publish-package` | Stage 5A multi-platform metadata package. |
 | `POST /api/pipeline/feedback` | Stage 5C AI telemetry analysis & 3 cross-stage feedback actions. |
@@ -96,18 +104,36 @@ All routes except `/api/health`, `/api/auth/*` and `/api/mcp` (which authenticat
 
 Mutating requests accept an `Idempotency-Key` header (8-128 characters); a replay returns the stored response with `Idempotent-Replayed: true`.
 
+#### Durable jobs and approvals (Phase 4)
+
+- **Roles:** every job and approval route needs role editor; cancel is allowed only for the person who started the job or an admin (`JOB_CANCEL_FORBIDDEN` otherwise).
+- **Error codes** (body `{ error, code, details, correlationId }`): `NARRATION_STALE` (409, narration changed after the voiceover; render refused, no override), `RUN_CHANGED` (409, legacy render body differs from the stored run), `JOB_NOT_FOUND`, `JOB_CANCEL_FORBIDDEN`, `JOB_ALREADY_FINISHED`, `JOB_RETRY_CONFIRM_REQUIRED` (retrying paid work without `confirmPaid`), `JOB_NOT_RETRYABLE`, `APPROVAL_STALE` (the approved revision no longer matches the current one) and `APPROVAL_BLOCKED` (an upstream stage or artifact is missing or not approved).
+- **Deduplication:** a submit whose fingerprint matches an active job returns that job; one matching a succeeded job reuses its result unless `force` (New take) is set. A New take is audited and paid providers charge again.
+- **Compat endpoints** (`POST /api/media/render-headless`, `POST /api/pipeline/tts` with `topicCode`, the scene-clip start route) run a job, wait up to `JOB_COMPAT_WAIT_SECONDS` (default 300), then answer `202 { job }`; poll `GET /api/jobs/:jobId`.
+- **Voiceover then render:** submitting a render whose voiceover is not current queues the voiceover first and the render waits on it.
+- **Job view:** `JobView` includes `cancelledBy` (display label; `userId` is known only when the canceller is the starter).
+
 ### MCP Tools (`server/mcpServer.ts`)
 1. `list_topics` — Query/filter the 144-topic queue.
 2. `pull_next_topic` — Fetch highest-priority queued Stage 1 → Stage 2 JSON seed.
 3. `generate_script` — Run Stage 2 and persist to disk.
 4. `generate_storyboard` — Run Stage 3A and persist to disk.
 5. `run_critic_gate` — Run Stage 3B Critic refinement and mark storyboard approved.
-6. `synthesize_voiceover` — Run Stage 4A Gemini TTS and write WAV to `data/renders/topic_<code>/`.
+6. `synthesize_voiceover` — Start Stage 4A voiceover as a durable job; writes a versioned `VID_<code>_voiceover_v<N>.wav` under `data/renders/topic_<code>/`. Params `topicId`, `voice`, `force`, `waitSeconds` (default 300, max 900). Returns `jobId` and `artifactVersionId`; it no longer returns `savedPath`.
 7. `run_qa_gate` — Evaluate deterministic QA Gate + optional FFprobe binary audit.
 8. `generate_publish_package` — Run Stage 5A metadata compilation.
 9. `apply_telemetry_feedback` — Run Stage 5C analysis and/or apply feedback mutations across Stages 1–3.
+10. `render_master_mp4` — Render the approved storyboard as a master job. Params `topicId`, `force`, `waitSeconds` (default 300, max 900, `MCP_JOB_WAIT_SECONDS`). Returns the QA report with `jobId` and `artifactVersionId`; refuses stale narration (`NARRATION_STALE`). If the wait runs out it returns the job to follow.
+11. `generate_scene_clip` — Start a paid scene clip job (`topicId`, `sceneNumber`, optional `prompt`, `force`, `waitSeconds`, default 0 so it returns the queued job).
+12. `get_job` — Read one job (`jobId`).
+13. `list_jobs` — Active and recent jobs, optionally for one `topicId`.
+14. `cancel_job` — Cancel a queued or running job (starter or admin only).
 
-The 12 mutating tools (`generate_script`, `generate_storyboard`, `run_critic_gate`, `synthesize_voiceover`, `render_master_mp4`, `run_qa_gate`, `generate_publish_package`, `apply_telemetry_feedback` and the zero-API authoring tools `save_script`, `save_storyboard`, `save_publish_package`, `save_feedback_actions`) accept an optional `idempotencyKey` and return the structured code `EDIT_CONFLICT` when another editor changed the same fields. The stdio entrypoint (`npm run mcp` / `mcp-stdio.ts`, used by Claude Code, Claude Desktop and Codex CLI for zero-API authoring) now needs `DATABASE_URL` (the runtime role) in the MCP client's environment. It checks the schema, runs the first-start bootstrap, and refuses to start (message on stderr only) if the schema is not current.
+`save_storyboard` with an approved status now also records an approval (source `mcp`). Job tools submit inside the idempotency lock but wait outside it, so a retried `idempotencyKey` returns the same job; a refused submit (for example `NARRATION_STALE`) is not stored under the key, so the agent can fix the cause and retry.
+
+**stdio mode:** `mcp-stdio.ts` runs no job runtime (`noJobRuntime`). A job-backed tool call over stdio never waits: it enqueues the job and returns it immediately with a message that the web server runs it. Progress therefore requires a web process with `JOB_WORKER_ENABLED=true` running against the same database; without one the job stays queued. Call with `waitSeconds: 0` and poll `get_job` once a worker is up.
+
+The mutating tools (`generate_script`, `generate_storyboard`, `run_critic_gate`, `synthesize_voiceover`, `render_master_mp4`, `generate_scene_clip`, `cancel_job`, `run_qa_gate`, `generate_publish_package`, `apply_telemetry_feedback` and the zero-API authoring tools `save_script`, `save_storyboard`, `save_publish_package`, `save_feedback_actions`) accept an optional `idempotencyKey` and return the structured code `EDIT_CONFLICT` when another editor changed the same fields. The stdio entrypoint (`npm run mcp` / `mcp-stdio.ts`, used by Claude Code, Claude Desktop and Codex CLI for zero-API authoring) now needs `DATABASE_URL` (the runtime role) in the MCP client's environment. It checks the schema, runs the first-start bootstrap, and refuses to start (message on stderr only) if the schema is not current.
 
 ### MCP Resources
 - `mustangmation://workspace/summary`
@@ -191,8 +217,8 @@ Implement 3 concrete adapters:
 
 ---
 
-### Task P2.4 — Database Migration (SQLite/Drizzle or PostgreSQL) & Job Queue — **Shipped (PostgreSQL; job queue still open)** (phase 2: `studio` schema, field-level merge, idempotency, `db:migrate`, `db:import`; see section 7 "Storage operations")
-**Original limitation (resolved for storage; the job queue in item 3 is still open)**: State is stored atomically in `data/workspace.json`, which is ideal for single-user local usage but does not support concurrent worker processes or historical telemetry time-series queries.
+### Task P2.4 — Database Migration (SQLite/Drizzle or PostgreSQL) & Job Queue — **Shipped (PostgreSQL); job queue shipped in Phase 4** (phase 2: `studio` schema, field-level merge, idempotency, `db:migrate`, `db:import`; see section 7 "Storage operations")
+**Original limitation (resolved for storage; the job queue shipped in Phase 4 as PostgreSQL-backed `studio.jobs`, not BullMQ/Redis; see "Jobs operations")**: State is stored atomically in `data/workspace.json`, which is ideal for single-user local usage but does not support concurrent worker processes or historical telemetry time-series queries.
 
 **What to build**:
 1. Add Drizzle ORM + `better-sqlite3` (zero extra Docker container needed) or `pg` (uncomment `postgres` + `redis` in `docker-compose.yml`).
@@ -230,6 +256,8 @@ These hard specs come directly from the user's attached Playbook & Checklist PDF
 5. **Negative Prompts**: Never allow `"hey guys"`, `"welcome back"`, `"follow for more"`, `"link in bio"`, silent intros, end cards, or trademarked consumer brand names in scripts/storyboards.
 6. **Brand Visual Bible**: Deep Charcoal `#0E1117`, Mint Green `#00F5A0` (growth/money), Electric Coral `#FF4D6D` (fees/traps), Pure White `#FFFFFF` (kinetic type).
 7. **YouTube Monetization Gate**: Upload unlisted first, verify `0` copyright claims, then publish. Track the **Feb 1, 2027** 10M Shorts views / 90-day revenue threshold.
+8. **Stale narration**: a master render is refused (`409 NARRATION_STALE`) when any scene's narration changed after the voiceover was made. There is no override: regenerate the voiceover first.
+9. **Versioned filenames**: every render and voiceover is a new numbered file, never overwritten: `VID_<code>_master_v<N>.mp4`, `VID_<code>_voiceover_v<N>.wav`; a master that fails file QA is kept as `..._master_v<N>_failed.mp4`. Scene clips are `VID_<code>_scene_<n>_<taskId>.mp4`. Files adopted from before Phase 4 keep their names and become version 1.
 
 ---
 
@@ -242,6 +270,7 @@ These hard specs come directly from the user's attached Playbook & Checklist PDF
 - **MCP Auth**: personal MCP tokens are stored as SHA-256 hashes and compared in constant time; the deprecated shared `MCP_API_TOKEN` comparison stays constant-time (`crypto.timingSafeEqual`).
 - **Sessions and routes**: sessions are stored hashed in PostgreSQL; every `/api` route must have a `ROUTE_POLICY` entry (the coverage test enforces it); the audit trail is append-only by permissions plus a trigger.
 - **Settings key**: never on the data volume in production and never in backups; credential values are never logged or audited.
+- **No duplicate paid calls**: a job retries a provider call only before a provider accepted or charged it; once spend is recorded the job fails or is interrupted instead of retrying, and a resume reuses the stored provider task ID rather than submitting again. Retrying paid work by hand needs explicit cost confirmation.
 - **Gemini SDK**: Continue using `@google/genai` Interactions API (`ai.interactions.create`) with `store: false` and `apiVersion: 'v1beta'` for `gemini-3.8-flash-lite-tts`.
 
 ---
@@ -300,6 +329,22 @@ All commands read `DATABASE_URL`; `db:migrate` prefers `DATABASE_MIGRATION_URL` 
 
 - **Routine updates after the cutover.** `git merge --ff-only origin/main`, `npm ci`, `npx vite build`; if the release adds migrations, run `db:migrate` as the owner (step 4 above) before restarting; then `systemctl restart mustangmation`. The new build refuses to start while the schema is behind, so a skipped migration shows up as a failed start with a correlation ID, not as data damage.
 - **Cutover record (www.mustangmation.com).** Performed 2026-12-17 08:48 EST on kylo-ren (commit `e5d706d`, about 10 s of downtime): database `mustangmation` on host PostgreSQL 17 (psql 18.7), roles `mustangmation_owner` / `mustangmation_app`, `DATABASE_URL` from `/etc/mustangmation/database.env` via drop-in `20-database.conf`. Original file renamed to `data/production/workspace.migrated-2026-12-17T13-48-11-895Z.json` (checksum unchanged); a database export matched it section by section. There was no `admin-settings.json` to migrate (credentials come from the unit's environment file). The cluster is covered by the weekly full `pg_basebackup` job plus the studio's 5-minute workspace backups.
+
+### Jobs operations (Phase 4)
+
+Renders, voiceovers and scene clips run as durable jobs in `studio.jobs`, executed by a worker inside the web process (`JOB_WORKER_ENABLED`, default true).
+
+- **See jobs:** the Jobs tray in the UI, `GET /api/jobs` (`?topicId=`), or SQL on a scratch or staging database: `select id, kind, topic_code, state, step, attempt, error_code from studio.jobs order by created_at desc limit 20;`. Never run write SQL against production jobs; use the API.
+- **Cancel:** the Jobs tray or `POST /api/jobs/:jobId/cancel` (starter or admin). A running FFmpeg render is killed; a provider clip task is cancelled provider-side where supported. A Gemini TTS call cannot be aborted mid-call, so cancelling during a paid Gemini voiceover waits for that call to return.
+- **States and recovery:** `queued`, `running`, `succeeded`, `failed`, `cancelled`, `interrupted`. After a crash or restart (expired lease), recovery decides per job: no spend yet -> rerun; a stored provider task id -> resume by polling that task; paid work that may already have started -> **interrupted** (never resubmitted automatically). Graceful shutdown gives running jobs `JOB_SHUTDOWN_GRACE_SECONDS`, then applies the same rules. If `JOB_WORKER_ENABLED=false`, no recovery runs on that instance; expired leases wait for a worker-enabled instance.
+- **Retry interrupted or failed paid work:** `POST /api/jobs/:jobId/retry` with `{"confirmPaid": true}` after the operator accepts the cost (the UI shows a cost dialog). A job with a known provider task resumes it instead of paying again. A New take (`force`) on identical inputs is audited.
+- **Tuning for kylo-ren:** keep `JOB_CONCURRENCY_RENDER=2` (or lower) while other services share the host; limits are global across instances. Raise `RENDER_TIMEOUT_SECONDS` only if legitimate renders time out. Change env values in the unit's environment file and restart the service.
+- **Disable the worker on an instance:** `JOB_WORKER_ENABLED=false` serves the web UI and API only; another instance (or the same database's worker) must run jobs. Retention and recovery also stop on that instance. MCP over stdio needs a worker-enabled web process, see MCP Tools above.
+- **Provenance and adoption:** `GET /api/topics/:topicId/provenance` shows the active version, approvals and why anything needs re-approval. On first start after the 0005 migration the studio adopts existing masters, voiceovers and clips as legacy version 1 (no file is renamed or moved). Pre-upgrade staleness cannot be detected; baselines are taken from the current run.
+
+### Retention (Phase 4)
+
+A scheduled purge (first run about 10 minutes after start, then every `RETENTION_INTERVAL_HOURS`, default 24; `RETENTION_INTERVAL_HOURS=0` disables it) runs on worker-enabled instances under an advisory lock, so only one instance purges at a time. It removes: failed, cancelled and orphaned pending versions older than `RETENTION_FAILED_DAYS` (7); superseded, unpublished versions older than `RETENTION_SUPERSEDED_DAYS` (30); finished job rows older than `RETENTION_JOB_DAYS` (90); stale temp entries (7). **Active and published versions are never removed**, nor is a pending version whose job is queued or running. Files are deleted only after the database change commits; version rows remain, marked purged. Each run that purged anything writes one audit entry (`retention.purged`, filter "Retention purge", actor "Retention policy"). Its `bytesFreed` is recorded as 0; the actual byte count is only in the server log line and report. To keep a file longer, publish that version or copy the file out before its period ends.
 
 ### Accounts and roles (Phase 3)
 
@@ -388,6 +433,20 @@ Before starting: take a database backup (`pg_dump` of `mustangmation`) and a fil
 **Rollback.** Stop the service, restore the previous build and environment files (re-add `STUDIO_ADMIN_USERNAME`/`STUDIO_ADMIN_PASSWORD` and `STUDIO_DEV_PROXY_AUTH`, restore the Apache gate and `MCP_API_TOKEN`), remove the `30-settings-key.conf` drop-in, and restart. Migrations 0003 and 0004 are additive and can stay; the accounts data remains for the next attempt. Credentials saved in Admin after the cutover are encrypted with the new key and are not readable by the previous build; re-enter them or keep the new key. If you are locked out of the new build, use the operator CLI (`user:reset <email>`), which needs no sign-in.
 
 
+### Phase 4 additions (not executed)
+
+**Status: documentation only. No production command was run in Phase 4;** www.mustangmation.com still runs the Phase 2 build and the Phase 3 rollout above is pending. When the operator schedules the rollout, append these to it:
+
+1. **Migration `0005_jobs_provenance`.** Run `npm run db:migrate` as the owner role (same inline `DATABASE_MIGRATION_URL` prefix as step 1; never a force flag). It is forward-only and additive: it creates `studio.jobs`, `studio.artifact_versions` and `studio.approvals`. Approvals become append-only for the runtime role (update and delete are revoked, and an owner trigger blocks them). Re-run `deploy/postgres/provision.sql` grants so the runtime role has DML on the new tables, then confirm with `npm run db:migrate -- --status`. Apply it together with 0003 and 0004 in step 1 if Phase 3 is not yet rolled out.
+2. **Environment.** The defaults are suitable; add the Jobs or Retention variables from `.env.example` to the `/etc/mustangmation` environment file only if a default needs changing (for example `JOB_CONCURRENCY_RENDER`).
+3. **Restart.** Restart the service as in step 3 (a plain restart of the systemd unit reloads its `EnvironmentFile`; under Docker use `docker compose up -d`, not `restart`). The worker, recovery and retention scheduler start with the web process.
+4. **First-start adoption.** On first start the studio adopts existing masters, voiceovers and clips as legacy version 1 (no file is renamed or deleted) and turns pending scene clips into resume-only jobs. Verify with `GET /api/topics/<id>/provenance` for one topic that the masters and voiceover appear as version 1 and storyboard approvals show as "Approved before approvals were tracked".
+5. **Verify jobs.** Start a render for a scratch topic and watch it in the Jobs tray; restart the service during a render and confirm it reruns or reports as interrupted rather than disappearing; check `retention` logs after the first run.
+6. **Backups.** `studio.jobs`, versions and approvals are inside the `pg_dump` backup; they are not part of the workspace Export/Import JSON.
+
+**Rollback.** Migration 0005 is additive: the Phase 3 build ignores the new tables and can run against the migrated database. Versioned files stay on disk; remove nothing by hand.
+
+
 ### Local Development & Test Verification Suite
 Run all of these before every commit or PR:
 ```bash
@@ -406,3 +465,4 @@ npm run test:render
 # 5. Playwright acceptance (run `npx playwright install chromium` once)
 npm run test:e2e
 ```
+Phase 4 tests: the job store, runtime, recovery, retry policy, routes, views, handlers, provenance and approvals tests live in `server/jobs/*.test.ts` and `server/provenance/*.test.ts` and run in `npm test`; `server/retention.test.ts` is in the `server/*.test.ts` glob. The real-FFmpeg render handler integration test (`server/jobs/handlers/render.integration.ts`) runs in `npm run test:render`, which also carries the job load and restart tests as they are added (needs FFmpeg). Playwright coverage of the Jobs tray and approvals is under `e2e/` in `npm run test:e2e`.
