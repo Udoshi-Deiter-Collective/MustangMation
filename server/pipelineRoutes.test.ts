@@ -25,6 +25,7 @@ import { writeClipMetadata } from './sceneClips';
 import { apiErrorHandler } from './errorHandler';
 import { markIdempotencySpent } from './idempotencySpend';
 import { registerPipelineRoutes, type PipelineProviders } from './pipelineRoutes';
+import { assertMasterPublishable } from './provenance/publishGate';
 import { correlationMiddleware } from './requestContext';
 import { createSeedWorkspace, resolveArtifactFilePath } from './storage';
 
@@ -35,7 +36,7 @@ let dataDir = '';
 let prevDataDir: string | undefined;
 const calls: Record<string, number> = {};
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const control = { ttsDelayMs: 0, receiptStatus: 'published' as PublishReceipt['status'] };
+const control = { ttsDelayMs: 0, receiptStatus: 'published' as PublishReceipt['status'], realPublishGate: false };
 
 const baseJob: JobView = {
   id: '11111111-1111-4111-8111-111111111111', kind: 'render', topicId: 13, topicCode: '013', sceneNumber: null, state: 'succeeded',
@@ -98,6 +99,10 @@ const stubs: Partial<PipelineProviders> = {
   jobService: fakeJobs.service,
   publishEpisodeToAll: counted('publishEpisodeToAll', () => [{ platformId: 'youtube', ok: true, receipt: { ...receipt('youtube'), status: control.receiptStatus } }]),
   publishEpisodeToPlatform: counted('publishEpisodeToPlatform', () => ({ ...receipt('tiktok'), status: control.receiptStatus })),
+  // Idempotency tests publish files with no provenance; the gate's own tests switch the real one on.
+  assertMasterPublishable: async (input) => {
+    if (control.realPublishGate) await assertMasterPublishable(db.sql, input);
+  },
 };
 
 before(async () => {
@@ -328,4 +333,24 @@ test('a bad topic code is refused before the TTS provider is paid', async () => 
   const res = await post('/api/pipeline/tts', { text: 'Hi', topicCode: '../etc' }, 'route-tts-badcode-01');
   assert.ok(res.status >= 400 && res.status < 500, String(res.status));
   assert.equal(calls.runStage4TtsSynthesis ?? 0, before);
+});
+
+test('publish refuses a master that is not current with 409 MASTER_NOT_CURRENT before any platform call (P3 CR-02)', async () => {
+  control.realPublishGate = true;
+  try {
+    const before = { all: calls.publishEpisodeToAll ?? 0, one: calls.publishEpisodeToPlatform ?? 0 };
+    // VID_013_master.mp4 is on disk but is not the topic's active, current master.
+    const all = await post('/api/publish/all', { topicCode: '013', filename: 'VID_013_master.mp4', topicId: 13 }, 'gate-publish-all-0001');
+    assert.equal(all.status, 409);
+    assert.equal(all.json.code, 'MASTER_NOT_CURRENT');
+    const one = await post('/api/publish/youtube', { topicCode: '013', filename: 'VID_013_master.mp4' }, 'gate-publish-one-0001');
+    assert.equal(one.status, 409);
+    assert.equal(one.json.code, 'MASTER_NOT_CURRENT');
+    // A topic id from another topic cannot vouch for this file.
+    const borrowed = await post('/api/publish/tiktok', { topicCode: '013', filename: 'VID_013_master.mp4', topicId: 1 }, 'gate-publish-one-0002');
+    assert.equal(borrowed.status, 409);
+    assert.deepEqual({ all: calls.publishEpisodeToAll ?? 0, one: calls.publishEpisodeToPlatform ?? 0 }, before);
+  } finally {
+    control.realPublishGate = false;
+  }
 });

@@ -30,6 +30,7 @@ import { jobError } from './jobs/errors';
 import { requestJobPrincipal } from './jobs/routes';
 import { jobServiceFor, type JobService } from './jobs/service';
 import { activeVersion, markMasterPublished } from './provenance/artifacts';
+import { assertMasterPublishable } from './provenance/publishGate';
 import { readClipMetadata } from './sceneClips';
 import {
   assertSafeFilename,
@@ -57,6 +58,8 @@ export const defaultPipelineProviders = {
   jobService: undefined as JobService | undefined,
   publishEpisodeToAll,
   publishEpisodeToPlatform,
+  // The publish gate (P3 CR-02). Route-level idempotency tests that are not about the gate may open it.
+  assertMasterPublishable: (input: { topicCode: string; filename: string; topicId?: number }) => assertMasterPublishable(getSql(), input),
 };
 
 export type PipelineProviders = typeof defaultPipelineProviders;
@@ -549,6 +552,8 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
     try {
       const input = parsePublishBody(req.body);
       const { topicId, ...publishInput } = input;
+      // Never post a master that is not the topic's current one (P3 CR-02); refused before any platform is called.
+      await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId });
       const results = await d.publishEpisodeToAll(publishInput);
       markIdempotencySpent();
       const receipts = results.flatMap((outcome) => (outcome.ok && outcome.receipt ? [outcome.receipt] : []));
@@ -573,6 +578,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       }
       const input = parsePublishBody(req.body);
       const { topicId, ...publishInput } = input;
+      await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId });
       const receipt = await d.publishEpisodeToPlatform(platform, publishInput);
       markIdempotencySpent();
       await markPublished(publishInput.topicCode, publishInput.filename, [receipt]);
