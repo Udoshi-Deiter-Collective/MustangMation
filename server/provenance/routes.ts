@@ -18,13 +18,16 @@ import { getCorrelationId } from '../requestContext';
 import { grantApprovalIn } from './approvals';
 import { activeVersion } from './artifacts';
 import { computeProvenance, masterApprovalRevision, voiceoverApprovalRevision } from './chain';
+import { acknowledgementRecords, citationUrls, evaluateClaims } from './claims';
+import { linkChecker, type LinkChecker } from '../linkCheck';
+import { getLogger } from '../logger';
 import { REVISION_RE, sceneNarrationHashes, storyboardApprovalRevision } from './revisions';
+import type { ClaimsSignOffDetails, LinkCheckView } from '../../src/types/claims';
 import type { ProductionRun } from '../../src/types/pipeline';
 import type { FieldChange } from '../../src/types/storage';
 
 const bodySchema = z.strictObject({
-  // 'claims' has its own branch (05-09); until then it must not reach the voiceover/master path.
-  stage: z.enum(['storyboard', 'voiceover', 'master']),
+  stage: z.enum(['storyboard', 'voiceover', 'master', 'claims']),
   revision: z.string().regex(REVISION_RE),
   // The voiceover or master version the editor was shown (P2/P3 WR-02); checked against the version approved.
   versionId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
@@ -32,24 +35,25 @@ const bodySchema = z.strictObject({
 
 const STALE_MESSAGE = 'This changed since you looked at it. Review the latest version, then approve again.';
 
-function httpError(statusCode: number, message: string, code?: string): Error {
+export function httpError(statusCode: number, message: string, code?: string): Error {
   return Object.assign(new Error(message), { statusCode, ...(code ? { code } : {}) });
 }
 
-function fail(res: Response, err: unknown): void {
+export function fail(res: Response, err: unknown): void {
   const { status, ...body } = formatApiError(err);
   res.status(status).json(body);
 }
 
-function topicIdOf(req: Request): number {
+export function topicIdOf(req: Request): number {
   if (!/^\d{1,9}$/.test(req.params.topicId ?? '')) throw httpError(400, 'Choose a valid topic.');
   return Number(req.params.topicId);
 }
 
 const NO_RUN = 'No production run found for this topic.';
 
-export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir?: string }): void {
+export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir?: string; checker?: LinkChecker }): void {
   const { sql, dataDir } = deps;
+  const checker = deps.checker ?? linkChecker;
 
   app.get('/api/topics/:topicId/provenance', async (req, res) => {
     try {
@@ -68,12 +72,14 @@ export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir
       if (!parsed.success) throw httpError(400, 'Choose a stage and revision to approve.');
       const { stage, revision, versionId } = parsed.data as { stage: (typeof APPROVAL_STAGES)[number]; revision: string; versionId?: number };
 
+      if (stage === 'claims' && versionId !== undefined) throw httpError(400, 'Choose a stage and revision to approve.');
       const current = await computeProvenance(sql, topicId, { dataDir });
       if (!current) throw httpError(404, NO_RUN);
       const node = current.chain.find((n) => n.stage === stage);
       if (!node) throw httpError(400, 'Choose a stage and revision to approve.');
-      if (!node.canApprove) throw httpError(409, node.blockedReason ?? 'This cannot be approved yet.', 'APPROVAL_BLOCKED');
-      if (revision !== node.currentRevision) throw httpError(409, STALE_MESSAGE, 'APPROVAL_STALE');
+      // Claims are gated by the locked recompute below (CLAIM_FLAGS_OPEN / APPROVAL_STALE), not this snapshot.
+      if (stage !== 'claims' && !node.canApprove) throw httpError(409, node.blockedReason ?? 'This cannot be approved yet.', 'APPROVAL_BLOCKED');
+      if (stage !== 'claims' && revision !== node.currentRevision) throw httpError(409, STALE_MESSAGE, 'APPROVAL_STALE');
 
       const stored = await readItem(sql, 'run', topicId);
       const run = stored?.value as ProductionRun | null;
@@ -83,7 +89,40 @@ export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir
         topicId, topicCode: current.topicCode, stage, revision, artifactVersionId, details,
         principal: getPrincipal(res), source: 'user' as const, correlationId: getCorrelationId() ?? null,
       });
-      if (stage === 'storyboard') {
+      if (stage === 'claims') {
+        const evaluation = evaluateClaims(run);
+        if (!evaluation.hasContent) throw httpError(409, 'Write the script and run research first.', 'APPROVAL_BLOCKED');
+        if (revision !== evaluation.revision) throw httpError(409, STALE_MESSAGE, 'APPROVAL_STALE');
+        // Link checks inform the sign-off but never block it (D-04); run them outside any transaction.
+        let linkChecks: LinkCheckView[] = [];
+        const urls = citationUrls(run);
+        if (urls.length > 0) {
+          try { linkChecks = await checker.check(workspaceId(), urls); } catch (err) {
+            getLogger().warn({ err, topicId }, 'claims sign-off link check failed; recording none');
+          }
+        }
+        await sql.begin(async (tx) => {
+          const locked = await readItem(tx, 'run', topicId, { forUpdate: true });
+          const lockedRun = locked?.value as ProductionRun | null;
+          if (!locked || !lockedRun) throw httpError(404, NO_RUN);
+          const fresh = evaluateClaims(lockedRun);
+          if (fresh.revision !== revision) throw httpError(409, STALE_MESSAGE, 'APPROVAL_STALE');
+          const open = fresh.flags.filter((f) => f.state === 'open');
+          if (open.length > 0) {
+            throw Object.assign(httpError(409, `Resolve ${open.length} claim flag(s) before signing off.`, 'CLAIM_FLAGS_OPEN'), { details: { keys: open.map((f) => f.key) } });
+          }
+          const details: ClaimsSignOffDetails = {
+            parts: fresh.parts,
+            unsourcedStats: fresh.stats.filter((s) => s.unsourced).map((s) => ({ index: s.index, value: s.value, label: s.label })),
+            acknowledgements: acknowledgementRecords(lockedRun),
+            linkChecks,
+            citationCount: fresh.stats.reduce((n, s) => n + s.citations.length, 0),
+            fixedFlagCount: fresh.flags.filter((f) => f.state === 'fixed').length,
+          };
+          await grantApprovalIn(tx, grant(null, details as unknown as Record<string, unknown>));
+        }).catch((err: unknown) => { throw toStorageError(err); });
+      } else if (stage === 'storyboard') {
+        // Claim flags live in stage3.claimFlags and are deliberately NOT resolved here; only critic flags are.
         // The run re-read here is the one written below; it must still be the revision the editor approved.
         if (storyboardApprovalRevision(run.format, run.stage3?.scenes ?? []) !== revision) throw httpError(409, STALE_MESSAGE, 'APPROVAL_STALE');
         // The server alone writes "approved" (P2/P3 CR-01): the client no longer sets it optimistically. Approving
