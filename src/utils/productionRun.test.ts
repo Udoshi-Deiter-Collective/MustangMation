@@ -5,6 +5,7 @@ import type { MasterRenderResult } from '../types/media';
 import type { ProductionRun } from '../types/pipeline';
 import type { TopicProvenance } from '../types/provenance';
 import {
+  attachVoiceoverAudio,
   buildStage4FromStoryboard,
   describeInvalidation,
   canRecordPublication,
@@ -12,6 +13,7 @@ import {
   MASTER_NOT_CURRENT,
   masterPublishState,
   publicationBlockers,
+  recordVoiceoverTake,
   renderBlocker,
   STORYBOARD_NEEDS_REAPPROVAL,
   STORYBOARD_NOT_APPROVED,
@@ -162,4 +164,24 @@ test('renderBlocker follows the ledger once the chain is loaded (P3 WR-01)', () 
   assert.equal(renderBlocker(readyRun(), { storyboardState: 'not_approved' }), STORYBOARD_NOT_APPROVED);
   assert.equal(renderBlocker(readyRun(), { storyboardState: 'approved' }), null);
   assert.equal(renderBlocker(readyRun(), { storyboardState: null }), null);
+});
+
+test('a new voiceover take drops the previous take\'s cached audio (P3 WR-05)', () => {
+  const before = { ...readyRun().stage4!, ttsAudioBase64: 'T0xE', ttsVersionId: 1, ttsGeneratedAt: '2026-12-01T00:00:00Z' };
+  const take = {
+    kind: 'tts' as const, filename: 'VID_013_voiceover_v2.wav', downloadUrl: '/api/media/download/013/VID_013_voiceover_v2.wav',
+    generatedAt: '2026-12-18T00:00:00Z', provider: 'studio' as const, mimeType: 'audio/wav', fingerprint: 'f2', durationSec: 30,
+    artifactVersionId: 2,
+  };
+  const next = recordVoiceoverTake(before, take);
+  assert.equal(next.ttsAudioBase64, undefined);
+  assert.equal('ttsAudioBase64' in next, false);
+  assert.equal(next.ttsVersionId, 2);
+  assert.equal(next.ttsFilename, 'VID_013_voiceover_v2.wav');
+  assert.equal(next.ttsGeneratedAt, '2026-12-18T00:00:00Z');
+  assert.equal(next.masterRender, before.masterRender);
+
+  // The new take's bytes attach; a late fetch for the old take is ignored.
+  assert.equal(attachVoiceoverAudio(next, 2, 'TkVX').ttsAudioBase64, 'TkVX');
+  assert.equal(attachVoiceoverAudio(next, 1, 'T0xE'), next);
 });

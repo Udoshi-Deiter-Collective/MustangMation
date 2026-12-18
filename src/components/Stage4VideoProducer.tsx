@@ -160,7 +160,8 @@ export function Stage4VideoProducer({
   const [submittingRender, setSubmittingRender] = useState(false);
   const [renderDedup, setRenderDedup] = useState<'running' | 'succeeded' | null>(null);
   const [focusRenderPanel, setFocusRenderPanel] = useState(false);
-  const [lazyAudio, setLazyAudio] = useState<string | undefined>();
+  // Keyed by the take's download URL, so a new take never plays or exports the previous take's audio (P3 WR-05).
+  const [lazyAudio, setLazyAudio] = useState<{ url: string; data: string } | null>(null);
   const renderJob = useControlJob({ topicId: topic.id, kind: 'render' });
   const ttsJob = useControlJob({ topicId: topic.id, kind: 'tts' });
   const renderJobActive = renderJob !== null && (renderJob.state === 'queued' || renderJob.state === 'running');
@@ -176,17 +177,18 @@ export function Stage4VideoProducer({
   const voiceoverUrl = stage4.ttsGeneratedAt
     ? `/api/media/download/${encodeURIComponent(topic.topicCode)}/${encodeURIComponent(voiceoverFile)}?v=${encodeURIComponent(stage4.ttsGeneratedAt)}`
     : undefined;
-  const audioBase64 = stage4.ttsAudioBase64 ?? lazyAudio;
+  const audioBase64 = stage4.ttsAudioBase64 ?? (lazyAudio !== null && lazyAudio.url === voiceoverUrl ? lazyAudio.data : undefined);
   const voiceoverSrc = audioBase64
     ? `data:${stage4.ttsMimeType || 'audio/wav'};base64,${audioBase64}`
     : voiceoverUrl;
 
   // The preview audio is local-only (stripped from sync); reload it from the confined download route after a reload.
   useEffect(() => {
+    setLazyAudio((cached) => (cached !== null && cached.url === voiceoverUrl ? cached : null));
     if (stage4.ttsAudioBase64 || !voiceoverUrl) return;
     let active = true;
     void fetchArtifactBase64(voiceoverUrl)
-      .then((data) => { if (active) setLazyAudio(data); })
+      .then((data) => { if (active) setLazyAudio({ url: voiceoverUrl, data }); })
       .catch(() => {});
     return () => { active = false; };
   }, [stage4.ttsAudioBase64, voiceoverUrl]);

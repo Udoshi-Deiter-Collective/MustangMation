@@ -1,3 +1,4 @@
+import type { JobResult } from '../types/jobs';
 import type { MasterRenderResult } from '../types/media';
 import type { ApprovalNodeState, ApprovalStage, TopicProvenance } from '../types/provenance';
 import type { ProductionRun, Stage3StoryboardOutput, Stage4ProducerOutput } from '../types/pipeline';
@@ -69,6 +70,31 @@ export function recordMasterRender(stage4: Stage4ProducerOutput, result: MasterR
       bitrate_mbps: result.report.videoBitrateMbps,
     } : stage4.manifest,
   };
+}
+
+export type VoiceoverTake = Extract<JobResult, { kind: 'tts' }>;
+
+/**
+ * Records a finished voiceover take. The cached preview audio belongs to the previous take, so it is dropped: until
+ * the new take's bytes arrive, preview, WAV download and WebM export fall back to the new take's download URL instead
+ * of playing the old audio under the new metadata (P3 WR-05).
+ */
+export function recordVoiceoverTake(stage4: Stage4ProducerOutput, take: VoiceoverTake): Stage4ProducerOutput {
+  const { ttsAudioBase64: _previousTakeAudio, ...rest } = stage4;
+  return {
+    ...rest,
+    ttsGeneratedAt: take.generatedAt,
+    ttsProvider: take.provider,
+    ttsMimeType: take.mimeType,
+    ttsFilename: take.filename,
+    ttsVersionId: take.artifactVersionId,
+    ttsFingerprint: take.fingerprint,
+  };
+}
+
+/** Caches a take's audio only while that take is still the current one; a late fetch for an older take is ignored. */
+export function attachVoiceoverAudio(stage4: Stage4ProducerOutput, versionId: number, audioBase64: string): Stage4ProducerOutput {
+  return stage4.ttsVersionId === versionId ? { ...stage4, ttsAudioBase64: audioBase64 } : stage4;
 }
 
 export function buildStage4ForExternalUpload(

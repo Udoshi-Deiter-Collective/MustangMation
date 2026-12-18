@@ -46,8 +46,10 @@ import {
   canRecordPublication,
   describeInvalidation,
   invalidateDownstreamApproval,
+  attachVoiceoverAudio,
   masterPublishState,
   recordMasterRender,
+  recordVoiceoverTake,
 } from './utils/productionRun';
 import { CREDENTIALS, type CredentialId } from './types/admin';
 import type { SettingsSummary } from './types/auth';
@@ -237,7 +239,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     setWorkspace((prev) => {
       const run = prev.runs[topicId];
       if (!run?.stage4) return prev;
-      return { ...prev, runs: { ...prev.runs, [topicId]: { ...run, stage4: updater(run.stage4), updatedAt: new Date().toISOString() } } };
+      const stage4 = updater(run.stage4);
+      if (stage4 === run.stage4) return prev;
+      return { ...prev, runs: { ...prev.runs, [topicId]: { ...run, stage4, updatedAt: new Date().toISOString() } } };
     });
   };
 
@@ -475,21 +479,14 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           );
         return {
           ...(prev ?? { topicId: topic.id, format: effectiveFormat, updatedAt: new Date().toISOString() }),
-          stage4: {
-            ...baseStage4,
-            ttsGeneratedAt: result.generatedAt,
-            ttsProvider: result.provider,
-            ttsMimeType: result.mimeType,
-            ttsFilename: result.filename,
-            ttsVersionId: result.artifactVersionId,
-            ttsFingerprint: result.fingerprint,
-          },
+          stage4: recordVoiceoverTake(baseStage4, result),
           updatedAt: new Date().toISOString(),
         };
       });
+      // If this fetch fails, playback and downloads use the new take's URL; they never fall back to the old audio.
       void fetchArtifactBase64(result.downloadUrl)
         .then((audioBase64) => {
-          patchStage4(topic.id, (stage4) => ({ ...stage4, ttsAudioBase64: audioBase64 }));
+          patchStage4(topic.id, (stage4) => attachVoiceoverAudio(stage4, result.artifactVersionId, audioBase64));
         })
         .catch(() => {});
       void sync.refresh();
