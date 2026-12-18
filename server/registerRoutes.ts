@@ -22,6 +22,7 @@ import { formatApiError, hasConfiguredGeminiKey } from './pipelineService';
 import { registerPipelineRoutes } from './pipelineRoutes';
 import { registerJobRoutes } from './jobs/routes';
 import { registerClaimsRoutes } from './provenance/claimsRoutes';
+import { registerMediaQaRoutes } from './mediaQaRoutes';
 import { registerProvenanceRoutes } from './provenance/routes';
 import { installBodyParsers } from './requestLimits';
 import { registerWorkspaceRoutes } from './workspaceRoutes';
@@ -160,6 +161,7 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
   registerPipelineRoutes(app);
   registerProvenanceRoutes(app, { sql, dataDir });
   registerClaimsRoutes(app, { sql });
+  registerMediaQaRoutes(app, { sql, dataDir });
   registerJobRoutes(app, { sql, dataDir });
 
   const docsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');

@@ -1,0 +1,365 @@
+/**
+ * Caption word-timing editor and no-cost Re-run QA routes (QA-04, D-14, D-15, D-18).
+ *
+ * Nothing here renders, synthesises speech or calls a provider: timings come from local alignment, an estimate or a
+ * stored provider transcript, and Re-run QA measures the stored master file again.
+ */
+import { fileURLToPath } from 'node:url';
+import type { Express, Response } from 'express';
+import { loadImage, createCanvas } from '@napi-rs/canvas';
+import { z } from 'zod';
+import type { CaptionWord, MasterRenderResult } from '../src/types/media';
+import type { RequalifyResult } from '../src/types/media';
+import type { CaptionTimings, CaptionTimingsView, ProductionRun, StoryboardScene } from '../src/types/pipeline';
+import { diffItem, fieldsOf } from '../src/utils/itemFields';
+import { buildStage4FromStoryboard, recordMasterRender } from '../src/utils/productionRun';
+import { renderVideoFrame } from '../src/utils/canvasRenderer';
+import { getProductionSettings } from './adminSettings';
+import { principalToActor, recordAudit } from './auth/audit';
+import { getPrincipal } from './auth/context';
+import type { Sql } from './db/pool';
+import { applyWriteBatch, readItem } from './db/workspaceRepository';
+import { workspaceId } from './db/workspaceScope';
+import { registerBrandFonts } from './brandFonts';
+import {
+  computeCaptionBaseline, effectiveCaptionWords, renderCaptionBasis, type CaptionBaseline,
+} from './captionTimings';
+import type { AlignmentResult } from './captionAlign';
+import { LAYOUT_SAMPLE_EVERY_N_FRAMES, type MasterSource } from './fileQa';
+import { recordTextBoxes, type LayoutSample } from './frameLayout';
+import { validateStoryboard } from './headlessRenderer';
+import { idempotent } from './idempotency';
+import { getLogger } from './logger';
+import { probeMediaFile } from './mediaEngine';
+import { activeVersion, completeVersion, type ArtifactVersionRecord } from './provenance/artifacts';
+import { computeProvenance } from './provenance/chain';
+import { fail, httpError, topicIdOf } from './provenance/routes';
+import { getCorrelationId } from './requestContext';
+import { resolveArtifactFilePath } from './storage';
+
+const NO_RUN = 'No production run found for this topic.';
+const HEX64 = /^[a-f0-9]{64}$/;
+const BASELINE_CACHE_SIZE = 50;
+const MAX_CONCURRENT_REQUALIFY = 2;
+const TIME_SLACK_SEC = 0.5;
+const FRAME_W = 1080;
+const FRAME_H = 1920;
+const FPS = 30;
+
+type Align = (text: string, opts?: { signal?: AbortSignal }) => Promise<AlignmentResult | null>;
+
+export interface MediaQaDeps {
+  sql: Sql;
+  dataDir?: string;
+  /** Test seam: replaces flite alignment. */
+  align?: Align;
+  now?: () => Date;
+  /** Test seam: replaces the FFmpeg-backed measurement. */
+  probe?: typeof probeMediaFile;
+  /** Test seam: replaces the canvas frame drawer used for the layout redraw. */
+  drawFrame?: typeof renderVideoFrame;
+}
+
+const saveSchema = z.union([
+  z.strictObject({
+    basis: z.string().regex(HEX64),
+    words: z.array(z.strictObject({ start: z.number().finite(), end: z.number().finite() })).max(2000),
+  }),
+  z.strictObject({ basis: z.string().regex(HEX64), reset: z.literal(true) }),
+]);
+
+const r2 = (n: number): number => Math.round(n * 100) / 100;
+
+/** Edited times applied to the baseline's words. The first bad word is named by its 1-based position. */
+export function validateTimingEdit(
+  baseline: CaptionWord[], words: { start: number; end: number }[], durationSec: number,
+): { ok: true; words: CaptionWord[] } | { ok: false; message: string } {
+  if (words.length !== baseline.length) {
+    return { ok: false, message: `Send a start and end for each of the ${baseline.length} words.` };
+  }
+  const out: CaptionWord[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const { start, end } = words[i];
+    const label = `Word ${i + 1}`;
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return { ok: false, message: `${label} needs a start and end time.` };
+    if (start < 0 || end < 0) return { ok: false, message: `${label} cannot start before 0 s.` };
+    if (start >= end) return { ok: false, message: `${label} must start before it ends.` };
+    if (end > durationSec + TIME_SLACK_SEC) return { ok: false, message: `${label} must stay within the voiceover length (${durationSec.toFixed(2)} s).` };
+    if (i > 0 && start < out[i - 1].start) return { ok: false, message: `${label} starts before the previous word.` };
+    out.push({ text: baseline[i].text, start: r2(start), end: r2(end) });
+  }
+  // Rounding must not collapse a word to nothing.
+  const flat = out.findIndex((w) => w.end <= w.start);
+  if (flat >= 0) return { ok: false, message: `Word ${flat + 1} must start before it ends.` };
+  return { ok: true, words: out };
+}
+
+interface Loaded { topicCode: string; title: string; run: ProductionRun; version: number }
+
+async function loadTopic(sql: Sql, topicId: number): Promise<Loaded> {
+  const topic = await readItem(sql, 'topic', topicId);
+  const run = await readItem(sql, 'run', topicId);
+  if (!topic?.value || topic.deleted || !run?.value || run.deleted) throw httpError(404, NO_RUN);
+  const t = topic.value as { topicCode: string; title: string };
+  return { topicCode: t.topicCode, title: t.title, run: run.value as ProductionRun, version: run.version };
+}
+
+const sortedScenes = (run: ProductionRun): StoryboardScene[] => [...(run.stage3?.scenes ?? [])].sort((a, b) => a.sceneNumber - b.sceneNumber);
+const durationOf = (scenes: StoryboardScene[]): number => scenes.reduce((m, s) => Math.max(m, s.endSec), 0);
+
+function labelOf(res: Response): string {
+  const p = getPrincipal(res);
+  if (!p) return 'Unknown';
+  if (p.kind === 'service') return 'Service';
+  return (p.displayName || p.email || 'Editor').slice(0, 120);
+}
+
+function sourceOf(version: ArtifactVersionRecord, run: ProductionRun): MasterSource {
+  const raw = version.details.source ?? version.provider;
+  if (raw === 'external-upload' || raw === 'browser-transcode' || raw === 'studio-render') return raw;
+  if (run.origin === 'external' || run.stage4?.masterRender?.source === 'external-upload') return 'external-upload';
+  return 'studio-render';
+}
+
+export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
+  const { sql, dataDir } = deps;
+  const now = deps.now ?? (() => new Date());
+  const probe = deps.probe ?? probeMediaFile;
+  const drawFrame = deps.drawFrame ?? renderVideoFrame;
+  const cache = new Map<string, CaptionBaseline>();
+  const running = new Set<string>();
+
+  const remember = (key: string, baseline: CaptionBaseline): void => {
+    cache.delete(key);
+    cache.set(key, baseline);
+    while (cache.size > BASELINE_CACHE_SIZE) cache.delete(cache.keys().next().value as string);
+  };
+
+  /** Basis and baseline for the narration as it stands now. Only available baselines are cached. */
+  async function timingsFor(topicId: number, loaded: Loaded, captionsRoute?: string) {
+    const { topicCode, run } = loaded;
+    const scenes = sortedScenes(run);
+    const voiceover = await activeVersion(sql, topicCode, 'voiceover');
+    const routing = { ...getProductionSettings().routing, ...(captionsRoute ? { captions: captionsRoute } : {}) } as { voiceover: string; captions: string };
+    const basis = renderCaptionBasis({
+      scenes,
+      voiceover: voiceover ? { id: voiceover.id, fingerprint: voiceover.fingerprint, provider: voiceover.provider ?? '' } : null,
+      routing: routing as Parameters<typeof renderCaptionBasis>[0]['routing'],
+    });
+    const key = `${workspaceId()}|${topicId}|${basis}`;
+    let baseline = cache.get(key);
+    if (baseline) remember(key, baseline);
+    else {
+      baseline = await computeCaptionBaseline({
+        scenes, placement: null,
+        voiceoverPath: voiceover ? resolveArtifactFilePath(topicCode, voiceover.filename, dataDir) : null,
+        voiceoverIsStudio: voiceover?.provider === 'studio',
+        captionsRoute: routing.captions, stored: run.stage4?.captionTimings, basis, align: deps.align,
+      });
+      if (baseline.available) remember(key, baseline);
+    }
+    return { basis, baseline, scenes, voiceover, routing };
+  }
+
+  function viewOf(topicId: number, run: ProductionRun, basis: string, baseline: CaptionBaseline, scenes: StoryboardScene[]): CaptionTimingsView {
+    const durationSec = durationOf(scenes);
+    if (!baseline.available) {
+      return {
+        topicId, basis, available: false, unavailableReason: baseline.reason, source: 'estimated', baselineSource: 'estimated',
+        provider: null, words: [], baseline: [], durationSec,
+      };
+    }
+    const words = effectiveCaptionWords(run.stage4?.captionTimings, basis, baseline) ?? baseline.words;
+    const edited = words !== baseline.words;
+    return {
+      topicId, basis, available: true, unavailableReason: null, source: edited ? 'editor' : baseline.source,
+      baselineSource: baseline.source, provider: baseline.source === 'provider' ? (baseline.provider ?? null) : null,
+      words, baseline: baseline.words, durationSec,
+    };
+  }
+
+  app.get('/api/topics/:topicId/caption-timings', async (req, res) => {
+    try {
+      const topicId = topicIdOf(req);
+      const loaded = await loadTopic(sql, topicId);
+      const { basis, baseline, scenes } = await timingsFor(topicId, loaded);
+      res.json(viewOf(topicId, loaded.run, basis, baseline, scenes));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  app.put('/api/topics/:topicId/caption-timings', idempotent('media.captionTimings'), async (req, res) => {
+    try {
+      const topicId = topicIdOf(req);
+      const parsed = saveSchema.safeParse(req.body ?? {});
+      if (!parsed.success) throw httpError(400, 'Send the basis and a start and end time for each word.');
+      const body = parsed.data;
+      const loaded = await loadTopic(sql, topicId);
+      const { run, version, topicCode } = loaded;
+      const { basis, baseline, scenes } = await timingsFor(topicId, loaded);
+      if (body.basis !== basis) {
+        throw httpError(409, 'The narration changed since these timings were loaded. Reload and try again.', 'TIMINGS_STALE');
+      }
+      if (!baseline.available) throw httpError(409, 'Word timings are not available for this topic yet.', 'TIMINGS_UNAVAILABLE');
+
+      const stored = run.stage4?.captionTimings;
+      let next: CaptionTimings | undefined;
+      if ('reset' in body) {
+        const { edited: _dropped, ...rest } = stored ?? ({} as CaptionTimings);
+        // Free (flite/estimated) timings are recomputed, so only a paid provider transcript is worth keeping.
+        next = stored && stored.baselineSource === 'provider' ? rest as CaptionTimings : undefined;
+      } else {
+        const checked = validateTimingEdit(baseline.words, body.words, durationOf(scenes));
+        if (!checked.ok) throw httpError(400, checked.message);
+        const edited = { basis, words: checked.words, by: labelOf(res), at: now().toISOString() };
+        next = baseline.source === 'provider' && stored
+          ? { ...stored, edited }
+          : { basis, baselineSource: baseline.source, edited };
+      }
+
+      const stage4 = run.stage4 ?? (run.stage3 ? buildStage4FromStoryboard(topicCode, run.stage3) : null);
+      if (!stage4) throw httpError(409, 'Generate a storyboard first.', 'TIMINGS_UNAVAILABLE');
+      const { captionTimings: _old, ...stage4Rest } = stage4;
+      const updated: ProductionRun = {
+        ...run, stage4: { ...stage4Rest, ...(next ? { captionTimings: next } : {}) }, updatedAt: now().toISOString(),
+      };
+      const base = fieldsOf('run', topicId, run);
+      const result = await applyWriteBatch(sql, [{
+        op: 'update', kind: 'run', id: topicId, baseVersion: version,
+        changes: diffItem('run', topicId, run, updated),
+        expect: [
+          { field: 'stage4.captionTimings', base: base.get('stage4.captionTimings') },
+          { field: 'stage3.scenes', base: base.get('stage3.scenes') },
+        ],
+      }], { atomic: true });
+      const outcome = result.results[0];
+      if (outcome.status === 'conflict' || outcome.status === 'rejected') {
+        throw httpError(409, 'The run changed while you were saving. Reload and try again.', 'RUN_CHANGED');
+      }
+      res.json(viewOf(topicId, updated, basis, baseline, scenes));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  app.post('/api/topics/:topicId/master/requalify', idempotent('media.requalify'), async (req, res) => {
+    const topicId = (() => { try { return topicIdOf(req); } catch (err) { fail(res, err); return null; } })();
+    if (topicId === null) return;
+    const flightKey = `${workspaceId()}|${topicId}`;
+    let claimed = false;
+    try {
+      const loaded = await loadTopic(sql, topicId);
+      const { topicCode, run } = loaded;
+      const version = await activeVersion(sql, topicCode, 'master');
+      if (!version) throw httpError(404, 'There is no master to check.');
+      const source = sourceOf(version, run);
+      if (source === 'studio-render') {
+        const provenance = await computeProvenance(sql, topicId, { dataDir });
+        if (provenance?.masterCurrent !== true) throw httpError(409, 'Render a current master first.', 'MASTER_NOT_CURRENT');
+      }
+      if (running.has(flightKey)) throw httpError(409, 'Re-run QA is already running for this topic.', 'REQUALIFY_IN_PROGRESS');
+      if (running.size >= MAX_CONCURRENT_REQUALIFY) {
+        throw httpError(429, 'Two QA re-runs are already in progress. Try again in a moment.', 'REQUALIFY_BUSY');
+      }
+      running.add(flightKey);
+      claimed = true;
+
+      const recordedFonts = typeof version.details.qaSchema === 'string';
+      let layout: LayoutSample[] | null = null;
+      let fonts: 'not_recorded' | ReturnType<typeof registerBrandFonts> | null = null;
+      if (source === 'studio-render') {
+        // Fonts are registered before any draw so the redrawn boxes have the real metrics.
+        const status = registerBrandFonts();
+        fonts = recordedFonts ? status : 'not_recorded';
+        layout = await redrawLayout(topicId, loaded, version);
+      }
+
+      const report = await probe({
+        filePath: resolveArtifactFilePath(topicCode, version.filename, dataDir),
+        filename: version.filename, format: run.format,
+        measure: { source, layout, fonts },
+      });
+
+      const at = now().toISOString();
+      const by = labelOf(res);
+      await completeVersion(sql, version.id, {
+        details: { qaSchema: report.qaSchema ?? null, passedAllHardChecks: report.passedAllHardChecks, requalifiedAt: at, requalifiedBy: by },
+      });
+      await writeRunReport(topicId, version.filename, report);
+      const principal = getPrincipal(res);
+      await recordAudit(sql, {
+        action: 'master.requalified', outcome: 'success', actor: principalToActor(principal),
+        target: { type: 'topic', id: String(topicId), label: topicCode }, method: principal && principal.kind === 'user' ? principal.method : 'service',
+        correlationId: getCorrelationId() ?? null,
+        details: { versionId: version.id, passed: report.passedAllHardChecks },
+      });
+      const body: RequalifyResult = { report, versionId: version.id };
+      res.json(body);
+    } catch (err) {
+      fail(res, err);
+    } finally {
+      if (claimed) running.delete(flightKey);
+    }
+  });
+
+  /**
+   * Draws the current storyboard on an in-memory canvas (no encoding) to record where text lands. A current master was
+   * rendered from exactly these inputs, so the caption words drawn are the ones it burned in.
+   */
+  async function redrawLayout(topicId: number, loaded: Loaded, master: ArtifactVersionRecord): Promise<LayoutSample[]> {
+    const { run, title, topicCode } = loaded;
+    const { scenes, frameCount } = validateStoryboard(run.stage3, run.format);
+    const details = master.details.captionProvider;
+    const captionsRoute = typeof details === 'string' ? details : run.stage4?.masterRender?.captionProvider ?? 'studio';
+    let captionWords: CaptionWord[] | undefined;
+    try {
+      const { basis, baseline } = await timingsFor(topicId, loaded, captionsRoute);
+      captionWords = effectiveCaptionWords(run.stage4?.captionTimings, basis, baseline);
+    } catch (err) {
+      // Without words the renderer's own progress captions are drawn, as a render with no baseline does.
+      getLogger().warn({ err, topicCode }, 'caption words unavailable for the QA layout redraw');
+    }
+    const includeBrandMark = run.stage4?.audioDirection.includeBrandMark ?? true;
+    const logo = includeBrandMark
+      ? await loadImage(fileURLToPath(new URL('../public/assets/aistudio/mustangmation_0fe0acca.png', import.meta.url)))
+      : undefined;
+    const canvas = createCanvas(FRAME_W, FRAME_H);
+    const recorder = recordTextBoxes(canvas.getContext('2d') as unknown as CanvasRenderingContext2D);
+    const layout: LayoutSample[] = [];
+    let drawn = 0;
+    for (let frame = 0; frame < frameCount; frame += LAYOUT_SAMPLE_EVERY_N_FRAMES) {
+      recorder.boxes.length = 0;
+      drawFrame(recorder.ctx, {
+        scenes, topicTitle: title, timeSec: frame / FPS, overlay: 'none', includeBrandMark: Boolean(logo),
+        captionWords, brandLogoImg: logo as unknown as HTMLImageElement | undefined,
+      });
+      layout.push({ timeSec: frame / FPS, boxes: recorder.boxes.slice(0, 200) });
+      // Let other requests through during a long redraw.
+      if (++drawn % 25 === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    return layout;
+  }
+
+  async function writeRunReport(topicId: number, filename: string, report: RequalifyResult['report']): Promise<void> {
+    const stored = await readItem(sql, 'run', topicId);
+    const run = stored?.value as ProductionRun | undefined;
+    const render = run?.stage4?.masterRender;
+    if (!stored || !run || !run.stage4 || !render || render.filename !== filename) {
+      getLogger().info({ topicId, filename }, 'requalified master is not the run\'s recorded render; run report not updated');
+      return;
+    }
+    const nextRender: MasterRenderResult = { ...render, report };
+    const next: ProductionRun = { ...run, stage4: recordMasterRender(run.stage4, nextRender), updatedAt: now().toISOString() };
+    const base = fieldsOf('run', topicId, run);
+    const result = await applyWriteBatch(sql, [{
+      op: 'update', kind: 'run', id: topicId, baseVersion: stored.version,
+      changes: diffItem('run', topicId, run, next),
+      expect: [{ field: 'stage4.masterRender', base: base.get('stage4.masterRender') }],
+    }], { atomic: true });
+    const outcome = result.results[0];
+    if (outcome.status === 'conflict' || outcome.status === 'rejected') {
+      getLogger().warn({ topicId }, 'the run changed while QA was re-run; its stored report was not updated');
+    }
+  }
+}
