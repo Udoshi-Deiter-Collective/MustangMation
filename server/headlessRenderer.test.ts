@@ -8,6 +8,7 @@ test('headless render rejects draft and wrong-duration storyboards before starti
     topicCode: '013',
     title: 'Buy Now, Pay Later',
     format: 'crosspost-65s' as const,
+    voiceoverPath: null,
   };
   const approved = SAMPLE_RUN_TOPIC_13.stage3!;
   await assert.rejects(

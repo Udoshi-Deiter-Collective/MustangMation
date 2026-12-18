@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,8 +9,7 @@ import { getCorrelationId } from './requestContext';
 import { parseGraphicLabels } from '../src/data/visualTemplates';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { MasterRenderResult } from '../src/types/media';
-import { buildStage4FromStoryboard, recordMasterRender } from '../src/utils/productionRun';
-import type { ProductionRun, Stage3StoryboardOutput, VideoFormat } from '../src/types/pipeline';
+import type { Stage3StoryboardOutput, VideoFormat } from '../src/types/pipeline';
 import { renderVideoFrame } from '../src/utils/canvasRenderer';
 import { getProductionSettings } from './adminSettings';
 import { jobConfig } from './jobs/config';
@@ -19,12 +17,8 @@ import { runStage4TtsSynthesis } from './pipelineService';
 import { requireCredential, transcribeCaptions } from './providerClient';
 import { renderMasterAudio } from './headlessAudio';
 import { detectMediaBinaries, finalizeMasterArtifact } from './mediaEngine';
-import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath } from './storage';
-import { getSql } from './db/pool';
-import { toStorageError } from './db/errors';
-import { applyWriteBatch, readItem, recordRenderArtifact } from './db/workspaceRepository';
+import { assertSafeTopicCode, getTopicRenderDir } from './storage';
 import { markIdempotencySpent } from './idempotencySpend';
-import { diffItem, fieldsOf, stableEqual, stripStrippedFields } from '../src/utils/itemFields';
 
 // Only these fields feed a render; edits to anything else mid-render must not discard it.
 export const RENDER_INPUT_FIELDS = ['format', 'stage3.scenes', 'stage4.audioDirection', 'stage4.ttsGeneratedAt', 'stage4.ttsProvider'];
@@ -33,7 +27,6 @@ export const RUN_CHANGED_MESSAGE = 'The run changed during rendering. Render the
 const WIDTH = 1080;
 const HEIGHT = 1920;
 const FPS = 30;
-const activeRenders = new Set<string>();
 
 export type RenderStep = 'narration' | 'captions' | 'encoding' | 'qa_checks';
 
@@ -43,7 +36,6 @@ export interface HeadlessRenderOptions {
   format: VideoFormat;
   storyboard?: Stage3StoryboardOutput;
   includeBrandMark?: boolean;
-  useSavedVoiceover?: boolean;
   voiceoverProvider?: MasterRenderResult['voiceoverProvider'];
   dataDir?: string;
   signal?: AbortSignal;
@@ -51,11 +43,10 @@ export interface HeadlessRenderOptions {
   /** Whole percent of frames fed to FFmpeg; called only when the value changes. */
   onProgress?: (pct: number) => void;
   timeoutMs?: number;
-  /** Explicit voiceover file; null forces local/provider synthesis; undefined keeps the legacy VID_<code>_voiceover.wav lookup. */
-  voiceoverPath?: string | null;
+  /** The active voiceover version file; null forces local/provider synthesis. Never an implicit fixed-name lookup. */
+  voiceoverPath: string | null;
   outputFilename?: string;
   failedFilename?: string;
-  skipActiveGuard?: boolean;
 }
 
 function abortError(): Error {
@@ -178,7 +169,7 @@ async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputP
 }
 
 export async function renderHeadlessMaster(options: HeadlessRenderOptions): Promise<MasterRenderResult> {
-  const { topicCode, title, format, storyboard, includeBrandMark, useSavedVoiceover, dataDir } = options;
+  const { topicCode, title, format, storyboard, includeBrandMark, dataDir } = options;
   const { scenes, frameCount } = validateStoryboard(storyboard, format);
   const code = assertSafeTopicCode(topicCode);
   const capabilities = await detectMediaBinaries();
@@ -188,20 +179,13 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
 
   const { signal, onStep } = options;
   const topicDir = getTopicRenderDir(code, dataDir);
-  if (!options.skipActiveGuard) {
-    if (activeRenders.has(topicDir)) throw renderError(409, 'A master render for this topic is already running.');
-    activeRenders.add(topicDir);
-  }
 
   let workDir: string | undefined;
   try {
     if (signal?.aborted) throw abortError();
     workDir = await mkdtemp(path.join(topicDir, '.render-'));
     await onStep?.('narration');
-    const voicePath = resolveArtifactFilePath(code, `VID_${code}_voiceover.wav`, dataDir);
-    const savedVoiceover = options.voiceoverPath !== undefined
-      ? (options.voiceoverPath ?? undefined)
-      : useSavedVoiceover !== false && existsSync(voicePath) ? voicePath : undefined;
+    const savedVoiceover = options.voiceoverPath ?? undefined;
     const { routing } = getProductionSettings();
     let narration = savedVoiceover;
     let voiceoverProvider = savedVoiceover ? options.voiceoverProvider : routing.voiceover;
@@ -262,45 +246,6 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       ...(narrationTiming ? { narrationTiming } : {}),
     };
   } finally {
-    try {
-      if (workDir) await rm(workDir, { force: true, recursive: true });
-    } finally {
-      if (!options.skipActiveGuard) activeRenders.delete(topicDir);
-    }
+    if (workDir) await rm(workDir, { force: true, recursive: true });
   }
-}
-
-export async function renderWorkspaceMaster(
-  topic: { topicCode: string; title: string },
-  run: ProductionRun,
-  dataDir?: string,
-) {
-  const sql = getSql();
-  const stored = await readItem(sql, 'run', run.topicId).catch((err: unknown) => { throw toStorageError(err); });
-  if (!stored || stored.deleted || !stableEqual(stripStrippedFields('run', stored.value), stripStrippedFields('run', run))) {
-    throw renderError(409, RUN_CHANGED_MESSAGE);
-  }
-  const result = await renderHeadlessMaster({
-    ...topic,
-    format: run.format,
-    storyboard: run.stage3,
-    includeBrandMark: run.stage4?.audioDirection.includeBrandMark ?? true,
-    useSavedVoiceover: Boolean(run.stage4?.ttsGeneratedAt),
-    voiceoverProvider: run.stage4?.ttsProvider,
-    dataDir,
-  });
-  // The file exists on disk whether or not the run write-back succeeds, so record it first.
-  await recordRenderArtifact(sql, { topicCode: topic.topicCode, source: 'studio-render', result });
-  const stage4 = run.stage4 ?? buildStage4FromStoryboard(topic.topicCode, run.stage3!);
-  const next: ProductionRun = { ...run, stage4: recordMasterRender(stage4, result), updatedAt: new Date().toISOString() };
-  const base = fieldsOf('run', run.topicId, run);
-  const response = await applyWriteBatch(sql, [{
-    op: 'update', kind: 'run', id: run.topicId, baseVersion: stored.version,
-    changes: diffItem('run', run.topicId, run, next),
-    expect: RENDER_INPUT_FIELDS.map((field) => ({ field, base: base.get(field) })),
-  }], { atomic: true });
-  if (response.results.some((r) => r.status === 'conflict' || r.status === 'rejected')) {
-    throw renderError(409, RUN_CHANGED_MESSAGE);
-  }
-  return result;
 }
