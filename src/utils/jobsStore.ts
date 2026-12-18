@@ -121,6 +121,8 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
   // Only jobs fetched by loadOlder outlive a poll, and the cursor never comes back once those pages ran out (P3 WR-09).
   const olderIds = new Set<string>();
   let olderExhausted = false;
+  // Bumped when another account signs in: a response that left before the switch is dropped, never shown.
+  let generation = 0;
 
   function setState(next: JobsState): void {
     state = next;
@@ -186,8 +188,28 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
     for (const t of fired) for (const listener of [...transitionListeners]) listener(t);
   }
 
+  /**
+   * Jobs belong to one account workspace, and topic ids repeat across accounts (each starts with its own Topic 013),
+   * so nothing of the previous account may survive a switch: its pins would attach its jobs to the new account's
+   * controls for the same topic id.
+   */
+  function resetForAccount(): void {
+    generation += 1;
+    tracked.clear();
+    trackedFailures.clear();
+    lastStates.clear();
+    olderIds.clear();
+    olderExhausted = false;
+    failures = 0;
+    inFlight = null;
+    setState(INITIAL_STATE);
+    schedule();
+  }
+
   async function fetchOnce(): Promise<void> {
+    const gen = generation;
     const list = await deps.api.list();
+    if (gen !== generation) return;
     const byId: Record<string, JobView> = {};
     for (const job of [...list.recent, ...list.active]) byId[job.id] = job;
     // Tracked jobs older than the list window are fetched individually so inline panels keep working.
@@ -204,7 +226,9 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
           return;
         }
         try {
-          byId[id] = await deps.api.get(id);
+          const job = await deps.api.get(id);
+          if (gen !== generation) return;
+          byId[id] = job;
           trackedFailures.delete(id);
         } catch (err) {
           // Gone (purged after 90 days, or its topic deleted): stop polling it and drop it.
@@ -220,6 +244,7 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
         }
       }),
     );
+    if (gen !== generation) return;
     // Pages loaded via loadOlder stay visible across polls; a job that merely aged out of the latest page does not.
     const latest = list.recent.slice(0, RECENT_PAGE_SIZE);
     const listedIds = new Set([...latest, ...list.active].map((j) => j.id));
@@ -259,18 +284,24 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
 
   function poll(): Promise<void> {
     if (inFlight) return inFlight;
-    inFlight = (async () => {
+    const gen = generation;
+    let current: Promise<void> | null = null;
+    current = (async () => {
       try {
         await fetchOnce();
       } catch (error) {
+        if (gen !== generation) return;
         failures += 1;
         setState({ ...state, error, pollingLost: failures >= POLL_FAILURES_BEFORE_LOST });
       } finally {
-        inFlight = null;
-        schedule();
+        if (inFlight === current) {
+          inFlight = null;
+          schedule();
+        }
       }
     })();
-    return inFlight;
+    inFlight = current;
+    return current;
   }
 
   return {
@@ -317,8 +348,10 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
     async loadOlder() {
       const cursor = state.olderCursor;
       if (cursor === null) return;
+      const gen = generation;
       try {
         const page = await deps.api.list({ before: cursor });
+        if (gen !== generation) return;
         const seen = new Set(state.recent.map((j) => j.id));
         const added = page.recent.filter((j) => !seen.has(j.id));
         const byId = { ...state.byId };
@@ -330,7 +363,7 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
         if (page.olderCursor === null) olderExhausted = true;
         setState({ ...state, recent: [...state.recent, ...added], byId, olderCursor: page.olderCursor });
       } catch (error) {
-        setState({ ...state, error });
+        if (gen === generation) setState({ ...state, error });
       }
     },
     onTransition(listener) {
@@ -340,7 +373,9 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
       };
     },
     setCurrentUser(userId) {
+      const switched = currentUserId !== null && userId !== null && userId !== currentUserId;
       currentUserId = userId;
+      if (switched) resetForAccount();
     },
     markAttentionSeen() {
       if (state.unseenAttention === 0) return;

@@ -322,3 +322,36 @@ test('a pinned job that no longer exists is dropped (P3 WR-06)', async () => {
   assert.equal(selectControlJob(h.store.getSnapshot(), match), null);
   assert.deepEqual(h.store.getSnapshot().pins, {});
 });
+
+test('another account signing in drops the previous account\'s jobs, pins and late responses', async () => {
+  // Every account starts with its own Topic 013, so a pin left by account A would attach A's job to B's Topic 013.
+  const match = { topicId: 13, kind: 'render' as const };
+  const theirs = makeJob({ id: 'a-render', state: 'succeeded', createdAt: '2026-12-15T00:00:00.000Z' });
+  const h = harness(list([], [theirs]));
+  h.store.setCurrentUser('user-a');
+  h.store.start();
+  await flush();
+  h.store.track(theirs);
+  assert.equal(selectControlJob(h.store.getSnapshot(), match)?.id, 'a-render');
+
+  // A poll for account A is still in flight when account B signs in; its answer must never reach B.
+  let release: (value: JobListResponse) => void = () => {};
+  h.setImpl(() => new Promise<JobListResponse>((resolve) => { release = resolve; }));
+  const late = h.store.refresh();
+  h.store.setCurrentUser('user-b');
+  const afterSwitch = h.store.getSnapshot();
+  assert.deepEqual(afterSwitch.byId, {});
+  assert.deepEqual(afterSwitch.pins, {});
+  assert.equal(selectControlJob(afterSwitch, match), null);
+  release(list([], [theirs]));
+  await late;
+  assert.equal(h.store.getSnapshot().byId['a-render'], undefined);
+
+  // B's own list is shown once it arrives; signing in as the same account again keeps it.
+  const mine = makeJob({ id: 'b-render', state: 'running' });
+  h.setImpl(async () => list([mine]));
+  await h.store.refresh();
+  assert.equal(selectControlJob(h.store.getSnapshot(), match)?.id, 'b-render');
+  h.store.setCurrentUser('user-b');
+  assert.equal(selectControlJob(h.store.getSnapshot(), match)?.id, 'b-render');
+});
