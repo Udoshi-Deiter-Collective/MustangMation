@@ -213,3 +213,252 @@ export async function queuePositions(sql: Sql, jobs: readonly JobRecord[]): Prom
     return result;
   });
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Claims, leases and fenced writes.
+//
+// Every lease-holder write is fenced: `locked_by = instanceId and state = 'running'`. Recovery and shutdown callers pass
+// instanceId = null, which means "act on the row only if its lease has expired" (`locked_until < now()`), so they can
+// never disturb a job a live instance is still working on.
+// ---------------------------------------------------------------------------------------------------------------
+
+function fence(db: Db, instanceId: string | null) {
+  return instanceId === null
+    ? db`state = 'running' and locked_until < now()`
+    : db`locked_by = ${instanceId} and state = 'running'`;
+}
+
+export async function claimJobs(
+  sql: Sql,
+  opts: { instanceId: string; kind: JobKind; limit: number; maxRunning: number; leaseSeconds: number },
+): Promise<JobRecord[]> {
+  return guarded(async () =>
+    sql.begin(async (tx) => {
+      // Short transaction serialised across instances so the per-kind limit holds globally.
+      await tx`select pg_advisory_xact_lock(${JOB_CLAIM_LOCK})`;
+      const [{ n }] = await tx<{ n: string }[]>`select count(*) as n from studio.jobs where state = 'running' and kind = ${opts.kind}`;
+      const free = Math.min(opts.limit, opts.maxRunning - Number(n));
+      if (free <= 0) return [];
+      const candidates = await tx<{ id: string; serial_key: string }[]>`
+        select j.id, j.serial_key from studio.jobs j
+        where j.state = 'queued' and j.kind = ${opts.kind} and j.next_attempt_at <= now() and j.cancel_requested_at is null
+          and not exists (select 1 from studio.jobs r where r.state = 'running' and r.serial_key = j.serial_key)
+          and (j.depends_on is null or exists (select 1 from studio.jobs d where d.id = j.depends_on and d.state = 'succeeded'))
+        order by j.created_at, j.id
+        limit ${free * 3}
+        for update skip locked`;
+      const seen = new Set<string>();
+      const picked: string[] = [];
+      for (const c of candidates) {
+        if (picked.length >= free) break;
+        if (seen.has(c.serial_key)) continue;
+        seen.add(c.serial_key);
+        picked.push(c.id);
+      }
+      if (picked.length === 0) return [];
+      const rows = await tx<Row[]>`
+        update studio.jobs set state = 'running', attempt = attempt + 1, first_attempt_at = coalesce(first_attempt_at, now()),
+          started_at = coalesce(started_at, now()), locked_by = ${opts.instanceId},
+          locked_until = now() + ${opts.leaseSeconds} * interval '1 second', heartbeat_at = now(), updated_at = now(),
+          step = case when step = 'waiting_dependency' then 'queued' else step end
+        where id = any(${picked}::uuid[])
+        returning *`;
+      return rows.map(toJobRecord).sort((a, b) => picked.indexOf(a.id) - picked.indexOf(b.id));
+    }),
+  );
+}
+
+export async function heartbeatJob(sql: Sql, id: string, instanceId: string, leaseSeconds: number): Promise<{ owned: boolean; cancelRequested: boolean }> {
+  if (!UUID_RE.test(id)) return { owned: false, cancelRequested: false };
+  return guarded(async () => {
+    const rows = await sql<{ cancel: boolean }[]>`
+      update studio.jobs set locked_until = now() + ${leaseSeconds} * interval '1 second', heartbeat_at = now(), updated_at = now()
+      where id = ${id} and locked_by = ${instanceId} and state = 'running'
+      returning cancel_requested_at is not null as cancel`;
+    return rows[0] ? { owned: true, cancelRequested: rows[0].cancel } : { owned: false, cancelRequested: false };
+  });
+}
+
+export async function updateJobProgress(sql: Sql, id: string, instanceId: string, patch: { step?: JobStepId; progressPct?: number | null }): Promise<boolean> {
+  if (!UUID_RE.test(id)) return false;
+  return guarded(async () => {
+    const pct = patch.progressPct === undefined ? null : patch.progressPct === null ? null : Math.min(100, Math.max(0, Math.round(patch.progressPct)));
+    const rows = await sql`
+      update studio.jobs set step = coalesce(${patch.step ?? null}, step),
+        progress_pct = case when ${patch.progressPct === undefined} then progress_pct else ${pct}::smallint end, updated_at = now()
+      where id = ${id} and locked_by = ${instanceId} and state = 'running'
+      returning id`;
+    return rows.length > 0;
+  });
+}
+
+export async function recordProviderTask(sql: Sql, id: string, instanceId: string, provider: string, taskId: string): Promise<boolean> {
+  if (!UUID_RE.test(id)) return false;
+  return guarded(async () => {
+    const rows = await sql`
+      update studio.jobs set provider = ${provider}, provider_task_id = ${taskId}, spent_at = coalesce(spent_at, now()), updated_at = now()
+      where id = ${id} and locked_by = ${instanceId} and state = 'running'
+      returning id`;
+    return rows.length > 0;
+  });
+}
+
+export async function markJobSpent(sql: Sql, id: string, instanceId: string): Promise<boolean> {
+  if (!UUID_RE.test(id)) return false;
+  return guarded(async () => {
+    const rows = await sql`
+      update studio.jobs set spent_at = coalesce(spent_at, now()), updated_at = now()
+      where id = ${id} and locked_by = ${instanceId} and state = 'running'
+      returning id`;
+    return rows.length > 0;
+  });
+}
+
+export async function isCancelRequested(sql: Sql, id: string): Promise<boolean> {
+  if (!UUID_RE.test(id)) return false;
+  return guarded(async () => {
+    const rows = await sql<{ c: boolean }[]>`select cancel_requested_at is not null as c from studio.jobs where id = ${id}`;
+    return rows[0]?.c ?? false;
+  });
+}
+
+export async function completeJob(sql: Sql, id: string, instanceId: string, outcome: { result: Record<string, unknown>; artifactVersionId: number | null }): Promise<boolean> {
+  if (!UUID_RE.test(id)) return false;
+  return guarded(async () => {
+    const rows = await sql`
+      update studio.jobs set state = 'succeeded', result = ${json(sql, outcome.result)}, artifact_version_id = ${outcome.artifactVersionId},
+        progress_pct = 100, finished_at = now(), locked_by = null, locked_until = null, updated_at = now()
+      where id = ${id} and locked_by = ${instanceId} and state = 'running'
+      returning id`;
+    return rows.length > 0;
+  });
+}
+
+function failureColumns(f: JobFailureFields) {
+  return {
+    code: f.code.slice(0, 64),
+    message: f.message.slice(0, 600),
+    status: f.status !== null && f.status >= 400 && f.status <= 599 ? f.status : null,
+    correlationId: f.correlationId?.slice(0, 64) ?? null,
+  };
+}
+
+/** instanceId null: recovery path, only acts when the lease has expired. */
+export async function failJob(
+  sql: Db,
+  id: string,
+  instanceId: string | null,
+  failure: JobFailureFields,
+  terminal: 'failed' | 'interrupted' | 'cancelled',
+): Promise<boolean> {
+  if (!UUID_RE.test(id)) return false;
+  const f = failureColumns(failure);
+  return guarded(async () => {
+    const rows = await sql`
+      update studio.jobs set state = ${terminal}, error_code = ${f.code}, error_message = ${f.message}, error_status = ${f.status},
+        error_retryable = ${failure.retryable}, correlation_id = coalesce(${f.correlationId}, correlation_id),
+        finished_at = now(), locked_by = null, locked_until = null, updated_at = now()
+      where id = ${id} and ${fence(sql, instanceId)}
+      returning id`;
+    return rows.length > 0;
+  });
+}
+
+/** Back to queued for a later attempt; attempt is unchanged (the next claim increments it). instanceId null: expired leases only. */
+export async function requeueJob(
+  sql: Db,
+  id: string,
+  instanceId: string | null,
+  opts: { delayMs: number; failure?: JobFailureFields; resumedAfterRestart?: boolean; step?: JobStepId },
+): Promise<boolean> {
+  if (!UUID_RE.test(id)) return false;
+  const f = opts.failure ? failureColumns(opts.failure) : null;
+  return guarded(async () => {
+    const rows = await sql`
+      update studio.jobs set state = 'queued', step = ${opts.step ?? 'queued'},
+        next_attempt_at = now() + ${Math.max(0, Math.round(opts.delayMs))} * interval '1 millisecond',
+        error_code = coalesce(${f?.code ?? null}, error_code), error_message = coalesce(${f?.message ?? null}, error_message),
+        error_status = case when ${f === null} then error_status else ${f?.status ?? null}::smallint end,
+        error_retryable = coalesce(${opts.failure?.retryable ?? null}, error_retryable),
+        resumed_after_restart = resumed_after_restart or ${opts.resumedAfterRestart ?? false},
+        locked_by = null, locked_until = null, updated_at = now()
+      where id = ${id} and ${fence(sql, instanceId)}
+      returning id`;
+    return rows.length > 0;
+  });
+}
+
+export async function requestCancel(
+  sql: Sql,
+  id: string,
+  byLabel: string,
+  onRequested?: (tx: TxSql, job: JobRecord, effect: 'cancelled_queued' | 'requested') => Promise<void>,
+): Promise<{ job: JobRecord; effect: 'cancelled_queued' | 'requested' | 'already_finished' } | null> {
+  if (!UUID_RE.test(id)) return null;
+  return guarded(async () =>
+    sql.begin(async (tx) => {
+      const found = await tx<Row[]>`select * from studio.jobs where id = ${id} for update`;
+      if (!found[0]) return null;
+      const current = toJobRecord(found[0]);
+      if (current.state !== 'queued' && current.state !== 'running') return { job: current, effect: 'already_finished' as const };
+      const label = byLabel.slice(0, 120);
+      const rows =
+        current.state === 'queued'
+          ? await tx<Row[]>`
+              update studio.jobs set state = 'cancelled', finished_at = now(), cancel_requested_at = now(), cancel_requested_by = ${label},
+                error_code = 'CANCELLED', error_message = ${`Cancelled by ${label}.`.slice(0, 600)}, error_retryable = false, updated_at = now()
+              where id = ${id} returning *`
+          : await tx<Row[]>`
+              update studio.jobs set cancel_requested_at = coalesce(cancel_requested_at, now()),
+                cancel_requested_by = coalesce(cancel_requested_by, ${label}), updated_at = now()
+              where id = ${id} returning *`;
+      const job = toJobRecord(rows[0]);
+      const effect = current.state === 'queued' ? ('cancelled_queued' as const) : ('requested' as const);
+      if (onRequested) await onRequested(tx, job, effect);
+      return { job, effect };
+    }),
+  );
+}
+
+/** Running jobs whose lease lapsed, locked so concurrent recovery passes do not both handle them. Call inside a transaction. */
+export async function expiredLeases(tx: TxSql): Promise<JobRecord[]> {
+  return guarded(async () => {
+    const rows = await tx<Row[]>`
+      select * from studio.jobs where state = 'running' and locked_until < now() order by created_at, id for update skip locked`;
+    return rows.map(toJobRecord);
+  });
+}
+
+/** A queued job whose dependency ended without succeeding can never run; cancel it with an explanatory message. */
+export async function cancelBlockedDependents(sql: Sql): Promise<number> {
+  return guarded(async () => {
+    const rows = await sql`
+      update studio.jobs j set state = 'cancelled', finished_at = now(), error_code = 'DEPENDENCY_FAILED',
+        error_message = 'Not started: voiceover did not finish.', error_retryable = false, updated_at = now()
+      where j.state = 'queued' and j.depends_on is not null
+        and exists (select 1 from studio.jobs d where d.id = j.depends_on and d.state in ('failed', 'cancelled', 'interrupted'))
+      returning j.id`;
+    return rows.length;
+  });
+}
+
+/** Releases in_progress idempotency rows of job-submission scopes whose executor died (scope format `${name}|${owner}`). */
+export async function releaseOrphanIdempotencyKeys(sql: Sql, scopePrefixes: readonly string[], olderThanSeconds: number): Promise<number> {
+  if (scopePrefixes.length === 0) return 0;
+  return guarded(async () => {
+    const rows = await sql`
+      update studio.idempotency_keys set locked_until = now()
+      where state = 'in_progress' and split_part(scope, '|', 1) = any(${[...scopePrefixes]})
+        and created_at < now() - ${olderThanSeconds} * interval '1 second'
+      returning key`;
+    return rows.length;
+  });
+}
+
+export async function deleteFinishedJobsBefore(sql: Sql, cutoff: Date): Promise<number> {
+  return guarded(async () => {
+    const rows = await sql`
+      delete from studio.jobs where state = any(${TERMINAL_SQL}) and finished_at < ${cutoff} returning id`;
+    return rows.length;
+  });
+}
