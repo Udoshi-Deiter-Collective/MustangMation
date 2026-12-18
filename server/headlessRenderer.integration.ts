@@ -4,17 +4,17 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { MasterRenderResult } from '../src/types/media';
-import { renderWorkspaceMaster } from './headlessRenderer';
 import { handleMcpJsonRpc } from './mcpServer';
 import { jobConfig } from './jobs/config';
 import { createJobHandlers } from './jobs/handlers';
 import { createJobRuntime, setCurrentJobRuntime } from './jobs/runtime';
+import { createJobService } from './jobs/service';
 import { SERVICE_PRINCIPAL } from './auth/context';
 import { resolveArtifactFilePath } from './storage';
 import { createTestDatabase } from './db/testDb';
 import { setSqlForTests } from './db/pool';
 import { bootstrapStorage } from './db/firstStart';
-import { applyWriteBatch, readItem, readSnapshot } from './db/workspaceRepository';
+import { applyWriteBatch, readSnapshot } from './db/workspaceRepository';
 
 test('renders the rapid sample and a 65-second MCP fixture with all six file checks passing', async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-render-test-'));
@@ -25,10 +25,33 @@ test('renders the rapid sample and a 65-second MCP fixture with all six file che
     const workspace = (await readSnapshot(db.sql)).workspace;
     const seed = workspace.runs[13];
     const topic = workspace.topics.find((entry) => entry.id === 13)!;
-    const rapid = await renderWorkspaceMaster(topic, seed, dataDir);
-    assert.equal(rapid.report.durationSec, 30);
-    assert.equal(rapid.report.passedAllHardChecks, true);
-    assert.equal(rapid.narration, 'local-synthesis');
+    // The rapid sample renders through the durable job service, the only render path.
+    const config = { ...jobConfig(), pollIntervalMs: 100 };
+    const handlers = createJobHandlers({ sql: db.sql, dataDir, config });
+    const rapidRuntime = createJobRuntime({ sql: db.sql, handlers, config, dataDir });
+    const jobPrincipal = { userId: null, label: 'Test', role: 'service', via: 'api' } as const;
+    const service = createJobService({ sql: db.sql, handlers, config });
+    setCurrentJobRuntime(rapidRuntime);
+    rapidRuntime.start();
+    try {
+      const submitted = await service.submit({ kind: 'render', topicId: 13 }, jobPrincipal);
+      const deadline = Date.now() + 180_000;
+      let view = await service.get(submitted.job.id, jobPrincipal);
+      while (!['succeeded', 'failed', 'cancelled', 'interrupted'].includes(view.state)) {
+        assert.ok(Date.now() < deadline, 'rapid render did not finish');
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        view = await service.get(submitted.job.id, jobPrincipal);
+      }
+      assert.equal(view.state, 'succeeded', JSON.stringify(view.error));
+      const rapid = (view.result as { kind: 'render'; master: MasterRenderResult }).master;
+      assert.equal(rapid.report.durationSec, 30);
+      assert.equal(rapid.report.passedAllHardChecks, true);
+      assert.equal(rapid.narration, 'local-synthesis');
+      assert.match(rapid.filename, /_master_v1\.mp4$/);
+    } finally {
+      await rapidRuntime.stop(2000);
+      setCurrentJobRuntime(null);
+    }
 
     const crosspost = { ...topic, id: 145, topicCode: '145', title: 'Cross-post fixture' };
     const storyboard = seed.stage3!;
@@ -44,7 +67,6 @@ test('renders the rapid sample and a 65-second MCP fixture with all six file che
     ], { atomic: true });
     assert.ok(created.results.every((r) => r.status === 'applied'), JSON.stringify(created.results));
     // The agent path runs through the durable job service; a runtime in this process plays the worker.
-    const config = { ...jobConfig(), pollIntervalMs: 100 };
     const runtime = createJobRuntime({ sql: db.sql, handlers: createJobHandlers({ sql: db.sql, dataDir, config }), config, dataDir });
     setCurrentJobRuntime(runtime);
     runtime.start();
@@ -84,21 +106,4 @@ test('renders the rapid sample and a 65-second MCP fixture with all six file che
   }
 });
 
-test('renderWorkspaceMaster refuses a stale run before rendering and keeps unrelated edits', async () => {
-  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-render-stale-'));
-  const db = await createTestDatabase();
-  setSqlForTests(db.sql);
-  try {
-    await bootstrapStorage(db.sql, { dataDir });
-    const workspace = (await readSnapshot(db.sql)).workspace;
-    const seed = workspace.runs[13];
-    const topic = workspace.topics.find((entry) => entry.id === 13)!;
-    const stale = { ...seed, stage3: { ...seed.stage3!, scenes: seed.stage3!.scenes.slice(0, 2) } };
-    await assert.rejects(renderWorkspaceMaster(topic, stale, dataDir), /The run changed during rendering/);
-    assert.equal((await readItem(db.sql, 'run', 13))?.version, (await readSnapshot(db.sql)).versions.run[13]);
-  } finally {
-    setSqlForTests(null);
-    await db.drop();
-    await rm(dataDir, { force: true, recursive: true });
-  }
-});
+// The stale-run guarantee (RUN_CHANGED, unrelated edits kept) is covered by server/jobs/handlers/render.integration.ts.
