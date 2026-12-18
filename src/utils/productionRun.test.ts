@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_BAN_LIST, SAMPLE_RUN_TOPIC_13 } from '../data/sampleRun';
 import type { MasterRenderResult } from '../types/media';
 import type { ProductionRun } from '../types/pipeline';
-import { buildStage4FromStoryboard, canRecordPublication, publicationBlockers, renderBlocker } from './productionRun';
+import { buildStage4FromStoryboard, describeInvalidation, canRecordPublication, publicationBlockers, renderBlocker } from './productionRun';
 
 function passingMaster(): MasterRenderResult {
   return {
@@ -91,4 +91,26 @@ test('publicationBlockers flags a master that is not current', () => {
   assert.ok(publicationBlockers(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: false }).includes(msg));
   assert.ok(!publicationBlockers(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: true }).includes(msg));
   assert.ok(!publicationBlockers(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: null }).includes(msg));
+});
+
+test('describeInvalidation maps narration and caption edits to the approvals they reset', () => {
+  const run = readyRun();
+  const before = run.stage3!;
+  const prov = {
+    chain: [
+      { stage: 'storyboard', state: 'approved' },
+      { stage: 'voiceover', state: 'approved' },
+      { stage: 'master', state: 'approved' },
+    ],
+  } as unknown as Parameters<typeof describeInvalidation>[2];
+  const narr = { ...before, scenes: before.scenes.map((s, i) => (i === 1 ? { ...s, voiceover: s.voiceover + ' x' } : s)) };
+  assert.deepEqual(describeInvalidation(before, narr, prov), { reset: ['voiceover', 'master'], cause: 'narration' });
+  const caps = { ...before, scenes: before.scenes.map((s, i) => (i === 1 ? { ...s, kineticText: s.kineticText + ' x' } : s)) };
+  assert.deepEqual(describeInvalidation(before, caps, prov), { reset: ['master'], cause: 'captions' });
+  assert.equal(describeInvalidation(before, before, prov), null);
+});
+
+test('canRecordPublication refuses a master that is not current', () => {
+  assert.equal(canRecordPublication(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: false }), false);
+  assert.equal(canRecordPublication(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: null }), true);
 });

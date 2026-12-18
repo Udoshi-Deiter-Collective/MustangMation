@@ -1,4 +1,5 @@
 import type { MasterRenderResult } from '../types/media';
+import type { ApprovalStage, TopicProvenance } from '../types/provenance';
 import type { ProductionRun, Stage3StoryboardOutput, Stage4ProducerOutput } from '../types/pipeline';
 import { evaluateQAGate } from './qaValidator';
 
@@ -125,7 +126,12 @@ export function isExternalRun(run: ProductionRun | undefined): boolean {
   );
 }
 
-export function canRecordPublication(run: ProductionRun | undefined, banList: string[]): boolean {
+export function canRecordPublication(
+  run: ProductionRun | undefined,
+  banList: string[],
+  opts?: { masterCurrent?: boolean | null },
+): boolean {
+  if (opts?.masterCurrent === false) return false;
   if (isExternalRun(run)) {
     return Boolean(
       run?.stage4?.masterRender?.downloadUrl &&
@@ -157,7 +163,7 @@ export function renderBlocker(run: ProductionRun | undefined): string | null {
   return null;
 }
 
-const MASTER_NOT_CURRENT = 'Render a master MP4 from the current storyboard, narration and captions.';
+export const MASTER_NOT_CURRENT = 'Render a master MP4 from the current storyboard, narration and captions.';
 
 export function publicationBlockers(
   run: ProductionRun | undefined,
@@ -183,4 +189,41 @@ export function publicationBlockers(
     }
   }
   return blockers;
+}
+
+export type InvalidationCause = 'narration' | 'captions' | 'visuals' | 'storyboard';
+
+/**
+ * Which approvals an edit resets (D-14). Narration resets voiceover and master, captions and visuals reset only the
+ * master. Only approvals that currently stand are listed; null means nothing worth announcing.
+ */
+export function describeInvalidation(
+  before: Stage3StoryboardOutput,
+  after: Stage3StoryboardOutput,
+  provenance: TopicProvenance | null,
+): { reset: ApprovalStage[]; cause: InvalidationCause } | null {
+  let cause: InvalidationCause | null = null;
+  const prev = new Map(before.scenes.map((s) => [s.sceneNumber, s]));
+  if (before.scenes.length !== after.scenes.length) cause = 'storyboard';
+  for (const scene of after.scenes) {
+    const old = prev.get(scene.sceneNumber);
+    if (!old) { cause = 'storyboard'; break; }
+    if (old.voiceover !== scene.voiceover) { cause = 'narration'; break; }
+    if (old.kineticText !== scene.kineticText && cause !== 'storyboard') cause = 'captions';
+    else if (
+      cause === null &&
+      (old.visualAction !== scene.visualAction || old.visualTemplate !== scene.visualTemplate ||
+        old.assetPrompt !== scene.assetPrompt || old.hasFace !== scene.hasFace)
+    ) cause = 'visuals';
+  }
+  if (cause === null) return null;
+  const downstream: Record<InvalidationCause, ApprovalStage[]> = {
+    narration: ['voiceover', 'master'],
+    captions: ['master'],
+    visuals: ['master'],
+    storyboard: ['storyboard', 'voiceover', 'master'],
+  };
+  const standing = new Set(provenance?.chain.filter((n) => n.state === 'approved').map((n) => n.stage));
+  const reset = downstream[cause].filter((stage) => standing.has(stage));
+  return reset.length === 0 ? null : { reset, cause };
 }

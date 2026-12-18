@@ -32,7 +32,12 @@ import {
   recordMasterRender,
   renderBlocker,
 } from '../utils/productionRun';
-import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { ApprovalChain } from './ApprovalChain';
+import { ArtifactVersions } from './ArtifactVersions';
+import { StaleNarrationAlert } from './StaleNarrationAlert';
+import { providerLabel } from '../utils/jobFormat';
+import type { ApprovalStage, TopicProvenance } from '../types/provenance';
 import { ErrorReference } from './ErrorReference';
 import { JobControlPanel } from './JobControlPanel';
 import { useControlJob, useJobTransitions } from '../hooks/useJobs';
@@ -58,7 +63,13 @@ interface Stage4VideoProducerProps {
   voiceProvider?: ProductionRouting['voiceover'];
   captionProvider?: ProductionRouting['captions'];
   error: ErrorNotice | null;
-  onGenerateVoiceover: (voice: AudioDirection['voiceName'], opts?: { force?: boolean }) => void;
+  onGenerateVoiceover: (voice: AudioDirection['voiceName'], opts?: { force?: boolean; then?: 'render' }) => void;
+  provenance?: TopicProvenance | null;
+  approving?: ApprovalStage | null;
+  onApprove?: (stage: ApprovalStage) => void;
+  onRefreshProvenance?: () => void;
+  invalidation?: { reset: ApprovalStage[]; cause: 'narration' | 'captions' | 'visuals' | 'storyboard' } | null;
+  onDismissInvalidation?: () => void;
   /** Flushes pending workspace edits so the server renders from the stored run. */
   onFlushWorkspace: () => Promise<void>;
   onUpdateStage4: (stage4: Stage4ProducerOutput, expectedStoryboard?: Stage3StoryboardOutput) => void;
@@ -91,6 +102,12 @@ export function Stage4VideoProducer({
   onRegenerateFailedRun,
   onProceedToStage5,
   onOpenExternalUpload,
+  provenance = null,
+  approving = null,
+  onApprove,
+  onRefreshProvenance,
+  invalidation = null,
+  onDismissInvalidation,
 }: Stage4VideoProducerProps) {
   const scenes = run?.stage3?.scenes ?? [];
   const totalDuration = useMemo(
@@ -145,9 +162,11 @@ export function Stage4VideoProducer({
   const ttsJob = useControlJob({ topicId: topic.id, kind: 'tts' });
   const renderJobActive = renderJob !== null && (renderJob.state === 'queued' || renderJob.state === 'running');
   const binaryReport = stage4.masterRender?.report;
-  const readyToPublish = canRecordPublication(run, banList);
-  const renderBlockedReason = renderBlocker(run);
-  const blockers = publicationBlockers(run, banList);
+  const readyToPublish = canRecordPublication(run, banList, { masterCurrent: provenance?.masterCurrent ?? null });
+  const narrationStale = provenance !== null && !provenance.narration.current;
+  const renderBlockedReason =
+    renderBlocker(run) ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
+  const blockers = publicationBlockers(run, banList, { masterCurrent: provenance?.masterCurrent ?? null });
 
   const voiceoverFile = stage4.ttsFilename ?? `VID_${topic.topicCode}_voiceover.wav`;
   const voiceoverUrl = stage4.ttsGeneratedAt
@@ -451,6 +470,7 @@ export function Stage4VideoProducer({
       } catch (err) {
         setExportSeverity('error');
         const notice = toErrorNotice(err, 'Failed to start the master render.');
+        if (err instanceof StudioApiError && err.code === 'NARRATION_STALE') onRefreshProvenance?.();
         setExportNote(notice.message);
         setExportReference(notice.correlationId);
       } finally {
@@ -721,7 +741,7 @@ export function Stage4VideoProducer({
             aria-busy={isExportingVideo || submittingRender || renderJobActive}
             aria-describedby={renderBlockedReason ? 'render-blocked-reason' : undefined}
             data-testid="render-master-button"
-            className={readyToPublish ? 'btn btn-secondary' : 'btn btn-primary'}
+            className={narrationStale ? 'btn btn-outline' : readyToPublish ? 'btn btn-secondary' : 'btn btn-primary'}
           >
             {isExportingVideo || submittingRender || renderJobActive ? (
               <Loader2 className="size-4 animate-spin" />
@@ -733,6 +753,16 @@ export function Stage4VideoProducer({
         </div>
       </div>
 
+      {provenance && onApprove && (
+        <ApprovalChain
+          provenance={provenance}
+          approving={approving}
+          onApprove={onApprove}
+          invalidation={invalidation}
+          onDismissInvalidation={onDismissInvalidation}
+        />
+      )}
+
       {renderBlockedReason && (
         <div
           id="render-blocked-reason"
@@ -743,6 +773,15 @@ export function Stage4VideoProducer({
           <Info className="size-4 shrink-0 mt-0.5" />
           <p>{renderBlockedReason}</p>
         </div>
+      )}
+
+      {narrationStale && provenance && (
+        <StaleNarrationAlert
+          changedScenes={provenance.narration.changedScenes}
+          paidProviderLabel={voiceProvider && voiceProvider !== 'studio' ? providerLabel(voiceProvider) : null}
+          busy={isGeneratingTts || submittingRender || renderJobActive}
+          onRegenerateThenRender={() => onGenerateVoiceover(stage4.audioDirection.voiceName, { then: 'render' })}
+        />
       )}
 
       {renderJob && (
@@ -1178,6 +1217,12 @@ export function Stage4VideoProducer({
                   src={stage4.masterRender.downloadUrl}
                 />
               </details>
+            )}
+
+            {provenance && (
+              <div className="pt-4 border-t border-[var(--color-outline-variant)]">
+                <ArtifactVersions versions={provenance.versions.filter((v) => v.kind === 'master')} kind="master" />
+              </div>
             )}
 
             {savedArtifacts.length > 0 && (

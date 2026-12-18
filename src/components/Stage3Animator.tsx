@@ -21,6 +21,8 @@ import { renderVideoFrame } from '../utils/canvasRenderer';
 import { SceneLabelFields } from './SceneLabelFields';
 import type { ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
+import { ApprovalChainSummary } from './ApprovalChain';
+import type { TopicProvenance } from '../types/provenance';
 
 interface Stage3AnimatorProps {
   sceneClipProvider?: ProductionRouting['sceneClips'];
@@ -33,6 +35,8 @@ interface Stage3AnimatorProps {
   onGenerateStoryboard: () => void;
   onRunCriticGate: () => void;
   onApproveStoryboard: () => void;
+  provenance?: TopicProvenance | null;
+  approving?: boolean;
   onUpdateStoryboard: (storyboard: Stage3StoryboardOutput) => void;
   onProceedToStage4: () => void;
 }
@@ -95,6 +99,8 @@ export function Stage3Animator({
   onGenerateStoryboard,
   onRunCriticGate,
   onApproveStoryboard,
+  provenance = null,
+  approving = false,
   onUpdateStoryboard,
   onProceedToStage4,
 }: Stage3AnimatorProps) {
@@ -120,10 +126,16 @@ export function Stage3Animator({
       f.id === flagId ? { ...f, resolved: !f.resolved } : f,
     );
     const allResolved = nextFlags.every((f) => f.resolved);
+    // Resolving flags never approves by itself; approval is an explicit, recorded action.
+    const verificationStatus = !allResolved
+      ? 'revision_requested'
+      : storyboard.verificationStatus === 'approved'
+        ? 'approved'
+        : 'draft';
     onUpdateStoryboard({
       ...storyboard,
       criticFlags: nextFlags,
-      verificationStatus: allResolved ? 'approved' : 'revision_requested',
+      verificationStatus,
     });
   };
 
@@ -167,7 +179,7 @@ export function Stage3Animator({
                 onClick={onRunCriticGate}
                 disabled={isRunningCritic}
                 aria-busy={isRunningCritic}
-                className={isApproved ? 'btn btn-secondary' : 'btn btn-primary'}
+                className="btn btn-secondary"
               >
                 {isRunningCritic ? (
                   <Loader2 className="size-4 animate-spin" />
@@ -290,6 +302,7 @@ export function Stage3Animator({
                         : 'Draft — pending critic audit'}
                   </span>
                 </div>
+                {provenance && <ApprovalChainSummary provenance={provenance} />}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -297,10 +310,12 @@ export function Stage3Animator({
                   <button
                     type="button"
                     onClick={onApproveStoryboard}
-                    className="btn btn-outline"
+                    disabled={approving}
+                    aria-busy={approving}
+                    className="btn btn-primary"
                   >
                     <CheckCircle2 className="size-4" />
-                    Approve gate
+                    Approve storyboard
                   </button>
                 )}
                 <button

@@ -34,11 +34,16 @@ import { submitJobApi } from './utils/jobsApi';
 import { jobsStore } from './utils/jobsStore';
 import { announcementText } from './utils/jobFormat';
 import { newIdempotencyKey } from './utils/studioRequest';
-import { useControlJob, useJobTransitions } from './hooks/useJobs';
+import { useControlJob, useJobs, useJobTransitions } from './hooks/useJobs';
+import { useTopicProvenance } from './hooks/useTopicProvenance';
+import { approveStageApi, fetchTopicProvenance } from './utils/provenanceApi';
+import { approveToast } from './utils/provenanceView';
+import type { ApprovalStage } from './types/provenance';
 import {
   buildStage4ForExternalUpload,
   buildStage4FromStoryboard,
   canRecordPublication,
+  describeInvalidation,
   invalidateDownstreamApproval,
   recordMasterRender,
 } from './utils/productionRun';
@@ -187,6 +192,16 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const effectiveFormat: VideoFormat = activeRun?.format ?? selectedFormat;
   const ttsJob = useControlJob({ topicId: activeTopic.id, kind: 'tts' });
   const isGeneratingTts = ttsJob !== null && (ttsJob.state === 'queued' || ttsJob.state === 'running');
+  const jobsState = useJobs();
+  const finishedJobCount = jobsState.recent.filter(
+    (job) => job.topicId === activeTopic.id && job.state !== 'queued' && job.state !== 'running',
+  ).length;
+  const topicProvenance = useTopicProvenance(
+    activeTopic.id,
+    `${activeRun?.updatedAt ?? ''}|${syncState.lastSyncedAt ?? ''}|${finishedJobCount}`,
+  );
+  const [storyboardApproving, setStoryboardApproving] = useState(false);
+  const [invalidation, setInvalidation] = useState<{ reset: ApprovalStage[]; cause: 'narration' | 'captions' | 'visuals' | 'storyboard' } | null>(null);
 
   const publishedCount = useMemo(
     () => activeTopics.filter((t) => t.status === 'published').length,
@@ -391,7 +406,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         ...sb,
         scenes: res.refinedScenes,
         criticFlags: res.criticFlags.map((f) => ({ ...f, resolved: true })),
-        verificationStatus: 'approved',
+        // Resolving flags is not approval; the editor approves explicitly in Stage 3.
+        verificationStatus: 'draft',
       };
       upsertRun(targetTopic.id, (prev) => ({
         ...(prev ?? {
@@ -1090,6 +1106,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               error={stageError}
               onGenerateStoryboard={() => void runStage3Storyboard().catch(() => {})}
               onRunCriticGate={() => void runStage3Critic().catch(() => {})}
+              provenance={topicProvenance.provenance}
+              approving={storyboardApproving}
               onApproveStoryboard={() => {
                 if (!activeRun?.stage3) return;
                 const approved: Stage3StoryboardOutput = {
@@ -1107,8 +1125,29 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                   stage4: prev?.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, approved),
                   updatedAt: new Date().toISOString(),
                 }));
+                // The server records the revision it stored, so flush and reload before approving.
+                setStoryboardApproving(true);
+                void (async () => {
+                  try {
+                    await sync.flush();
+                    const fresh = await fetchTopicProvenance(activeTopic.id);
+                    const node = fresh.chain.find((n) => n.stage === 'storyboard');
+                    if (!node?.currentRevision) throw new Error('The storyboard is not saved yet.');
+                    await approveStageApi(activeTopic.id, { stage: 'storyboard', revision: node.currentRevision });
+                    pushToast(approveToast('storyboard'), 'success');
+                    void sync.refresh();
+                  } catch (err) {
+                    const notice = toErrorNotice(err, 'Please try again.');
+                    pushToast(`Could not approve. ${notice.message}`, 'error', { correlationId: notice.correlationId });
+                  } finally {
+                    setStoryboardApproving(false);
+                    topicProvenance.refresh();
+                  }
+                })();
               }}
-              onUpdateStoryboard={(storyboard) =>
+              onUpdateStoryboard={(storyboard) => {
+                const previous = activeRun?.stage3;
+                if (previous) setInvalidation(describeInvalidation(previous, storyboard, topicProvenance.provenance));
                 upsertRun(activeTopic.id, (prev) => ({
                   ...(prev ?? {
                     topicId: activeTopic.id,
@@ -1118,8 +1157,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                   stage3: storyboard,
                   stage4: buildStage4FromStoryboard(activeTopic.topicCode, storyboard, prev?.stage4),
                   updatedAt: new Date().toISOString(),
-                }))
-              }
+                }));
+              }}
               onProceedToStage4={() => handleSelectStage(4)}
             />
           )}
@@ -1150,11 +1189,18 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onRegenerateFailedRun={() => void handleRunFullPipeline()}
               onProceedToStage5={() => handleSelectStage(5)}
               onOpenExternalUpload={() => setStage4UploadOpen(true)}
+              provenance={topicProvenance.provenance}
+              approving={topicProvenance.approving}
+              onApprove={(stage) => void topicProvenance.approve(stage)}
+              onRefreshProvenance={topicProvenance.refresh}
+              invalidation={invalidation}
+              onDismissInvalidation={() => setInvalidation(null)}
             />
           )}
 
           {workspace.activeStage === 5 && (
             <Stage5PublisherMonitor
+              provenance={topicProvenance.provenance}
               topic={activeTopic}
               run={activeRun}
               monetization={workspace.monetization}
@@ -1198,9 +1244,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               }}
               onRecordReceipts={(receipts) => handleRecordTopicReceipts(activeTopic.id, receipts)}
               onOpenPublishingAdmin={isAdmin ? () => openAdmin('publishing') : undefined}
-              canMarkPublished={canRecordPublication(activeRun, workspace.banList)}
+              canMarkPublished={canRecordPublication(activeRun, workspace.banList, { masterCurrent: topicProvenance.provenance?.masterCurrent ?? null })}
               onMarkPublished={() => {
-                if (!activeRun?.stage5 || !canRecordPublication(activeRun, workspace.banList)) return;
+                if (!activeRun?.stage5 || !canRecordPublication(activeRun, workspace.banList, { masterCurrent: topicProvenance.provenance?.masterCurrent ?? null })) return;
                 const stage5 = activeRun.stage5;
                 upsertRun(activeTopic.id, (previous) => ({
                   ...activeRun,

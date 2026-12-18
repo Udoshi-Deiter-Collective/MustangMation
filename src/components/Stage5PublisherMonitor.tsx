@@ -33,6 +33,8 @@ import { pushToast } from '../utils/toast';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { publishAttemptId, publishAttemptKey, publishPendingMessage, settlePublishAttempt } from '../utils/publishAttempts';
 import { ErrorReference } from './ErrorReference';
+import { MASTER_NOT_CURRENT } from '../utils/productionRun';
+import type { TopicProvenance } from '../types/provenance';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
 
 const RECEIPT_STATUS_META: Record<PublishReceipt['status'], { label: string; cls: string }> = {
@@ -51,6 +53,7 @@ const PLATFORM_LABELS: Record<PublishPlatformId, string> = {
 };
 
 interface Stage5PublisherMonitorProps {
+  provenance?: TopicProvenance | null;
   topic: TopicItem;
   run?: ProductionRun;
   monetization: MonetizationProfile;
@@ -72,6 +75,7 @@ interface Stage5PublisherMonitorProps {
 }
 
 export function Stage5PublisherMonitor({
+  provenance = null,
   topic,
   run,
   monetization,
@@ -293,6 +297,13 @@ export function Stage5PublisherMonitor({
           )}
         </div>
       </div>
+
+      {provenance?.masterCurrent === false && topic.status !== 'published' && (
+        <div role="status" data-testid="publish-blocker" className="ember-alert ember-alert-warning">
+          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+          <p>{MASTER_NOT_CURRENT}</p>
+        </div>
+      )}
 
       {error && (
         <div role="alert" data-testid="stage-error" className="ember-alert ember-alert-error">
