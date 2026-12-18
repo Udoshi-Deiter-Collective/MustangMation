@@ -4,8 +4,8 @@ milestone: v1.0
 milestone_name: milestone
 status: executing
 stopped_at: Phase 4 UI-SPEC approved
-last_updated: "2026-12-18T07:03:32.167Z"
-last_activity: 2026-12-18 -- Phase 4 planning complete
+last_updated: "2026-12-18T07:03:58.558Z"
+last_activity: 2026-12-18 -- Phase 4 execution started
 progress:
   total_phases: 8
   completed_phases: 3
@@ -21,14 +21,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** An editor can take any topic from the queue to a policy-compliant, QA-passing master and a publication record, repeatably and without losing work.
-**Current focus:** Phase 4 — Durable Jobs & Artifact Provenance (Phase 3 PR #14 awaiting merge)
+**Current focus:** Phase 4 — Durable Jobs & Artifact Provenance
 
 ## Current Position
 
-Phase: 4
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-12-18 -- Phase 4 planning complete
+Phase: 4 (Durable Jobs & Artifact Provenance) — EXECUTING
+Plan: 1 of 22
+Status: Executing Phase 4
+Last activity: 2026-12-18 -- Phase 4 execution started
 
 Progress: 3/8 phases (Phase 3 on PR #14; kylo-ren still on Phase 2 until the D-24 rollout)
 
