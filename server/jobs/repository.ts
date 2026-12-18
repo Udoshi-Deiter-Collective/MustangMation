@@ -378,7 +378,11 @@ export async function requeueJob(
   sql: Db,
   id: string,
   instanceId: string | null,
-  opts: { delayMs: number; failure?: JobFailureFields; resumedAfterRestart?: boolean; step?: JobStepId },
+  opts: {
+    delayMs: number; failure?: JobFailureFields; resumedAfterRestart?: boolean; step?: JobStepId;
+    /** Hand back a claim that never started (shutdown raced the claim): the attempt it counted is undone. */
+    undoClaim?: boolean;
+  },
 ): Promise<boolean> {
   if (!UUID_RE.test(id)) return false;
   const f = opts.failure ? failureColumns(opts.failure) : null;
@@ -395,6 +399,7 @@ export async function requeueJob(
         error_status = case when cancel_requested_at is not null then null when ${f === null} then error_status else ${f?.status ?? null}::smallint end,
         error_retryable = case when cancel_requested_at is not null then false else coalesce(${opts.failure?.retryable ?? null}, error_retryable) end,
         resumed_after_restart = resumed_after_restart or ${opts.resumedAfterRestart ?? false},
+        attempt = case when ${opts.undoClaim ?? false} then greatest(attempt - 1, 0) else attempt end,
         locked_by = null, locked_until = null, updated_at = now()
       where id = ${id} and ${fence(sql, instanceId)}
       returning id`;

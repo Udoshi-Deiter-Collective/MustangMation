@@ -4,6 +4,7 @@ import test, { after } from 'node:test';
 import type { JobKind } from '../../src/types/jobs';
 import { createTestDatabase, createdTestDatabaseNames, databaseExists } from '../db/testDb';
 import type { Sql } from '../db/pool';
+import { JOB_CLAIM_LOCK } from '../db/locks';
 import { markIdempotencySpent } from '../idempotencySpend';
 import { providerError } from '../providerClient';
 import { jobConfig, type JobConfig } from './config';
@@ -415,6 +416,34 @@ test('a paid job still inside local work when the shutdown grace ends is interru
     assert.ok(row?.spentAt);
   } finally {
     release();
+    await rt.stop(0);
+    await db.drop();
+  }
+});
+
+test('a claim still in flight when stop() begins is handed back, never started (WR-04)', async () => {
+  const db = await createTestDatabase();
+  let ran = false;
+  const rt = createJobRuntime({ sql: db.sql, config, handlers: { render: handler('render', async () => { ran = true; return ok; }) } });
+  const held = await db.sql.reserve();
+  try {
+    // Hold the claim lock so the runtime's first claim blocks inside claimJobs.
+    await held`select pg_advisory_lock(${JOB_CLAIM_LOCK})`;
+    const job = await enqueue(db.sql, 'claim-race');
+    rt.start();
+    await new Promise((r) => setTimeout(r, 200));
+    const stopping = rt.stop(2000);
+    await new Promise((r) => setTimeout(r, 100));
+    await held`select pg_advisory_unlock(${JOB_CLAIM_LOCK})`;
+    await stopping;
+    await new Promise((r) => setTimeout(r, 300));
+    const row = await getJob(db.sql, job.id);
+    assert.equal(ran, false, 'no work starts after stop()');
+    assert.equal(row?.state, 'queued');
+    assert.equal(row?.lockedBy, null);
+    assert.equal(row?.attempt, 0, 'the undone claim does not use up an attempt');
+  } finally {
+    held.release();
     await rt.stop(0);
     await db.drop();
   }

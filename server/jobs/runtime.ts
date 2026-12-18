@@ -53,6 +53,8 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
   const timers = new Map<JobKind, NodeJS.Timeout>();
   const ticking = new Set<JobKind>();
   const again = new Set<JobKind>();
+  // In-flight ticks, so stop() can wait for a claim that is still running before it decides what to release (WR-04).
+  const inflightTicks = new Set<Promise<void>>();
   let sweepTimer: NodeJS.Timeout | null = null;
   let sweeping: Promise<void> | null = null;
   let started = false;
@@ -69,7 +71,11 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
     if (stopped || !started) return;
     const existing = timers.get(kind);
     if (existing) clearTimeout(existing);
-    const t = setTimeout(() => void tick(kind), delayMs);
+    const t = setTimeout(() => {
+      const p = tick(kind);
+      inflightTicks.add(p);
+      void p.finally(() => inflightTicks.delete(p));
+    }, delayMs);
     t.unref();
     timers.set(kind, t);
   }
@@ -85,6 +91,15 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
       const free = config.concurrency[kind] - localCount(kind);
       if (free > 0) {
         const claimed = await claimJobs(sql, { instanceId, kind, limit: free, maxRunning: config.concurrency[kind], leaseSeconds: config.leaseSeconds });
+        if (stopped) {
+          // stop() began while this claim was in flight: hand the jobs straight back instead of starting work that
+          // no shutdown path would ever abort or settle.
+          for (const job of claimed) {
+            await requeueJob(sql, job.id, instanceId, { delayMs: 0, step: job.step, undoClaim: true })
+              .catch((err: unknown) => getLogger().error({ err, jobId: job.id }, 'returning a claim at shutdown failed; recovery will handle the lease'));
+          }
+          return;
+        }
         for (const job of claimed) startRun(job);
       }
     } catch (err) {
@@ -361,6 +376,12 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
       if (sweepTimer) clearTimeout(sweepTimer);
       sweepTimer = null;
       if (sweeping) await sweeping;
+      if (inflightTicks.size > 0) {
+        let tickTimer: NodeJS.Timeout | undefined;
+        const bound = new Promise<void>((resolve) => { tickTimer = setTimeout(resolve, graceMs); });
+        await Promise.race([Promise.allSettled([...inflightTicks]), bound]);
+        clearTimeout(tickTimer);
+      }
       const active = [...runs.values()];
       for (const r of active) r.abort({ type: 'shutdown' });
       let graceTimer: NodeJS.Timeout | undefined;
