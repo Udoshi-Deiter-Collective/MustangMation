@@ -1,0 +1,323 @@
+import { randomUUID } from 'node:crypto';
+import type { JobKind, JobStepId } from '../../src/types/jobs';
+import type { Sql } from '../db/pool';
+import { runWithSpendTracking, type SpendState } from '../idempotencySpend';
+import { getLogger } from '../logger';
+import { newCorrelationId, runWithContext } from '../requestContext';
+import type { JobConfig } from './config';
+import { interruptedFailure, recoveryDecisionFor } from './recovery';
+import {
+  cancelBlockedDependents, claimJobs, completeJob, failJob, getJob, heartbeatJob, markJobSpent, recordProviderTask, requeueJob,
+  updateJobProgress, type JobRecord,
+} from './repository';
+import { classifyJobFailure, decideRetry } from './retryPolicy';
+import { LeaseLostError, type JobContext, type JobHandler, type JobHandlerRegistry } from './types';
+
+export interface JobRuntime {
+  instanceId: string;
+  start(): void;
+  stop(graceMs: number): Promise<void>;
+  kick(kind?: JobKind): void;
+  cancelLocal(jobId: string): boolean;
+  isRunningLocally(jobId: string): boolean;
+  runningCount(kind?: JobKind): number;
+}
+
+type AbortReason = { type: 'cancel'; by: string | null } | { type: 'lease_lost' } | { type: 'shutdown' };
+
+interface LocalRun {
+  job: JobRecord;
+  handler: JobHandler;
+  spend: SpendState;
+  correlationId: string;
+  abort(reason: AbortReason): void;
+  settled: boolean;
+  done: Promise<void>;
+}
+
+let current: JobRuntime | null = null;
+export function setCurrentJobRuntime(rt: JobRuntime | null): void {
+  current = rt;
+}
+export function currentJobRuntime(): JobRuntime | null {
+  return current;
+}
+
+const PROGRESS_THROTTLE_MS = 1000;
+
+export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry; config: JobConfig; dataDir?: string; instanceId?: string }): JobRuntime {
+  const { sql, handlers, config, dataDir } = deps;
+  const instanceId = deps.instanceId ?? randomUUID();
+  const kinds = (Object.keys(handlers) as JobKind[]).filter((k) => handlers[k]);
+  const runs = new Map<string, LocalRun>();
+  const timers = new Map<JobKind, NodeJS.Timeout>();
+  const ticking = new Set<JobKind>();
+  const again = new Set<JobKind>();
+  let started = false;
+  let stopped = false;
+
+  const logState = (job: JobRecord, state: string, startedAt: number, correlationId: string | null, extra: Record<string, unknown> = {}): void => {
+    getLogger().info(
+      { jobId: job.id, kind: job.kind, topicCode: job.topicCode, attempt: job.attempt, state, durationMs: Date.now() - startedAt, correlationId, ...extra },
+      'job state',
+    );
+  };
+
+  function scheduleTick(kind: JobKind, delayMs: number): void {
+    if (stopped || !started) return;
+    const existing = timers.get(kind);
+    if (existing) clearTimeout(existing);
+    const t = setTimeout(() => void tick(kind), delayMs);
+    t.unref();
+    timers.set(kind, t);
+  }
+
+  async function tick(kind: JobKind): Promise<void> {
+    if (stopped) return;
+    if (ticking.has(kind)) {
+      again.add(kind);
+      return;
+    }
+    ticking.add(kind);
+    try {
+      const free = config.concurrency[kind] - localCount(kind);
+      if (free > 0) {
+        const claimed = await claimJobs(sql, { instanceId, kind, limit: free, maxRunning: config.concurrency[kind], leaseSeconds: config.leaseSeconds });
+        for (const job of claimed) startRun(job);
+      }
+    } catch (err) {
+      getLogger().error({ err, kind }, 'job claim failed; will retry on the next poll');
+    } finally {
+      ticking.delete(kind);
+      const immediate = again.delete(kind);
+      scheduleTick(kind, immediate ? 0 : config.pollIntervalMs);
+    }
+  }
+
+  function localCount(kind?: JobKind): number {
+    let n = 0;
+    for (const r of runs.values()) if (!kind || r.job.kind === kind) n += 1;
+    return n;
+  }
+
+  /** Applies the restart rules (rerun / resume / interrupt) to a job this instance still holds. */
+  async function settleForShutdown(job: JobRecord, handler: JobHandler, correlationId: string): Promise<void> {
+    const row = (await getJob(sql, job.id)) ?? job;
+    const decision = recoveryDecisionFor(handler, row);
+    if (decision === 'interrupt') {
+      await failJob(sql, job.id, instanceId, interruptedFailure(row, correlationId), 'interrupted');
+    } else {
+      await requeueJob(sql, job.id, instanceId, { delayMs: 0, resumedAfterRestart: true, step: decision === 'resume' ? row.step : 'queued' });
+    }
+  }
+
+  function startRun(job: JobRecord): void {
+    const handler = handlers[job.kind];
+    if (!handler) return;
+    const ac = new AbortController();
+    const correlationId = newCorrelationId();
+    const spend: SpendState = { spent: false };
+    let reason: AbortReason | null = null;
+    const abort = (r: AbortReason): void => {
+      if (reason) return;
+      reason = r;
+      ac.abort(r);
+    };
+    const startedAt = Date.now();
+    let heartbeat: NodeJS.Timeout | null = null;
+    let spentPersisted = false;
+    let progressTimer: NodeJS.Timeout | null = null;
+    let pendingProgress: number | null = null;
+    let lastProgressWrite = 0;
+    let finished = false;
+
+    const persistSpend = async (): Promise<void> => {
+      if (spend.spent && !spentPersisted) {
+        spentPersisted = true;
+        await markJobSpent(sql, job.id, instanceId);
+      }
+    };
+    const flushProgress = async (): Promise<void> => {
+      if (progressTimer) clearTimeout(progressTimer);
+      progressTimer = null;
+      if (pendingProgress === null || finished) return;
+      const pct = pendingProgress;
+      pendingProgress = null;
+      lastProgressWrite = Date.now();
+      await updateJobProgress(sql, job.id, instanceId, { progressPct: pct });
+    };
+
+    const ctx: JobContext = {
+      job,
+      signal: ac.signal,
+      sql,
+      dataDir,
+      log: getLogger().child({ jobId: job.id, kind: job.kind, correlationId }),
+      async setStep(step: JobStepId) {
+        await flushProgress();
+        await updateJobProgress(sql, job.id, instanceId, { step });
+      },
+      setProgress(pct: number) {
+        pendingProgress = pct;
+        if (progressTimer) return;
+        const wait = Math.max(0, lastProgressWrite + PROGRESS_THROTTLE_MS - Date.now());
+        progressTimer = setTimeout(() => {
+          flushProgress().catch((err: unknown) => getLogger().warn({ err, jobId: job.id }, 'job progress write failed'));
+        }, wait);
+        progressTimer.unref();
+      },
+      async setProviderTask(provider: string, taskId: string) {
+        spend.spent = true;
+        spentPersisted = true;
+        await recordProviderTask(sql, job.id, instanceId, provider, taskId);
+      },
+      async markSpent() {
+        spend.spent = true;
+        await persistSpend();
+      },
+      async assertOwned() {
+        const hb = await heartbeatJob(sql, job.id, instanceId, config.leaseSeconds);
+        if (!hb.owned) {
+          abort({ type: 'lease_lost' });
+          throw new LeaseLostError();
+        }
+      },
+    };
+
+    const run: LocalRun = { job, handler, spend, correlationId, abort, settled: false, done: Promise.resolve() };
+
+    const finalize = async (): Promise<void> => {
+      finished = true;
+      if (heartbeat) clearInterval(heartbeat);
+      if (progressTimer) clearTimeout(progressTimer);
+      runs.delete(job.id);
+    };
+
+    const handleError = async (err: unknown): Promise<void> => {
+      const row = (await getJob(sql, job.id)) ?? job;
+      if (spend.spent && row.spentAt === null) await markJobSpent(sql, job.id, instanceId);
+      const aborted = reason as AbortReason | null;
+      if (aborted?.type === 'lease_lost' || err instanceof LeaseLostError) {
+        logState(job, 'lease_lost', startedAt, correlationId);
+        return;
+      }
+      if (aborted?.type === 'shutdown') {
+        await settleForShutdown(job, handler, correlationId);
+        logState(job, 'shutdown', startedAt, correlationId);
+        return;
+      }
+      if (aborted?.type === 'cancel' || row.cancelRequestedAt) {
+        if (row.providerTaskId) await handler.cancelProvider?.(row);
+        const by = (aborted?.type === 'cancel' ? aborted.by : null) ?? row.cancelRequestedBy ?? 'a user';
+        await failJob(sql, job.id, instanceId, { code: 'CANCELLED', message: `Cancelled by ${by}.`, status: null, retryable: false, correlationId }, 'cancelled');
+        logState(job, 'cancelled', startedAt, correlationId);
+        return;
+      }
+      const failure = classifyJobFailure(err);
+      const spent = spend.spent || row.spentAt !== null;
+      const decision = decideRetry(
+        { failure, spent, attempt: row.attempt, firstAttemptAt: row.firstAttemptAt?.getTime() ?? startedAt, now: Date.now() },
+        config.retry,
+      );
+      const fields = { code: failure.code, message: failure.message, status: failure.status, retryable: failure.retryable, correlationId };
+      if (decision.retry) {
+        await requeueJob(sql, job.id, instanceId, { delayMs: decision.delayMs, failure: fields });
+        logState(job, 'retrying', startedAt, correlationId, { delayMs: decision.delayMs, category: failure.category });
+        return;
+      }
+      await failJob(sql, job.id, instanceId, fields, 'failed');
+      logState(job, 'failed', startedAt, correlationId, { reason: decision.reason, category: failure.category });
+    };
+
+    const execute = async (): Promise<void> => {
+      logState(job, 'running', startedAt, correlationId, { prompt: typeof job.params.prompt === 'string' ? job.params.prompt.slice(0, 80) : undefined });
+      heartbeat = setInterval(() => {
+        void (async () => {
+          try {
+            const hb = await heartbeatJob(sql, job.id, instanceId, config.leaseSeconds);
+            if (!hb.owned) return abort({ type: 'lease_lost' });
+            await persistSpend();
+            if (hb.cancelRequested) {
+              const row = await getJob(sql, job.id);
+              abort({ type: 'cancel', by: row?.cancelRequestedBy ?? null });
+            }
+          } catch (err) {
+            getLogger().warn({ err, jobId: job.id }, 'job heartbeat failed');
+          }
+        })();
+      }, config.heartbeatSeconds * 1000);
+      heartbeat.unref();
+      try {
+        const outcome = await runWithContext({ correlationId, user: 'Job runner', userId: job.createdBy, role: 'service' }, () =>
+          runWithSpendTracking(spend, () => handler.run(ctx)),
+        );
+        await flushProgress();
+        finished = true;
+        if (spend.spent) await persistSpend();
+        if (await completeJob(sql, job.id, instanceId, outcome)) logState(job, 'succeeded', startedAt, correlationId);
+        else logState(job, 'lease_lost', startedAt, correlationId);
+      } catch (err) {
+        finished = true;
+        try {
+          if (!run.settled) await handleError(err);
+        } catch (inner) {
+          getLogger().error({ err: inner, jobId: job.id }, 'recording the job outcome failed; recovery will handle the lease');
+        }
+      } finally {
+        await finalize();
+        await cancelBlockedDependents(sql).catch((e: unknown) => getLogger().warn({ err: e }, 'cancelling blocked dependents failed'));
+        if (!stopped) runtime.kick();
+      }
+    };
+
+    run.done = execute();
+    runs.set(job.id, run);
+  }
+
+  const runtime: JobRuntime = {
+    instanceId,
+    start() {
+      if (started) return;
+      started = true;
+      stopped = false;
+      for (const kind of kinds) scheduleTick(kind, 0);
+    },
+    kick(kind?: JobKind) {
+      for (const k of kind ? [kind] : kinds) {
+        if (!handlers[k]) continue;
+        if (ticking.has(k)) again.add(k);
+        else scheduleTick(k, 0);
+      }
+    },
+    async stop(graceMs: number) {
+      stopped = true;
+      for (const t of timers.values()) clearTimeout(t);
+      timers.clear();
+      const active = [...runs.values()];
+      for (const r of active) r.abort({ type: 'shutdown' });
+      let graceTimer: NodeJS.Timeout | undefined;
+      const grace = new Promise<void>((resolve) => {
+        graceTimer = setTimeout(resolve, graceMs);
+      });
+      await Promise.race([Promise.allSettled(active.map((r) => r.done)), grace]);
+      clearTimeout(graceTimer);
+      // Work still inside a provider call or child process: release the lease by the same rules without waiting for it.
+      for (const r of active) {
+        if (!runs.has(r.job.id)) continue;
+        r.settled = true;
+        await settleForShutdown(r.job, r.handler, r.correlationId).catch((err: unknown) =>
+          getLogger().error({ err, jobId: r.job.id }, 'releasing a job lease at shutdown failed'),
+        );
+      }
+    },
+    cancelLocal(jobId: string) {
+      const r = runs.get(jobId);
+      if (!r) return false;
+      r.abort({ type: 'cancel', by: null });
+      return true;
+    },
+    isRunningLocally: (jobId: string) => runs.has(jobId),
+    runningCount: (kind?: JobKind) => localCount(kind),
+  };
+  return runtime;
+}
