@@ -50,6 +50,7 @@ import type { JobSubmitResponse } from '../types/jobs';
 import { evaluateQAGate } from '../utils/qaValidator';
 import { ensureBrandFonts } from '../utils/fonts';
 import { FileQaReport } from './FileQaReport';
+import { WordTimingEditor } from './WordTimingEditor';
 import { renderVideoFrame, type OverlayTemplate } from '../utils/canvasRenderer';
 import { ClaimFreeAudioEngine } from '../utils/audioEngine';
 import {
@@ -1088,6 +1089,16 @@ export function Stage4VideoProducer({
                 YouTube unlisted upload verified (0 copyright claims)
               </label>
             </div>
+
+            {run?.stage3 && scenes.length > 0 && (
+              <WordTimingEditor
+                topicId={topic.id}
+                scenes={scenes}
+                topicTitle={topic.title}
+                masterAudioUrl={stage4.masterRender?.downloadUrl ?? null}
+                onSaved={() => onRefreshProvenance?.()}
+              />
+            )}
           </section>
 
           {/* Automated QA Gate */}
