@@ -1,5 +1,6 @@
-// Mirrors JobKind in src/types/jobs.ts (plan 04-01); switch to that import once both plans are merged.
-export type JobKind = 'render' | 'tts' | 'scene_clip';
+import type { JobKind } from '../../src/types/jobs';
+
+export type { JobKind };
 
 export interface RetryPolicy {
   maxAttempts: number;
