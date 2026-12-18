@@ -112,9 +112,29 @@ async function spawnStudio(opts: StudioProcessOptions): Promise<{ proc: StudioPr
       }
       if (child.exitCode === null) child.kill('SIGKILL');
       await exit;
+      // tsx can exit on the relayed SIGTERM before the real server it spawned has drained, so wait for the whole
+      // process group (this helper's own detached child only) before callers inspect what shutdown left behind.
+      if (!(await groupGone(child.pid, 10_000))) {
+        try { process.kill(-(child.pid as number), 'SIGKILL'); } catch { /* already gone */ }
+        await groupGone(child.pid, 5_000);
+      }
     },
   };
   return { proc, child };
+}
+
+async function groupGone(pid: number | undefined, timeoutMs: number): Promise<boolean> {
+  if (pid === undefined) return true;
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      process.kill(-pid, 0);
+    } catch {
+      return true;
+    }
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
 }
 
 /** Starts server.ts in production mode and resolves once /api/health is 200; rejects with the output tail if it exits first. */
