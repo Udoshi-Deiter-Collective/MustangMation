@@ -32,9 +32,9 @@ function audioError(statusCode: number, message: string) {
  * Decodes a saved or generated voiceover and, when it runs past the storyboard, speeds it up so the whole
  * narration is heard. Truncating it would silently drop the closing lines (send trigger, loop CTA).
  */
-async function fitVoiceover(file: string, durationSec: number): Promise<{ pcm: Buffer; timing: NarrationTiming }> {
+async function fitVoiceover(file: string, durationSec: number, signal?: AbortSignal): Promise<{ pcm: Buffer; timing: NarrationTiming }> {
   const { stdout: full } = await run('ffmpeg', ['-v', 'error', '-i', file, ...PCM_OUTPUT, 'pipe:1'],
-    { encoding: 'buffer', timeout: 20000, maxBuffer: DECODE_BUFFER });
+    { encoding: 'buffer', timeout: 20000, maxBuffer: DECODE_BUFFER, signal });
   const sourceSec = full.length / 2 / SAMPLE_RATE;
   const targetSec = durationSec - NARRATION_TAIL_SEC;
   if (sourceSec <= targetSec) return { pcm: full, timing: { sourceSec, speed: 1 } };
@@ -46,31 +46,31 @@ async function fitVoiceover(file: string, durationSec: number): Promise<{ pcm: B
   }
   const { stdout } = await run('ffmpeg', [
     '-v', 'error', '-i', file, '-af', `atempo=${speed.toFixed(5)}`, ...PCM_OUTPUT, 'pipe:1',
-  ], { encoding: 'buffer', timeout: 20000, maxBuffer: DECODE_BUFFER });
+  ], { encoding: 'buffer', timeout: 20000, maxBuffer: DECODE_BUFFER, signal });
   return { pcm: stdout, timing: { sourceSec, speed } };
 }
 
-async function synthesizePcm(text: string, cwd: string): Promise<Buffer> {
+async function synthesizePcm(text: string, cwd: string, signal?: AbortSignal): Promise<Buffer> {
   await writeFile(path.join(cwd, 'narration.txt'), text.trim());
   const { stdout: speech } = await run('ffmpeg', [
     '-v', 'error', '-f', 'lavfi', '-i', 'flite=textfile=narration.txt:voice=slt',
     ...PCM_OUTPUT, 'pipe:1',
-  ], { cwd, encoding: 'buffer', timeout: 15000, maxBuffer: 8 * 1024 * 1024 });
+  ], { cwd, encoding: 'buffer', timeout: 15000, maxBuffer: 8 * 1024 * 1024, signal });
 
   return speech;
 }
 
-export async function synthesizeLocalSpeech(text: string): Promise<Buffer> {
+export async function synthesizeLocalSpeech(text: string, opts: { signal?: AbortSignal } = {}): Promise<Buffer> {
   const workDir = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-voice-'));
   try {
-    return pcmToWav(await synthesizePcm(text, workDir), SAMPLE_RATE);
+    return pcmToWav(await synthesizePcm(text, workDir, opts.signal), SAMPLE_RATE);
   } finally {
     await rm(workDir, { force: true, recursive: true });
   }
 }
 
-async function renderSceneVoice(scene: StoryboardScene, cwd: string): Promise<Buffer> {
-  const speech = await synthesizePcm(scene.voiceover, cwd);
+async function renderSceneVoice(scene: StoryboardScene, cwd: string, signal?: AbortSignal): Promise<Buffer> {
+  const speech = await synthesizePcm(scene.voiceover, cwd, signal);
   const slotSamples = Math.floor((scene.endSec - scene.startSec) * SAMPLE_RATE);
   if (speech.length / 2 <= slotSamples) return speech;
 
@@ -85,7 +85,7 @@ async function renderSceneVoice(scene: StoryboardScene, cwd: string): Promise<Bu
   const { stdout } = await run('ffmpeg', [
     '-v', 'error', ...PCM_INPUT, '-i', 'speech.pcm', '-af', tempo.join(','),
     ...PCM_OUTPUT, 'pipe:1',
-  ], { cwd, encoding: 'buffer', timeout: 15000, maxBuffer: 8 * 1024 * 1024 });
+  ], { cwd, encoding: 'buffer', timeout: 15000, maxBuffer: 8 * 1024 * 1024, signal });
   return stdout;
 }
 
@@ -95,13 +95,14 @@ export async function renderMasterAudio(params: {
   workDir: string;
   savedVoiceover?: string;
   needDryNarration?: boolean;
+  signal?: AbortSignal;
 }): Promise<{ audioPath: string; dryNarration?: Buffer; narrationTiming?: NarrationTiming }> {
-  const { scenes, durationSec, workDir, savedVoiceover } = params;
+  const { scenes, durationSec, workDir, savedVoiceover, signal } = params;
   const sampleCount = Math.round(durationSec * SAMPLE_RATE);
   const voice = new Float32Array(sampleCount);
   let narrationTiming: NarrationTiming | undefined;
   if (savedVoiceover) {
-    const fitted = await fitVoiceover(savedVoiceover, durationSec);
+    const fitted = await fitVoiceover(savedVoiceover, durationSec, signal);
     narrationTiming = fitted.timing;
     for (let sample = 0; sample < Math.min(sampleCount, fitted.pcm.length / 2); sample++) {
       voice[sample] = fitted.pcm.readInt16LE(sample * 2) / 32768;
@@ -109,7 +110,7 @@ export async function renderMasterAudio(params: {
   } else {
     for (const scene of scenes) {
       if (!scene.voiceover.trim()) continue;
-      const pcm = await renderSceneVoice(scene, workDir);
+      const pcm = await renderSceneVoice(scene, workDir, signal);
       const start = Math.round(scene.startSec * SAMPLE_RATE);
       const end = Math.min(Math.round(scene.endSec * SAMPLE_RATE), sampleCount);
       for (let sample = start; sample < Math.min(end, start + pcm.length / 2); sample++) {
@@ -145,6 +146,6 @@ export async function renderMasterAudio(params: {
   await run('ffmpeg', [
     '-v', 'error', ...PCM_INPUT, '-i', pcmPath, '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11',
     '-ar', String(SAMPLE_RATE), '-ac', '1', audioPath,
-  ], { timeout: 30000 });
+  ], { timeout: 30000, signal });
   return { audioPath, dryNarration: dry && pcmToWav(dry, SAMPLE_RATE), narrationTiming };
 }

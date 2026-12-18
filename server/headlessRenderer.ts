@@ -14,6 +14,7 @@ import { buildStage4FromStoryboard, recordMasterRender } from '../src/utils/prod
 import type { ProductionRun, Stage3StoryboardOutput, VideoFormat } from '../src/types/pipeline';
 import { renderVideoFrame } from '../src/utils/canvasRenderer';
 import { getProductionSettings } from './adminSettings';
+import { jobConfig } from './jobs/config';
 import { runStage4TtsSynthesis } from './pipelineService';
 import { requireCredential, transcribeCaptions } from './providerClient';
 import { renderMasterAudio } from './headlessAudio';
@@ -26,15 +27,17 @@ import { markIdempotencySpent } from './idempotencySpend';
 import { diffItem, fieldsOf, stableEqual, stripStrippedFields } from '../src/utils/itemFields';
 
 // Only these fields feed a render; edits to anything else mid-render must not discard it.
-const RENDER_INPUT_FIELDS = ['format', 'stage3.scenes', 'stage4.audioDirection', 'stage4.ttsGeneratedAt', 'stage4.ttsProvider'];
-const RUN_CHANGED_MESSAGE = 'The run changed during rendering. Render the current storyboard to update its QA status.';
+export const RENDER_INPUT_FIELDS = ['format', 'stage3.scenes', 'stage4.audioDirection', 'stage4.ttsGeneratedAt', 'stage4.ttsProvider'];
+export const RUN_CHANGED_MESSAGE = 'The run changed during rendering. Render the current storyboard to update its QA status.';
 
 const WIDTH = 1080;
 const HEIGHT = 1920;
 const FPS = 30;
 const activeRenders = new Set<string>();
 
-interface HeadlessRenderOptions {
+export type RenderStep = 'narration' | 'captions' | 'encoding' | 'qa_checks';
+
+export interface HeadlessRenderOptions {
   topicCode: string;
   title: string;
   format: VideoFormat;
@@ -43,13 +46,27 @@ interface HeadlessRenderOptions {
   useSavedVoiceover?: boolean;
   voiceoverProvider?: MasterRenderResult['voiceoverProvider'];
   dataDir?: string;
+  signal?: AbortSignal;
+  onStep?: (step: RenderStep) => void | Promise<void>;
+  /** Whole percent of frames fed to FFmpeg; called only when the value changes. */
+  onProgress?: (pct: number) => void;
+  timeoutMs?: number;
+  /** Explicit voiceover file; null forces local/provider synthesis; undefined keeps the legacy VID_<code>_voiceover.wav lookup. */
+  voiceoverPath?: string | null;
+  outputFilename?: string;
+  failedFilename?: string;
+  skipActiveGuard?: boolean;
+}
+
+function abortError(): Error {
+  return Object.assign(new Error('The render was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
 }
 
 function renderError(statusCode: number, message: string) {
   return Object.assign(new Error(message), { statusCode });
 }
 
-function validateStoryboard(storyboard: Stage3StoryboardOutput | undefined, format: VideoFormat) {
+export function validateStoryboard(storyboard: Stage3StoryboardOutput | undefined, format: VideoFormat) {
   if (storyboard?.verificationStatus !== 'approved' || !Array.isArray(storyboard.scenes) || !storyboard.scenes.length) {
     throw renderError(400, 'Approve a storyboard before rendering a master.');
   }
@@ -77,7 +94,16 @@ function validateStoryboard(storyboard: Stage3StoryboardOutput | undefined, form
   return { scenes, frameCount: Math.round(duration * FPS) };
 }
 
-async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputPath: string, frameCount: number) {
+interface EncodeOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  onProgress?: (pct: number) => void;
+}
+
+async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputPath: string, frameCount: number, opts: EncodeOptions = {}) {
+  const { signal, onProgress } = opts;
+  const timeoutMs = opts.timeoutMs ?? jobConfig().renderTimeoutMs;
+  if (signal?.aborted) throw abortError();
   const ffmpeg = spawn('ffmpeg', [
     '-hide_banner', '-loglevel', 'error',
     '-f', 'rawvideo', '-pixel_format', 'rgba', '-video_size', `${WIDTH}x${HEIGHT}`,
@@ -92,13 +118,16 @@ async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputP
   // Child-process callbacks may run outside the request's async context, so capture the ID now.
   const correlationId = getCorrelationId();
   let errors = '';
+  // Set when we killed FFmpeg ourselves, so the exit is reported as a cancel/timeout rather than an FFmpeg failure.
+  let terminated: Error | null = null;
   ffmpeg.stderr.setEncoding('utf8').on('data', (text: string) => {
     errors = (errors + text).slice(-4096);
   });
   const status = new Promise<void>((resolve, reject) => {
     ffmpeg.once('error', reject);
     ffmpeg.once('close', (code) => {
-      if (code === 0) resolve();
+      if (terminated) reject(terminated);
+      else if (code === 0) resolve();
       else {
         // stderr names temp paths and codec internals: keep it in the server log, not the response.
         getLogger().error({ correlationId, ffmpegExitCode: code ?? 'terminated', ffmpegStderr: errors.trim() }, 'FFmpeg render failed');
@@ -106,15 +135,45 @@ async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputP
       }
     });
   });
-  const timeout = setTimeout(() => ffmpeg.kill('SIGKILL'), 180000);
+  const terminate = (error: Error): void => {
+    if (terminated) return;
+    terminated = error;
+    ffmpeg.kill('SIGKILL');
+  };
+  const timeout = setTimeout(() => {
+    const seconds = Math.round(timeoutMs / 1000);
+    terminate(Object.assign(
+      renderError(504, `The render took longer than ${seconds} seconds and was stopped. Try again; if it keeps happening, raise RENDER_TIMEOUT_SECONDS.`),
+      { code: 'TIMED_OUT', retryable: true },
+    ));
+  }, timeoutMs);
+  const onAbort = (): void => terminate(abortError());
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  let fed = 0;
+  let lastPct = -1;
+  function* counted() {
+    for (const frame of frames) {
+      if (signal?.aborted) return;
+      yield frame;
+      fed += 1;
+      const pct = Math.min(100, Math.floor((fed * 100) / frameCount));
+      if (pct !== lastPct) {
+        lastPct = pct;
+        onProgress?.(pct);
+      }
+    }
+  }
   try {
-    const results = await Promise.allSettled([pipeline(Readable.from(frames), ffmpeg.stdin), status]);
+    const results = await Promise.allSettled([pipeline(Readable.from(counted()), ffmpeg.stdin), status]);
+    if (terminated) throw terminated;
     for (const result of results.reverse()) {
       if (result.status === 'rejected') throw result.reason;
     }
   } finally {
     clearTimeout(timeout);
-    ffmpeg.kill();
+    signal?.removeEventListener('abort', onAbort);
+    ffmpeg.kill('SIGKILL');
   }
 }
 
@@ -127,21 +186,28 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     throw renderError(503, 'Install FFmpeg and FFprobe to render a master.');
   }
 
+  const { signal, onStep } = options;
   const topicDir = getTopicRenderDir(code, dataDir);
-  if (activeRenders.has(topicDir)) throw renderError(409, 'A master render for this topic is already running.');
-  activeRenders.add(topicDir);
+  if (!options.skipActiveGuard) {
+    if (activeRenders.has(topicDir)) throw renderError(409, 'A master render for this topic is already running.');
+    activeRenders.add(topicDir);
+  }
 
   let workDir: string | undefined;
   try {
+    if (signal?.aborted) throw abortError();
     workDir = await mkdtemp(path.join(topicDir, '.render-'));
+    await onStep?.('narration');
     const voicePath = resolveArtifactFilePath(code, `VID_${code}_voiceover.wav`, dataDir);
-    const savedVoiceover = useSavedVoiceover !== false && existsSync(voicePath) ? voicePath : undefined;
+    const savedVoiceover = options.voiceoverPath !== undefined
+      ? (options.voiceoverPath ?? undefined)
+      : useSavedVoiceover !== false && existsSync(voicePath) ? voicePath : undefined;
     const { routing } = getProductionSettings();
     let narration = savedVoiceover;
     let voiceoverProvider = savedVoiceover ? options.voiceoverProvider : routing.voiceover;
     if (routing.captions !== 'studio') requireCredential(routing.captions, routing.captions === 'deepgram' ? 'Deepgram' : 'ElevenLabs');
     if (!narration && routing.voiceover !== 'studio') {
-      const generated = await runStage4TtsSynthesis({ text: scenes.map((scene) => scene.voiceover).join(' ') });
+      const generated = await runStage4TtsSynthesis({ text: scenes.map((scene) => scene.voiceover).join(' '), signal });
       markIdempotencySpent();
       narration = path.join(workDir, 'generated.wav');
       await writeFile(narration, Buffer.from(generated.audioBase64, 'base64'));
@@ -153,9 +219,12 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       workDir,
       savedVoiceover: narration,
       needDryNarration: routing.captions !== 'studio',
+      signal,
     });
+    if (signal?.aborted) throw abortError();
+    await onStep?.('captions');
     const captionWords = routing.captions !== 'studio' && dryNarration
-      ? await transcribeCaptions(routing.captions, dryNarration)
+      ? await transcribeCaptions(routing.captions, dryNarration, { signal })
       : undefined;
     if (captionWords) markIdempotencySpent();
 
@@ -176,8 +245,13 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     }
 
     const temporaryMaster = path.join(workDir, 'master.mp4');
-    await encodeFrames(frames(), audioPath, temporaryMaster, frameCount);
-    const result = await finalizeMasterArtifact({ temporaryMaster, topicCode: code, format, dataDir });
+    await onStep?.('encoding');
+    await encodeFrames(frames(), audioPath, temporaryMaster, frameCount, { signal, timeoutMs: options.timeoutMs, onProgress: options.onProgress });
+    if (signal?.aborted) throw abortError();
+    await onStep?.('qa_checks');
+    const result = await finalizeMasterArtifact({
+      temporaryMaster, topicCode: code, format, dataDir, filename: options.outputFilename, failedFilename: options.failedFilename,
+    });
     // A finished master is irreversible work; later bookkeeping failures must not let a retry render (and pay) again.
     markIdempotencySpent();
     return {
@@ -191,7 +265,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     try {
       if (workDir) await rm(workDir, { force: true, recursive: true });
     } finally {
-      activeRenders.delete(topicDir);
+      if (!options.skipActiveGuard) activeRenders.delete(topicDir);
     }
   }
 }

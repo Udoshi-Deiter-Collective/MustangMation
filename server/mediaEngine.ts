@@ -6,6 +6,7 @@ import { promisify } from 'util';
 import type { MasterRenderResult, MediaProbeReport } from '../src/types/media';
 import type { VideoFormat } from '../src/types/pipeline';
 import {
+  assertSafeFilename,
   assertSafeTopicCode,
   resolveArtifactFilePath,
   resolveConfinedPath,
@@ -241,11 +242,16 @@ export async function finalizeMasterArtifact(params: {
   topicCode: string;
   format: VideoFormat;
   dataDir?: string;
+  /** Versioned names (D-16): a passing master is renamed to `filename`, a failing one to `failedFilename`. */
+  filename?: string;
+  failedFilename?: string;
 }) {
   const { temporaryMaster, topicCode, format, dataDir } = params;
   const stem = `VID_${topicCode}_1080x1920_30fps_master`;
-  const report = await probeMediaFile({ filePath: temporaryMaster, filename: `${stem}.mp4`, format });
-  const filename = report.passedAllHardChecks ? report.filename : `${stem}_failed_${randomUUID()}.mp4`;
+  const passName = params.filename !== undefined ? assertSafeFilename(params.filename) : `${stem}.mp4`;
+  const failName = params.failedFilename !== undefined ? assertSafeFilename(params.failedFilename) : `${stem}_failed_${randomUUID()}.mp4`;
+  const report = await probeMediaFile({ filePath: temporaryMaster, filename: passName, format });
+  const filename = report.passedAllHardChecks ? report.filename : failName;
   fs.renameSync(temporaryMaster, resolveArtifactFilePath(topicCode, filename, dataDir));
   return {
     filename,

@@ -455,13 +455,14 @@ export async function runStage4TtsSynthesis(params: {
   text: string;
   voice?: string;
   style?: string;
+  signal?: AbortSignal;
 }): Promise<{ audioBase64: string; mimeType: string; generatedAt: string; provider: 'studio' | 'gemini' | 'elevenlabs' }> {
   const text = params.text.trim();
   if (!text || text.length > 5000) throw providerError(400, 'Narration must contain between 1 and 5,000 characters.');
   const { routing, elevenLabsVoiceId } = getProductionSettings();
   const provider = routing.voiceover;
   if (provider !== 'gemini') {
-    const wave = provider === 'elevenlabs' ? await elevenLabsVoiceover(text, elevenLabsVoiceId) : await synthesizeLocalSpeech(text);
+    const wave = provider === 'elevenlabs' ? await elevenLabsVoiceover(text, elevenLabsVoiceId, { signal: params.signal }) : await synthesizeLocalSpeech(text, { signal: params.signal });
     return { audioBase64: wave.toString('base64'), mimeType: 'audio/wav', generatedAt: new Date().toISOString(), provider };
   }
   const voice = params.voice || 'Kore';
