@@ -23,6 +23,7 @@ import type {
   Stage3StoryboardOutput,
   TopicItem,
 } from '../types/pipeline';
+import type { MasterRenderResult } from '../types/media';
 import { PROVIDERS, type ProductionRouting } from '../types/admin';
 import {
   canRecordPublication,
@@ -167,22 +168,25 @@ export function Stage4VideoProducer({
     return () => { active = false; };
   }, [stage4.ttsAudioBase64, voiceoverUrl]);
 
+  const announceMaster = (result: MasterRenderResult) => {
+    const narration = result.narration === 'saved-voiceover' ? 'saved voiceover'
+      : result.narration === 'generated-voiceover' ? 'new provider narration' : 'local narration';
+    const timing = result.narrationTiming && result.narrationTiming.speed > 1
+      ? ` The ${result.narrationTiming.sourceSec.toFixed(1)} s voiceover was sped up ${Math.round((result.narrationTiming.speed - 1) * 100)}% to fit; listen for rushed delivery.`
+      : '';
+    setExportReference(undefined);
+    setExportSeverity(result.report.passedAllHardChecks ? 'success' : 'error');
+    setExportNote((result.report.passedAllHardChecks
+      ? `Master passed all six file checks using ${narration}.`
+      : `Master failed file QA. See the measured results below. Audio source is ${narration}.`) + timing);
+  };
+
   useJobTransitions((transition) => {
     const { job, to } = transition;
     if (job.topicId !== topic.id || job.kind !== 'render') return;
     if (to === 'succeeded' && job.result?.kind === 'render') {
-      const result = job.result.master;
       void fetchTopicArtifacts(topic.topicCode).then(setSavedArtifacts).catch(() => {});
-      const narration = result.narration === 'saved-voiceover' ? 'saved voiceover'
-        : result.narration === 'generated-voiceover' ? 'new provider narration' : 'local narration';
-      const timing = result.narrationTiming && result.narrationTiming.speed > 1
-        ? ` The ${result.narrationTiming.sourceSec.toFixed(1)} s voiceover was sped up ${Math.round((result.narrationTiming.speed - 1) * 100)}% to fit; listen for rushed delivery.`
-        : '';
-      setExportReference(undefined);
-      setExportSeverity(result.report.passedAllHardChecks ? 'success' : 'error');
-      setExportNote((result.report.passedAllHardChecks
-        ? `Master passed all six file checks using ${narration}.`
-        : `Master failed file QA. See the measured results below. Audio source is ${narration}.`) + timing);
+      announceMaster(job.result.master);
     } else if (to === 'failed' || to === 'interrupted') {
       setExportSeverity('error');
       setExportNote(job.error?.message ?? 'The master render did not finish.');
@@ -437,6 +441,12 @@ export function Stage4VideoProducer({
       try {
         const response = await submitRender(false);
         setRenderDedup(response.deduplicated);
+        // An identical finished render is reused; restore its master if this run no longer records it.
+        const reused = response.deduplicated === 'succeeded' ? response.job.result : null;
+        if (reused?.kind === 'render' && stage4.masterRender?.filename !== reused.master.filename) {
+          onUpdateStage4(recordMasterRender(stage4, reused.master), run.stage3);
+        }
+        if (reused?.kind === 'render') announceMaster(reused.master);
         setFocusRenderPanel(true);
       } catch (err) {
         setExportSeverity('error');
