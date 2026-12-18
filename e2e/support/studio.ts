@@ -19,8 +19,22 @@ export function studioCredentials(role: E2eRole = 'admin'): { email: string; pas
   return { email, password };
 }
 
-export async function signIn(page: Page, role: E2eRole = 'admin'): Promise<void> {
+export async function signIn(
+  page: Page,
+  role: E2eRole = 'admin',
+  options?: { keepOnboarding?: boolean },
+): Promise<void> {
   const { email, password } = studioCredentials(role);
+  if (!options?.keepOnboarding) {
+    // Dismiss the first-run onboarding modal by default so existing specs land directly on the workspace.
+    await page.addInitScript(() => {
+      try {
+        window.localStorage.setItem('mustangmation_studio_onboarding_v1', 'seen');
+      } catch {
+        // Ignore storage errors on non-origin documents.
+      }
+    });
+  }
   await page.goto('/');
   await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill(password);

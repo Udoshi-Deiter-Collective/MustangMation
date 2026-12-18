@@ -28,6 +28,7 @@ COPY --from=builder --chown=node:node /app/package.json ./package.json
 COPY --from=builder --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --from=builder --chown=node:node /app/public ./public
+COPY --from=builder --chown=node:node /app/docs ./docs
 COPY --from=builder --chown=node:node /app/server.ts ./server.ts
 COPY --from=builder --chown=node:node /app/mcp-stdio.ts ./mcp-stdio.ts
 COPY --from=builder --chown=node:node /app/server ./server
