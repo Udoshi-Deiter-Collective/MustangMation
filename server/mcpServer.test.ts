@@ -1047,3 +1047,41 @@ test('save_storyboard approved fails closed when the approval cannot be recorded
   assert.equal(after.stage3!.verificationStatus, 'draft');
   assert.equal((await db.sql`select 1 from studio.approvals where topic_id = 13`).length, 0);
 }));
+
+test('save_script records citations as attributed editor citations and strips caller grounding', () => withMcpDb(async ({ db, tempDir }) => {
+  const seedScript = (await readSnapshot(db.sql)).workspace.runs[13].stage2!;
+  const caller: Principal = { ...SERVICE_PRINCIPAL, displayName: 'Service' };
+  const script = {
+    ...seedScript,
+    grounding: { status: 'grounded', provider: 'forged', queriedAt: '2026-01-01T00:00:00.000Z', sources: [] },
+    researchStats: [
+      {
+        value: '1%', label: 'cited',
+        citations: [
+          { url: 'https://example.org/r', title: 'Report', origin: 'grounding' },
+          { url: 'javascript:alert(1)', title: 'Bad' },
+        ],
+      },
+      ...seedScript.researchStats.slice(1).map((s) => ({ value: s.value, label: s.label })),
+    ],
+  };
+  const saved = await callTool(tempDir, 'save_script', { topicId: 1, format: 'rapid-30s', script }, 901, caller);
+  assert.equal(saved.isError, false, JSON.stringify(saved.body));
+  assert.equal(saved.body.droppedCitations, 1);
+  const stored = (await readSnapshot(db.sql)).workspace.runs[1].stage2!;
+  const citation = stored.researchStats[0].citations?.[0];
+  assert.ok(citation);
+  assert.equal(citation.origin, 'editor');
+  assert.equal(citation.addedByLabel, 'Service');
+  assert.equal(citation.dateKind, 'accessed');
+  assert.match(citation.date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(stored.researchStats[0].citations?.length, 1);
+  assert.equal((stored as { grounding?: unknown }).grounding, undefined);
+}));
+
+test('save_script without citations reports zero dropped citations', () => withMcpDb(async ({ db, tempDir }) => {
+  const seedScript = (await readSnapshot(db.sql)).workspace.runs[13].stage2!;
+  const saved = await callTool(tempDir, 'save_script', { topicId: 1, format: 'rapid-30s', script: seedScript }, 902);
+  assert.equal(saved.isError, false, JSON.stringify(saved.body));
+  assert.equal(saved.body.droppedCitations, 0);
+}));
