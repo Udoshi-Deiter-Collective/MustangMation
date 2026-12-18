@@ -14,6 +14,7 @@ import type { Sql } from '../../db/pool';
 import { applyWriteBatch, readItem } from '../../db/workspaceRepository';
 import { logSwallowedError } from '../../logger';
 import { runStage4TtsSynthesis } from '../../pipelineService';
+import { providerError } from '../../providerClient';
 import { activateVersion, cancelVersion, completeVersion, failVersion, getVersion, reserveVersion, type ArtifactVersionRecord } from '../../provenance/artifacts';
 import { currentVoiceoverSettings } from '../../provenance/chain';
 import { jobFingerprint, narrationRevision, sceneNarrationHashes, voiceoverFingerprint, type VoiceoverSettings } from '../../provenance/revisions';
@@ -187,7 +188,14 @@ export function createTtsHandler(deps: TtsHandlerDeps): JobHandler {
     await ctx.setStep('fitting');
     const audio = Buffer.from(generated.audioBase64, 'base64');
     const durationSec = wavDurationSec(audio);
-    if (durationSec === null) ctx.log.warn({ mimeType: generated.mimeType }, 'voiceover is not a readable WAV; duration unknown');
+    if (durationSec === null) {
+      // Never activate a voiceover the renderer cannot read (P2 WR-07). The call is already marked spent, so this is
+      // not retried automatically; nothing is saved or made current.
+      ctx.log.warn({ mimeType: generated.mimeType, provider: generated.provider }, 'voiceover is not a readable WAV; not saved');
+      throw providerError(502, `The voice provider returned audio the studio cannot use (${generated.mimeType}). It was not saved. Try again, or choose another voice provider in Admin.`, {
+        category: 'failed', retryable: false, possiblyAccepted: true,
+      });
+    }
 
     await ctx.setStep('saving');
     let version: ArtifactVersionRecord | null = null;

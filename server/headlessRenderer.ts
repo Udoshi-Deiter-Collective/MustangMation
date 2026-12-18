@@ -14,7 +14,8 @@ import { renderVideoFrame } from '../src/utils/canvasRenderer';
 import { getProductionSettings } from './adminSettings';
 import { jobConfig } from './jobs/config';
 import { runStage4TtsSynthesis } from './pipelineService';
-import { requireCredential, transcribeCaptions } from './providerClient';
+import { providerError, requireCredential, transcribeCaptions } from './providerClient';
+import { wavDurationSec } from './jobs/handlers/tts';
 import { renderMasterAudio } from './headlessAudio';
 import { detectMediaBinaries, finalizeMasterArtifact } from './mediaEngine';
 import { assertSafeTopicCode, getTopicRenderDir } from './storage';
@@ -204,8 +205,15 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       });
       markIdempotencySpent();
       await options.markSpent?.();
+      const audio = Buffer.from(generated.audioBase64, 'base64');
+      // FFmpeg cannot probe headerless or non-WAV audio; say so instead of failing later with a generic error (P2 WR-07).
+      if (generated.mimeType !== 'audio/wav' || wavDurationSec(audio) === null) {
+        throw providerError(502, `The voice provider returned audio the studio cannot use (${generated.mimeType}). Try again, or choose another voice provider in Admin.`, {
+          category: 'failed', retryable: false, possiblyAccepted: true,
+        });
+      }
       narration = path.join(workDir, 'generated.wav');
-      await writeFile(narration, Buffer.from(generated.audioBase64, 'base64'));
+      await writeFile(narration, audio);
       voiceoverProvider = generated.provider;
     }
     const { audioPath, dryNarration, narrationTiming } = await renderMasterAudio({

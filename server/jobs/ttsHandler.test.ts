@@ -9,7 +9,7 @@ import { replaceWorkspaceData } from '../db/replaceWorkspace';
 import { createTestDatabase, type TestDatabase } from '../db/testDb';
 import { readItem } from '../db/workspaceRepository';
 import { markIdempotencySpent } from '../idempotencySpend';
-import type { runStage4TtsSynthesis } from '../pipelineService';
+import { normalizeTtsAudio, type runStage4TtsSynthesis } from '../pipelineService';
 import { pcmToWav, providerError } from '../providerClient';
 import { listVersions, activeVersion } from '../provenance/artifacts';
 import { jobFingerprint, sceneNarrationHashes, voiceoverFingerprint, type VoiceoverSettings } from '../provenance/revisions';
@@ -293,4 +293,38 @@ test('wavDurationSec reads RIFF headers and rejects non-WAV bytes', () => {
   assert.equal(wavDurationSec(WAV), 2);
   assert.equal(wavDurationSec(Buffer.alloc(4800)), null);
   assert.equal(wavDurationSec(Buffer.from('RIFFxxxxWAVE')), null);
+});
+
+test('a voiceover that is not a readable WAV is never saved or activated, and the paid call is not retried (P2 WR-07)', async () => {
+  const f = await fixture({
+    provider: 'gemini',
+    synth: async () => ({ audioBase64: Buffer.from('ID3 not a wav at all').toString('base64'), mimeType: 'audio/mpeg', generatedAt: new Date().toISOString(), provider: 'gemini' }),
+  });
+  try {
+    await withRuntime(f, async () => {
+      const job = await settle(f, (await submit(f)).id);
+      assert.equal(job.state, 'failed');
+      assert.equal(f.calls.n, 1, 'the paid call is not repeated');
+      assert.match(job.errorMessage ?? '', /cannot use \(audio\/mpeg\)/);
+      assert.equal(job.errorRetryable, false);
+      assert.equal((await listVersions(f.db.sql, '013', { kind: 'voiceover' })).length, 0, 'no version was saved or activated');
+    });
+  } finally { await cleanup(f); }
+});
+
+test('normalizeTtsAudio wraps Gemini PCM in a WAV header with its rate and channels (P2 WR-07)', () => {
+  const pcm = Buffer.alloc(24000 * 2); // one second of 24 kHz mono 16-bit silence
+  const l16 = normalizeTtsAudio(pcm.toString('base64'), 'audio/L16;codec=pcm;rate=24000');
+  assert.equal(l16.mimeType, 'audio/wav');
+  assert.equal(wavDurationSec(Buffer.from(l16.audioBase64, 'base64')), 1);
+  const stereo = normalizeTtsAudio(Buffer.alloc(16000 * 2 * 2).toString('base64'), 'audio/pcm;rate=16000;channels=2');
+  const stereoWav = Buffer.from(stereo.audioBase64, 'base64');
+  assert.equal(stereoWav.readUInt16LE(22), 2);
+  assert.equal(stereoWav.readUInt32LE(24), 16000);
+  assert.equal(wavDurationSec(stereoWav), 1);
+  // No MIME type: Gemini's documented 24 kHz mono PCM.
+  assert.equal(wavDurationSec(Buffer.from(normalizeTtsAudio(pcm.toString('base64'), undefined).audioBase64, 'base64')), 1);
+  // A real WAV is kept byte for byte; another declared type is passed through for the caller to refuse.
+  assert.equal(normalizeTtsAudio(WAV.toString('base64'), 'audio/wav').audioBase64, WAV.toString('base64'));
+  assert.deepEqual(normalizeTtsAudio('AAAA', 'audio/mpeg'), { audioBase64: 'AAAA', mimeType: 'audio/mpeg' });
 });

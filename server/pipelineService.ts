@@ -4,7 +4,7 @@ import { getCredential, getProductionSettings, resolveGeminiModel } from './admi
 import { synthesizeLocalSpeech } from './headlessAudio';
 import { geminiRequestOptions, geminiRetryAttempts } from './geminiPolicy';
 import { trackProviderCall } from './providerLog';
-import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, isProviderError, providerError, type ProviderFailureCategory } from './providerClient';
+import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, isProviderError, pcmToWav, providerError, type ProviderFailureCategory } from './providerClient';
 import { cleanGraphicLabels, describeVisualTemplatesForPrompt, GRAPHIC_LABEL_MAX_LENGTH, GRAPHIC_LABEL_SLOTS } from '../src/data/visualTemplates';
 import type {
   CriticFlag,
@@ -518,12 +518,35 @@ export async function runStage4TtsSynthesis(params: {
     throw providerError(502, `Google Gemini (${ttsModel}) returned no audio. Choose a TTS model in Admin and try again.`);
   }
 
-  return {
-    provider,
-    audioBase64: audio.data,
-    mimeType: audio.mime_type || 'audio/wav',
-    generatedAt: new Date().toISOString(),
-  };
+  return { provider, ...normalizeTtsAudio(audio.data, audio.mime_type), generatedAt: new Date().toISOString() };
+}
+
+const DEFAULT_PCM_RATE = 24_000;
+
+function isRiffWave(buf: Buffer): boolean {
+  return buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WAVE';
+}
+
+/**
+ * Gemini TTS answers with headerless 16-bit PCM (`audio/L16;codec=pcm;rate=24000`), which FFmpeg cannot probe. Wrap it
+ * in a WAV header with the stated rate and channel count so the saved `.wav` is one (P2 WR-07). A RIFF/WAVE payload is
+ * kept as is. Any other stated type (MP3, Opus...) keeps its own MIME type, so callers refuse it instead of
+ * activating an unusable file.
+ * Gemini's PCM is little-endian in practice (Google's own samples write it straight into a WAV), not the network byte
+ * order RFC 2586 gives `audio/L16`.
+ */
+export function normalizeTtsAudio(base64: string, mimeType: string | undefined): { audioBase64: string; mimeType: string } {
+  const raw = Buffer.from(base64, 'base64');
+  if (isRiffWave(raw)) return { audioBase64: base64, mimeType: 'audio/wav' };
+  const mime = (mimeType ?? '').toLowerCase();
+  // No MIME type at all: Gemini TTS documents 24 kHz mono 16-bit PCM as its only output, so treat it as that.
+  if (mime === '' || /audio\/(l16|pcm)\b|codec=pcm/.test(mime)) {
+    const rate = Number(/rate=(\d{4,6})/.exec(mime)?.[1] ?? DEFAULT_PCM_RATE);
+    const channels = Number(/channels=([12])/.exec(mime)?.[1] ?? 1);
+    const pcm = raw.length % (2 * channels) === 0 ? raw : raw.subarray(0, raw.length - (raw.length % (2 * channels)));
+    return { audioBase64: pcmToWav(pcm, rate, channels).toString('base64'), mimeType: 'audio/wav' };
+  }
+  return { audioBase64: base64, mimeType: mime || 'application/octet-stream' };
 }
 
 export async function runStage5PackageGeneration(params: {
