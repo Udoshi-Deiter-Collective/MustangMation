@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { StoryboardScene } from '../src/types/pipeline';
+import { getLogger } from './logger';
 import { pcmToWav } from './providerClient';
 import { MUSIC_BPM, PLUCK_NOTES } from '../src/utils/audioScore';
 
@@ -22,6 +23,48 @@ export interface NarrationTiming {
   sourceSec: number;
   /** atempo factor applied; 1 when the voiceover already fits. */
   speed: number;
+  /** Leading silence removed from a saved voiceover (pre-roll excluded); captions shift earlier by this much. 0 for per-scene synthesis. */
+  leadTrimSec: number;
+}
+
+export const LOUDNORM_TARGET = 'I=-14:TP=-1.5:LRA=11';
+// Keeps a breath of pre-roll so the first consonant is not clipped.
+const LEAD_PREROLL_SEC = 0.1;
+
+export interface LoudnormMeasurement {
+  input_i: number;
+  input_tp: number;
+  input_lra: number;
+  input_thresh: number;
+  target_offset: number;
+}
+
+/** Parses the last JSON block of loudnorm's print_format=json stderr. Returns null unless every field is a finite number. */
+export function parseLoudnormJson(stderr: string): LoudnormMeasurement | null {
+  const blocks = stderr.match(/\{[^{}]*\}/g);
+  if (!blocks) return null;
+  try {
+    const raw = JSON.parse(blocks[blocks.length - 1]) as Record<string, unknown>;
+    const out: Record<string, number> = {};
+    for (const key of ['input_i', 'input_tp', 'input_lra', 'input_thresh', 'target_offset']) {
+      const value = Number(raw[key]);
+      if (typeof raw[key] === 'undefined' || !Number.isFinite(value)) return null;
+      out[key] = value;
+    }
+    return out as unknown as LoudnormMeasurement;
+  } catch {
+    return null;
+  }
+}
+
+async function detectLeadTrimSec(file: string, signal?: AbortSignal): Promise<number> {
+  const { stderr } = await run('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'silencedetect=n=-45dB:d=0.05', '-f', 'null', '-'],
+    { encoding: 'utf8', timeout: 20000, maxBuffer: DECODE_BUFFER, signal });
+  const start = /silence_start: (-?[\d.]+)/.exec(stderr);
+  const end = /silence_end: ([\d.]+)/.exec(stderr);
+  if (!start || !end || Number(start[1]) > 0.01) return 0;
+  const silenceEnd = Number(end[1]);
+  return Number.isFinite(silenceEnd) ? Math.max(0, silenceEnd - LEAD_PREROLL_SEC) : 0;
 }
 
 function audioError(statusCode: number, message: string) {
@@ -33,11 +76,14 @@ function audioError(statusCode: number, message: string) {
  * narration is heard. Truncating it would silently drop the closing lines (send trigger, loop CTA).
  */
 async function fitVoiceover(file: string, durationSec: number, signal?: AbortSignal): Promise<{ pcm: Buffer; timing: NarrationTiming }> {
-  const { stdout: full } = await run('ffmpeg', ['-v', 'error', '-i', file, ...PCM_OUTPUT, 'pipe:1'],
+  const leadTrimSec = await detectLeadTrimSec(file, signal);
+  // -ss after -i is sample-accurate; the trimmed length drives the fit and the too-long check.
+  const trim = leadTrimSec > 0 ? ['-ss', leadTrimSec.toFixed(3)] : [];
+  const { stdout: full } = await run('ffmpeg', ['-v', 'error', '-i', file, ...trim, ...PCM_OUTPUT, 'pipe:1'],
     { encoding: 'buffer', timeout: 20000, maxBuffer: DECODE_BUFFER, signal });
   const sourceSec = full.length / 2 / SAMPLE_RATE;
   const targetSec = durationSec - NARRATION_TAIL_SEC;
-  if (sourceSec <= targetSec) return { pcm: full, timing: { sourceSec, speed: 1 } };
+  if (sourceSec <= targetSec) return { pcm: full, timing: { sourceSec, speed: 1, leadTrimSec } };
 
   const speed = sourceSec / targetSec;
   if (speed > MAX_NARRATION_SPEEDUP) {
@@ -45,9 +91,9 @@ async function fitVoiceover(file: string, durationSec: number, signal?: AbortSig
       `too long to fit without rushing the delivery. Shorten the narration or regenerate the voiceover, then render again.`);
   }
   const { stdout } = await run('ffmpeg', [
-    '-v', 'error', '-i', file, '-af', `atempo=${speed.toFixed(5)}`, ...PCM_OUTPUT, 'pipe:1',
+    '-v', 'error', '-i', file, ...trim, '-af', `atempo=${speed.toFixed(5)}`, ...PCM_OUTPUT, 'pipe:1',
   ], { encoding: 'buffer', timeout: 20000, maxBuffer: DECODE_BUFFER, signal });
-  return { pcm: stdout, timing: { sourceSec, speed } };
+  return { pcm: stdout, timing: { sourceSec, speed, leadTrimSec } };
 }
 
 async function synthesizePcm(text: string, cwd: string, signal?: AbortSignal): Promise<Buffer> {
@@ -143,9 +189,27 @@ export async function renderMasterAudio(params: {
   const pcmPath = path.join(workDir, 'mix.pcm');
   const audioPath = path.join(workDir, 'mix.wav');
   await writeFile(pcmPath, mixed);
-  await run('ffmpeg', [
-    '-v', 'error', ...PCM_INPUT, '-i', pcmPath, '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11',
-    '-ar', String(SAMPLE_RATE), '-ac', '1', audioPath,
-  ], { timeout: 30000, signal });
+  await normalizeLoudness(pcmPath, audioPath, signal);
   return { audioPath, dryNarration: dry && pcmToWav(dry, SAMPLE_RATE), narrationTiming };
+}
+
+/** Two-pass linear loudnorm: single-pass dynamic mode measured about -15.8 LUFS, outside the -14 +/- 1 gate. */
+async function normalizeLoudness(pcmPath: string, audioPath: string, signal?: AbortSignal): Promise<void> {
+  const base = ['-v', 'error', ...PCM_INPUT, '-i', pcmPath];
+  let measured: LoudnormMeasurement | null = null;
+  try {
+    const { stderr } = await run('ffmpeg', ['-hide_banner', '-nostats', ...PCM_INPUT, '-i', pcmPath,
+      '-af', `loudnorm=${LOUDNORM_TARGET}:print_format=json`, '-f', 'null', '-'], { encoding: 'utf8', timeout: 30000, maxBuffer: DECODE_BUFFER, signal });
+    measured = parseLoudnormJson(stderr);
+  } catch (err) {
+    if (signal?.aborted) throw err;
+  }
+  if (!measured) {
+    getLogger().warn('loudnorm measurement unavailable; falling back to single-pass normalisation');
+    await run('ffmpeg', [...base, '-af', `loudnorm=${LOUDNORM_TARGET}`, '-ar', String(SAMPLE_RATE), '-ac', '1', audioPath], { timeout: 30000, signal });
+    return;
+  }
+  const filter = `loudnorm=${LOUDNORM_TARGET}:measured_I=${measured.input_i.toFixed(2)}:measured_TP=${measured.input_tp.toFixed(2)}` +
+    `:measured_LRA=${measured.input_lra.toFixed(2)}:measured_thresh=${measured.input_thresh.toFixed(2)}:offset=${measured.target_offset.toFixed(2)}:linear=true`;
+  await run('ffmpeg', [...base, '-af', filter, '-ar', String(SAMPLE_RATE), '-ac', '1', audioPath], { timeout: 30000, signal });
 }
