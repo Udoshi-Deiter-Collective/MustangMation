@@ -117,7 +117,8 @@ export interface CaptionStats {
   outOfBand: TextBox[];
 }
 
-const LINE_GROUP_TOLERANCE_PX = 8;
+// Caption lines are 64px apart; word centres drift by ~12px with ascenders and descenders, so group within 24px.
+const LINE_GROUP_TOLERANCE_PX = 24;
 
 export function captionLineStats(layout: LayoutSample[], captionFont: string = CAPTION_FONT): CaptionStats {
   let maxLines = 0;
