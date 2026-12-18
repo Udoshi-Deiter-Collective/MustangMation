@@ -64,6 +64,7 @@ async function recordImportedVersion(input: { topicCode: string; source: Artifac
     // A reserved version (browser transcode, P2 WR-01) is settled or the request fails: never swallowed.
     await settleImportedMasterVersion(getSql(), input.reserved, {
       source: input.source, passed: input.result.report?.passedAllHardChecks === true, filename: input.result.filename,
+      details: { qaSchema: input.result.report?.qaSchema ?? null },
     });
     return;
   }
@@ -74,6 +75,7 @@ async function recordImportedVersion(input: { topicCode: string; source: Artifac
       passed: input.result.report?.passedAllHardChecks === true,
       createdBy: ctx?.userId ?? null,
       createdByLabel: ctx?.user ?? 'Unknown',
+      details: { qaSchema: input.result.report?.qaSchema ?? null },
     });
   } catch (err) {
     // A file name another version already owns means this file may have replaced that version's file: report it,

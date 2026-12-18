@@ -8,6 +8,7 @@ import { promisify } from 'util';
 import {
   assertAllowedUploadExtension,
   buildBinaryQAReport,
+  combineReport,
   detectMediaBinaries,
   ingestExternalVideo,
   parseFrameRate,
@@ -213,4 +214,30 @@ test('ingestExternalVideo validates, normalizes, and probes uploaded videos and 
     fs.rmSync(dataDir, { recursive: true, force: true });
     fs.rmSync(workDir, { recursive: true, force: true });
   }
+});
+
+test('combineReport appends measured checks and fails on any fail or not_measured', () => {
+  const base = buildBinaryQAReport({
+    filename: 'm.mp4', sizeBytes: 1,
+    probeJson: {
+      format: { duration: '29.5' },
+      streams: [
+        { codec_type: 'video', codec_name: 'h264', width: 1080, height: 1920, avg_frame_rate: '30/1', bit_rate: '6000000' },
+        { codec_type: 'audio', codec_name: 'aac' },
+      ],
+    },
+    maxSilenceSec: 0.1, format: 'rapid-30s',
+  });
+  assert.equal(base.qaChecks.length, 6);
+  assert.ok(base.qaChecks.every((c) => c.group === 'format' && c.status === 'pass'));
+  assert.equal(base.qaSchema, undefined);
+  const mk = (id: string, status: 'pass' | 'fail' | 'not_measured' | 'not_assessed') => ({
+    id, label: id, passed: status === 'pass' || status === 'not_assessed', measured: '', requirement: '', group: 'measured' as const, status,
+  });
+  const ok = combineReport(base, ['a', 'b', 'c', 'd', 'e'].map((id, i) => mk(id, i < 3 ? 'pass' : 'not_assessed')));
+  assert.equal(ok.qaChecks.length, 11);
+  assert.equal(ok.qaSchema, 'measured-1');
+  assert.equal(ok.passedAllHardChecks, true);
+  assert.equal(combineReport(base, [mk('a', 'fail')]).passedAllHardChecks, false);
+  assert.equal(combineReport(base, [mk('a', 'not_measured')]).passedAllHardChecks, false);
 });
