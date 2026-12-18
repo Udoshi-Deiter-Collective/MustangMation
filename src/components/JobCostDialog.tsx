@@ -1,0 +1,91 @@
+import { useEffect, useRef } from 'react';
+import { Loader2 } from 'lucide-react';
+import type { JobKind } from '../types/jobs';
+import { kindLabel, providerLabel } from '../utils/jobFormat';
+import { useFocusTrap } from '../utils/useFocusTrap';
+
+interface JobCostDialogProps {
+  open: boolean;
+  variant: 'new_take' | 'paid_retry';
+  kind: JobKind;
+  sceneNumber?: number | null;
+  provider: string | null;
+  busy: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}
+
+export function JobCostDialog({ open, variant, kind, sceneNumber = null, provider, busy, onConfirm, onClose }: JobCostDialogProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  useFocusTrap({
+    active: open,
+    containerRef: dialogRef,
+    onEscape: () => {
+      if (!busy) onClose();
+    },
+    initialFocusRef: cancelRef,
+  });
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!open || !busy || !dialog) return;
+    const active = document.activeElement;
+    const stranded = !dialog.contains(active) || (active instanceof HTMLButtonElement && active.disabled);
+    if (stranded) dialog.focus();
+  }, [open, busy]);
+
+  if (!open) return null;
+
+  const subject = kindLabel(kind, sceneNumber);
+  const providerName = providerLabel(provider);
+  let title: string;
+  let body: string;
+  if (variant === 'paid_retry') {
+    title = `Retry this ${subject.toLowerCase()}?`;
+    body = `${providerName} may already have started this work, so retrying could be charged twice. Retry only if you're sure it did not finish.`;
+  } else {
+    title = 'Make a new take?';
+    body =
+      kind === 'render'
+        ? 'This renders the master again with the same inputs. It uses no provider credits. The current version stays available.'
+        : `This runs ${subject} again and uses ${providerName} credits, even though the inputs haven't changed. The current version stays available until retention removes it.`;
+  }
+
+  return (
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="job-cost-title"
+      aria-describedby="job-cost-body"
+      className="fixed inset-0 z-50 flex items-center justify-center ember-modal-scrim p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
+    >
+      <div ref={dialogRef} tabIndex={-1} aria-busy={busy} className="ember-modal w-full max-w-[480px] space-y-4 outline-none">
+        <h2 id="job-cost-title" className="text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
+          {title}
+        </h2>
+        <p id="job-cost-body" className="text-sm text-[var(--color-on-surface-variant)] break-words">
+          {body}
+        </p>
+        <div className="flex items-end justify-between gap-2">
+          <button ref={cancelRef} type="button" className="btn btn-outline" disabled={busy} onClick={onClose}>
+            Cancel
+          </button>
+          <div className="flex flex-col items-end gap-1">
+            <button type="button" className="btn btn-secondary" disabled={busy} aria-busy={busy} onClick={onConfirm}>
+              {busy && <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />}
+              {variant === 'paid_retry' ? 'Retry anyway' : 'Make new take'}
+            </button>
+            {variant === 'new_take' && (
+              <p className="text-xs text-[var(--color-on-surface-variant)]">Recorded in the audit trail with your name.</p>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

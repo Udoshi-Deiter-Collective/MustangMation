@@ -16,10 +16,10 @@
     "settings:rotate-key": "tsx scripts/settings-rotate-key.ts",
     "backup:create": "tsx scripts/backup.ts create",
     "backup:restore": "tsx scripts/backup.ts restore",
-    "test": "tsx --test src/utils/*.test.ts server/*.test.ts server/db/*.test.ts server/auth/*.test.ts server/backup/*.test.ts",
+    "test": "tsx --test src/utils/*.test.ts server/*.test.ts server/db/*.test.ts server/auth/*.test.ts server/backup/*.test.ts server/jobs/*.test.ts server/provenance/*.test.ts",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:render": "tsx --test server/headlessRenderer.integration.ts server/headlessAudio.integration.ts",
+    "test:render": "tsx --test server/headlessRenderer.integration.ts server/headlessAudio.integration.ts server/jobs/handlers/render.integration.ts server/jobs/load.integration.ts server/jobs/restart.integration.ts",
     "test:e2e": "playwright test",
     "db:migrate": "tsx scripts/db-migrate.ts",
     "db:import": "tsx scripts/db-import.ts"

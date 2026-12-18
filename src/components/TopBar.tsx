@@ -4,6 +4,7 @@ import type { PipelineStage, TopicItem } from '../types/pipeline';
 import { useTheme } from '../utils/theme';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { useOptionalSessionUser } from './SessionUserContext';
+import { JobsIndicator } from './JobsIndicator';
 
 interface TopBarProps {
   activeStage: PipelineStage;
@@ -15,6 +16,7 @@ interface TopBarProps {
   onOpenMobileMenu: () => void;
   onOpenAdmin: () => void;
   onOpenAccount?: () => void;
+  onOpenTopic: (topicId: number) => void;
   onOpenOnboarding?: () => void;
   onSignOut: () => Promise<void>;
 }
@@ -39,6 +41,7 @@ export function TopBar({
   onOpenMobileMenu,
   onOpenAdmin,
   onOpenAccount,
+  onOpenTopic,
   onOpenOnboarding,
   onSignOut,
 }: TopBarProps) {
@@ -232,6 +235,8 @@ export function TopBar({
           aria-hidden="true"
           className="hidden sm:inline-block h-5 w-px bg-[var(--color-outline-variant)] mx-0.5"
         />
+
+        {user && <JobsIndicator onOpenTopic={onOpenTopic} />}
 
         {user && (
           <div className="relative">

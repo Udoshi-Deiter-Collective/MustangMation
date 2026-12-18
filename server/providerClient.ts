@@ -14,13 +14,23 @@ import type { CaptionWord } from '../src/types/media';
 import { getCredential, getProductionSettings, resolveClaudeCliModel, resolveProviderModel } from './adminSettings';
 import { checkClaudeCliModel as runCheckClaudeCliModel, runClaudeCliPrompt, type ClaudeCliExecutor } from './claudeCli';
 import { classifyGeminiFailure, geminiRequestOptions, geminiRetryAttempts, type GeminiFailureCategory } from './geminiPolicy';
+import { markIdempotencySpent } from './idempotencySpend';
 import { logProviderCall, trackProviderCall } from './providerLog';
 
 const PROVIDER_ERROR = Symbol('providerError');
 
-export type ProviderError = Error & { statusCode: number; category?: GeminiFailureCategory; retryable?: boolean };
+export type ProviderFailureCategory = GeminiFailureCategory | 'unreachable' | 'no_credits';
 
-export function providerError(statusCode: number, message: string, detail?: { category: GeminiFailureCategory; retryable: boolean }): ProviderError {
+export type ProviderError = Error & {
+  statusCode: number; category?: ProviderFailureCategory; retryable?: boolean; retryAfterMs?: number;
+  /** A paid request failed after it may have reached the provider: treat it as charged and never resubmit it automatically. */
+  possiblyAccepted?: boolean;
+};
+
+export function providerError(
+  statusCode: number, message: string,
+  detail?: { category: ProviderFailureCategory; retryable: boolean; retryAfterMs?: number; possiblyAccepted?: boolean },
+): ProviderError {
   return Object.assign(new Error(message), { statusCode, [PROVIDER_ERROR]: true }, detail ?? {});
 }
 
@@ -315,24 +325,88 @@ export function checkClaudeCliModel(model: string, executor?: ClaudeCliExecutor)
   return runCheckClaudeCliModel(model, providerError, executor);
 }
 
-export async function providerFetch(label: string, url: string, options: RequestInit) {
+/** Parses a Retry-After header (seconds or HTTP date) into milliseconds, capped so a hostile hint cannot stall a worker. */
+export function parseRetryAfterMs(header: string | null, now = Date.now()): number | null {
+  const text = header?.trim();
+  if (!text) return null;
+  const MAX = 300_000;
+  if (/^\d+$/.test(text)) return Math.min(MAX, Number(text) * 1000);
+  const at = Date.parse(text);
+  return Number.isNaN(at) ? null : Math.min(MAX, Math.max(0, at - now));
+}
+
+export type ProviderFetchOptions = RequestInit & {
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+  /**
+   * The request starts paid provider work (a Runway submit, a synthesis or transcription POST). Only a failure before
+   * the request could have been sent (DNS, refused connection, TLS handshake) is then retryable; a timeout, reset or
+   * cancel after that may have been accepted and billed, so it counts as spent and is never retried automatically (D-07).
+   */
+  paid?: boolean;
+  /** Overall time limit; 90 s by default. */
+  timeoutMs?: number;
+};
+
+// Failures that happen before any request byte reaches the provider: nothing can have been accepted or charged.
+const CONNECT_PHASE_CODES = new Set([
+  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EAI_NONAME', 'EHOSTUNREACH', 'ENETUNREACH', 'EADDRNOTAVAIL', 'UND_ERR_CONNECT_TIMEOUT',
+  'CERT_HAS_EXPIRED', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+]);
+
+/** True when a fetch rejection (or its cause chain) is a connect-phase failure. */
+export function isConnectPhaseFailure(err: unknown): boolean {
+  let current: unknown = err;
+  for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth += 1) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === 'string' && CONNECT_PHASE_CODES.has(code)) return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+export async function providerFetch(label: string, url: string, options: ProviderFetchOptions) {
+  const { signal, fetchImpl, paid = false, timeoutMs = 90_000, ...init } = options;
+  const doFetch = fetchImpl ?? fetch;
+  const timeout = AbortSignal.timeout(timeoutMs);
   let response: Response;
   try {
-    response = await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(90000) });
-  } catch {
-    throw providerError(502, `${label} could not be reached. Try again.`);
+    response = await doFetch(url, { ...init, redirect: 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
+  } catch (err) {
+    const cancelled = Boolean(signal?.aborted);
+    const timedOut = !cancelled && timeout.aborted;
+    // WR-08 / P2 WR-05: once a paid request may have been sent, the provider may have accepted (and billed) it. Mark the
+    // spend so neither the job runtime nor the idempotency layer resubmits it; a person retries after checking.
+    if (paid && (cancelled || timedOut || !isConnectPhaseFailure(err))) markIdempotencySpent();
+    if (cancelled) throw Object.assign(new Error('The job was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
+    if (paid && (timedOut || !isConnectPhaseFailure(err))) {
+      throw providerError(
+        timedOut ? 504 : 502,
+        `${label} may have accepted this request before the connection ${timedOut ? 'timed out' : 'was lost'}, so it was not retried automatically. Check for the result before trying again.`,
+        { category: timedOut ? 'timed_out' : 'failed', retryable: false, possiblyAccepted: true },
+      );
+    }
+    if (timedOut) throw providerError(504, `${label} did not answer in time. Try again.`, { category: 'timed_out', retryable: true });
+    throw providerError(502, `${label} could not be reached. Try again.`, { category: 'unreachable', retryable: true });
   }
   if (response.status === 401 || response.status === 403) {
-    throw providerError(403, `${label} rejected the credential or account permissions. Check Admin.`);
+    throw providerError(403, `${label} rejected the credential or account permissions. Check Admin.`, { category: 'rejected', retryable: false });
   }
-  if (response.status === 429) throw providerError(429, `${label} reached its quota or rate limit.`);
+  if (response.status === 429) {
+    throw providerError(429, `${label} reached its quota or rate limit.`, {
+      category: 'rate_limited', retryable: true, retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')) ?? undefined,
+    });
+  }
   if (!response.ok) {
     // Read a bounded slice only to recognize known conditions; provider text is never passed on.
     const detail = (await response.text().catch(() => '')).slice(0, 2_000);
     if (response.status === 402 || /not have enough credits|insufficient (?:credits|balance|funds)|credit balance/i.test(detail)) {
-      throw providerError(402, `${label} has no API credits left. Add credits to the ${label} developer account, then try again.`);
+      throw providerError(402, `${label} has no API credits left. Add credits to the ${label} developer account, then try again.`, { category: 'no_credits', retryable: false });
     }
-    throw providerError(502, `${label} returned HTTP ${response.status}.`);
+    throw providerError(502, `${label} returned HTTP ${response.status}.`, {
+      category: response.status === 503 ? 'overloaded' : 'failed', retryable: true,
+    });
   }
   return response;
 }
@@ -483,17 +557,40 @@ export function geminiError(error: unknown, model?: string): ProviderError {
   });
 }
 
-export function pcmToWav(pcm: Buffer, sampleRate: number) {
+/**
+ * geminiError for a paid Gemini call (TTS). Once the request was sent, a timeout or a mid-request cancel may follow a
+ * call Google already accepted and billed, so this applies providerFetch's paid-POST rule (WR-08) to the SDK path:
+ * record the spend and refuse automatic retry; a person retries after checking. Failures that came back with an answer
+ * (quota, rejection, 5xx) keep their normal classification.
+ */
+export function paidGeminiError(error: unknown, model?: string, signal?: AbortSignal): Error {
+  if (signal?.aborted) {
+    markIdempotencySpent();
+    return Object.assign(new Error('The job was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
+  }
+  const failure = geminiError(error, model);
+  if (failure.category !== 'timed_out') return failure;
+  markIdempotencySpent();
+  const subject = model ? `Google Gemini (${model})` : 'Google Gemini';
+  return providerError(
+    504,
+    `${subject} may have accepted this request before it timed out, so it was not retried automatically. Check for the result before trying again.`,
+    { category: 'timed_out', retryable: false, possiblyAccepted: true },
+  );
+}
+
+/** Wraps 16-bit little-endian PCM in a RIFF/WAVE header. */
+export function pcmToWav(pcm: Buffer, sampleRate: number, channels = 1) {
   const wav = Buffer.allocUnsafe(44 + pcm.length);
   wav.write('RIFF', 0);
   wav.writeUInt32LE(wav.length - 8, 4);
   wav.write('WAVEfmt ', 8);
   wav.writeUInt32LE(16, 16);
   wav.writeUInt16LE(1, 20);
-  wav.writeUInt16LE(1, 22);
+  wav.writeUInt16LE(channels, 22);
   wav.writeUInt32LE(sampleRate, 24);
-  wav.writeUInt32LE(sampleRate * 2, 28);
-  wav.writeUInt16LE(2, 32);
+  wav.writeUInt32LE(sampleRate * 2 * channels, 28);
+  wav.writeUInt16LE(2 * channels, 32);
   wav.writeUInt16LE(16, 34);
   wav.write('data', 36);
   wav.writeUInt32LE(pcm.length, 40);
@@ -501,12 +598,13 @@ export function pcmToWav(pcm: Buffer, sampleRate: number) {
   return wav;
 }
 
-export async function elevenLabsVoiceover(text: string, voiceId: string) {
+export async function elevenLabsVoiceover(text: string, voiceId: string, opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}) {
   const pcm = await trackProviderCall({ provider: 'elevenlabs', operation: 'text_to_speech', model: 'eleven_multilingual_v2' }, async () => {
     const response = await providerFetch('ElevenLabs', `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=pcm_24000`, {
       method: 'POST',
       headers: { 'xi-api-key': requireCredential('elevenlabs', 'ElevenLabs'), 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
+      signal: opts.signal, fetchImpl: opts.fetchImpl, paid: true,
     });
     return Buffer.from(await response.arrayBuffer());
   });
@@ -514,7 +612,7 @@ export async function elevenLabsVoiceover(text: string, voiceId: string) {
   return pcmToWav(pcm, 24000);
 }
 
-export async function transcribeCaptions(provider: 'deepgram' | 'elevenlabs', wav: Buffer): Promise<CaptionWord[]> {
+export async function transcribeCaptions(provider: 'deepgram' | 'elevenlabs', wav: Buffer, opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}): Promise<CaptionWord[]> {
   type Transcribed = { word?: string; punctuated_word?: string; text?: string; type?: string; start?: number; end?: number };
   let words: Transcribed[] | undefined;
   if (provider === 'deepgram') {
@@ -522,7 +620,7 @@ export async function transcribeCaptions(provider: 'deepgram' | 'elevenlabs', wa
       const response = await providerFetch('Deepgram', 'https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true', {
         method: 'POST',
         headers: { Authorization: `Token ${requireCredential('deepgram', 'Deepgram')}`, 'Content-Type': 'audio/wav' },
-        body: new Uint8Array(wav),
+        body: new Uint8Array(wav), signal: opts.signal, fetchImpl: opts.fetchImpl, paid: true,
       });
       return await response.json() as { results?: { channels?: Array<{ alternatives?: Array<{ words?: Transcribed[] }> }> } };
     });
@@ -536,6 +634,7 @@ export async function transcribeCaptions(provider: 'deepgram' | 'elevenlabs', wa
     const transcript = await trackProviderCall({ provider: 'elevenlabs', operation: 'speech_to_text', model: 'scribe_v2' }, async () => {
       const response = await providerFetch('ElevenLabs', 'https://api.elevenlabs.io/v1/speech-to-text', {
         method: 'POST', headers: { 'xi-api-key': requireCredential('elevenlabs', 'ElevenLabs') }, body: form,
+        signal: opts.signal, fetchImpl: opts.fetchImpl, paid: true,
       });
       return await response.json() as { words?: Transcribed[] };
     });

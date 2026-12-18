@@ -131,6 +131,9 @@ async function main(): Promise<void> {
       await expectSqlState(`runtime role cannot update audit_events (${when})`, '42501', () => sql`update studio.audit_events set actor_label = actor_label`);
       await expectSqlState(`runtime role cannot delete from audit_events (${when})`, '42501', () => sql`delete from studio.audit_events`);
       await expectSqlState(`runtime role cannot truncate audit_events (${when})`, '42501', () => sql`truncate studio.audit_events`);
+      await expectSqlState(`runtime role cannot update approvals (${when})`, '42501', () => sql`update studio.approvals set approved_by_label = approved_by_label`);
+      await expectSqlState(`runtime role cannot delete from approvals (${when})`, '42501', () => sql`delete from studio.approvals`);
+      await expectSqlState(`runtime role cannot truncate approvals (${when})`, '42501', () => sql`truncate studio.approvals`);
       const email = `rehearsal-${when.replace(/\W+/g, '-')}@example.test`;
       const [account] = await sql<{ id: string }[]>`insert into studio.users (email, display_name, role, status) values (${email}, 'Rehearsal', 'editor', 'invited') returning id`;
       await sql`update studio.users set display_name = 'Rehearsal' where id = ${account.id}`;
@@ -139,6 +142,43 @@ async function main(): Promise<void> {
       report(`runtime role reads schema_migrations and sees a current schema (${when})`, status.current);
     };
     await assertBookkeepingDenied('after migrations');
+
+    // Phase 4: the runtime role keeps DML on jobs and artifact_versions and can append approvals.
+    {
+      let ok = false;
+      let detail = '';
+      try {
+        const [job] = await sql<{ id: string }[]>`insert into studio.jobs (id, kind, topic_id, topic_code, fingerprint, serial_key, created_by_label, created_via)
+          values (gen_random_uuid(), 'render', 1, 'R01', repeat('a',64), 'render:R01', 'Rehearsal', 'api') returning id`;
+        await sql`update studio.jobs set state = 'running' where id = ${job.id}`;
+        await sql`delete from studio.jobs where id = ${job.id}`;
+        ok = true;
+      } catch (error) {
+        detail = error instanceof Error ? error.message : String(error);
+      }
+      report('runtime role keeps DML on studio.jobs', ok, detail);
+      ok = false;
+      detail = '';
+      try {
+        await sql`insert into studio.artifact_versions (topic_code, kind, version, filename, status, created_by_label)
+          values ('R01', 'master', 1, 'rehearsal.mp4', 'pending', 'Rehearsal')`;
+        ok = true;
+      } catch (error) {
+        detail = error instanceof Error ? error.message : String(error);
+      }
+      report('runtime role can insert studio.artifact_versions', ok, detail);
+      ok = false;
+      detail = '';
+      try {
+        await sql`insert into studio.approvals (topic_id, stage, revision, approved_by_label, source)
+          values (1, 'storyboard', repeat('b',64), 'Rehearsal', 'user')`;
+        const rows = await sql`select 1 from studio.approvals`;
+        ok = rows.length >= 1;
+      } catch (error) {
+        detail = error instanceof Error ? error.message : String(error);
+      }
+      report('runtime role can append and read studio.approvals', ok, detail);
+    }
 
     // Re-running provision.sql after migrations re-grants table DML; the schema_migrations and sequence limits must survive.
     await provision();

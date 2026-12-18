@@ -12,7 +12,7 @@
 --
 -- Migrations run as the owner role (DATABASE_MIGRATION_URL); the studio runs as the app role (DATABASE_URL), which can
 -- read and write studio data but cannot run DDL, rewind sequences (no setval) or write the migration bookkeeping, and
--- can append to but never change or remove the audit trail (studio.audit_events).
+-- can append to but never change or remove the audit trail (studio.audit_events) or approval records (studio.approvals).
 -- Safe to re-run after migrations: existing roles and the database are left as they are (passwords are not reset)
 -- and the grants below are re-applied, including the schema_migrations and sequence restrictions.
 
@@ -86,4 +86,11 @@ select to_regclass('studio.audit_events') is not null as has_audit_events \gset
 \if :has_audit_events
   revoke update, delete, truncate on studio.audit_events from :"app";
   grant select, insert on studio.audit_events to :"app";
+\endif
+
+-- D-13/D-18: approvals are append-only for the runtime, like the audit trail. runMigrations also revokes this on every run.
+select to_regclass('studio.approvals') is not null as has_approvals \gset
+\if :has_approvals
+  revoke update, delete, truncate on studio.approvals from :"app";
+  grant select, insert on studio.approvals to :"app";
 \endif

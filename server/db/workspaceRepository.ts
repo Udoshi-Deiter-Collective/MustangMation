@@ -161,7 +161,16 @@ async function persistItem(
   return row.version;
 }
 
-export async function applyWriteBatch(sql: Sql, writes: ItemWrite[], opts: { atomic?: boolean } = {}): Promise<BatchResponse> {
+export interface WriteBatchOptions {
+  atomic?: boolean;
+  /**
+   * Runs on the batch's transaction after every write, so a dependent row (an approval) commits or rolls back with
+   * the batch. Skipped when an atomic batch aborts.
+   */
+  onCommit?: (tx: TxSql, results: ItemWriteResult[]) => Promise<void>;
+}
+
+export async function applyWriteBatch(sql: Sql, writes: ItemWrite[], opts: WriteBatchOptions = {}): Promise<BatchResponse> {
   try {
     const results = await sql.begin(async (tx) => {
       await withWriterLock(tx);
@@ -206,6 +215,7 @@ export async function applyWriteBatch(sql: Sql, writes: ItemWrite[], opts: { ato
         }
       }
       if (opts.atomic && out.some((r) => r.status === 'conflict' || r.status === 'rejected')) throw new AtomicAbort(out);
+      await opts.onCommit?.(tx, out);
       return out;
     });
     return { results, cursor: await currentCursor(sql) };
@@ -311,7 +321,10 @@ export async function commitWorkspaceEdit(
   sql: Sql,
   before: WorkspaceSnapshot,
   next: WorkspaceData,
-  opts: { expect?: Array<{ kind: ItemKind; id: ItemId; fields: FieldExpectation[] }> } = {},
+  opts: {
+    expect?: Array<{ kind: ItemKind; id: ItemId; fields: FieldExpectation[] }>;
+    onCommit?: WriteBatchOptions['onCommit'];
+  } = {},
 ): Promise<BatchResponse> {
   const writes = diffWorkspace(before.workspace, next, before.versions);
   for (const exp of opts.expect ?? []) {
@@ -326,8 +339,8 @@ export async function commitWorkspaceEdit(
       writes.push({ op: 'update', kind: exp.kind, id: exp.id, baseVersion, changes: [], expect: exp.fields });
     }
   }
-  if (writes.length === 0) return { results: [], cursor: before.cursor };
-  const response = await applyWriteBatch(sql, writes, { atomic: true });
+  if (writes.length === 0 && !opts.onCommit) return { results: [], cursor: before.cursor };
+  const response = await applyWriteBatch(sql, writes, { atomic: true, onCommit: opts.onCommit });
   const conflicts = response.results.flatMap((r) =>
     r.status === 'conflict' ? r.conflicts.map((c) => ({ kind: r.kind, id: r.id, field: c.field })) : []);
   if (conflicts.length > 0) throw new ConflictError(conflictMessage(conflicts, before.workspace), { conflicts });

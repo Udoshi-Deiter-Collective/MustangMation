@@ -126,6 +126,30 @@ export async function restrictAuditAppendOnly(tx: TxSql): Promise<void> {
     $restrict$`);
 }
 
+/** Approval history is append-only for the runtime role, re-asserted on every migrate run (D-13, D-18). */
+export async function restrictApprovalsAppendOnly(tx: TxSql): Promise<void> {
+  const [{ present }] = await tx<{ present: boolean }[]>`select to_regclass('studio.approvals') is not null as present`;
+  if (!present) return;
+  await tx.unsafe(`
+    do $restrict$
+    declare
+      grantee_name text;
+    begin
+      for grantee_name in
+        select distinct case when acl.grantee = 0 then 'public' else quote_ident(r.rolname) end
+        from pg_class c
+        cross join lateral aclexplode(c.relacl) acl
+        left join pg_roles r on r.oid = acl.grantee
+        where c.oid = 'studio.approvals'::regclass
+          and acl.grantee <> c.relowner
+          and acl.privilege_type in ('UPDATE', 'DELETE', 'TRUNCATE')
+      loop
+        execute format('revoke update, delete, truncate on studio.approvals from %s', grantee_name);
+      end loop;
+    end
+    $restrict$`);
+}
+
 export async function runMigrations(sql: Sql, opts: { dir?: string } = {}): Promise<{ applied: string[] }> {
   const files = loadMigrationFiles(opts.dir);
   const applied: string[] = [];
@@ -161,6 +185,7 @@ export async function runMigrations(sql: Sql, opts: { dir?: string } = {}): Prom
       applied.push(file.version);
     }
     await restrictAuditAppendOnly(tx);
+    await restrictApprovalsAppendOnly(tx);
   });
   return { applied };
 }

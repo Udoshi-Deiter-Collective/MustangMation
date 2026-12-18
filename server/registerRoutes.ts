@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import express, { type Express } from 'express';
+import express, { type Express, type RequestHandler } from 'express';
 import { registerAdminRoutes, sameOriginMutation } from './adminAuth';
 import { registerAccountRoutes } from './auth/accountRoutes';
 import { registerAdminUserRoutes } from './auth/adminUserRoutes';
@@ -20,6 +20,8 @@ import { handleMcpJsonRpc, type JsonRpcRequest } from './mcpServer';
 import { detectMediaBinaries } from './mediaEngine';
 import { formatApiError, hasConfiguredGeminiKey } from './pipelineService';
 import { registerPipelineRoutes } from './pipelineRoutes';
+import { registerJobRoutes } from './jobs/routes';
+import { registerProvenanceRoutes } from './provenance/routes';
 import { installBodyParsers } from './requestLimits';
 import { registerWorkspaceRoutes } from './workspaceRoutes';
 
@@ -44,6 +46,24 @@ function assertCaseSensitiveRouting(app: Express): void {
   if (!app.enabled('case sensitive routing') || (router && router.caseSensitive !== true)) {
     throw new Error('installApi needs an app from createStudioApp(): case-sensitive routing must be on before the first middleware.');
   }
+}
+
+const ACCOUNT_SCOPED_PATH = /^\/(workspace|pipeline|media|publish|jobs|topics)(?:\/|$)/;
+
+/**
+ * Mounted on /api. Library-scoped routes run in the signed-in account's workspace. Jobs and provenance (/jobs,
+ * /topics/:id/provenance and approvals) are per account too; admins included, an account sees only its own library and
+ * its own jobs. The service principal (the shared MCP token) keeps the original library.
+ */
+export function accountWorkspaceScope(sql: Sql): RequestHandler {
+  return (req, res, next) => {
+    const principal = getPrincipal(res);
+    if (principal?.kind !== 'user' || !ACCOUNT_SCOPED_PATH.test(req.path)) {
+      next();
+      return;
+    }
+    void withAccountWorkspace(sql, principal, next).catch(next);
+  };
 }
 
 const CANONICAL_API_PREFIX = /^\/api(?:\/|$)/;
@@ -102,14 +122,7 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
     next();
   });
   installBodyParsers(app);
-  app.use('/api', (req, res, next) => {
-    const principal = getPrincipal(res);
-    if (principal?.kind !== 'user' || !/^\/(workspace|pipeline|media|publish)(?:\/|$)/.test(req.path)) {
-      next();
-      return;
-    }
-    void withAccountWorkspace(sql, principal, next).catch(next);
-  });
+  app.use('/api', accountWorkspaceScope(sql));
 
   registerAuthRoutes(app, {
     oidc: oidcPublicInfo,
@@ -144,6 +157,8 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
 
   registerWorkspaceRoutes(app, { dataDir });
   registerPipelineRoutes(app);
+  registerProvenanceRoutes(app, { sql, dataDir });
+  registerJobRoutes(app, { sql, dataDir });
 
   const docsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');
   const allowedDocs = new Set([

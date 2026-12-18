@@ -39,7 +39,10 @@ test('personal MCP token lifecycle and sign out other devices', async ({ page, b
   const second = await signInFresh(browser, 'editor');
   await page.locator('aside[aria-label="Account sections"]').getByRole('button', { name: 'Sessions' }).click();
   await page.getByRole('button', { name: 'Sign out other devices' }).first().click();
+  // Reload only after the revoke has committed; reloading on the click alone races the request under load.
+  const revoked = page.waitForResponse((r) => r.url().endsWith('/api/account/sessions/revoke-others') && r.request().method() === 'POST');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out other devices' }).click();
+  expect((await revoked).ok()).toBe(true);
   await second.page.reload();
   await expect(second.page.locator('input[name="email"]')).toBeVisible();
   await expect(second.page.getByText(/Your session ended/).first()).toBeVisible();

@@ -10,25 +10,18 @@ test('acceptance: render Topic 013 master, six passing file checks, survives rel
   await openStage(page, 'Video Producer');
   await expect(page.locator('h1')).toContainText('#013');
 
-  const saved = page.waitForResponse(
-    (r) =>
-      r.url().endsWith('/api/workspace/batch') &&
-      r.request().method() === 'POST' &&
-      r.ok() &&
-      (r.request().postData() ?? '').includes('stage4.masterRender'),
-    { timeout: 240_000 },
+  const submitted = page.waitForResponse(
+    (r) => r.url().endsWith('/api/jobs') && r.request().method() === 'POST',
+    { timeout: 60_000 },
   );
-  const rendered = page.waitForResponse((r) => r.url().endsWith('/api/media/render-headless'), {
-    timeout: 240_000,
-  });
 
   const renderButton = page.getByTestId('render-master-button');
   await expect(renderButton).toBeEnabled();
   await renderButton.click();
-  expect((await rendered).status()).toBe(200);
+  expect((await submitted).status()).toBe(202);
 
   const notice = page.getByTestId('export-notice');
-  await expect(notice).toHaveAttribute('data-severity', 'success', { timeout: 30_000 });
+  await expect(notice).toHaveAttribute('data-severity', 'success', { timeout: 180_000 });
   await expect(notice).toContainText('Master passed all six file checks');
 
   const checks = page.getByTestId('file-check');
@@ -37,7 +30,7 @@ test('acceptance: render Topic 013 master, six passing file checks, survives rel
     await expect(check).toHaveAttribute('data-passed', 'true');
   }
 
-  await saved;
+  // The server wrote the master into the stored run itself; the reload below proves it persisted.
   await page.reload();
   await expect(page.locator('input[name="email"]'), 'session must survive reload').toHaveCount(0);
   await expect(page.locator('header button[aria-label="Sign out"]')).toBeVisible();

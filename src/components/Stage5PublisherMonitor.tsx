@@ -33,6 +33,8 @@ import { pushToast } from '../utils/toast';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { publishAttemptId, publishAttemptKey, publishPendingMessage, settlePublishAttempt } from '../utils/publishAttempts';
 import { ErrorReference } from './ErrorReference';
+import { masterPublishState, MASTER_NOT_CURRENT } from '../utils/productionRun';
+import type { TopicProvenance } from '../types/provenance';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
 
 const RECEIPT_STATUS_META: Record<PublishReceipt['status'], { label: string; cls: string }> = {
@@ -51,6 +53,7 @@ const PLATFORM_LABELS: Record<PublishPlatformId, string> = {
 };
 
 interface Stage5PublisherMonitorProps {
+  provenance?: TopicProvenance | null;
   topic: TopicItem;
   run?: ProductionRun;
   monetization: MonetizationProfile;
@@ -72,6 +75,7 @@ interface Stage5PublisherMonitorProps {
 }
 
 export function Stage5PublisherMonitor({
+  provenance = null,
   topic,
   run,
   monetization,
@@ -122,11 +126,16 @@ export function Stage5PublisherMonitor({
     [platformReadiness],
   );
 
+  // Fail closed (P3 CR-02): publishing needs this topic's provenance loaded and a current master.
+  const publishState = masterPublishState(run, topic.id, provenance);
+  const masterIsCurrent = publishState.publishable;
+  const masterBlockedTitle = publishState.reason ?? MASTER_NOT_CURRENT;
+
   // Publish keys live in a shared per-tab store (also used by the Catalogue) and survive remounts; a key is kept
   // while its publish may still be running so a retry never posts twice (C-WR-06).
 
   const handlePublishSingle = async (platformId: PublishPlatformId) => {
-    if (!stage5 || !masterMp4Filename) return;
+    if (!stage5 || !masterMp4Filename || !masterIsCurrent) return;
     setPublishingPlatform(platformId);
     setPublishFeedback(null);
     const attempt = publishAttemptId('single', topic.id, [platformId], masterMp4Filename);
@@ -162,7 +171,7 @@ export function Stage5PublisherMonitor({
   };
 
   const handlePublishAll = async () => {
-    if (!stage5 || !masterMp4Filename || readyPlatforms.length === 0) return;
+    if (!stage5 || !masterMp4Filename || !masterIsCurrent || readyPlatforms.length === 0) return;
     setPublishingPlatform('all');
     setPublishFeedback(null);
     const attempt = publishAttemptId('all', topic.id, readyPlatforms, masterMp4Filename);
@@ -293,6 +302,13 @@ export function Stage5PublisherMonitor({
           )}
         </div>
       </div>
+
+      {provenance?.masterCurrent === false && topic.status !== 'published' && (
+        <div role="status" data-testid="publish-blocker" className="ember-alert ember-alert-warning">
+          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+          <p>{MASTER_NOT_CURRENT}</p>
+        </div>
+      )}
 
       {error && (
         <div role="alert" data-testid="stage-error" className="ember-alert ember-alert-error">
@@ -540,13 +556,15 @@ export function Stage5PublisherMonitor({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  disabled={!masterMp4Filename || readyPlatforms.length === 0 || publishingPlatform !== null}
+                  disabled={!masterMp4Filename || !masterIsCurrent || readyPlatforms.length === 0 || publishingPlatform !== null}
                   aria-busy={publishingPlatform === 'all'}
                   onClick={() => void handlePublishAll()}
                   title={
                     !masterMp4Filename
                       ? 'Render or upload a master MP4 first'
-                      : readyPlatforms.length === 0
+                      : !masterIsCurrent
+                        ? masterBlockedTitle
+                        : readyPlatforms.length === 0
                         ? 'Configure at least one platform in Admin → Publishing Platforms'
                         : `Upload ${masterMp4Filename} to all ${readyPlatforms.length} connected platforms`
                   }
@@ -591,7 +609,7 @@ export function Stage5PublisherMonitor({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={!masterMp4Filename || !platformReadiness?.tiktok || publishingPlatform !== null}
+                      disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.tiktok || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'tiktok'}
                       onClick={() => void handlePublishSingle('tiktok')}
                       title={
@@ -599,7 +617,9 @@ export function Stage5PublisherMonitor({
                           ? 'Add TikTok credentials in Admin → Publishing Platforms'
                           : !masterMp4Filename
                             ? 'Render or upload an MP4 first'
-                            : 'Upload directly via TikTok Content Posting API v2'
+                            : !masterIsCurrent
+                              ? masterBlockedTitle
+                              : 'Upload directly via TikTok Content Posting API v2'
                       }
                       className="btn btn-outline btn-sm"
                     >
@@ -657,7 +677,7 @@ export function Stage5PublisherMonitor({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={!masterMp4Filename || !platformReadiness?.youtube || publishingPlatform !== null}
+                      disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.youtube || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'youtube'}
                       onClick={() => void handlePublishSingle('youtube')}
                       title={
@@ -665,7 +685,9 @@ export function Stage5PublisherMonitor({
                           ? 'Add YouTube OAuth credentials in Admin → Publishing Platforms'
                           : !masterMp4Filename
                             ? 'Render or upload an MP4 first'
-                            : 'Upload via YouTube Data API v3'
+                            : !masterIsCurrent
+                              ? masterBlockedTitle
+                              : 'Upload via YouTube Data API v3'
                       }
                       className="btn btn-outline btn-sm"
                     >
@@ -724,7 +746,7 @@ export function Stage5PublisherMonitor({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={!masterMp4Filename || !platformReadiness?.instagram || publishingPlatform !== null}
+                      disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.instagram || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'instagram'}
                       onClick={() => void handlePublishSingle('instagram')}
                       title={
@@ -732,7 +754,9 @@ export function Stage5PublisherMonitor({
                           ? 'Add Instagram Account ID & token in Admin → Publishing Platforms'
                           : !masterMp4Filename
                             ? 'Render or upload an MP4 first'
-                            : 'Publish via Meta Graph API Reels resumable flow'
+                            : !masterIsCurrent
+                              ? masterBlockedTitle
+                              : 'Publish via Meta Graph API Reels resumable flow'
                       }
                       className="btn btn-outline btn-sm"
                     >
@@ -782,7 +806,7 @@ export function Stage5PublisherMonitor({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={!masterMp4Filename || !platformReadiness?.facebook || publishingPlatform !== null}
+                      disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.facebook || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'facebook'}
                       onClick={() => void handlePublishSingle('facebook')}
                       title={
@@ -790,7 +814,9 @@ export function Stage5PublisherMonitor({
                           ? 'Add Facebook Page ID & token in Admin → Publishing Platforms'
                           : !masterMp4Filename
                             ? 'Render or upload an MP4 first'
-                            : 'Publish via Meta Graph API Page Video Reels'
+                            : !masterIsCurrent
+                              ? masterBlockedTitle
+                              : 'Publish via Meta Graph API Page Video Reels'
                       }
                       className="btn btn-outline btn-sm"
                     >

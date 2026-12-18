@@ -2,9 +2,9 @@ import { getLogger } from './logger';
 import { getCorrelationId, newCorrelationId } from './requestContext';
 import { getCredential, getProductionSettings, resolveGeminiModel } from './adminSettings';
 import { synthesizeLocalSpeech } from './headlessAudio';
-import { geminiRequestOptions, geminiRetryAttempts, type GeminiFailureCategory } from './geminiPolicy';
+import { geminiRequestOptions, geminiRetryAttempts } from './geminiPolicy';
 import { trackProviderCall } from './providerLog';
-import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, isProviderError, providerError } from './providerClient';
+import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, isProviderError, paidGeminiError, pcmToWav, providerError, type ProviderFailureCategory } from './providerClient';
 import { cleanGraphicLabels, describeVisualTemplatesForPrompt, GRAPHIC_LABEL_MAX_LENGTH, GRAPHIC_LABEL_SLOTS } from '../src/data/visualTemplates';
 import type {
   CriticFlag,
@@ -48,7 +48,7 @@ function parseJsonSafe<T>(raw: string | undefined, fallbackLabel: string): T {
 export interface ApiErrorBody {
   error: string;
   /** Present for provider failures, so callers can tell a retryable outage from a settings problem. */
-  category?: GeminiFailureCategory;
+  category?: ProviderFailureCategory;
   retryable?: boolean;
   /** Stable machine-readable code (uppercase token) from structured storage errors. */
   code?: string;
@@ -460,18 +460,32 @@ export async function runStage4TtsSynthesis(params: {
   text: string;
   voice?: string;
   style?: string;
+  signal?: AbortSignal;
+  purpose?: 'request' | 'job';
+  /**
+   * The provider fixed when a job was submitted. Jobs pass it so a routing change in Admin while the job waited can
+   * never turn free work into a paid call (or the reverse) behind the job's recorded `paid` flag (WR-02).
+   */
+  provider?: 'studio' | 'gemini' | 'elevenlabs';
 }): Promise<{ audioBase64: string; mimeType: string; generatedAt: string; provider: 'studio' | 'gemini' | 'elevenlabs' }> {
   const text = params.text.trim();
   if (!text || text.length > 5000) throw providerError(400, 'Narration must contain between 1 and 5,000 characters.');
   const { routing, elevenLabsVoiceId } = getProductionSettings();
-  const provider = routing.voiceover;
+  const provider = params.provider ?? routing.voiceover;
   if (provider !== 'gemini') {
-    const wave = provider === 'elevenlabs' ? await elevenLabsVoiceover(text, elevenLabsVoiceId) : await synthesizeLocalSpeech(text);
+    params.signal?.throwIfAborted();
+    const wave = provider === 'elevenlabs'
+      ? await elevenLabsVoiceover(text, elevenLabsVoiceId, { signal: params.signal })
+      : await synthesizeLocalSpeech(text, { signal: params.signal });
+    params.signal?.throwIfAborted();
     return { audioBase64: wave.toString('base64'), mimeType: 'audio/wav', generatedAt: new Date().toISOString(), provider };
   }
   const voice = params.voice || 'Kore';
 
   const ttsModel = geminiTtsModel();
+  const baseOptions = geminiRequestOptions(params.purpose === 'job' ? 'job' : 'generate');
+  const requestOptions = params.signal ? { ...baseOptions, signal: params.signal } : baseOptions;
+  params.signal?.throwIfAborted();
   const interaction = await trackProviderCall(
     { provider: 'gemini', operation: 'interactions.create:tts', model: ttsModel, maxAttempts: geminiRetryAttempts() },
     () => geminiClient().interactions.create({
@@ -500,20 +514,44 @@ export async function runStage4TtsSynthesis(params: {
       ],
     },
     store: false,
-  }, geminiRequestOptions('generate')),
-  ).catch((error) => { throw geminiError(error, ttsModel); });
+  }, requestOptions),
+  ).catch((error) => { throw paidGeminiError(error, ttsModel, params.signal); });
+  params.signal?.throwIfAborted();
 
   const audio = interaction.output_audio;
   if (!audio?.data) {
     throw providerError(502, `Google Gemini (${ttsModel}) returned no audio. Choose a TTS model in Admin and try again.`);
   }
 
-  return {
-    provider,
-    audioBase64: audio.data,
-    mimeType: audio.mime_type || 'audio/wav',
-    generatedAt: new Date().toISOString(),
-  };
+  return { provider, ...normalizeTtsAudio(audio.data, audio.mime_type), generatedAt: new Date().toISOString() };
+}
+
+const DEFAULT_PCM_RATE = 24_000;
+
+function isRiffWave(buf: Buffer): boolean {
+  return buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WAVE';
+}
+
+/**
+ * Gemini TTS answers with headerless 16-bit PCM (`audio/L16;codec=pcm;rate=24000`), which FFmpeg cannot probe. Wrap it
+ * in a WAV header with the stated rate and channel count so the saved `.wav` is one (P2 WR-07). A RIFF/WAVE payload is
+ * kept as is. Any other stated type (MP3, Opus...) keeps its own MIME type, so callers refuse it instead of
+ * activating an unusable file.
+ * Gemini's PCM is little-endian in practice (Google's own samples write it straight into a WAV), not the network byte
+ * order RFC 2586 gives `audio/L16`.
+ */
+export function normalizeTtsAudio(base64: string, mimeType: string | undefined): { audioBase64: string; mimeType: string } {
+  const raw = Buffer.from(base64, 'base64');
+  if (isRiffWave(raw)) return { audioBase64: base64, mimeType: 'audio/wav' };
+  const mime = (mimeType ?? '').toLowerCase();
+  // No MIME type at all: Gemini TTS documents 24 kHz mono 16-bit PCM as its only output, so treat it as that.
+  if (mime === '' || /audio\/(l16|pcm)\b|codec=pcm/.test(mime)) {
+    const rate = Number(/rate=(\d{4,6})/.exec(mime)?.[1] ?? DEFAULT_PCM_RATE);
+    const channels = Number(/channels=([12])/.exec(mime)?.[1] ?? 1);
+    const pcm = raw.length % (2 * channels) === 0 ? raw : raw.subarray(0, raw.length - (raw.length % (2 * channels)));
+    return { audioBase64: pcmToWav(pcm, rate, channels).toString('base64'), mimeType: 'audio/wav' };
+  }
+  return { audioBase64: base64, mimeType: mime || 'application/octet-stream' };
 }
 
 export async function runStage5PackageGeneration(params: {

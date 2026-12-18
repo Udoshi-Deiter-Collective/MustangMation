@@ -12,6 +12,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  */
 export interface SpendState {
   spent: boolean;
+  /**
+   * Called once, synchronously, the first time markIdempotencySpent() flips `spent`. The job runtime uses it to write
+   * spent_at at once rather than on the next heartbeat, so a crash right after a paid call never reruns it (WR-03).
+   */
+  onSpent?: () => void;
 }
 
 const spendContext = new AsyncLocalStorage<SpendState>();
@@ -24,5 +29,8 @@ export function runWithSpendTracking<T>(state: SpendState, fn: () => T): T {
 /** Call immediately after a paid or irreversible step succeeds. A no-op outside an idempotent request. */
 export function markIdempotencySpent(): void {
   const state = spendContext.getStore();
-  if (state) state.spent = true;
+  if (!state) return;
+  const first = !state.spent;
+  state.spent = true;
+  if (first) state.onSpent?.();
 }

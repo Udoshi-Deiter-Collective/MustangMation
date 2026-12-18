@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import express, { type Express } from 'express';
+import express, { type Express, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,17 +19,21 @@ import {
 import { fetchReferenceLinkPreview } from './referenceLinks';
 import fs from 'fs';
 import type { PublishPlatformId } from '../src/types/admin';
-import type { ProductionRun, PublishingPackage, TopicItem, VideoFormat } from '../src/types/pipeline';
-import { toStorageError } from './db/errors';
+import type { JobView } from '../src/types/jobs';
+import type { SceneClip } from '../src/types/media';
+import type { ProductionRun, PublishReceipt, PublishingPackage, VideoFormat } from '../src/types/pipeline';
+import { stableEqual, stripStrippedFields } from '../src/utils/itemFields';
+import { principalToActor } from './auth/audit';
+import { getPrincipal } from './auth/context';
 import { readItem } from './db/workspaceRepository';
 import { getSql } from './db/pool';
-import { renderHeadlessMaster, renderWorkspaceMaster } from './headlessRenderer';
-import { idempotent } from './idempotency';
+import { RUN_CHANGED_MESSAGE, validateStoryboard } from './headlessRenderer';
+import { idempotent, type IdempotentOptions } from './idempotency';
 import { markIdempotencySpent } from './idempotencySpend';
 import { handleMediaUpload } from './mediaUpload';
 import { probeMediaFile, transcodeMasterMp4 } from './mediaEngine';
 import { getLogger } from './logger';
-import { getCorrelationId } from './requestContext';
+import { getCorrelationId, getRequestContext } from './requestContext';
 import {
   formatApiError,
   runStage2ScriptGeneration,
@@ -41,7 +45,15 @@ import {
 } from './pipelineService';
 import { isPublishPlatformId, publishEpisodeToAll, publishEpisodeToPlatform, type PublishMode } from './publishers';
 import { recordArtifactOrFail, recordArtifactWithRetry, recordReceiptsWithRetry, ttsReplayHooks } from './routeRecording';
-import { getSceneClip, startSceneClip } from './sceneClips';
+import { jobConfig } from './jobs/config';
+import { jobError } from './jobs/errors';
+import { requestJobPrincipal } from './jobs/routes';
+import type { JobPrincipal } from './jobs/types';
+import { jobServiceFor, type JobService } from './jobs/service';
+import { activeVersion, cancelVersion, markMasterPublished, reserveVersion, versionFilename } from './provenance/artifacts';
+import { assertMasterPublishable } from './provenance/publishGate';
+import { markTopicArtifactsDeleted } from './retention';
+import { readClipMetadata } from './sceneClips';
 import {
   assertSafeFilename,
   assertSafeTopicCode,
@@ -64,16 +76,58 @@ export const defaultPipelineProviders = {
   runStage5FeedbackGeneration,
   transcodeMasterMp4,
   probeMediaFile,
-  renderHeadlessMaster,
-  renderWorkspaceMaster,
-  getSceneClip,
-  startSceneClip,
+  // Tests inject a fake; production resolves jobServiceFor(sql) per request.
+  jobService: undefined as JobService | undefined,
   publishEpisodeToAll,
   publishEpisodeToPlatform,
+  // The publish gate (P3 CR-02). Route-level idempotency tests that are not about the gate may open it.
+  assertMasterPublishable: (input: { topicCode: string; filename: string; topicId?: number }) => assertMasterPublishable(getSql(), input),
   fetchReferenceLinkPreview,
 };
 
 export type PipelineProviders = typeof defaultPipelineProviders;
+
+const VOICES = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr'];
+const RUN_CONVERGE_MS = 5000;
+const RUN_CONVERGE_POLL_MS = 500;
+const NO_RUN = 'No production run found for this topic.';
+const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Topic id for a topic code in the caller's account library, or null when no live topic there carries it. */
+async function topicIdForCode(topicCode: string): Promise<number | null> {
+  const rows = await getSql()<{ id: number }[]>`select id from studio.topics
+    where workspace_id = ${workspaceId()} and value->>'topicCode' = ${topicCode} and deleted_at is null order by id limit 1`;
+  return rows[0]?.id ?? null;
+}
+
+/**
+ * Sends the legacy success body, the job's failure as an API error, or 202 with the job when it is still running.
+ *
+ * P2 WR-08 (D-03): a cancelled or interrupted job is a terminal 409, never a transient 5xx that would release the
+ * Idempotency-Key and let a same-key retry submit (and pay for) a new job. A paid job the provider already accepted
+ * is marked spent first, so its failure, whatever the status, is stored for the key and replayed.
+ */
+async function sendJobOutcome(res: Response, job: JobView, onSucceeded: (job: JobView) => unknown | Promise<unknown>): Promise<void> {
+  if (job.state === 'succeeded' && job.result) {
+    res.json(await onSucceeded(job));
+  } else if (job.state === 'failed' || job.state === 'cancelled' || job.state === 'interrupted') {
+    if (job.paid && job.providerAccepted) markIdempotencySpent();
+    const terminal = job.state !== 'failed';
+    res.status(terminal ? 409 : job.error?.status ?? 500).json({
+      error: job.error?.message ?? (job.state === 'cancelled' ? 'The job was cancelled.' : 'The job did not finish.'),
+      code: job.error?.code ?? job.state.toUpperCase(),
+      ...(terminal ? { retryable: false } : {}),
+      correlationId: job.error?.correlationId ?? undefined,
+    });
+  } else {
+    res.status(202).json({ job });
+  }
+}
+
+function isJobBody(body: unknown): body is { job: { id: string } } {
+  const job = (body as { job?: { id?: unknown } } | null)?.job;
+  return typeof job?.id === 'string';
+}
 
 const scriptReferenceSchema = z.object({
   notes: z.string().max(32000),
@@ -147,6 +201,26 @@ async function loadReferences(
 /** Pipeline, media and publish routes. Mount after the session, same-origin and body-parser middleware. */
 export function registerPipelineRoutes(app: Express, providers: Partial<PipelineProviders> = {}): void {
   const d: PipelineProviders = { ...defaultPipelineProviders, ...providers };
+  const service = (): JobService => d.jobService ?? jobServiceFor(getSql());
+
+  async function submitAndWait(req: Request, res: Response, input: Record<string, unknown>): Promise<JobView> {
+    const svc = service();
+    const principal = requestJobPrincipal(req, res);
+    const submitted = await svc.submit(input, principal, { correlationId: getCorrelationId() ?? null });
+    const abort = new AbortController();
+    res.once('close', () => abort.abort());
+    return svc.wait(submitted.job.id, jobConfig().compatWaitMs, principal, abort.signal);
+  }
+
+  async function markPublished(topicCode: string, filename: string, receipts: PublishReceipt[]): Promise<void> {
+    if (!receipts.some((r) => r.status !== 'failed')) return;
+    try {
+      await markMasterPublished(getSql(), topicCode, filename);
+    } catch (err) {
+      // The post is already live; losing the retention mark must never fail the publish.
+      getLogger().error({ correlationId: getCorrelationId(), topicCode, code: (err as { code?: unknown }).code }, 'published master could not be marked for retention');
+    }
+  }
 
   app.post('/api/pipeline/script-reference', (_req, res, next) => {
     res.locals.referenceOwner = workspaceId();
@@ -262,7 +336,23 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
   });
 
   // STAGE 4: Gemini TTS Voiceover Synthesis (also saves WAV to disk when topicCode is provided)
-  app.post('/api/pipeline/tts', idempotent('pipeline.tts', ttsReplayHooks), async (req, res) => {
+  // A 202 "still running" answer is stored as a pointer to the job, and a same-key replay re-reads the job, so a
+  // retry follows the one job (never a stale queued snapshot, never a new paid job; P2 WR-08).
+  const ttsJobReplayHooks: IdempotentOptions = {
+    compact: (body, req) => (isJobBody(body) ? { jobRef: body.job.id } : ttsReplayHooks.compact?.(body, req) ?? body),
+    expand: async (stored, req) => {
+      const ref = (stored as { jobRef?: unknown } | null)?.jobRef;
+      if (typeof ref !== 'string') return ttsReplayHooks.expand ? ttsReplayHooks.expand(stored, req) : stored;
+      const ctx = getRequestContext();
+      const viewer: JobPrincipal = {
+        userId: ctx?.userId ?? null, label: ctx?.user ?? 'Unknown', role: ctx?.role === 'admin' ? 'admin' : ctx?.userId ? 'editor' : 'service',
+        via: req.get('X-Studio-Request') === '1' ? 'ui' : 'api',
+      };
+      return { job: await service().get(ref, viewer) };
+    },
+  };
+
+  app.post('/api/pipeline/tts', idempotent('pipeline.tts', ttsJobReplayHooks), async (req, res) => {
     try {
       const { text, voice = 'Kore', style, topicCode } = req.body ?? {};
       if (!text || typeof text !== 'string' || !text.trim()) {
@@ -271,6 +361,19 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       }
       // Validate the target before paying for synthesis, so a bad topic code never costs credits.
       const safeCode = typeof topicCode === 'string' && topicCode.trim() ? assertSafeTopicCode(topicCode) : undefined;
+      const topicId = safeCode ? await topicIdForCode(safeCode) : null;
+      if (safeCode && topicId !== null) {
+        // The job synthesizes the run's current narration, so the posted text is only validated, never spoken.
+        const explicitVoice = typeof req.body?.voice === 'string' && VOICES.includes(req.body.voice) ? req.body.voice : undefined;
+        const job = await submitAndWait(req, res, { kind: 'tts', topicId, ...(explicitVoice ? { voice: explicitVoice } : {}) });
+        await sendJobOutcome(res, job, (done) => {
+          const r = done.result;
+          if (r?.kind !== 'tts') throw jobError(500, 'LOCAL_FAILED', 'The voiceover result was not readable.');
+          const file = resolveArtifactFilePath(assertSafeTopicCode(done.topicCode), assertSafeFilename(r.filename));
+          return { audioBase64: fs.readFileSync(file).toString('base64'), mimeType: r.mimeType, generatedAt: r.generatedAt, provider: r.provider, savedFilename: r.filename };
+        });
+        return;
+      }
       const result = await d.runStage4TtsSynthesis({ text, voice, style });
       markIdempotencySpent();
 
@@ -312,16 +415,35 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         return;
       }
       const safeFormat: VideoFormat = format === 'rapid-30s' ? 'rapid-30s' : 'crosspost-65s';
-      const result = await d.transcodeMasterMp4({
-        topicCode,
-        videoBase64,
-        audioWavBase64: typeof audioWavBase64 === 'string' ? audioWavBase64 : undefined,
-        format: safeFormat,
+      const safeCode = assertSafeTopicCode(topicCode);
+      // Reserve the version, and so its versioned file name, BEFORE the file is written (P2 WR-01): the master is
+      // renamed straight into a name no other version owns, so it can never replace a file another row points at.
+      const ctx = getRequestContext();
+      const reserved = await reserveVersion(getSql(), {
+        topicCode: safeCode, kind: 'master', sceneNumber: null, fingerprint: null, revisions: {}, jobId: null,
+        provider: 'browser-transcode', model: null, createdBy: ctx?.userId ?? null, createdByLabel: ctx?.user ?? 'Unknown',
       });
+      let result: Awaited<ReturnType<typeof d.transcodeMasterMp4>>;
+      try {
+        result = await d.transcodeMasterMp4({
+          topicCode: safeCode,
+          videoBase64,
+          audioWavBase64: typeof audioWavBase64 === 'string' ? audioWavBase64 : undefined,
+          format: safeFormat,
+          filename: reserved.filename,
+          failedFilename: versionFilename('master', safeCode, reserved.version, { failed: true }),
+        });
+      } catch (err) {
+        await cancelVersion(getSql(), reserved.id).catch((cancelErr: unknown) => {
+          getLogger().warn({ correlationId: getCorrelationId(), code: (cancelErr as { code?: unknown }).code }, 'reserved transcode version could not be cancelled');
+        });
+        throw err;
+      }
       await recordArtifactOrFail({
-        topicCode,
+        topicCode: safeCode,
         source: 'browser-transcode',
         result: { ...result, narration: typeof audioWavBase64 === 'string' && audioWavBase64 ? 'saved-voiceover' : 'local-synthesis' },
+        reserved,
       });
       res.json(result);
     } catch (err) {
@@ -330,60 +452,103 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
     }
   });
 
-  app.post('/api/media/render-headless', idempotent('media.render-headless'), async (req, res) => {
+  app.post('/api/media/render-headless', async (req, res) => {
     try {
-      const { topicId, topicCode, title, storyboard, format, includeBrandMark, useSavedVoiceover, voiceoverProvider } = req.body ?? {};
-      if (Number.isInteger(topicId)) {
-        const sql = getSql();
-        // toStorageError: a DB outage is a retryable 503, and raw PostgresError fields never reach the response path.
-        const rethrow = (err: unknown): never => { throw toStorageError(err); };
-        const topic = await readItem(sql, 'topic', topicId).catch(rethrow);
-        const run = await readItem(sql, 'run', topicId).catch(rethrow);
-        if (!topic || topic.deleted || !run || run.deleted) {
-          res.status(404).json({ error: 'No production run found for this topic.' });
+      const { topicId, topicCode, title, storyboard, format } = req.body ?? {};
+      let id: number | null = Number.isInteger(topicId) ? topicId : null;
+      if (id === null) {
+        if (typeof topicCode !== 'string' || typeof title !== 'string' ||
+            (format !== 'rapid-30s' && format !== 'crosspost-65s')) {
+          res.status(400).json({ error: 'A topic ID or topic code, title, and video format is required.' });
           return;
         }
-        // renderWorkspaceMaster records its own artifact and persists the run.
-        res.json(await d.renderWorkspaceMaster(topic.value as TopicItem, run.value as ProductionRun));
-        return;
+        validateStoryboard(storyboard, format);
+        id = await topicIdForCode(assertSafeTopicCode(topicCode));
+        if (id === null) {
+          res.status(404).json({ error: NO_RUN });
+          return;
+        }
+        // The client flushes its outbox just before this call; wait briefly for the stored run to match what it posted.
+        // The job renders the stored run, never the posted copy.
+        const deadline = Date.now() + RUN_CONVERGE_MS;
+        for (;;) {
+          const stored = await readItem(getSql(), 'run', id);
+          if (!stored || stored.deleted) {
+            res.status(404).json({ error: NO_RUN });
+            return;
+          }
+          const run = stripStrippedFields('run', stored.value) as ProductionRun;
+          if (stableEqual(run.stage3, storyboard)) break;
+          if (Date.now() >= deadline) throw jobError(409, 'RUN_CHANGED', RUN_CHANGED_MESSAGE);
+          await sleepMs(RUN_CONVERGE_POLL_MS);
+        }
       }
-      if (typeof topicCode !== 'string' || typeof title !== 'string' ||
-          (format !== 'rapid-30s' && format !== 'crosspost-65s')) {
-        res.status(400).json({ error: 'A topic ID or topic code, title, and video format is required.' });
-        return;
-      }
-      const rendered = await d.renderHeadlessMaster({
-        topicCode, title, storyboard, format,
-        includeBrandMark: includeBrandMark === true,
-        useSavedVoiceover: useSavedVoiceover === true,
-        voiceoverProvider: ['studio', 'gemini', 'elevenlabs'].includes(voiceoverProvider) ? voiceoverProvider : undefined,
-      });
-      // The master exists on disk and may include paid narration/captions: a metadata failure must not fail the render.
-      const { recorded } = await recordArtifactWithRetry({ topicCode, source: 'studio-render', result: rendered });
-      res.json(recorded ? rendered : { ...rendered, artifactRecorded: false });
+      const job = await submitAndWait(req, res, { kind: 'render', topicId: id });
+      await sendJobOutcome(res, job, (done) => (done.result?.kind === 'render' ? done.result.master : null));
     } catch (err) {
       const { status, ...body } = formatApiError(err);
       res.status(status).json(body);
     }
   });
 
+  function sceneOf(raw: string): number {
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 1 || n > 100) throw Object.assign(new Error('Choose a valid scene number.'), { statusCode: 400 });
+    return n;
+  }
+
+  const clipUrl = (code: string, filename: string) => `/api/media/download/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`;
+
+  async function clipStatus(topicCode: string, sceneNumber: number): Promise<SceneClip | null> {
+    const code = assertSafeTopicCode(topicCode);
+    const sql = getSql();
+    const active = await activeVersion(sql, code, 'clip', sceneNumber);
+    if (active) {
+      return { sceneNumber, provider: active.provider === 'veo' ? 'veo' : 'runway', status: 'ready', downloadUrl: clipUrl(code, active.filename) };
+    }
+    const [newest] = await sql<{ state: string }[]>`select state from studio.jobs
+      where workspace_id = ${workspaceId()} and kind = 'scene_clip' and topic_code = ${code} and scene_number = ${sceneNumber} order by created_at desc, id desc limit 1`;
+    if (newest?.state === 'queued' || newest?.state === 'running') return { sceneNumber, provider: 'runway', status: 'pending' };
+    if (newest?.state === 'failed' || newest?.state === 'interrupted') return { sceneNumber, provider: 'runway', status: 'failed' };
+    const stored = await readClipMetadata(code, sceneNumber);
+    if (!stored) return null;
+    return { sceneNumber: stored.sceneNumber, provider: stored.provider, status: stored.status, ...(stored.downloadUrl ? { downloadUrl: stored.downloadUrl } : {}) };
+  }
+
   app.get('/api/media/scene-clips/:topicCode/:sceneNumber', async (req, res) => {
     try {
-      res.json(await d.getSceneClip(req.params.topicCode, Number(req.params.sceneNumber)));
+      res.json(await clipStatus(req.params.topicCode, sceneOf(req.params.sceneNumber)));
     } catch (error) {
       const { status, ...body } = formatApiError(error);
       res.status(status).json(body);
     }
   });
 
-  app.post('/api/media/scene-clips/:topicCode/:sceneNumber', idempotent('media.scene-clips'), async (req, res) => {
+  app.post('/api/media/scene-clips/:topicCode/:sceneNumber', async (req, res) => {
     try {
-      const { topicCode, sceneNumber } = req.params;
-      const clip = req.body?.refresh === true
-        ? await d.getSceneClip(topicCode, Number(sceneNumber), true)
-        : await d.startSceneClip(topicCode, Number(sceneNumber), req.body?.prompt);
-      markIdempotencySpent();
-      res.json(clip);
+      const code = assertSafeTopicCode(req.params.topicCode);
+      const sceneNumber = sceneOf(req.params.sceneNumber);
+      // The job runtime polls the provider, so a refresh only reports the current status.
+      if (req.body?.refresh === true) {
+        res.json(await clipStatus(code, sceneNumber));
+        return;
+      }
+      const topicId = await topicIdForCode(code);
+      if (topicId === null) {
+        res.status(404).json({ error: NO_RUN });
+        return;
+      }
+      const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt : undefined;
+      const submitted = await service().submit(
+        { kind: 'scene_clip', topicId, sceneNumber, ...(prompt !== undefined ? { prompt } : {}) },
+        requestJobPrincipal(req, res), { correlationId: getCorrelationId() ?? null },
+      );
+      const result = submitted.job.result;
+      if (submitted.deduplicated === 'succeeded' && result?.kind === 'scene_clip') {
+        res.json({ ...result.clip, jobId: submitted.job.id });
+        return;
+      }
+      res.json({ sceneNumber, provider: submitted.job.provider === 'veo' ? 'veo' : 'runway', status: 'pending', jobId: submitted.job.id });
     } catch (error) {
       const { status, ...body } = formatApiError(error);
       res.status(status).json(body);
@@ -435,11 +600,17 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
     }
   });
 
-  app.delete('/api/media/artifacts/:topicCode', (req, res) => {
+  app.delete('/api/media/artifacts/:topicCode', async (req, res) => {
     try {
       const safeCode = assertSafeTopicCode(req.params.topicCode);
+      // Rows first, files second (P2 WR-10): the versions are marked purged and audited before anything is removed,
+      // and a topic with a published master or a live job is refused (409) with nothing deleted.
+      const principal = getPrincipal(res);
+      const marked = await markTopicArtifactsDeleted(getSql(), safeCode, {
+        actor: principalToActor(principal), method: principal?.method ?? null, correlationId: getCorrelationId() ?? null,
+      });
       const result = deleteTopicArtifacts(safeCode);
-      res.json({ ok: true, topicCode: safeCode, ...result });
+      res.json({ ok: true, topicCode: safeCode, ...result, versionsPurged: marked.versions });
     } catch (err) {
       const { status, ...body } = formatApiError(err);
       res.status(status).json(body);
@@ -575,9 +746,12 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
     try {
       const input = parsePublishBody(req.body);
       const { topicId, ...publishInput } = input;
+      // Never post a master that is not the topic's current one (P3 CR-02); refused before any platform is called.
+      await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId });
       const results = await d.publishEpisodeToAll(publishInput);
       markIdempotencySpent();
       const receipts = results.flatMap((outcome) => (outcome.ok && outcome.receipt ? [outcome.receipt] : []));
+      await markPublished(publishInput.topicCode, publishInput.filename, receipts);
       const body: { results: typeof results; receiptsRecorded?: boolean } = { results };
       if (topicId !== undefined && receipts.length > 0) {
         body.receiptsRecorded = (await recordReceiptsWithRetry(topicId, receipts)).recorded;
@@ -598,8 +772,10 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       }
       const input = parsePublishBody(req.body);
       const { topicId, ...publishInput } = input;
+      await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId });
       const receipt = await d.publishEpisodeToPlatform(platform, publishInput);
       markIdempotencySpent();
+      await markPublished(publishInput.topicCode, publishInput.filename, [receipt]);
       const body: { receipt: typeof receipt; receiptsRecorded?: boolean } = { receipt };
       if (topicId !== undefined) {
         body.receiptsRecorded = (await recordReceiptsWithRetry(topicId, [receipt])).recorded;

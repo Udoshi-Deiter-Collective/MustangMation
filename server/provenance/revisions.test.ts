@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { AudioDirection, ProductionRun, StoryboardScene } from '../../src/types/pipeline';
+import {
+  captionRevision, changedNarrationScenes, jobFingerprint, masterInputRevision, narrationRevision, runRevisions, sceneNarrationHashes,
+  sha256Canonical, shortRevision, storyboardApprovalRevision, storyboardRevision, visualRevision, voiceoverFingerprint,
+  type MasterInputs, type VoiceoverSettings,
+} from './revisions';
+
+const HEX = /^[a-f0-9]{64}$/;
+
+function scene(n: number, over: Partial<StoryboardScene> = {}): StoryboardScene {
+  return {
+    sceneNumber: n, startSec: (n - 1) * 5, endSec: n * 5, voiceover: `Narration ${n}`, visualAction: `Action ${n}`, kineticText: `Text ${n}`,
+    audioSfx: 'whoosh', visualTemplate: 'metric-callout', hasFace: false, highlightWords: ['save'], assetPrompt: `Prompt ${n}`, ...over,
+  };
+}
+const scenes = (): StoryboardScene[] => [scene(1), scene(2), scene(3)];
+const withScene = (n: number, over: Partial<StoryboardScene>): StoryboardScene[] => scenes().map((s) => (s.sceneNumber === n ? { ...s, ...over } : s));
+const audio: AudioDirection = {
+  voicePersona: 'Warm', voiceName: 'Kore', musicBedDescription: 'lofi', musicBpm: 90, duckingDb: -12, targetLufs: -14,
+  captionStyle: 'bold', captionYBand: '950-1250', includeBrandMark: true,
+};
+const vis = (over: Partial<Parameters<typeof visualRevision>[0]> = {}) =>
+  visualRevision({ format: 'rapid-30s', title: 'T', audioDirection: audio, scenes: scenes(), ...over });
+const vo: VoiceoverSettings = { provider: 'gemini', voice: 'Kore', style: 'calm', model: 'm1', elevenLabsVoiceId: null };
+
+test('sha256Canonical ignores key order and is 64 hex', () => {
+  assert.equal(sha256Canonical({ b: 1, a: 2 }), sha256Canonical({ a: 2, b: 1 }));
+  assert.match(sha256Canonical({ a: 1 }), HEX);
+  assert.notEqual(sha256Canonical({ a: 1 }), sha256Canonical({ a: 2 }));
+});
+
+test('sceneNarrationHashes normalises whitespace and sorts by scene number', () => {
+  const a = sceneNarrationHashes([scene(2), scene(1, { voiceover: '  Save  now ' })]);
+  const b = sceneNarrationHashes([scene(1, { voiceover: 'Save now' })]);
+  assert.deepEqual(a.map((h) => h.sceneNumber), [1, 2]);
+  assert.equal(a[0].hash, b[0].hash);
+});
+
+test('changedNarrationScenes reports edited, added and removed scenes', () => {
+  const before = sceneNarrationHashes(scenes());
+  assert.deepEqual(changedNarrationScenes(before, scenes()), []);
+  const edited = scenes().map((s) => (s.sceneNumber === 2 ? { ...s, voiceover: 'new' } : s));
+  assert.deepEqual(changedNarrationScenes(before, edited), [2]);
+  const five = [...scenes(), scene(4), scene(5)];
+  const before5 = sceneNarrationHashes(five);
+  const changed = five.map((s) => (s.sceneNumber === 2 || s.sceneNumber === 5 ? { ...s, voiceover: 'x' } : s));
+  assert.deepEqual(changedNarrationScenes(before5, changed), [2, 5]);
+  assert.deepEqual(changedNarrationScenes(before, [...scenes(), scene(7)]), [7]);
+  assert.deepEqual(changedNarrationScenes(before, scenes().filter((s) => s.sceneNumber !== 3)), [3]);
+});
+
+test('narrationRevision tracks only voiceover text', () => {
+  const base = narrationRevision(scenes());
+  assert.match(base, HEX);
+  assert.notEqual(narrationRevision(withScene(1, { voiceover: 'changed' })), base);
+  for (const over of [{ kineticText: 'k' }, { highlightWords: ['z'] }, { graphicLabels: { a: 'b' } as never }, { visualAction: 'v' }, { startSec: 9, endSec: 11 }, { revisionNote: 'n' }]) {
+    assert.equal(narrationRevision(withScene(1, over)), base, JSON.stringify(over));
+  }
+});
+
+test('captionRevision tracks kineticText, highlightWords, graphicLabels only', () => {
+  const base = captionRevision(scenes());
+  assert.notEqual(captionRevision(withScene(1, { kineticText: 'k' })), base);
+  assert.notEqual(captionRevision(withScene(1, { highlightWords: ['z'] })), base);
+  assert.notEqual(captionRevision(withScene(1, { graphicLabels: { a: 'b' } as never })), base);
+  assert.equal(captionRevision(withScene(1, { voiceover: 'other' })), base);
+  assert.equal(captionRevision(withScene(1, { startSec: 1, endSec: 2 })), base);
+});
+
+test('visualRevision changes with visual inputs but not voice or text', () => {
+  const base = vis();
+  const changes: Array<Partial<Parameters<typeof visualRevision>[0]>> = [
+    { scenes: withScene(1, { startSec: 1 }) }, { scenes: withScene(1, { endSec: 99 }) }, { scenes: withScene(1, { visualTemplate: 'quote-card' as never }) },
+    { scenes: withScene(1, { visualAction: 'v' }) }, { scenes: withScene(1, { hasFace: true }) }, { scenes: withScene(1, { assetPrompt: 'p' }) },
+    { scenes: withScene(1, { audioSfx: 'boom' }) }, { format: 'crosspost-65s' }, { title: 'Other' },
+    { audioDirection: { ...audio, includeBrandMark: false } }, { audioDirection: { ...audio, musicBpm: 100 } }, { audioDirection: { ...audio, duckingDb: -6 } },
+  ];
+  for (const c of changes) assert.notEqual(vis(c), base, JSON.stringify(c).slice(0, 80));
+  for (const c of [{ scenes: withScene(1, { voiceover: 'x' }) }, { scenes: withScene(1, { kineticText: 'x' }) },
+    { audioDirection: { ...audio, voiceName: 'Puck' as const } }, { audioDirection: { ...audio, voicePersona: 'Cold' } }]) {
+    assert.equal(vis(c), base);
+  }
+  assert.match(vis({ audioDirection: undefined }), HEX);
+});
+
+test('storyboardApprovalRevision tracks structure only', () => {
+  const base = storyboardApprovalRevision('rapid-30s', scenes());
+  assert.equal(storyboardApprovalRevision('rapid-30s', withScene(1, { voiceover: 'x', kineticText: 'y' })), base);
+  assert.notEqual(storyboardApprovalRevision('crosspost-65s', scenes()), base);
+  assert.notEqual(storyboardApprovalRevision('rapid-30s', withScene(2, { endSec: 77 })), base);
+  assert.notEqual(storyboardApprovalRevision('rapid-30s', withScene(2, { startSec: 77 })), base);
+  assert.notEqual(storyboardApprovalRevision('rapid-30s', [...scenes(), scene(4)]), base);
+});
+
+test('storyboardRevision tracks every field except revisionNote, plus format', () => {
+  const base = storyboardRevision('rapid-30s', scenes());
+  assert.notEqual(storyboardRevision('rapid-30s', withScene(1, { voiceover: 'x' })), base);
+  assert.notEqual(storyboardRevision('rapid-30s', withScene(1, { hasFace: true })), base);
+  assert.notEqual(storyboardRevision('crosspost-65s', scenes()), base);
+  assert.equal(storyboardRevision('rapid-30s', withScene(1, { revisionNote: 'n' })), base);
+});
+
+test('voiceoverFingerprint depends on narration, provider and provider-specific settings', () => {
+  const base = voiceoverFingerprint(scenes(), vo);
+  assert.match(base, HEX);
+  assert.notEqual(voiceoverFingerprint(withScene(1, { voiceover: 'x' }), vo), base);
+  assert.notEqual(voiceoverFingerprint(scenes(), { ...vo, model: 'm2' }), base);
+  assert.notEqual(voiceoverFingerprint(scenes(), { ...vo, voice: 'Puck' }), base);
+  assert.notEqual(voiceoverFingerprint(scenes(), { ...vo, style: 'angry' }), base);
+  assert.notEqual(voiceoverFingerprint(scenes(), { ...vo, provider: 'studio' }), base);
+  assert.equal(voiceoverFingerprint(withScene(1, { kineticText: 'x' }), vo), base);
+  const el: VoiceoverSettings = { provider: 'elevenlabs', voice: 'a', style: 'b', model: 'e1', elevenLabsVoiceId: 'v1' };
+  const elBase = voiceoverFingerprint(scenes(), el);
+  assert.equal(voiceoverFingerprint(scenes(), { ...el, voice: 'z', style: 'q' }), elBase);
+  assert.notEqual(voiceoverFingerprint(scenes(), { ...el, elevenLabsVoiceId: 'v2' }), elBase);
+  const st: VoiceoverSettings = { provider: 'studio', voice: 'a', style: 'b', model: null, elevenLabsVoiceId: null };
+  assert.equal(voiceoverFingerprint(scenes(), st), voiceoverFingerprint(scenes(), { ...st, voice: 'z', style: 'q', elevenLabsVoiceId: 'x' }));
+});
+
+test('masterInputRevision reacts to voiceover take and caption provider', () => {
+  const inputs: MasterInputs = {
+    storyboard: 'a'.repeat(64), captions: 'b'.repeat(64), visuals: 'c'.repeat(64), narration: 'd'.repeat(64),
+    voiceover: { versionId: 1, fingerprint: 'f'.repeat(64) }, captionProvider: 'studio',
+  };
+  const base = masterInputRevision(inputs);
+  assert.match(base, HEX);
+  assert.notEqual(masterInputRevision({ ...inputs, voiceover: { versionId: 2, fingerprint: 'f'.repeat(64) } }), base);
+  assert.notEqual(masterInputRevision({ ...inputs, captionProvider: 'deepgram' }), base);
+  assert.notEqual(masterInputRevision({ ...inputs, voiceover: { local: { provider: 'studio' } } }), base);
+  assert.equal(masterInputRevision({ ...inputs }), base);
+});
+
+test('jobFingerprint separates kind and topic and ignores key order', () => {
+  const x = { a: 1, b: 2 };
+  const f = jobFingerprint('render', '013', x);
+  assert.match(f, HEX);
+  assert.notEqual(f, jobFingerprint('tts', '013', x));
+  assert.notEqual(f, jobFingerprint('render', '014', x));
+  assert.equal(f, jobFingerprint('render', '013', { b: 2, a: 1 }));
+});
+
+test('runRevisions returns null without stage3 and full set with it', () => {
+  const base = { topicId: 13, format: 'rapid-30s', updatedAt: 'x' } as ProductionRun;
+  assert.equal(runRevisions(base, 'T'), null);
+  const run = { ...base, stage3: { generatedAt: 'x', verificationStatus: 'draft', scenes: scenes(), criticFlags: [] } } as ProductionRun;
+  const r = runRevisions(run, 'T');
+  assert.ok(r);
+  for (const k of ['storyboard', 'storyboardApproval', 'narration', 'captions', 'visuals'] as const) assert.match(r[k], HEX);
+  assert.equal(r.sceneNarration.length, 3);
+});
+
+test('shortRevision returns the first 8 chars', () => {
+  assert.equal(shortRevision('0123456789abcdef'), '01234567');
+});

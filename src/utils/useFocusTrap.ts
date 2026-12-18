@@ -23,6 +23,13 @@ interface UseFocusTrapOptions {
   onEscape: () => void;
   initialFocusRef?: RefObject<HTMLElement | null>;
   lockScroll?: boolean;
+  /**
+   * While true the trap ignores keys and leaves focus alone, e.g. while a dialog opened from inside it runs its own trap.
+   * Both traps listen on window, so an active outer trap would pull Tab back out of the inner dialog.
+   */
+  paused?: boolean;
+  /** Read when the trap closes; return false to leave focus where the user put it (e.g. after a click outside). */
+  shouldRestoreFocus?: () => boolean;
 }
 
 /**
@@ -35,9 +42,15 @@ export function useFocusTrap({
   onEscape,
   initialFocusRef,
   lockScroll = true,
+  paused = false,
+  shouldRestoreFocus,
 }: UseFocusTrapOptions): void {
   const onEscapeRef = useRef(onEscape);
   onEscapeRef.current = onEscape;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const shouldRestoreRef = useRef(shouldRestoreFocus);
+  shouldRestoreRef.current = shouldRestoreFocus;
 
   useEffect(() => {
     if (!active) return;
@@ -60,6 +73,7 @@ export function useFocusTrap({
     });
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (pausedRef.current) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onEscapeRef.current();
@@ -99,7 +113,8 @@ export function useFocusTrap({
       if (lockScroll) {
         document.body.style.overflow = prevOverflow;
       }
-      if (previouslyFocused && document.contains(previouslyFocused)) {
+      const restore = shouldRestoreRef.current?.() ?? true;
+      if (restore && previouslyFocused && document.contains(previouslyFocused)) {
         requestAnimationFrame(() => previouslyFocused.focus());
       }
     };

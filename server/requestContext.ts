@@ -23,6 +23,11 @@ export function runWithContext<T>(ctx: RequestContext, fn: () => T): T {
   return storage.run(ctx, fn);
 }
 
+/** Runs `fn` with no request context, e.g. a background timer that must not inherit the job or request that armed it. */
+export function runOutsideContext<T>(fn: () => T): T {
+  return storage.exit(fn);
+}
+
 export function getRequestContext(): RequestContext | undefined {
   return storage.getStore();
 }

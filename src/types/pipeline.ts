@@ -162,6 +162,12 @@ export interface Stage4ProducerOutput {
   ttsMimeType?: string;
   ttsGeneratedAt?: string;
   ttsProvider?: 'studio' | 'gemini' | 'elevenlabs';
+  /** Set by the voiceover job; the WAV file is `renders/topic_<code>/<ttsFilename>`. */
+  ttsFilename?: string;
+  /** Id of the artifact_versions row for the voiceover. */
+  ttsVersionId?: number;
+  /** Fingerprint of the narration and voice settings the voiceover was made from. */
+  ttsFingerprint?: string;
   youtubeUnlistedVerified: boolean;
   exportedVideoUrl?: string;
   masterRender?: MasterRenderResult;

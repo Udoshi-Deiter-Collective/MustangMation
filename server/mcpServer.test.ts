@@ -12,6 +12,7 @@ import { bootstrapStorage } from './db/firstStart';
 import { applyWriteBatch, readSnapshot, recordPublishReceipts } from './db/workspaceRepository';
 import { mcpTestHooks, MCP_TOOLS, MCP_TOOL_ROLES, mcpToolDenial } from './mcpServer';
 import { SERVICE_PRINCIPAL, type Principal } from './auth/context';
+import { createTestUser, principalFor } from './testSupport/authHarness';
 
 interface McpDb { db: TestDatabase; tempDir: string; close(): Promise<void> }
 
@@ -40,10 +41,10 @@ async function withMcpDb(fn: (ctx: { db: TestDatabase; tempDir: string }) => Pro
   }
 }
 
-async function callTool(tempDir: string, name: string, args: Record<string, unknown>, id = 900) {
+async function callTool(tempDir: string, name: string, args: Record<string, unknown>, id = 900, identity: Principal = SERVICE_PRINCIPAL) {
   const response = await handleMcpJsonRpc(
     { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } },
-    { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
+    { dataDir: tempDir, identity },
   );
   const result = response?.result as { isError?: boolean; content: { text: string }[] };
   return { isError: result.isError === true, body: JSON.parse(result.content[0].text) as Record<string, any> };
@@ -474,7 +475,10 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
           arguments: { topicId: 1, verificationStatus: 'approved', scenes },
         },
       },
-      { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
+      // Approving needs a person behind the token (D-18, P2 CR-01). A personal token works in its owner's account library,
+      // so the approver must own the library the service token wrote topic 001 into: the original library, which belongs
+      // to the first administrator. A fresh editor would approve in their own private library, where topic 001 does not exist.
+      { dataDir: tempDir, identity: principalFor((await createTestUser(db.sql, { role: 'admin' })).user) },
     );
     const sbPayload = JSON.parse((sbRes?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(sbPayload.topicCode, '001');
@@ -831,3 +835,215 @@ test('MCP stdio: identity is resolved per line; a failing resolver blocks tools/
   const call = await handleMcpStdioLine('{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_topics"}}', { resolveIdentity: bad });
   assert.equal(call?.error?.code, -32001);
 });
+
+// ---- Phase 4: MCP tools run on the durable job service ----
+
+import type { JobService } from './jobs/service';
+import { jobError } from './jobs/errors';
+import { makeJob } from '../src/utils/jobFixture';
+import { storyboardApprovalRevision } from './provenance/revisions';
+import type { JobSubmitResponse, JobView } from '../src/types/jobs';
+
+interface FakeJobs { service: JobService; submits: { input: any; principal: any }[]; waits: number[]; cancels: string[] }
+
+function fakeJobs(opts: { job?: JobView; submitError?: Error; cancelError?: Error } = {}): FakeJobs {
+  const base = opts.job ?? makeJob({ id: 'job-1', state: 'queued' });
+  const submits: FakeJobs['submits'] = [];
+  const waits: number[] = [];
+  const cancels: string[] = [];
+  let created: JobView | null = null;
+  const service: JobService = {
+    async submit(input, principal) {
+      submits.push({ input, principal });
+      if (opts.submitError) throw opts.submitError;
+      created ??= { ...base, id: `job-${submits.length}` };
+      return { job: created, deduplicated: null, chained: null } satisfies JobSubmitResponse;
+    },
+    async cancel(jobId) {
+      cancels.push(jobId);
+      if (opts.cancelError) throw opts.cancelError;
+      return { job: { ...base, id: jobId, state: 'cancelled' }, effect: 'cancelled_queued' };
+    },
+    async retry() { throw new Error('unused'); },
+    async get(jobId) { return { ...base, id: jobId }; },
+    async list() { return { active: [base], recent: [], olderCursor: null }; },
+    async wait(jobId, ms) { waits.push(ms); return { ...base, id: jobId }; },
+  };
+  return { service, submits, waits, cancels };
+}
+
+const succeededRender = (): JobView => makeJob({
+  id: 'job-r', state: 'succeeded', artifactVersionId: 77,
+  result: {
+    kind: 'render', artifactVersionId: 77,
+    master: { filename: 'VID_013_master.mp4', downloadUrl: '/api/media/download/013/VID_013_master.mp4', report: { passedAllHardChecks: true } } as never,
+  },
+});
+
+async function callWith(jobService: JobService, tempDir: string, name: string, args: Record<string, unknown>, identity: Principal = SERVICE_PRINCIPAL) {
+  const response = await handleMcpJsonRpc(
+    { jsonrpc: '2.0', id: 901, method: 'tools/call', params: { name, arguments: args } },
+    { dataDir: tempDir, identity, jobService },
+  );
+  const result = response?.result as { isError?: boolean; content: { text: string }[] };
+  return { isError: result.isError === true, body: JSON.parse(result.content[0].text) as Record<string, any> };
+}
+
+test('job tools are listed and editor-only', () => withMcpDb(async ({ tempDir }) => {
+  const res = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { dataDir: tempDir, identity: SERVICE_PRINCIPAL });
+  const names = (res?.result as { tools: { name: string }[] }).tools.map((t) => t.name);
+  for (const n of ['get_job', 'list_jobs', 'cancel_job', 'generate_scene_clip']) {
+    assert.ok(names.includes(n), n);
+    assert.equal((MCP_TOOL_ROLES as Record<string, string>)[n], 'editor');
+  }
+  assert.equal(names.length, MCP_TOOLS.length);
+}));
+
+test('render_master_mp4 submits a render job and returns the master fields plus job ids', () => withMcpDb(async ({ tempDir }) => {
+  const fake = fakeJobs({ job: succeededRender() });
+  const out = await callWith(fake.service, tempDir, 'render_master_mp4', { topicId: 13 });
+  assert.equal(out.isError, false, JSON.stringify(out.body));
+  assert.equal(fake.submits[0].input.kind, 'render');
+  assert.equal(fake.submits[0].input.topicId, 13);
+  assert.equal(fake.submits[0].input.force, false);
+  assert.equal(fake.submits[0].principal.via, 'mcp');
+  assert.equal(out.body.filename, 'VID_013_master.mp4');
+  assert.ok(out.body.report);
+  assert.ok(out.body.downloadUrl);
+  assert.equal(out.body.artifactVersionId, 77);
+  assert.ok(out.body.jobId);
+  assert.equal(fake.waits[0], 300_000);
+}));
+
+test('render_master_mp4 waitSeconds 0 returns the queued job; large waits clamp to 900 s', () => withMcpDb(async ({ tempDir }) => {
+  const fake = fakeJobs();
+  const queued = await callWith(fake.service, tempDir, 'render_master_mp4', { topicId: 13, waitSeconds: 0 });
+  assert.equal(queued.isError, false);
+  assert.equal(queued.body.message, 'The render is queued or running. Call get_job with this jobId to follow it.');
+  assert.ok(queued.body.job.id);
+  assert.equal(fake.waits[0], 0);
+  await callWith(fake.service, tempDir, 'render_master_mp4', { topicId: 13, waitSeconds: 5000 });
+  assert.equal(fake.waits[1], 900_000);
+}));
+
+test('a retried MCP call with the same idempotencyKey submits once', () => withMcpDb(async ({ tempDir }) => {
+  const fake = fakeJobs();
+  const key = 'render-key-0001';
+  const a = await callWith(fake.service, tempDir, 'render_master_mp4', { topicId: 13, waitSeconds: 0, idempotencyKey: key });
+  const b = await callWith(fake.service, tempDir, 'render_master_mp4', { topicId: 13, waitSeconds: 0, idempotencyKey: key });
+  assert.equal(fake.submits.length, 1);
+  assert.equal(a.body.job.id, b.body.job.id);
+}));
+
+test('a same-key retry with a different waitSeconds re-follows the same job; force is still part of the key (P2 WR-09)', () => withMcpDb(async ({ tempDir }) => {
+  const fake = fakeJobs();
+  const key = 'render-wait-key-01';
+  const a = await callWith(fake.service, tempDir, 'render_master_mp4', { topicId: 13, waitSeconds: 300, idempotencyKey: key });
+  const b = await callWith(fake.service, tempDir, 'render_master_mp4', { topicId: 13, waitSeconds: 0, idempotencyKey: key });
+  assert.equal(b.isError, false, JSON.stringify(b.body));
+  assert.equal(fake.submits.length, 1);
+  assert.equal(a.body.job.id, b.body.job.id);
+  const forced = await callWith(fake.service, tempDir, 'render_master_mp4', { topicId: 13, force: true, waitSeconds: 0, idempotencyKey: key });
+  assert.equal(forced.isError, true, 'a New take under a reused key is refused, not silently replayed');
+  assert.equal(fake.submits.length, 1);
+}));
+
+test('a refused submit (stale narration) is an error result and is not stored under the key', () => withMcpDb(async ({ db, tempDir }) => {
+  const stale = jobError(409, 'NARRATION_STALE', 'The narration changed after the voiceover was made.', { changedScenes: [2, 3] });
+  const fake = fakeJobs({ submitError: stale });
+  const out = await callWith(fake.service, tempDir, 'render_master_mp4', { topicId: 13, idempotencyKey: 'stale-key-0001' });
+  assert.equal(out.isError, true);
+  assert.equal(out.body.code, 'NARRATION_STALE');
+  assert.deepEqual(out.body.changedScenes, [2, 3]);
+  assert.match(out.body.error, /narration changed/);
+  const [{ n }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.idempotency_keys`;
+  assert.equal(n, 0);
+}));
+
+test('synthesize_voiceover submits a tts job and returns no absolute path', () => withMcpDb(async ({ tempDir }) => {
+  const fake = fakeJobs({
+    job: makeJob({
+      id: 'job-t', kind: 'tts', state: 'succeeded', artifactVersionId: 5, params: { voice: 'Puck' },
+      result: { kind: 'tts', artifactVersionId: 5, filename: 'VID_013_voiceover.wav', downloadUrl: '/api/media/download/013/VID_013_voiceover.wav', generatedAt: '2026-01-01T00:00:00.000Z', provider: 'studio', mimeType: 'audio/wav', fingerprint: 'f', durationSec: 30 },
+    }),
+  });
+  const out = await callWith(fake.service, tempDir, 'synthesize_voiceover', { topicId: 13, voice: 'Puck', force: true });
+  assert.equal(fake.submits[0].input.kind, 'tts');
+  assert.equal(fake.submits[0].input.voice, 'Puck');
+  assert.equal(fake.submits[0].input.force, true);
+  assert.equal(out.isError, false);
+  assert.equal(out.body.filename, 'VID_013_voiceover.wav');
+  assert.equal(out.body.voice, 'Puck');
+  assert.equal(out.body.artifactVersionId, 5);
+  assert.equal('savedPath' in out.body, false);
+}));
+
+test('generate_scene_clip returns the job without waiting by default', () => withMcpDb(async ({ tempDir }) => {
+  const fake = fakeJobs({ job: makeJob({ id: 'job-c', kind: 'scene_clip', sceneNumber: 2 }) });
+  const out = await callWith(fake.service, tempDir, 'generate_scene_clip', { topicId: 13, sceneNumber: 2, prompt: 'A clip' });
+  assert.equal(fake.submits[0].input.kind, 'scene_clip');
+  assert.equal(fake.submits[0].input.sceneNumber, 2);
+  assert.equal(fake.waits[0], 0);
+  assert.equal(out.isError, false);
+  assert.ok(out.body.job);
+}));
+
+test('get_job, list_jobs and cancel_job use the service; cancel refusal is an error result', () => withMcpDb(async ({ tempDir }) => {
+  const fake = fakeJobs();
+  assert.equal((await callWith(fake.service, tempDir, 'get_job', { jobId: 'abc' })).body.job.id, 'abc');
+  const listed = await callWith(fake.service, tempDir, 'list_jobs', { topicId: 13 });
+  assert.equal(listed.body.active.length, 1);
+  assert.deepEqual(listed.body.recent, []);
+  assert.equal((await callWith(fake.service, tempDir, 'cancel_job', { jobId: 'abc' })).body.effect, 'cancelled_queued');
+
+  const refusing = fakeJobs({ cancelError: jobError(403, 'JOB_CANCEL_FORBIDDEN', 'Only the person who started this job or an admin can cancel it.') });
+  const denied = await callWith(refusing.service, tempDir, 'cancel_job', { jobId: 'abc' });
+  assert.equal(denied.isError, true);
+  assert.equal(denied.body.error, 'Only the person who started this job or an admin can cancel it.');
+}));
+
+test('mcp-stdio (no job runtime) returns the queued job with a clear message instead of waiting', () => withMcpDb(async ({ tempDir }) => {
+  const fake = fakeJobs();
+  const response = await handleMcpJsonRpc(
+    { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'render_master_mp4', arguments: { topicId: 13 } } },
+    { dataDir: tempDir, identity: SERVICE_PRINCIPAL, jobService: fake.service, noJobRuntime: true },
+  );
+  const body = JSON.parse((response?.result as { content: { text: string }[] }).content[0].text);
+  assert.match(body.message, /mcp-stdio runs no job worker/);
+  assert.equal(fake.waits[0], 0);
+}));
+
+test('save_storyboard with verificationStatus approved records one mcp approval; draft records none', () => withMcpDb(async ({ db, tempDir }) => {
+  const seed = (await readSnapshot(db.sql)).workspace.runs[13];
+  const scenes = seed.stage3!.scenes;
+  const editor = principalFor((await createTestUser(db.sql, { role: 'editor' })).user);
+  const before = (await db.sql`select 1 from studio.approvals where topic_id = 13 and source = 'mcp'`).length;
+  const draft = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes, verificationStatus: 'draft' }, 900, editor);
+  assert.equal(draft.isError, false, JSON.stringify(draft.body));
+  assert.equal((await db.sql`select 1 from studio.approvals where topic_id = 13 and source = 'mcp'`).length, before);
+  const approved = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes, verificationStatus: 'approved' }, 901, editor);
+  assert.equal(approved.isError, false, JSON.stringify(approved.body));
+  assert.equal(approved.body.approvalRecorded, true);
+  const rows = await db.sql<{ revision: string; approved_by: string | null }[]>`select revision, approved_by from studio.approvals where topic_id = 13 and source = 'mcp'`;
+  assert.equal(rows.length, before + 1);
+  assert.equal(rows[rows.length - 1].approved_by, editor.userId);
+  const saved = (await readSnapshot(db.sql)).workspace.runs[13];
+  assert.equal(rows[rows.length - 1].revision, storyboardApprovalRevision(saved.format, saved.stage3!.scenes));
+}));
+
+test('save_storyboard approved fails closed when the approval cannot be recorded: nothing is saved (P2 CR-01)', () => withMcpDb(async ({ db, tempDir }) => {
+  const seed = (await readSnapshot(db.sql)).workspace.runs[13];
+  const scenes = seed.stage3!.scenes.map((s, i) => (i === 0 ? { ...s, voiceover: `${s.voiceover} changed` } : s));
+  const draft = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes: seed.stage3!.scenes, verificationStatus: 'draft' });
+  assert.equal(draft.isError, false, JSON.stringify(draft.body));
+  const beforeRun = (await readSnapshot(db.sql)).workspace.runs[13];
+  // The shared service token names no person, so it cannot approve.
+  const approved = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes, verificationStatus: 'approved' });
+  assert.equal(approved.isError, true);
+  assert.equal(approved.body.approvalRecorded, false);
+  assert.match(String(approved.body.error), /not saved/);
+  const after = (await readSnapshot(db.sql)).workspace.runs[13];
+  assert.deepEqual(after.stage3, beforeRun.stage3, 'the save rolled back with the approval');
+  assert.equal(after.stage3!.verificationStatus, 'draft');
+  assert.equal((await db.sql`select 1 from studio.approvals where topic_id = 13`).length, 0);
+}));
