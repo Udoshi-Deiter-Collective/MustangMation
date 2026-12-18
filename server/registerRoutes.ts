@@ -104,9 +104,11 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
     next();
   });
   installBodyParsers(app);
+  // Library-scoped routes run in the caller's account workspace. Jobs and provenance (/jobs, /topics/:id/provenance and
+  // approvals) are per account too; admins included, an account sees only its own library and its own jobs.
   app.use('/api', (req, res, next) => {
     const principal = getPrincipal(res);
-    if (principal?.kind !== 'user' || !/^\/(workspace|pipeline|media|publish)(?:\/|$)/.test(req.path)) {
+    if (principal?.kind !== 'user' || !/^\/(workspace|pipeline|media|publish|jobs|topics)(?:\/|$)/.test(req.path)) {
       next();
       return;
     }

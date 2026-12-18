@@ -93,9 +93,10 @@ const RUN_CONVERGE_POLL_MS = 500;
 const NO_RUN = 'No production run found for this topic.';
 const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Topic id for a topic code, or null when no live topic carries it. */
+/** Topic id for a topic code in the caller's account library, or null when no live topic there carries it. */
 async function topicIdForCode(topicCode: string): Promise<number | null> {
-  const rows = await getSql()<{ id: number }[]>`select id from studio.topics where value->>'topicCode' = ${topicCode} and deleted_at is null limit 1`;
+  const rows = await getSql()<{ id: number }[]>`select id from studio.topics
+    where workspace_id = ${workspaceId()} and value->>'topicCode' = ${topicCode} and deleted_at is null order by id limit 1`;
   return rows[0]?.id ?? null;
 }
 
@@ -506,7 +507,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       return { sceneNumber, provider: active.provider === 'veo' ? 'veo' : 'runway', status: 'ready', downloadUrl: clipUrl(code, active.filename) };
     }
     const [newest] = await sql<{ state: string }[]>`select state from studio.jobs
-      where kind = 'scene_clip' and topic_code = ${code} and scene_number = ${sceneNumber} order by created_at desc, id desc limit 1`;
+      where workspace_id = ${workspaceId()} and kind = 'scene_clip' and topic_code = ${code} and scene_number = ${sceneNumber} order by created_at desc, id desc limit 1`;
     if (newest?.state === 'queued' || newest?.state === 'running') return { sceneNumber, provider: 'runway', status: 'pending' };
     if (newest?.state === 'failed' || newest?.state === 'interrupted') return { sceneNumber, provider: 'runway', status: 'failed' };
     const stored = await readClipMetadata(code, sceneNumber);
