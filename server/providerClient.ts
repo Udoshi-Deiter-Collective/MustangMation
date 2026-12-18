@@ -18,9 +18,11 @@ import { logProviderCall, trackProviderCall } from './providerLog';
 
 const PROVIDER_ERROR = Symbol('providerError');
 
-export type ProviderError = Error & { statusCode: number; category?: GeminiFailureCategory; retryable?: boolean };
+export type ProviderFailureCategory = GeminiFailureCategory | 'unreachable' | 'no_credits';
 
-export function providerError(statusCode: number, message: string, detail?: { category: GeminiFailureCategory; retryable: boolean }): ProviderError {
+export type ProviderError = Error & { statusCode: number; category?: ProviderFailureCategory; retryable?: boolean; retryAfterMs?: number };
+
+export function providerError(statusCode: number, message: string, detail?: { category: ProviderFailureCategory; retryable: boolean; retryAfterMs?: number }): ProviderError {
   return Object.assign(new Error(message), { statusCode, [PROVIDER_ERROR]: true }, detail ?? {});
 }
 
@@ -315,24 +317,46 @@ export function checkClaudeCliModel(model: string, executor?: ClaudeCliExecutor)
   return runCheckClaudeCliModel(model, providerError, executor);
 }
 
-export async function providerFetch(label: string, url: string, options: RequestInit) {
+/** Parses a Retry-After header (seconds or HTTP date) into milliseconds, capped so a hostile hint cannot stall a worker. */
+export function parseRetryAfterMs(header: string | null, now = Date.now()): number | null {
+  const text = header?.trim();
+  if (!text) return null;
+  const MAX = 300_000;
+  if (/^\d+$/.test(text)) return Math.min(MAX, Number(text) * 1000);
+  const at = Date.parse(text);
+  return Number.isNaN(at) ? null : Math.min(MAX, Math.max(0, at - now));
+}
+
+export type ProviderFetchOptions = RequestInit & { signal?: AbortSignal; fetchImpl?: typeof fetch };
+
+export async function providerFetch(label: string, url: string, options: ProviderFetchOptions) {
+  const { signal, fetchImpl, ...init } = options;
+  const doFetch = fetchImpl ?? fetch;
+  const timeout = AbortSignal.timeout(90000);
   let response: Response;
   try {
-    response = await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(90000) });
+    response = await doFetch(url, { ...init, redirect: 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
   } catch {
-    throw providerError(502, `${label} could not be reached. Try again.`);
+    if (signal?.aborted) throw Object.assign(new Error('The job was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
+    throw providerError(502, `${label} could not be reached. Try again.`, { category: 'unreachable', retryable: true });
   }
   if (response.status === 401 || response.status === 403) {
-    throw providerError(403, `${label} rejected the credential or account permissions. Check Admin.`);
+    throw providerError(403, `${label} rejected the credential or account permissions. Check Admin.`, { category: 'rejected', retryable: false });
   }
-  if (response.status === 429) throw providerError(429, `${label} reached its quota or rate limit.`);
+  if (response.status === 429) {
+    throw providerError(429, `${label} reached its quota or rate limit.`, {
+      category: 'rate_limited', retryable: true, retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')) ?? undefined,
+    });
+  }
   if (!response.ok) {
     // Read a bounded slice only to recognize known conditions; provider text is never passed on.
     const detail = (await response.text().catch(() => '')).slice(0, 2_000);
     if (response.status === 402 || /not have enough credits|insufficient (?:credits|balance|funds)|credit balance/i.test(detail)) {
-      throw providerError(402, `${label} has no API credits left. Add credits to the ${label} developer account, then try again.`);
+      throw providerError(402, `${label} has no API credits left. Add credits to the ${label} developer account, then try again.`, { category: 'no_credits', retryable: false });
     }
-    throw providerError(502, `${label} returned HTTP ${response.status}.`);
+    throw providerError(502, `${label} returned HTTP ${response.status}.`, {
+      category: response.status === 503 ? 'overloaded' : 'failed', retryable: true,
+    });
   }
   return response;
 }
@@ -485,12 +509,13 @@ export function pcmToWav(pcm: Buffer, sampleRate: number) {
   return wav;
 }
 
-export async function elevenLabsVoiceover(text: string, voiceId: string) {
+export async function elevenLabsVoiceover(text: string, voiceId: string, opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}) {
   const pcm = await trackProviderCall({ provider: 'elevenlabs', operation: 'text_to_speech', model: 'eleven_multilingual_v2' }, async () => {
     const response = await providerFetch('ElevenLabs', `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=pcm_24000`, {
       method: 'POST',
       headers: { 'xi-api-key': requireCredential('elevenlabs', 'ElevenLabs'), 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
+      signal: opts.signal, fetchImpl: opts.fetchImpl,
     });
     return Buffer.from(await response.arrayBuffer());
   });
@@ -498,7 +523,7 @@ export async function elevenLabsVoiceover(text: string, voiceId: string) {
   return pcmToWav(pcm, 24000);
 }
 
-export async function transcribeCaptions(provider: 'deepgram' | 'elevenlabs', wav: Buffer): Promise<CaptionWord[]> {
+export async function transcribeCaptions(provider: 'deepgram' | 'elevenlabs', wav: Buffer, opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}): Promise<CaptionWord[]> {
   type Transcribed = { word?: string; punctuated_word?: string; text?: string; type?: string; start?: number; end?: number };
   let words: Transcribed[] | undefined;
   if (provider === 'deepgram') {
@@ -506,7 +531,7 @@ export async function transcribeCaptions(provider: 'deepgram' | 'elevenlabs', wa
       const response = await providerFetch('Deepgram', 'https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true', {
         method: 'POST',
         headers: { Authorization: `Token ${requireCredential('deepgram', 'Deepgram')}`, 'Content-Type': 'audio/wav' },
-        body: new Uint8Array(wav),
+        body: new Uint8Array(wav), signal: opts.signal, fetchImpl: opts.fetchImpl,
       });
       return await response.json() as { results?: { channels?: Array<{ alternatives?: Array<{ words?: Transcribed[] }> }> } };
     });
@@ -520,6 +545,7 @@ export async function transcribeCaptions(provider: 'deepgram' | 'elevenlabs', wa
     const transcript = await trackProviderCall({ provider: 'elevenlabs', operation: 'speech_to_text', model: 'scribe_v2' }, async () => {
       const response = await providerFetch('ElevenLabs', 'https://api.elevenlabs.io/v1/speech-to-text', {
         method: 'POST', headers: { 'xi-api-key': requireCredential('elevenlabs', 'ElevenLabs') }, body: form,
+        signal: opts.signal, fetchImpl: opts.fetchImpl,
       });
       return await response.json() as { words?: Transcribed[] };
     });

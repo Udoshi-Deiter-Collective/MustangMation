@@ -2,9 +2,9 @@ import { getLogger } from './logger';
 import { getCorrelationId, newCorrelationId } from './requestContext';
 import { getCredential, getProductionSettings, resolveGeminiModel } from './adminSettings';
 import { synthesizeLocalSpeech } from './headlessAudio';
-import { geminiRequestOptions, geminiRetryAttempts, type GeminiFailureCategory } from './geminiPolicy';
+import { geminiRequestOptions, geminiRetryAttempts } from './geminiPolicy';
 import { trackProviderCall } from './providerLog';
-import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, isProviderError, providerError } from './providerClient';
+import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, isProviderError, providerError, type ProviderFailureCategory } from './providerClient';
 import { cleanGraphicLabels, describeVisualTemplatesForPrompt, GRAPHIC_LABEL_MAX_LENGTH, GRAPHIC_LABEL_SLOTS } from '../src/data/visualTemplates';
 import type {
   CriticFlag,
@@ -48,7 +48,7 @@ function parseJsonSafe<T>(raw: string | undefined, fallbackLabel: string): T {
 export interface ApiErrorBody {
   error: string;
   /** Present for provider failures, so callers can tell a retryable outage from a settings problem. */
-  category?: GeminiFailureCategory;
+  category?: ProviderFailureCategory;
   retryable?: boolean;
   /** Stable machine-readable code (uppercase token) from structured storage errors. */
   code?: string;
