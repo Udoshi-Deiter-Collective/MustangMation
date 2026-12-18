@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -24,7 +24,8 @@ import {
   providerFetch,
   transcribeCaptions,
 } from './providerClient';
-import { getSceneClip, startSceneClip } from './sceneClips';
+import { downloadClipOutput, runwayHeaders } from './sceneClips';
+import { resolveArtifactFilePath } from './storage';
 
 test('settings isolate encrypted credentials and route text, voice, captions and clips', async (context) => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'mustangmation-admin-test-'));
@@ -80,14 +81,6 @@ test('settings isolate encrypted credentials and route text, voice, captions and
         assert.equal(headers.get('authorization'), 'Token ' + values.deepgram);
         return Response.json({ results: { channels: [{ alternatives: [{ words: [{ word: 'hey', punctuated_word: 'Hey!', start: 0.2, end: 0.4 }] }] }] } });
       }
-      if (url === 'https://api.dev.runwayml.com/v1/text_to_video') {
-        assert.equal(headers.get('authorization'), 'Bearer ' + values.runway);
-        assert.equal(JSON.parse(String(init?.body)).model, 'veo3.1_fast');
-        return Response.json({ id: taskId });
-      }
-      if (url === `https://api.dev.runwayml.com/v1/tasks/${taskId}`) {
-        return Response.json({ status: 'SUCCEEDED', output: ['https://fixtures.cloudfront.net/test.mp4'] });
-      }
       if (url === 'https://fixtures.cloudfront.net/test.mp4') {
         assert.equal(headers.get('authorization'), null);
         return new Response(new Uint8Array(Buffer.from('0000ftypmock')));
@@ -103,12 +96,11 @@ test('settings isolate encrypted credentials and route text, voice, captions and
     assert.deepEqual(JSON.parse(result.output_text), { title: 'Example' });
     assert.equal((await elevenLabsVoiceover('Hello', original.elevenLabsVoiceId)).subarray(0, 4).toString(), 'RIFF');
     assert.deepEqual(await transcribeCaptions('deepgram', Buffer.from('fake')), [{ text: 'Hey!', start: 0.2, end: 0.4 }]);
-    assert.equal((await startSceneClip('013', 1, 'A sample prompt')).status, 'pending');
-    assert.equal((await getSceneClip('013', 1))?.status, 'pending');
-    const clip = await getSceneClip('013', 1, true);
-    assert.equal(clip?.status, 'ready');
-    assert.match(clip?.downloadUrl ?? '', /\/api\/media\/download\/013\/VID_013_scene_1/);
-    assert.equal((await getSceneClip('013', 1))?.status, 'ready');
+    // Clip submission and polling live in the scene-clip job handler (sceneClipHandler.test.ts); here only credential routing and delivery are checked.
+    assert.equal(runwayHeaders().Authorization, 'Bearer ' + values.runway);
+    const filename = 'VID_013_scene_1_' + taskId + '.mp4';
+    await downloadClipOutput('https://fixtures.cloudfront.net/test.mp4', filename, '013', taskId);
+    assert.ok(existsSync(resolveArtifactFilePath('013', filename)));
     await updateCredential('openai', null);
     assert.notEqual(getCredential('openai'), values.openai);
   } finally {

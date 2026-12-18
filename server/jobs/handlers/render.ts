@@ -169,7 +169,6 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
           timeoutMs: config.renderTimeoutMs,
           outputFilename: version.filename,
           failedFilename: versionFilename('master', code, version.version, { failed: true }),
-          skipActiveGuard: true,
           dataDir,
         });
         await recordRenderArtifact(sql, { topicCode: code, source: 'studio-render', result });
