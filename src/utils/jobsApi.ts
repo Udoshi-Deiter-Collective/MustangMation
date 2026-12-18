@@ -1,0 +1,153 @@
+import { z } from 'zod';
+import { StudioApiError } from './apiError';
+import { newIdempotencyKey, studioRequest, type StudioRequestOptions } from './studioRequest';
+import type {
+  JobListResponse,
+  JobResult,
+  JobRetryRequest,
+  JobSubmitRequest,
+  JobSubmitResponse,
+  JobView,
+} from '../types/jobs';
+
+type CallOptions = Pick<StudioRequestOptions, 'fetchImpl' | 'signal'>;
+
+const jobKind = z.enum(['render', 'tts', 'scene_clip']);
+const jobState = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted']);
+const jobStep = z.enum([
+  'waiting_dependency',
+  'queued',
+  'narration',
+  'captions',
+  'encoding',
+  'qa_checks',
+  'synthesizing',
+  'fitting',
+  'saving',
+  'submitted',
+  'processing',
+  'downloading',
+]);
+
+const jobErrorSchema = z.object({
+  code: z.string(),
+  message: z.string(),
+  status: z.number().nullable(),
+  retryable: z.boolean(),
+  correlationId: z.string().nullable(),
+  attempts: z.number(),
+});
+
+// The result payload is produced by the server from typed media results; only its discriminant is checked here.
+const jobResultSchema = z.custom<JobResult>(
+  (value) =>
+    typeof value === 'object' &&
+    value !== null &&
+    ['render', 'tts', 'scene_clip'].includes((value as { kind?: unknown }).kind as string),
+  'invalid job result',
+);
+
+export const jobViewSchema = z.object({
+  id: z.string(),
+  kind: jobKind,
+  topicId: z.number(),
+  topicCode: z.string(),
+  sceneNumber: z.number().nullable(),
+  state: jobState,
+  step: jobStep,
+  steps: z.array(jobStep),
+  progressPct: z.number().nullable(),
+  queuePosition: z.number().nullable(),
+  attempt: z.number(),
+  maxAttempts: z.number(),
+  provider: z.string().nullable(),
+  paid: z.boolean(),
+  providerAccepted: z.boolean(),
+  forced: z.boolean(),
+  dependsOn: z.string().nullable(),
+  resumedAfterRestart: z.boolean(),
+  cancelRequested: z.boolean(),
+  canCancel: z.boolean(),
+  createdBy: z.object({ userId: z.string().nullable(), label: z.string() }),
+  createdVia: z.enum(['ui', 'mcp', 'api', 'adoption']),
+  createdAt: z.string(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+  updatedAt: z.string(),
+  params: z.object({
+    durationSec: z.number().optional(),
+    voice: z.string().optional(),
+    prompt: z.string().optional(),
+  }),
+  result: jobResultSchema.nullable(),
+  error: jobErrorSchema.nullable(),
+  artifactVersionId: z.number().nullable(),
+});
+
+export const jobListSchema = z.object({
+  active: z.array(jobViewSchema),
+  recent: z.array(jobViewSchema),
+  olderCursor: z.string().nullable(),
+});
+
+export const jobSubmitSchema = z.object({
+  job: jobViewSchema,
+  deduplicated: z.enum(['running', 'succeeded']).nullable(),
+  chained: jobViewSchema.nullable(),
+});
+
+const jobEnvelopeSchema = z.object({ job: jobViewSchema });
+const jobCancelSchema = z.object({ job: jobViewSchema, effect: z.enum(['cancelled_queued', 'requested']) });
+
+function parse<T>(schema: z.ZodType<unknown>, data: unknown): T {
+  const result = schema.safeParse(data);
+  if (!result.success) throw new StudioApiError('The studio returned an unexpected job response.', { status: 502 });
+  return result.data as T;
+}
+
+export async function listJobsApi(
+  opts: { before?: string; topicId?: number } = {},
+  options: CallOptions = {},
+): Promise<JobListResponse> {
+  const query = new URLSearchParams();
+  if (opts.before !== undefined) query.set('before', opts.before);
+  if (opts.topicId !== undefined) query.set('topicId', String(opts.topicId));
+  const qs = query.toString();
+  const data = await studioRequest<unknown>(qs ? `/api/jobs?${qs}` : '/api/jobs', 'GET', undefined, options);
+  return parse<JobListResponse>(jobListSchema, data);
+}
+
+export async function getJobApi(jobId: string, options: CallOptions = {}): Promise<JobView> {
+  const data = await studioRequest<unknown>(`/api/jobs/${encodeURIComponent(jobId)}`, 'GET', undefined, options);
+  return parse<{ job: JobView }>(jobEnvelopeSchema, data).job;
+}
+
+export async function submitJobApi(
+  request: JobSubmitRequest,
+  idempotencyKey: string = newIdempotencyKey(),
+  options: CallOptions = {},
+): Promise<JobSubmitResponse> {
+  const data = await studioRequest<unknown>('/api/jobs', 'POST', request, { ...options, idempotencyKey });
+  return parse<JobSubmitResponse>(jobSubmitSchema, data);
+}
+
+export async function cancelJobApi(
+  jobId: string,
+  options: CallOptions = {},
+): Promise<{ job: JobView; effect: 'cancelled_queued' | 'requested' }> {
+  const data = await studioRequest<unknown>(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, 'POST', undefined, options);
+  return parse<{ job: JobView; effect: 'cancelled_queued' | 'requested' }>(jobCancelSchema, data);
+}
+
+export async function retryJobApi(
+  jobId: string,
+  body: JobRetryRequest,
+  idempotencyKey: string = newIdempotencyKey(),
+  options: CallOptions = {},
+): Promise<JobSubmitResponse> {
+  const data = await studioRequest<unknown>(`/api/jobs/${encodeURIComponent(jobId)}/retry`, 'POST', body, {
+    ...options,
+    idempotencyKey,
+  });
+  return parse<JobSubmitResponse>(jobSubmitSchema, data);
+}
