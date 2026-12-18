@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import test, { after } from 'node:test';
 import { createTestDatabase, createdTestDatabaseNames, databaseExists } from '../db/testDb';
 import type { Sql } from '../db/pool';
+import { jobConfig } from './config';
 import { JOB_IDEMPOTENCY_SCOPES, defaultRecoveryDecision, recoverJobs } from './recovery';
 import { enqueueJob, getJob, type JobRecord, type NewJob } from './repository';
 import type { JobHandlerRegistry } from './types';
@@ -150,4 +151,20 @@ test('recovery finishes a cancel-requested job as cancelled instead of requeuein
   } finally {
     await db.drop();
   }
+});
+
+test('render restart rules: a paid render reruns only when nothing paid can have started (WR-03)', async () => {
+  const { createRenderHandler } = await import('./handlers/render');
+  const render = createRenderHandler({ sql: {} as unknown as Sql, config: jobConfig({}) });
+  const base = { paid: true, providerTaskId: null, spentAt: null, step: 'queued', params: {} } as unknown as JobRecord;
+  const rec = render.recover!;
+  assert.equal(rec({ ...base, paid: false, step: 'encoding' }), 'rerun');
+  assert.equal(rec(base), 'rerun');
+  // A paid voiceover is synthesized inside `narration`: a crash there may already have been charged.
+  assert.equal(rec({ ...base, step: 'narration', params: { paidVoice: true } }), 'interrupt');
+  assert.equal(rec({ ...base, step: 'narration' }), 'interrupt');
+  // Paid captions only: narration is local work, the paid call comes later.
+  assert.equal(rec({ ...base, step: 'narration', params: { paidVoice: false } }), 'rerun');
+  assert.equal(rec({ ...base, step: 'captions', params: { paidVoice: false } }), 'interrupt');
+  assert.equal(rec({ ...base, spentAt: new Date() }), 'interrupt');
 });

@@ -130,9 +130,16 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
     return n;
   }
 
-  /** Applies the restart rules (rerun / resume / interrupt) to a job this instance still holds. */
-  async function settleForShutdown(job: JobRecord, handler: JobHandler, correlationId: string): Promise<void> {
-    const row = (await getJob(sql, job.id)) ?? job;
+  /**
+   * Applies the restart rules (rerun / resume / interrupt) to a job this instance still holds. `spent` is the in-memory
+   * spend state: a paid call that returned but was not yet written must count, or the rules would rerun it (WR-03).
+   */
+  async function settleForShutdown(job: JobRecord, handler: JobHandler, correlationId: string, spent: boolean): Promise<void> {
+    let row = (await getJob(sql, job.id)) ?? job;
+    if (spent && row.spentAt === null) {
+      await markJobSpent(sql, job.id, instanceId).catch((err: unknown) => getLogger().warn({ err, jobId: job.id }, 'recording spend at shutdown failed'));
+      row = { ...row, spentAt: new Date() };
+    }
     // A cancel that arrived before the heartbeat noticed it wins: a requeued cancel-requested job is never claimed (WR-01).
     if (row.cancelRequestedAt) {
       if (row.providerTaskId) await handler.cancelProvider?.(row);
@@ -152,7 +159,12 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
     if (!handler) return;
     const ac = new AbortController();
     const correlationId = newCorrelationId();
-    const spend: SpendState = { spent: false };
+    const spend: SpendState = {
+      spent: false,
+      onSpent: () => {
+        persistSpend().catch((err: unknown) => getLogger().warn({ err, jobId: job.id }, 'recording job spend failed; the heartbeat retries it'));
+      },
+    };
     let reason: AbortReason | null = null;
     const abort = (r: AbortReason): void => {
       if (reason) return;
@@ -161,17 +173,25 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
     };
     const startedAt = Date.now();
     let heartbeat: NodeJS.Timeout | null = null;
-    let spentPersisted = false;
+    let spendWrite: Promise<void> | null = null;
     let progressTimer: NodeJS.Timeout | null = null;
     let pendingProgress: number | null = null;
     let lastProgressWrite = 0;
     let finished = false;
 
-    const persistSpend = async (): Promise<void> => {
-      if (spend.spent && !spentPersisted) {
-        spentPersisted = true;
-        await markJobSpent(sql, job.id, instanceId);
+    /** Writes spent_at once; concurrent callers share the same write, and a failed write is retried by the next caller. */
+    const persistSpend = (): Promise<void> => {
+      if (!spend.spent) return Promise.resolve();
+      if (!spendWrite) {
+        spendWrite = markJobSpent(sql, job.id, instanceId).then(
+          () => undefined,
+          (err: unknown) => {
+            spendWrite = null;
+            throw err;
+          },
+        );
       }
+      return spendWrite;
     };
     const flushProgress = async (): Promise<void> => {
       if (progressTimer) clearTimeout(progressTimer);
@@ -204,8 +224,16 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
       },
       async setProviderTask(provider: string, taskId: string) {
         spend.spent = true;
-        spentPersisted = true;
-        await recordProviderTask(sql, job.id, instanceId, provider, taskId);
+        // recordProviderTask writes spent_at together with the task id.
+        const write = recordProviderTask(sql, job.id, instanceId, provider, taskId).then(
+          () => undefined,
+          (err: unknown) => {
+            spendWrite = null;
+            throw err;
+          },
+        );
+        spendWrite = write;
+        await write;
       },
       async markSpent() {
         spend.spent = true;
@@ -238,7 +266,7 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
         return;
       }
       if (aborted?.type === 'shutdown') {
-        await settleForShutdown(job, handler, correlationId);
+        await settleForShutdown(job, handler, correlationId, spend.spent);
         logState(job, 'shutdown', startedAt, correlationId);
         return;
       }
@@ -345,7 +373,7 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
       for (const r of active) {
         if (!runs.has(r.job.id)) continue;
         r.settled = true;
-        await settleForShutdown(r.job, r.handler, r.correlationId).catch((err: unknown) =>
+        await settleForShutdown(r.job, r.handler, r.correlationId, r.spend.spent).catch((err: unknown) =>
           getLogger().error({ err, jobId: r.job.id }, 'releasing a job lease at shutdown failed'),
         );
       }

@@ -151,8 +151,16 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       return fs.existsSync(resolveArtifactFilePath(version.topicCode, version.filename, dataDir));
     },
 
+    /**
+     * A paid render reruns only when nothing paid can have started: still queued, or in the narration step of a render
+     * whose voice is free (narration is then local FFmpeg work and the paid caption call comes later). A paid voiceover
+     * is synthesized inside `narration`, so a crash there may have been charged and is interrupted (WR-03, D-03).
+     */
     recover(job: JobRecord): RecoveryDecision {
-      return !job.paid || (job.spentAt === null && ['queued', 'narration'].includes(job.step)) ? 'rerun' : 'interrupt';
+      if (!job.paid) return 'rerun';
+      if (job.spentAt !== null) return 'interrupt';
+      if (job.step === 'queued' || job.step === 'waiting_dependency') return 'rerun';
+      return job.step === 'narration' && job.params.paidVoice === false ? 'rerun' : 'interrupt';
     },
 
     async run(ctx: JobContext): Promise<JobHandlerResult> {
@@ -199,6 +207,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
           voiceoverProvider: voiceover ? (voiceover.provider as MasterRenderResult['voiceoverProvider']) : undefined,
           voiceoverPath: voiceover ? resolveArtifactFilePath(code, voiceover.filename, dataDir) : null,
           routing,
+          markSpent: () => ctx.markSpent(),
           signal: ctx.signal,
           onStep: (step) => ctx.setStep(step),
           onProgress: (pct) => ctx.setProgress(pct),

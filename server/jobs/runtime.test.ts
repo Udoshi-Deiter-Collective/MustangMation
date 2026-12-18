@@ -364,3 +364,58 @@ test('a cancel requested just before shutdown finishes the job as cancelled, nev
     await db.drop();
   }
 });
+
+test('spend is written the moment a paid call returns, not on the next heartbeat (WR-03)', async () => {
+  const db = await createTestDatabase();
+  let release: () => void = () => {};
+  const blocked = new Promise<void>((r) => { release = r; });
+  const rt = createJobRuntime({
+    sql: db.sql, config: { ...config, heartbeatSeconds: 60 },
+    handlers: { render: handler('render', async (ctx) => { await ctx.setStep('narration'); markIdempotencySpent(); await blocked; return ok; }) },
+  });
+  try {
+    rt.start();
+    const job = await enqueue(db.sql, 'eager-spend', { paid: true, provider: 'elevenlabs' });
+    const row = await waitFor(async () => {
+      const j = await getJob(db.sql, job.id);
+      return j?.spentAt ? j : null;
+    }, 2000);
+    assert.equal(row.state, 'running');
+  } finally {
+    release();
+    await rt.stop(200);
+    await db.drop();
+  }
+});
+
+test('a paid job still inside local work when the shutdown grace ends is interrupted, not rerun (WR-03)', async () => {
+  const db = await createTestDatabase();
+  let release: () => void = () => {};
+  const stubborn = new Promise<void>((r) => { release = r; });
+  // The heartbeat is 60 s, so only the eager spend write or stop()'s use of the in-memory spend can record it.
+  const rt = createJobRuntime({
+    sql: db.sql, config: { ...config, heartbeatSeconds: 60 },
+    handlers: {
+      render: handler('render', async (ctx) => {
+        await ctx.setStep('queued');
+        markIdempotencySpent();
+        await stubborn;
+        return ok;
+      }),
+    },
+  });
+  try {
+    rt.start();
+    const job = await enqueue(db.sql, 'grace-spend', { paid: true, provider: 'elevenlabs' });
+    await waitState(db.sql, job.id, ['running']);
+    await new Promise((r) => setTimeout(r, 100));
+    await rt.stop(100);
+    const row = await getJob(db.sql, job.id);
+    assert.equal(row?.state, 'interrupted', 'a paid call that returned must never be made again automatically');
+    assert.ok(row?.spentAt);
+  } finally {
+    release();
+    await rt.stop(0);
+    await db.drop();
+  }
+});

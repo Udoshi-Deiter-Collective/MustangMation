@@ -45,6 +45,11 @@ export interface HeadlessRenderOptions {
   timeoutMs?: number;
   /** The active voiceover version file; null forces local/provider synthesis. Never an implicit fixed-name lookup. */
   voiceoverPath: string | null;
+  /**
+   * Awaited right after each paid provider call returns, so the job records spent_at before doing anything else and a
+   * crash in the following local work can never rerun (and pay for) that call again (WR-03).
+   */
+  markSpent?: () => Promise<void>;
   /** Voiceover and caption routing frozen when the job was submitted; defaults to the current Admin routing. */
   routing?: { voiceover: 'studio' | 'gemini' | 'elevenlabs'; captions: 'studio' | 'deepgram' | 'elevenlabs' };
   outputFilename?: string;
@@ -193,8 +198,12 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     let voiceoverProvider = savedVoiceover ? options.voiceoverProvider : routing.voiceover;
     if (routing.captions !== 'studio') requireCredential(routing.captions, routing.captions === 'deepgram' ? 'Deepgram' : 'ElevenLabs');
     if (!narration && routing.voiceover !== 'studio') {
-      const generated = await runStage4TtsSynthesis({ text: scenes.map((scene) => scene.voiceover).join(' '), signal, provider: routing.voiceover });
+      // purpose 'job': no SDK-level retries inside a job; the job's own pre-spend retry policy is the only one.
+      const generated = await runStage4TtsSynthesis({
+        text: scenes.map((scene) => scene.voiceover).join(' '), signal, provider: routing.voiceover, purpose: 'job',
+      });
       markIdempotencySpent();
+      await options.markSpent?.();
       narration = path.join(workDir, 'generated.wav');
       await writeFile(narration, Buffer.from(generated.audioBase64, 'base64'));
       voiceoverProvider = generated.provider;
@@ -212,7 +221,10 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     const captionWords = routing.captions !== 'studio' && dryNarration
       ? await transcribeCaptions(routing.captions, dryNarration, { signal })
       : undefined;
-    if (captionWords) markIdempotencySpent();
+    if (captionWords) {
+      markIdempotencySpent();
+      await options.markSpent?.();
+    }
 
     const canvas = createCanvas(WIDTH, HEIGHT);
     const context = canvas.getContext('2d') as unknown as CanvasRenderingContext2D;
