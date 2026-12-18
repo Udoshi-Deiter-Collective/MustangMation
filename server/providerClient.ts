@@ -16,6 +16,8 @@ import { checkClaudeCliModel as runCheckClaudeCliModel, runClaudeCliPrompt, type
 import { classifyGeminiFailure, geminiRequestOptions, geminiRetryAttempts, type GeminiFailureCategory } from './geminiPolicy';
 import { markIdempotencySpent } from './idempotencySpend';
 import { logProviderCall, trackProviderCall } from './providerLog';
+import { extractGrounding, type GroundingAnnotation } from './groundingMap';
+import { getLogger } from './logger';
 
 const PROVIDER_ERROR = Symbol('providerError');
 
@@ -433,6 +435,15 @@ function matchesSchema(value: unknown, schema: Schema): boolean {
   }
 }
 
+function isToolRejection(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const record = error as { status?: unknown; code?: unknown; message?: unknown; cause?: unknown };
+  const nested = typeof record.cause === 'object' && record.cause !== null ? (record.cause as { status?: unknown; message?: unknown }) : null;
+  const status = record.status ?? record.code ?? nested?.status;
+  const message = `${typeof record.message === 'string' ? record.message : ''} ${typeof nested?.message === 'string' ? nested.message : ''}`;
+  return Number(status) === 400 && /tool|google_search/i.test(message);
+}
+
 export async function createTextInteraction(
   task: 'script' | 'storyboard' | 'publishing',
   request: {
@@ -445,24 +456,44 @@ export async function createTextInteraction(
     generation_config: { thinking_level: 'low' };
     response_format: { type: 'text'; mime_type: string; schema: Schema };
   },
-  options?: { claudeCliExecutor?: ClaudeCliExecutor },
-) {
+  options?: { claudeCliExecutor?: ClaudeCliExecutor; grounding?: boolean },
+): Promise<{ output_text: string; grounding: { rawText: string; annotations: GroundingAnnotation[] } | null }> {
   const choice = getProductionSettings().routing[task];
   let output: string | undefined;
+  let grounding: { rawText: string; annotations: GroundingAnnotation[] } | null = null;
   const { media = [], videoUris = [], ...textRequest } = request;
   if (media.length && choice === 'claude-cli') throw providerError(400, 'Choose an API script provider for image references, or remove the media samples.');
   if (choice !== 'gemini' && media.some(item => item.mime.startsWith('video/'))) throw providerError(400, 'Choose Gemini for video styling references, or remove the videos.');
   if (choice === 'gemini') {
     try {
       const hasParts = media.length > 0 || videoUris.length > 0;
-      const answer = await trackProviderCall(
+      const input = hasParts ? [
+        { type: 'text' as const, text: request.input },
+        ...media.map(item => item.mime.startsWith('video/') ? { type: 'video' as const, mime_type: item.mime, data: item.data } : { type: 'image' as const, mime_type: item.mime, data: item.data }),
+        ...videoUris.map(uri => ({ type: 'video' as const, uri })),
+      ] : request.input;
+      const create = (withTools: boolean) => trackProviderCall(
         { provider: 'gemini', operation: `interactions.create:${task}`, model: request.model, maxAttempts: geminiRetryAttempts() },
-        () => geminiClient().interactions.create({ ...textRequest, input: hasParts ? [
-          { type: 'text' as const, text: request.input },
-          ...media.map(item => item.mime.startsWith('video/') ? { type: 'video' as const, mime_type: item.mime, data: item.data } : { type: 'image' as const, mime_type: item.mime, data: item.data }),
-          ...videoUris.map(uri => ({ type: 'video' as const, uri })),
-        ] : request.input, store: false }, geminiRequestOptions('generate')),
+        () => geminiClient().interactions.create({
+          ...textRequest, input, store: false,
+          ...(withTools ? { tools: [{ type: 'google_search' as const }] } : {}),
+        }, geminiRequestOptions('generate')),
       );
+      let answer: Awaited<ReturnType<typeof create>>;
+      if (options?.grounding) {
+        try {
+          answer = await create(true);
+          grounding = extractGrounding(answer);
+        } catch (error) {
+          // A 400 that rejects the tool is not billed, so one retry without tools is not a duplicate paid call.
+          if (!isToolRejection(error)) throw error;
+          getLogger().warn({ task }, 'Gemini rejected the google_search tool; retrying once without grounding');
+          answer = await create(false);
+          grounding = null;
+        }
+      } else {
+        answer = await create(false);
+      }
       output = answer.output_text;
     } catch (error) {
       if (isProviderError(error)) throw error;
@@ -540,7 +571,7 @@ export async function createTextInteraction(
   try {
     const cleaned = cleanModelJsonText(output);
     if (!matchesSchema(JSON.parse(cleaned), request.response_format.schema)) throw new Error('Invalid schema');
-    return { output_text: cleaned };
+    return { output_text: cleaned, grounding };
   } catch {
     throw providerError(502, `${PROVIDERS[choice].label} returned an incomplete production response. Try again.`);
   }
