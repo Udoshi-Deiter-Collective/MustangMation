@@ -108,7 +108,7 @@ The settings key (`STUDIO_SETTINGS_KEY`) encrypts stored provider credentials; i
 
 ## Durable jobs
 
-Renders, voiceovers and scene clips are jobs in `studio.jobs` (migration 0005), not in-memory requests. Handlers live in `server/jobs/handlers/` (render, tts, sceneClip); one service (`server/jobs/service.ts`) is shared by the REST routes, the legacy compat endpoints and the MCP tools, so they all get the same validation, de-duplication and audit.
+Renders, voiceovers and scene clips are jobs in `studio.jobs` (migration 0006), not in-memory requests. Handlers live in `server/jobs/handlers/` (render, tts, sceneClip); one service (`server/jobs/service.ts`) is shared by the REST routes, the legacy compat endpoints and the MCP tools, so they all get the same validation, de-duplication and audit.
 
 - **Claiming.** A per-kind worker in each web process (`server/jobs/runtime.ts`, enabled by `JOB_WORKER_ENABLED`) polls with a `setTimeout` chain and claims rows with `FOR UPDATE SKIP LOCKED` while holding the transaction-level advisory lock `JOB_CLAIM_LOCK`, so the per-kind limits (`JOB_CONCURRENCY_RENDER`, `_TTS`, `_SCENE_CLIP`) are global across instances.
 - **Serial keys and dependencies.** Jobs that touch the same artifact never run at once: `render:<code>`, `tts:<code>` and `clip:<code>:<scene>`. A render queued behind a voiceover waits through `dependsOn`.

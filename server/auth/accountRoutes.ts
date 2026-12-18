@@ -68,7 +68,7 @@ export function registerAccountRoutes(app: Express): void {
       const sql = getSql();
       const user = await findUserById(sql, principal.userId);
       if (!user) throw notFound('User not found.');
-      res.json({ user: toSessionUser(user), preferences: await getPreferences(sql, user.id) });
+      res.json({ user: await toSessionUser(sql, user), preferences: await getPreferences(sql, user.id) });
     }),
   );
 

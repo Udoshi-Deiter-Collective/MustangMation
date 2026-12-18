@@ -7,7 +7,7 @@ import { MIGRATIONS_DIR, assertSchemaCurrent, getSchemaStatus, runMigrations } f
 import { createTestDatabase, createdTestDatabaseNames, databaseExists, dropTestDatabase } from './testDb';
 
 const EXPECTED_TABLES = [
-  'admin_credentials', 'admin_settings', 'approvals', 'artifact_versions', 'audit_events', 'id_reservations',
+  'account_workspaces', 'admin_credentials', 'admin_settings', 'approvals', 'artifact_versions', 'audit_events', 'id_reservations',
   'idempotency_keys', 'jobs', 'mcp_tokens', 'oidc_handshakes', 'one_time_links', 'pillars', 'publish_receipts', 'render_artifacts', 'run_feedback_actions',
   'run_telemetry', 'runs', 'schema_migrations', 'sessions', 'studio_meta', 'topics', 'users', 'workspace_sections',
 ];
@@ -86,7 +86,7 @@ test('an unmigrated database reports pending and assertSchemaCurrent points at d
   try {
     const status = await getSchemaStatus(db.sql);
     assert.equal(status.initialized, false);
-    assert.deepEqual(status.pending, ['0001', '0002', '0003', '0004', '0005', '0006']);
+    assert.deepEqual(status.pending, ['0001', '0002', '0003', '0004', '0005', '0006', '0007']);
     await assert.rejects(assertSchemaCurrent(db.sql), /npm run db:migrate/);
   } finally {
     await db.drop();

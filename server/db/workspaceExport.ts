@@ -1,8 +1,9 @@
+import { LEGACY_WORKSPACE_ID, workspaceId } from './workspaceScope';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import type { PipelineStage, PipelineWorkspaceState } from '../../src/types/pipeline';
 import type { ViewState } from '../../src/types/storage';
-import { WORKSPACE_BACKUP_RE, ensureDirSync, resolveConfinedPath } from '../storage';
+import { WORKSPACE_BACKUP_RE, ensureDirSync, getWorkspaceDataDir, resolveConfinedPath } from '../storage';
 import { toStorageError } from './errors';
 import type { Sql, TxSql } from './pool';
 import { readSnapshotIn } from './workspaceRepository';
@@ -26,7 +27,9 @@ export async function exportWorkspaceIn(tx: TxSql, view: Partial<ViewState> = {}
   const snapshot = await readSnapshotIn(tx);
   const data = snapshot.workspace;
   let extras: Record<string, unknown> = {};
-  const rows = await tx<{ value: unknown }[]>`select value from studio.studio_meta where key = 'unknown_top_level_keys'`;
+  const rows = workspaceId() === LEGACY_WORKSPACE_ID
+    ? await tx<{ value: unknown }[]>`select value from studio.studio_meta where key = 'unknown_top_level_keys'`
+    : await tx<{ value: unknown }[]>`select extras as value from studio.account_workspaces where workspace_id = ${workspaceId()}`;
   const value = rows[0]?.value;
   if (value && typeof value === 'object' && !Array.isArray(value)) extras = value as Record<string, unknown>;
   const live = new Set(data.topics.map((t) => t.id));
@@ -84,7 +87,7 @@ function nextScheduledName(dir: string, now: Date): string {
 function writeBackupText(
   dataDir: string, kind: 'scheduled' | 'pre-import', text: string, now: Date,
 ): { filename: string; path: string } {
-  const dir = resolveConfinedPath(dataDir, 'backups');
+  const dir = resolveConfinedPath(getWorkspaceDataDir(dataDir), 'backups');
   ensureDirSync(dir);
   fs.chmodSync(dir, 0o700);
   const tempPath = resolveConfinedPath(dir, `.backup-${randomUUID()}.tmp`);

@@ -36,7 +36,7 @@ let dataDir = '';
 let prevDataDir: string | undefined;
 const calls: Record<string, number> = {};
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const control = { ttsDelayMs: 0, receiptStatus: 'published' as PublishReceipt['status'], realPublishGate: false, transcodeFails: false };
+const control = { ttsDelayMs: 0, receiptStatus: 'published' as PublishReceipt['status'], realPublishGate: false, transcodeFails: false, lastStage2Args: null as null | Record<string, unknown> };
 
 const baseJob: JobView = {
   id: '11111111-1111-4111-8111-111111111111', kind: 'render', topicId: 13, topicCode: '013', sceneNumber: null, state: 'succeeded',
@@ -91,7 +91,18 @@ const receipt = (platformId: 'youtube' | 'tiktok'): PublishReceipt => ({
 });
 
 const stubs: Partial<PipelineProviders> = {
-  runStage2ScriptGeneration: counted('runStage2ScriptGeneration', () => ({ beats: [], generatedAt: 'now' })),
+  runStage2ScriptGeneration: counted('runStage2ScriptGeneration', (args) => {
+    control.lastStage2Args = args as Record<string, unknown>;
+    return { beats: [], generatedAt: 'now' };
+  }),
+  fetchReferenceLinkPreview: counted('fetchReferenceLinkPreview', (url) => ({
+    platform: 'youtube',
+    url: String(url),
+    videoId: 'dQw4w9WgXcQ',
+    title: 'Stub Video',
+    author: 'Stub Author',
+    metadataFetched: true,
+  })),
   runStage3StoryboardGeneration: counted('runStage3StoryboardGeneration', () => ({ scenes: [] })),
   runStage3CriticAudit: counted('runStage3CriticAudit', () => ({ refinedScenes: [], criticFlags: [] })),
   runStage4TtsSynthesis: counted('runStage4TtsSynthesis', async () => {
@@ -487,4 +498,92 @@ test('deleting artifacts is refused with 409 when the topic has a published mast
   assert.equal(((await live.json()) as { code: string }).code, 'JOBS_ACTIVE');
   assert.ok(fs.existsSync(resolveArtifactFilePath('010', vo)));
   assert.equal((await listVersions(db.sql, '010'))[0].status, 'active');
+});
+
+test('script generation accepts style samples and rejects unsupported media before calling the provider', async () => {
+  const topic = { title: 'Sample topic', learningPearl: 'Sample pearl' };
+  const references = { notes: 'Use short sentences.', media: [{ mime: 'image/png', data: 'YWJj' }] };
+  const before = calls.runStage2ScriptGeneration ?? 0;
+  assert.equal((await post('/api/pipeline/script', { topic, references }, 'style-sample-valid')).status, 200);
+  references.media[0].mime = 'application/pdf';
+  assert.equal((await post('/api/pipeline/script', { topic, references }, 'style-sample-invalid')).status, 400);
+  assert.equal(calls.runStage2ScriptGeneration, before + 1);
+});
+
+test('script references accept a 20 MiB file and sixteen attachments, and enforce both boundaries', async () => {
+  const upload = (data: Buffer) => fetch(base + '/api/pipeline/script-reference', {
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Reference-Type': 'text/plain' }, body: new Uint8Array(data),
+  });
+  const limit = 20 * 1024 * 1024;
+  const first = await upload(Buffer.alloc(limit, 65));
+  assert.equal(first.status, 201);
+  const ids = [(await first.json()).id];
+  for (let i = 1; i < 16; i++) ids.push((await (await upload(Buffer.from('sample'))).json()).id);
+  const body = { topic: { title: 'Topic', learningPearl: 'Pearl' }, references: { notes: '', uploads: ids } };
+  assert.equal((await post('/api/pipeline/script', body, 'sixteen-file-limit')).status, 200);
+  ids.push(ids[0]);
+  assert.equal((await post('/api/pipeline/script', body, 'seventeen-file-limit')).status, 400);
+  assert.equal((await upload(Buffer.alloc(limit + 1))).status, 413);
+});
+
+test('script reference link-preview validates URLs and script generation forwards YouTube videoUris and link notes', async () => {
+  const badPreview = await fetch(base + '/api/pipeline/script-reference/link-preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: 'https://evil.example.com/video' }),
+  });
+  assert.equal(badPreview.status, 400);
+
+  const okPreview = await fetch(base + '/api/pipeline/script-reference/link-preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: 'https://youtu.be/dQw4w9WgXcQ' }),
+  });
+  assert.equal(okPreview.status, 200);
+  assert.equal((await okPreview.json()).title, 'Stub Video');
+
+  const topic = { title: 'Topic', learningPearl: 'Pearl' };
+  const okScript = await post(
+    '/api/pipeline/script',
+    {
+      topic,
+      references: {
+        notes: 'Keep it snappy.',
+        uploads: [],
+        links: [
+          { url: 'https://youtu.be/dQw4w9WgXcQ', platform: 'youtube', title: 'Great Hook', author: 'Alice', note: 'Copy first 3s' },
+          { url: 'https://www.instagram.com/reel/C8xYz12AbCd/', platform: 'instagram', note: 'Match palette' },
+        ],
+      },
+    },
+    'ref-links-valid',
+  );
+  assert.equal(okScript.status, 200);
+  const refs = control.lastStage2Args?.references as { notes: string; videoUris?: string[] };
+  assert.deepEqual(refs.videoUris, ['https://www.youtube.com/watch?v=dQw4w9WgXcQ']);
+  assert.match(refs.notes, /Keep it snappy\./);
+  assert.match(refs.notes, /\[YouTube\] "Great Hook" by Alice/);
+  assert.match(refs.notes, /User note: Copy first 3s/);
+  assert.match(refs.notes, /\[Instagram\] \(https:\/\/www\.instagram\.com\/reel\/C8xYz12AbCd\/\)/);
+
+  const badLink = await post(
+    '/api/pipeline/script',
+    {
+      topic,
+      references: { notes: '', uploads: [], links: [{ url: 'https://evil.example.com/x', platform: 'youtube' }] },
+    },
+    'ref-links-invalid',
+  );
+  assert.equal(badLink.status, 400);
+
+  const tooMany = Array.from({ length: 9 }, (_, i) => ({
+    url: `https://www.instagram.com/reel/Code${String(i).padStart(4, '0')}/`,
+    platform: 'instagram' as const,
+  }));
+  const overLimit = await post(
+    '/api/pipeline/script',
+    { topic, references: { notes: '', uploads: [], links: tooMany } },
+    'ref-links-over-limit',
+  );
+  assert.equal(overLimit.status, 400);
 });

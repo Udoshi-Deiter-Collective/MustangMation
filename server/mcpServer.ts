@@ -52,6 +52,7 @@ import { storyboardApprovalRevision } from './provenance/revisions';
 import { principalToActor, recordAuditBestEffort } from './auth/audit';
 import type { Principal, RequiredRole } from './auth/context';
 import { roleAllows } from './auth/context';
+import { withAccountWorkspace } from './db/accountWorkspaces';
 import { getCorrelationId, getRequestContext, newCorrelationId, runWithContext, setContextPrincipal, setContextTool } from './requestContext';
 
 export interface JsonRpcRequest {
@@ -526,6 +527,22 @@ export async function handleMcpJsonRpc(
     /** True for mcp-stdio, which runs no job runtime: jobs it submits are executed by the web process. */
     noJobRuntime?: boolean;
   } = {},
+): Promise<JsonRpcResponse | null> {
+  if (options.identity?.kind === 'user' && isRequestObject(input) &&
+      (input.method === 'resources/read' || input.method === 'tools/call')) {
+    try {
+      return await withAccountWorkspace(getSql(), options.identity, () => handleMcpRequest(input, options));
+    } catch (err) {
+      const { error, correlationId } = formatApiError(err);
+      return { jsonrpc: '2.0', id: requestId(input), error: { code: -32603, message: error, data: { correlationId } } };
+    }
+  }
+  return handleMcpRequest(input, options);
+}
+
+async function handleMcpRequest(
+  input: unknown,
+  options: { dataDir?: string; identity?: Principal | null; jobService?: JobService; noJobRuntime?: boolean } = {},
 ): Promise<JsonRpcResponse | null> {
   // Inputs come straight from JSON.parse (stdio) or the body parser, so `null`, arrays and
   // primitives must be rejected before any property access.

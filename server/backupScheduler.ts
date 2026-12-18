@@ -3,9 +3,11 @@ import { BACKUP_LOCK } from './db/locks';
 import type { Sql } from './db/pool';
 import { sweepExpiredIdempotencyKeys } from './db/idempotency';
 import { writeWorkspaceBackupIn } from './db/workspaceExport';
+import { LEGACY_WORKSPACE_ID } from './db/workspaceScope';
+import { newCorrelationId, runWithContext } from './requestContext';
 import { currentCursor } from './db/workspaceRepository';
 import { getLogger, logSwallowedError } from './logger';
-import { WORKSPACE_BACKUP_RE, resolveConfinedPath } from './storage';
+import { WORKSPACE_BACKUP_RE, getWorkspaceDataDir, resolveConfinedPath } from './storage';
 
 const FIRST_RUN_DELAY_MS = 5_000;
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
@@ -35,19 +37,35 @@ export function pruneScheduledBackups(dataDir: string, limit: number): string[] 
  */
 export async function runScheduledBackup(sql: Sql, dataDir: string): Promise<{ written: string | null }> {
   try {
-    const written = await sql.begin('isolation level repeatable read', async (tx) => {
+    const outcome = await sql.begin('isolation level repeatable read', async (tx) => {
       const [{ locked }] = await tx<{ locked: boolean }[]>`select pg_try_advisory_xact_lock(${BACKUP_LOCK}) as locked`;
-      if (!locked) return null;
+      if (!locked) return { written: null, privateBackups: [] as string[] };
       const cursor = await currentCursor(tx);
       const [meta] = await tx<{ value: { cursor?: string } }[]>`select value from studio.studio_meta where key = 'last_backup_cursor'`;
-      if (meta?.value?.cursor === cursor) return null;
-      const { filename } = await writeWorkspaceBackupIn(tx, dataDir, 'scheduled');
-      await tx`insert into studio.studio_meta (key, value) values ('last_backup_cursor', ${tx.json({ cursor })})
-        on conflict (key) do update set value = excluded.value, updated_at = now()`;
-      return filename;
+      let written: string | null = null;
+      if (meta?.value?.cursor !== cursor) {
+        written = (await writeWorkspaceBackupIn(tx, dataDir, 'scheduled')).filename;
+        await tx`insert into studio.studio_meta (key, value) values ('last_backup_cursor', ${tx.json({ cursor })})
+          on conflict (key) do update set value = excluded.value, updated_at = now()`;
+      }
+      const accounts = await tx<{ workspace_id: string; last_backup_cursor: string | null }[]>`
+        select workspace_id, last_backup_cursor from studio.account_workspaces where initialized and workspace_id <> ${LEGACY_WORKSPACE_ID}`;
+      const privateBackups: string[] = [];
+      for (const account of accounts) {
+        await runWithContext({ correlationId: newCorrelationId(), user: null, workspaceId: account.workspace_id }, async () => {
+          const accountCursor = await currentCursor(tx);
+          if (account.last_backup_cursor === accountCursor) return;
+          await writeWorkspaceBackupIn(tx, dataDir, 'scheduled');
+          await tx`update studio.account_workspaces set last_backup_cursor = ${accountCursor} where workspace_id = ${account.workspace_id}`;
+          privateBackups.push(getWorkspaceDataDir(dataDir));
+        });
+      }
+      return { written, privateBackups };
     });
-    if (written) pruneScheduledBackups(dataDir, nonNegativeIntegerEnv('WORKSPACE_BACKUP_LIMIT', 48));
-    return { written };
+    const limit = nonNegativeIntegerEnv('WORKSPACE_BACKUP_LIMIT', 48);
+    if (outcome.written) pruneScheduledBackups(dataDir, limit);
+    for (const directory of outcome.privateBackups) pruneScheduledBackups(directory, limit);
+    return { written: outcome.written };
   } catch (err) {
     logSwallowedError(err, 'scheduled workspace backup failed');
     return { written: null };

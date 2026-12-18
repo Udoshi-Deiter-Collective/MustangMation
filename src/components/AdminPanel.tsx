@@ -67,7 +67,7 @@ import { AdminAuditSection } from './AdminAuditSection';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { listUsers } from '../utils/adminUsersApi';
 
-export type AdminSectionId = 'overview' | 'pillars-topics' | 'ai-media' | 'publishing' | 'users' | 'audit' | 'studio';
+export type AdminSectionId = 'overview' | 'pillars-topics' | 'ai-media' | 'publishing' | 'studio' | 'users';
 
 interface HealthStatus {
   ok: boolean;
@@ -334,6 +334,7 @@ export function AdminPanel({
   const sessionUser = useOptionalSessionUser();
   const [activeUserCount, setActiveUserCount] = useState<number | null>(null);
   const [section, setSection] = useState<AdminSectionId>(isAdminMode ? initialSection : 'pillars-topics');
+  const [usersTab, setUsersTab] = useState<'users' | 'audit'>('users');
   const [settings, setSettings] = useState<AdminSettings | null>(null);
   const [publishingDraft, setPublishingDraft] = useState<PublishingAccountConfig | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -777,28 +778,20 @@ export function AdminPanel({
       badgeTone: platformsReadyCount > 0 ? 'ember-badge-success' : 'ember-badge-neutral',
     },
     {
-      id: 'users',
-      label: 'Users & access',
-      subtitle: 'Invites, roles & sessions',
-      icon: Users,
-      badge: activeUserCount === null ? '' : String(activeUserCount),
-      badgeTone: 'ember-badge-neutral',
-    },
-    {
-      id: 'audit',
-      label: 'Audit trail',
-      subtitle: 'Who did what, and when',
-      icon: ScrollText,
-      badge: '',
-      badgeTone: 'ember-badge-neutral',
-    },
-    {
       id: 'studio',
       label: 'Studio & Automation',
       subtitle: 'MCP token & FFmpeg health',
       icon: Server,
       badge: mcpConfigured ? 'Deprecated' : 'Unset',
       badgeTone: mcpConfigured ? 'ember-badge-warning' : 'ember-badge-neutral',
+    },
+    {
+      id: 'users',
+      label: 'Users & access',
+      subtitle: 'Invites, roles, sessions & audit',
+      icon: Users,
+      badge: activeUserCount === null ? '' : String(activeUserCount),
+      badgeTone: 'ember-badge-neutral',
     },
   ];
   const navItems = isAdminMode ? allNavItems : allNavItems.filter((item) => item.id === 'pillars-topics');
@@ -935,9 +928,52 @@ export function AdminPanel({
             )}
 
             {isAdminMode && section === 'users' ? (
-              <AdminUsersSection />
-            ) : isAdminMode && section === 'audit' ? (
-              <AdminAuditSection />
+              <div className="space-y-6">
+                <div
+                  role="tablist"
+                  aria-label="Users and audit views"
+                  className="flex flex-wrap items-center gap-2 border-b border-[var(--color-outline-variant)] pb-3"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    id="admin-users-tab"
+                    aria-selected={usersTab === 'users'}
+                    aria-controls="admin-users-tabpanel"
+                    onClick={() => setUsersTab('users')}
+                    className={`btn btn-sm ${usersTab === 'users' ? 'btn-secondary' : 'btn-outline'}`}
+                  >
+                    <Users className="size-3.5" aria-hidden="true" />
+                    Users &amp; access
+                    {activeUserCount !== null && (
+                      <span className="ember-badge ember-badge-neutral ember-data text-[10px] ml-1">
+                        {activeUserCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="admin-audit-tab"
+                    aria-selected={usersTab === 'audit'}
+                    aria-controls="admin-audit-tabpanel"
+                    onClick={() => setUsersTab('audit')}
+                    className={`btn btn-sm ${usersTab === 'audit' ? 'btn-secondary' : 'btn-outline'}`}
+                  >
+                    <ScrollText className="size-3.5" aria-hidden="true" />
+                    Audit trail
+                  </button>
+                </div>
+                {usersTab === 'users' ? (
+                  <div role="tabpanel" id="admin-users-tabpanel" aria-labelledby="admin-users-tab">
+                    <AdminUsersSection />
+                  </div>
+                ) : (
+                  <div role="tabpanel" id="admin-audit-tabpanel" aria-labelledby="admin-audit-tab">
+                    <AdminAuditSection />
+                  </div>
+                )}
+              </div>
             ) : section === 'pillars-topics' ? (
               <AdminPillarsTopicsPanel
                 workspace={workspace}

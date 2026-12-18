@@ -1,5 +1,5 @@
 -- destructive-ok: adds append-only guards on studio.approvals (a TRUNCATE trigger); nothing is dropped or deleted.
--- 0005_jobs_provenance (forward-only, additive): durable jobs (D-01..D-12), versioned artifacts with provenance (D-16, PROV-01), approval records (D-13, D-18).
+-- 0006_jobs_provenance (forward-only, additive): durable jobs (D-01..D-12), versioned artifacts with provenance (D-16, PROV-01), approval records (D-13, D-18).
 
 create table studio.jobs (
   id uuid primary key,

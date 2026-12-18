@@ -46,6 +46,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = [
   { method: 'GET', path: '/api/jobs/:jobId', access: 'editor' },
   { method: 'POST', path: '/api/jobs/:jobId/cancel', access: 'editor' },
   { method: 'POST', path: '/api/jobs/:jobId/retry', access: 'editor' },
+  { method: 'POST', path: '/api/pipeline/script-reference', access: 'editor' },
+  { method: 'POST', path: '/api/pipeline/script-reference/link-preview', access: 'editor' },
   { method: 'POST', path: '/api/pipeline/script', access: 'editor' },
   { method: 'POST', path: '/api/pipeline/storyboard', access: 'editor' },
   { method: 'POST', path: '/api/pipeline/critic', access: 'editor' },
@@ -73,6 +75,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = [
   { method: 'DELETE', path: '/api/account/tokens/:tokenId', access: 'editor' },
   { method: 'PUT', path: '/api/account/preferences', access: 'editor' },
   { method: 'GET', path: '/api/settings/summary', access: 'editor' },
+  { method: 'GET', path: '/api/docs/:filename', access: 'editor' },
 
   // admin
   { method: 'GET', path: '/api/workspace/export', access: 'admin' },

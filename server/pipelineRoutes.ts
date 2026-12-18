@@ -1,4 +1,22 @@
-import type { Express, Request, Response } from 'express';
+import { z } from 'zod';
+import express, { type Express, type Request, type Response } from 'express';
+import { randomUUID } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+import { workspaceId } from './db/workspaceScope';
+import {
+  parseReferenceUrl,
+  referenceBytes,
+  referenceCount,
+  referenceLinkCount,
+  referenceLinkNoteMaxLength,
+  referencePlatformLabel,
+  referencePlatforms,
+  referenceTypes,
+  type ScriptReferences,
+  type UploadedReferenceLink,
+} from '../src/utils/scriptReferences';
+import { fetchReferenceLinkPreview } from './referenceLinks';
 import fs from 'fs';
 import type { PublishPlatformId } from '../src/types/admin';
 import type { JobView } from '../src/types/jobs';
@@ -64,6 +82,7 @@ export const defaultPipelineProviders = {
   publishEpisodeToPlatform,
   // The publish gate (P3 CR-02). Route-level idempotency tests that are not about the gate may open it.
   assertMasterPublishable: (input: { topicCode: string; filename: string; topicId?: number }) => assertMasterPublishable(getSql(), input),
+  fetchReferenceLinkPreview,
 };
 
 export type PipelineProviders = typeof defaultPipelineProviders;
@@ -109,6 +128,75 @@ function isJobBody(body: unknown): body is { job: { id: string } } {
   return typeof job?.id === 'string';
 }
 
+const scriptReferenceSchema = z.object({
+  notes: z.string().max(32000),
+  media: z.array(z.object({
+    mime: z.enum(['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm']),
+    data: z.string().min(4).max(6990512).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  })).max(4),
+}).refine(refs => refs.media.reduce((sum, item) => sum + Buffer.byteLength(item.data, 'base64'), 0) <= 5 * 1024 * 1024);
+
+const uploadedLinkSchema = z.object({
+  url: z.string().min(1).max(2048),
+  platform: z.enum(referencePlatforms),
+  title: z.string().max(300).optional(),
+  author: z.string().max(120).optional(),
+  note: z.string().max(referenceLinkNoteMaxLength).optional(),
+}).strict();
+
+const uploadedSchema = z.object({
+  notes: z.string().max(32000),
+  uploads: z.array(z.uuid()).max(referenceCount),
+  links: z.array(uploadedLinkSchema).max(referenceLinkCount).optional(),
+}).strict();
+type ReferenceMime = typeof referenceTypes[number];
+const uploads = new Map<string, { owner: string; filename: string; mime: ReferenceMime }>();
+
+async function loadReferences(
+  notes: string,
+  ids: string[],
+  links: UploadedReferenceLink[] = [],
+): Promise<ScriptReferences> {
+  const text = notes.trim() ? [notes] : [];
+  const media: ScriptReferences['media'] = [];
+  const videoUris: string[] = [];
+  const seenVideoUris = new Set<string>();
+
+  for (const id of ids) {
+    const file = uploads.get(id);
+    if (!file || file.owner !== workspaceId()) throw Object.assign(new Error('Upload expired. Select the samples again.'), { statusCode: 400 });
+    const bytes = await fs.promises.readFile(file.filename);
+    if (file.mime === 'text/plain') text.push(bytes.toString('utf8'));
+    else media.push({ mime: file.mime, data: bytes.toString('base64') });
+  }
+
+  const linkLines: string[] = [];
+  for (const link of links) {
+    const parsed = parseReferenceUrl(link.url);
+    if (!parsed) {
+      throw Object.assign(new Error('Invalid reference link. Only YouTube, TikTok, and Instagram links are supported.'), { statusCode: 400 });
+    }
+    const label = referencePlatformLabel(parsed.platform);
+    const header = [
+      `- [${label}]`,
+      link.title ? `"${link.title.trim()}"` : null,
+      link.author ? `by ${link.author.trim()}` : null,
+      `(${parsed.url})`,
+    ].filter(Boolean).join(' ');
+    const note = link.note?.trim();
+    linkLines.push(note ? `${header}\n  User note: ${note}` : header);
+    if (parsed.platform === 'youtube' && !seenVideoUris.has(parsed.url)) {
+      seenVideoUris.add(parsed.url);
+      videoUris.push(parsed.url);
+    }
+  }
+  if (linkLines.length) {
+    text.push('Reference links:\n' + linkLines.join('\n'));
+  }
+
+  return { notes: text.join('\n\n'), media, ...(videoUris.length ? { videoUris } : {}) };
+}
+
 /** Pipeline, media and publish routes. Mount after the session, same-origin and body-parser middleware. */
 export function registerPipelineRoutes(app: Express, providers: Partial<PipelineProviders> = {}): void {
   const d: PipelineProviders = { ...defaultPipelineProviders, ...providers };
@@ -133,6 +221,43 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
     }
   }
 
+  app.post('/api/pipeline/script-reference', (_req, res, next) => {
+    res.locals.referenceOwner = workspaceId();
+    next();
+  }, express.raw({ type: 'application/octet-stream', limit: referenceBytes }), async (req, res, next) => {
+    const mime = referenceTypes.find(type => type === req.get('X-Reference-Type'));
+    if (!mime || !Buffer.isBuffer(req.body) || !req.body.length) {
+      res.status(400).json({ error: 'Choose a supported nonempty sample.' });
+      return;
+    }
+    try {
+      const id = randomUUID();
+      const filename = path.join(os.tmpdir(), 'mustang-reference-' + id);
+      await fs.promises.writeFile(filename, req.body, { flag: 'wx', mode: 0o600 });
+      uploads.set(id, { owner: res.locals.referenceOwner, mime, filename });
+      setTimeout(() => {
+        uploads.delete(id);
+        void fs.promises.rm(filename, { force: true }).catch(() => getLogger().warn('Temporary reference cleanup failed'));
+      }, 60 * 60 * 1000).unref();
+      res.status(201).json({ id });
+    } catch (error) { next(error); }
+  });
+
+  app.post('/api/pipeline/script-reference/link-preview', async (req, res) => {
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url : '';
+    if (!parseReferenceUrl(rawUrl)) {
+      res.status(400).json({ error: 'Paste a valid YouTube, TikTok, or Instagram video/post URL.' });
+      return;
+    }
+    try {
+      const preview = await d.fetchReferenceLinkPreview(rawUrl);
+      res.json(preview);
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
   // STAGE 2: AI Script Writer
   app.post('/api/pipeline/script', idempotent('pipeline.script'), async (req, res) => {
     try {
@@ -142,7 +267,16 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         res.status(400).json({ error: 'Missing required topic title or learningPearl.' });
         return;
       }
+      const uploaded = uploadedSchema.safeParse(req.body?.references);
+      const refs = scriptReferenceSchema.optional().safeParse(req.body?.references);
+      if (!uploaded.success && !refs.success) {
+        res.status(400).json({ error: 'Invalid or oversized script styling references.' });
+        return;
+      }
       const result = await d.runStage2ScriptGeneration({
+        references: uploaded.success
+          ? await loadReferences(uploaded.data.notes, uploaded.data.uploads, uploaded.data.links)
+          : refs.data,
         topic,
         pillarName: String(pillarName ?? ''),
         format,

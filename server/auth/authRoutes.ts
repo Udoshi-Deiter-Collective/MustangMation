@@ -75,7 +75,7 @@ export function registerAuthRoutes(app: Express, deps: AuthRouteDeps): void {
       let user = null;
       if (principal?.kind === 'user') {
         const row = await findUserById(getSql(), principal.userId);
-        user = row ? toSessionUser(row) : null;
+        user = row ? await toSessionUser(getSql(), row) : null;
       }
       const body: SessionResponse = {
         authenticated: user !== null,
@@ -165,7 +165,7 @@ export function registerAuthRoutes(app: Express, deps: AuthRouteDeps): void {
         method: 'password',
         clientAddress: clientKey,
       });
-      res.json({ user: toSessionUser(user) });
+      res.json({ user: await toSessionUser(sql, user) });
     }),
   );
 
@@ -249,7 +249,7 @@ export function registerAuthRoutes(app: Express, deps: AuthRouteDeps): void {
       }
       setSessionCookie(res, outcome.token);
       const updated = await findUserById(getSql(), outcome.userId);
-      res.json({ user: updated ? toSessionUser(updated) : null });
+      res.json({ user: updated ? await toSessionUser(getSql(), updated) : null });
     }),
   );
 }

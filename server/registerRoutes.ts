@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express, { type Express } from 'express';
 import { registerAdminRoutes, sameOriginMutation } from './adminAuth';
 import { registerAccountRoutes } from './auth/accountRoutes';
@@ -11,6 +14,7 @@ import { registerOidcRoutes } from './auth/oidcRoutes';
 import { enforceRoutePolicy } from './auth/routePolicy';
 import { authenticate, requireRole } from './auth/sessionMiddleware';
 import type { Sql } from './db/pool';
+import { withAccountWorkspace } from './db/accountWorkspaces';
 import { apiErrorHandler } from './errorHandler';
 import { handleMcpJsonRpc, type JsonRpcRequest } from './mcpServer';
 import { detectMediaBinaries } from './mediaEngine';
@@ -100,6 +104,14 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
     next();
   });
   installBodyParsers(app);
+  app.use('/api', (req, res, next) => {
+    const principal = getPrincipal(res);
+    if (principal?.kind !== 'user' || !/^\/(workspace|pipeline|media|publish)(?:\/|$)/.test(req.path)) {
+      next();
+      return;
+    }
+    void withAccountWorkspace(sql, principal, next).catch(next);
+  });
 
   registerAuthRoutes(app, {
     oidc: oidcPublicInfo,
@@ -136,6 +148,28 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
   registerPipelineRoutes(app);
   registerProvenanceRoutes(app, { sql, dataDir });
   registerJobRoutes(app, { sql, dataDir });
+
+  const docsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');
+  const allowedDocs = new Set([
+    'Mustangmation_New_User_Onboarding_Guide.pdf',
+    'Mustangmation_Admin_Credentials_HOWTO_Guide.pdf',
+    'Mustangmation_Zero_API_MCP_Authoring_Guide.pdf',
+  ]);
+  app.get('/api/docs/:filename', (req, res) => {
+    const { filename } = req.params;
+    if (!allowedDocs.has(filename)) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    const filePath = path.join(docsDir, filename);
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.sendFile(filePath);
+  });
 
   // MODEL CONTEXT PROTOCOL (MCP) Streamable HTTP JSON-RPC 2.0 Endpoint
   app.post('/api/mcp', async (req, res) => {

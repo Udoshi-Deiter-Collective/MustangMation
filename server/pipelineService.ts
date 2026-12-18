@@ -104,6 +104,7 @@ export function formatApiError(err: unknown): { status: number } & ApiErrorBody 
 }
 
 export async function runStage2ScriptGeneration(params: {
+  references?: import('../src/utils/scriptReferences').ScriptReferences;
   topic: Pick<TopicItem, 'topicCode' | 'title' | 'learningPearl'>;
   pillarName: string;
   format?: VideoFormat;
@@ -148,12 +149,16 @@ ${
 ${learnedHooks.length ? `Winning hook formulas from prior telemetry (adapt where relevant): ${learnedHooks.map((h) => h.formula).join(' | ')}` : ''}`;
 
   const interaction = await createTextInteraction('script', {
+    media: params.references?.media,
+    videoUris: params.references?.videoUris,
     model: geminiTextModel(),
     system_instruction: systemInstruction,
     input: `Topic #${params.topic.topicCode}: "${params.topic.title}"
 Pillar: ${params.pillarName}
 Core Learning Pearl: ${params.topic.learningPearl}
 Target Format: ${isLongMaster ? '62-68s Cross-Post Master (TikTok CRP + Shorts + Reels + FB)' : '30s Rapid Four-Beat Animation'}
+
+${params.references ? 'Style references: use these examples for pacing, voice and visual direction. Verify factual claims independently.\n' + params.references.notes : ''}
 
 Produce the complete Stage 2 JSON output with 4 fact-checked research stats, 4 research bullets, 2 key learning pearls, 3 hook variants (a, b, c), payoff statement, send trigger line, and timed voiceover beats.`,
     store: false,

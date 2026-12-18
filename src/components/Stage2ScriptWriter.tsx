@@ -1,3 +1,4 @@
+import type { ReferenceDraft } from '../utils/scriptReferences';
 import { Loader2, RefreshCw, ArrowRight, AlertTriangle } from 'lucide-react';
 import type {
   ContentPillar,
@@ -11,6 +12,7 @@ import type {
 import { estimateScriptMetrics, findBannedTerms } from '../utils/qaValidator';
 import type { ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
+import { ScriptTuningPanel } from './ScriptTuningPanel';
 
 interface Stage2ScriptWriterProps {
   topic: TopicItem;
@@ -22,6 +24,9 @@ interface Stage2ScriptWriterProps {
   banList: string[];
   isGenerating: boolean;
   error: ErrorNotice | null;
+  draft: ReferenceDraft;
+  onDraftChange: (draft: ReferenceDraft) => void;
+  scriptProvider?: string;
   onGenerateScript: () => void;
   onUpdateScript: (script: Stage2ScriptOutput) => void;
   onProceedToStage3: () => void;
@@ -47,7 +52,7 @@ export function Stage2ScriptWriter({
   banList,
   isGenerating,
   error,
-  onGenerateScript,
+  draft, onDraftChange, scriptProvider, onGenerateScript,
   onUpdateScript,
   onProceedToStage3,
 }: Stage2ScriptWriterProps) {
@@ -160,24 +165,34 @@ export function Stage2ScriptWriter({
       )}
 
       {!script && !isGenerating && (
-        <div className="ember-card p-12 text-center">
-          <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-            No script compiled for Topic <span className="ember-data">#{topic.topicCode}</span>
-          </h2>
-          <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[60ch] mx-auto">
-            Run Stage 2 to synthesize a fact-checked research brief, generate the payoff first, build three single-variable hook variants, and time the voiceover beats for{' '}
-            {format === 'crosspost-65s'
-              ? 'a 62–68s monetizable cross-post master (>1:00 TikTok CRP gate).'
-              : 'a tight 30-second four-beat educational animation (~75–85 words).'}
-          </p>
-          <button
-            type="button"
-            onClick={onGenerateScript}
-            className="btn btn-primary mt-6"
-          >
-            Generate research & script
-          </button>
-        </div>
+        <section className="space-y-4">
+          <div className="ember-card p-12 text-center">
+            <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+              No script compiled for Topic <span className="ember-data">#{topic.topicCode}</span>
+            </h2>
+            <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[60ch] mx-auto">
+              Run Stage 2 to synthesize a fact-checked research brief, generate the payoff first, build three single-variable hook variants, and time the voiceover beats for{' '}
+              {format === 'crosspost-65s'
+                ? 'a 62–68s monetizable cross-post master (>1:00 TikTok CRP gate).'
+                : 'a tight 30-second four-beat educational animation (~75–85 words).'}
+            </p>
+            <button
+              type="button"
+              onClick={onGenerateScript}
+              className="btn btn-primary mt-6"
+            >
+              Generate research & script
+            </button>
+          </div>
+
+          <ScriptTuningPanel
+            draft={draft}
+            onDraftChange={onDraftChange}
+            scriptProvider={scriptProvider}
+            disabled={isGenerating}
+            hasScript={false}
+          />
+        </section>
       )}
 
       {isGenerating && (
@@ -246,6 +261,14 @@ export function Stage2ScriptWriter({
                 ))}
               </div>
             </div>
+            <ScriptTuningPanel
+              draft={draft}
+              onDraftChange={onDraftChange}
+              scriptProvider={scriptProvider}
+              disabled={isGenerating}
+              hasScript={true}
+              onRegenerate={onGenerateScript}
+            />
           </section>
 
           {/* 2C. Payoff-First & Send Trigger + 3 Hook Variants */}

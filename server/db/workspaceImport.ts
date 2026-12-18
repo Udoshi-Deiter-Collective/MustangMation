@@ -5,6 +5,7 @@ import { adoptImportedApprovals } from '../provenance/adoption';
 import { getCorrelationId } from '../requestContext';
 import { normalizeWorkspaceDocument } from '../storage';
 import { toStorageError } from './errors';
+import { LEGACY_WORKSPACE_ID, workspaceId } from './workspaceScope';
 import { FIRST_START_LOCK } from './locks';
 import { type Sql, type TxSql, withWriterLock } from './pool';
 import { RecordWriteError, replaceWorkspaceData, type ReplaceCounts } from './replaceWorkspace';
@@ -60,8 +61,10 @@ export async function importWorkspaceDocument(
       // The file's approvals were never in this ledger; carry them over in the same transaction (P2 CR-01).
       await adoptImportedApprovals(tx, prepared.data, { source: opts.source });
       const meta = { source: opts.source, at: new Date().toISOString() };
-      await tx`insert into studio.studio_meta (key, value) values ('workspace_initialized', ${tx.json(meta)})
-        on conflict (key) do update set value = excluded.value, updated_at = now()`;
+      if (workspaceId() === LEGACY_WORKSPACE_ID) {
+        await tx`insert into studio.studio_meta (key, value) values ('workspace_initialized', ${tx.json(meta)})
+          on conflict (key) do update set value = excluded.value, updated_at = now()`;
+      }
       // Runs inside the transaction so an audit row that cannot be written rolls the import back.
       await opts.onCommit?.(tx, result);
       return result;

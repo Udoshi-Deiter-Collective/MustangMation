@@ -35,9 +35,8 @@ const adminSections = [
   { label: 'Pillars and Topics', heading: 'Pillars and Topics' },
   { label: 'AI & Media Services', heading: 'Generation, voice & caption keys' },
   { label: 'Publishing Platforms', heading: 'One-click official social accounts' },
-  { label: 'Users & access', heading: 'People who can use this studio' },
-  { label: 'Audit trail', heading: 'Who did what, and when' },
   { label: 'Studio & Automation', heading: 'MCP access & local media engine' },
+  { label: 'Users & access', heading: 'People who can use this studio' },
 ] as const;
 
 function stageNav(page: Page) {

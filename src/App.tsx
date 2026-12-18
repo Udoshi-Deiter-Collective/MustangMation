@@ -1,3 +1,4 @@
+import { prepareReferences, type ReferenceDraft } from './utils/scriptReferences';
 import { useEffect, useMemo, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
@@ -75,6 +76,8 @@ import { UploadVideoModal, type ExternalUploadCompletion } from './components/Up
 import { PlaybookRulesView } from './components/PlaybookRulesView';
 import { ConflictDraftsPanel } from './components/ConflictDraftsPanel';
 import { ImportConfirmDialog } from './components/ImportConfirmDialog';
+import { OnboardingModal } from './components/OnboardingModal';
+import { hasSeenOnboarding, markOnboardingSeen } from './utils/onboarding';
 import { useWorkspaceSync } from './hooks/useWorkspaceSync';
 import type { SyncState, WorkspaceSync } from './utils/workspaceSync';
 import type { ViewState } from './types/storage';
@@ -123,7 +126,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     if (result === null) return;
     const section = params.get('section');
     const credential = params.get('credential');
-    const sections: readonly AdminSectionId[] = ['overview', 'pillars-topics', 'ai-media', 'publishing', 'users', 'audit', 'studio'];
+    const sections: readonly AdminSectionId[] = ['overview', 'pillars-topics', 'ai-media', 'publishing', 'studio', 'users'];
     if (result === 'ok') {
       const validSection = sections.find((candidate) => candidate === section);
       const validCredential = (Object.keys(CREDENTIALS) as CredentialId[]).find((candidate) => candidate === credential);
@@ -148,8 +151,14 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   }, [adminOpen]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [stage4UploadOpen, setStage4UploadOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(() => !hasSeenOnboarding());
+  const closeOnboarding = () => {
+    markOnboardingSeen();
+    setOnboardingOpen(false);
+  };
 
   // Loading & error states per stage
+  const [references, setReferences] = useState<Record<number, ReferenceDraft>>({});
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [isGeneratingStoryboard, setIsGeneratingStoryboard] = useState(false);
   const [isRunningCritic, setIsRunningCritic] = useState(false);
@@ -334,6 +343,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       const pillar =
         workspace.pillars.find((p) => p.id === targetTopic.pillarId) ?? workspace.pillars[0];
       const script = await generateStage2Script({
+        references: await prepareReferences(references[targetTopic.id]),
         topic: targetTopic,
         pillarName: `Pillar ${pillar.code}: ${pillar.name}`,
         format,
@@ -1046,6 +1056,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           onOpenAdmin={() => openAdmin('overview')}
           onOpenAccount={() => setAccountOpen(true)}
           onOpenTopic={(topicId) => handleOpenTopicInStage(topicId, 4)}
+          onOpenOnboarding={() => setOnboardingOpen(true)}
           onSignOut={async () => {
             try {
               await onSignOut();
@@ -1118,6 +1129,10 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 2 && (
             <Stage2ScriptWriter
+              key={activeTopic.id}
+              draft={references[activeTopic.id] ?? { notes: '', files: [], links: [] }}
+              onDraftChange={(draft) => setReferences((prev) => ({ ...prev, [activeTopic.id]: draft }))}
+              scriptProvider={settings?.routing.script}
               topic={activeTopic}
               pillar={activePillar}
               run={activeRun}
@@ -1328,13 +1343,37 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           setImportError(null);
         }}
       />
+
+      <OnboardingModal
+        open={onboardingOpen}
+        onClose={closeOnboarding}
+        onOpenPillarsAdmin={() => {
+          closeOnboarding();
+          openAdmin('pillars-topics');
+        }}
+        onOpenStarterSample={() => {
+          closeOnboarding();
+          const starter =
+            workspace.topics.find((t) => t.id === 13 || t.topicCode === '013') ??
+            activeTopics[0];
+          if (starter) {
+            handleOpenTopicInStage(starter.id, 4);
+          } else {
+            handleSelectStage(1);
+          }
+        }}
+        onOpenPlaybook={() => {
+          closeOnboarding();
+          handleSelectStage('playbook');
+        }}
+      />
     </div>
   );
 }
 
 export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const user = useSessionUser();
-  const { workspace, setWorkspace, syncState, sync, retryLoad, setView } = useWorkspaceSync({ id: user.id, role: user.role });
+  const { workspace, setWorkspace, syncState, sync, retryLoad, setView } = useWorkspaceSync(user);
   // Send the last edits while the session is still valid; whatever cannot be sent stays stored for the next sign-in.
   const signOut = async () => {
     await sync.flush();

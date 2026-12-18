@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { AccessState, AccountPreferences, AccountStatus, Role, SessionUser, UserSummary } from '../../src/types/auth';
+import { accountWorkspaceId } from '../db/accountWorkspaces';
+import { LEGACY_WORKSPACE_ID } from '../db/workspaceScope';
 import { isUniqueViolation, toStorageError } from '../db/errors';
 import { USERS_LOCK } from '../db/locks';
 import type { Sql, TxSql } from '../db/pool';
@@ -319,12 +321,14 @@ export async function setPreferences(sql: Sql | TxSql, userId: string, prefs: un
   return parsed.data as AccountPreferences;
 }
 
-export function toSessionUser(row: UserRow): SessionUser {
+export async function toSessionUser(sql: Sql, row: UserRow): Promise<SessionUser> {
+  const workspaceId = await accountWorkspaceId(sql, { userId: row.id, displayName: row.displayName });
   return {
     id: row.id,
     email: row.email,
     displayName: row.displayName,
     role: row.role,
+    legacyWorkspace: workspaceId === LEGACY_WORKSPACE_ID,
     signInMethods: { password: row.passwordHash !== null, oidc: row.oidcSubject !== null },
   };
 }
