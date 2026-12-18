@@ -60,7 +60,7 @@ test('invite, accept once, reuse refused, disable ends the session', async ({ pa
   await inviteeCtx.close();
 
   // Audit trail records it.
-  await nav.getByRole('button', { name: 'Audit trail' }).click();
+  await page.getByRole('tab', { name: 'Audit trail' }).click();
   await expect(page.getByRole('heading', { name: 'Who did what, and when' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'User invited', exact: true }).first()).toBeVisible();
   await expect(page.getByRole('cell', { name: 'User disabled', exact: true }).first()).toBeVisible();

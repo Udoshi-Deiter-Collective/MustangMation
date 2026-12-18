@@ -109,7 +109,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     if (result === null) return;
     const section = params.get('section');
     const credential = params.get('credential');
-    const sections: readonly AdminSectionId[] = ['overview', 'pillars-topics', 'ai-media', 'publishing', 'users', 'audit', 'studio'];
+    const sections: readonly AdminSectionId[] = ['overview', 'pillars-topics', 'ai-media', 'publishing', 'studio', 'users'];
     if (result === 'ok') {
       const validSection = sections.find((candidate) => candidate === section);
       const validCredential = (Object.keys(CREDENTIALS) as CredentialId[]).find((candidate) => candidate === credential);
