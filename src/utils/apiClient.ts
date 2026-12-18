@@ -20,6 +20,7 @@ import type {
   ServiceConnectivityResult,
 } from '../types/admin';
 import type {
+  ClaimFlag,
   CriticFlag,
   FeedbackLoopAction,
   PipelineWorkspaceState,
@@ -102,6 +103,7 @@ export function runStage3CriticGate(params: {
 }, options?: IdempotencyOptions) {
   return postJson<{
     criticFlags: CriticFlag[];
+    claimFlags?: ClaimFlag[];
     refinedScenes: StoryboardScene[];
   }>('/api/pipeline/critic', params, options?.idempotencyKey);
 }
@@ -161,6 +163,7 @@ export function generateStage5PublishPackage(params: {
   return postJson<{
     generatedAt: string;
     package: PublishingPackage;
+    claimFlags?: ClaimFlag[];
   }>('/api/pipeline/publish-package', params, options?.idempotencyKey);
 }
 
