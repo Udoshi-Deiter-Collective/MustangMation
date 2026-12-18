@@ -7,20 +7,22 @@ import { providerError, providerFetch, requireCredential } from './providerClien
 import { trackProviderCall } from './providerLog';
 import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath } from './storage';
 
-interface StoredClip extends SceneClip {
+export interface StoredClip extends SceneClip {
   taskId: string;
   filename: string;
 }
 
+export const RUNWAY_API = 'https://api.dev.runwayml.com/v1';
+
 const locks = new Set<string>();
 const MAX_CLIP_BYTES = 48 * 1024 * 1024;
 
-function identity(topicCode: string, sceneNumber: number) {
+function identity(topicCode: string, sceneNumber: number, dataDir?: string) {
   if (!Number.isInteger(sceneNumber) || sceneNumber < 1 || sceneNumber > 32) {
     throw providerError(400, 'Choose a valid storyboard scene.');
   }
   const code = assertSafeTopicCode(topicCode);
-  return { code, file: path.join(getTopicRenderDir(code), '.clips', `scene-${sceneNumber}.json`) };
+  return { code, file: path.join(getTopicRenderDir(code, dataDir), '.clips', `scene-${sceneNumber}.json`) };
 }
 
 async function readClip(file: string): Promise<StoredClip | null> {
@@ -48,7 +50,7 @@ function publicClip(clip: StoredClip): SceneClip {
   return { sceneNumber, provider, status, downloadUrl };
 }
 
-function runwayHeaders() {
+export function runwayHeaders() {
   return {
     Authorization: `Bearer ${requireCredential('runway', 'Runway')}`,
     'X-Runway-Version': '2024-11-06',
@@ -68,7 +70,7 @@ export async function startSceneClip(topicCode: string, sceneNumber: number, pro
     if (existing?.status === 'pending') return publicClip(existing);
     const model = provider === 'veo' ? 'veo3.1_fast' : 'gen4.5';
     const { id } = await trackProviderCall({ provider: 'runway', operation: 'text_to_video', model }, async () => {
-      const response = await providerFetch('Runway', 'https://api.dev.runwayml.com/v1/text_to_video', {
+      const response = await providerFetch('Runway', `${RUNWAY_API}/text_to_video`, {
         method: 'POST',
         headers: runwayHeaders(),
         body: JSON.stringify({
@@ -91,19 +93,31 @@ export async function startSceneClip(topicCode: string, sceneNumber: number, pro
   }
 }
 
-async function downloadOutput(output: string, filename: string, code: string, taskId: string) {
+export async function readClipMetadata(topicCode: string, sceneNumber: number, dataDir?: string): Promise<StoredClip | null> {
+  return readClip(identity(topicCode, sceneNumber, dataDir).file);
+}
+
+export async function writeClipMetadata(topicCode: string, sceneNumber: number, clip: StoredClip, dataDir?: string): Promise<void> {
+  await saveClip(identity(topicCode, sceneNumber, dataDir).file, clip);
+}
+
+export async function downloadClipOutput(
+  output: string, filename: string, code: string, taskId: string,
+  opts: { signal?: AbortSignal; fetchImpl?: typeof fetch; dataDir?: string } = {},
+) {
   const source = new URL(output);
   if (source.protocol !== 'https:' || source.username || source.password || source.port ||
       !/(?:^|\.)(?:cloudfront\.net|runwayml\.com|runwaycdn\.com)$/i.test(source.hostname)) {
     throw providerError(502, 'The clip output host is outside the supported Runway delivery domains.');
   }
-  const response = await trackProviderCall({ provider: 'runway', operation: 'clip_download' }, () => providerFetch('Runway clip delivery', source.href, {}), () => ({ taskId }));
+  const response = await trackProviderCall({ provider: 'runway', operation: 'clip_download' }, () => providerFetch('Runway clip delivery', source.href, { signal: opts.signal, fetchImpl: opts.fetchImpl }), () => ({ taskId }));
   const reader = response.body?.getReader();
   if (!reader) throw providerError(502, 'Runway returned an empty clip.');
   let size = 0;
   const chunks: Buffer[] = [];
   try {
     while (true) {
+      if (opts.signal?.aborted) throw Object.assign(new Error('The job was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
       const { done, value } = await reader.read();
       if (done) break;
       size += value.length;
@@ -115,7 +129,7 @@ async function downloadOutput(output: string, filename: string, code: string, ta
   }
   const body = Buffer.concat(chunks);
   if (body.subarray(4, 8).toString() !== 'ftyp') throw providerError(502, 'Runway did not return an MP4 clip.');
-  const target = resolveArtifactFilePath(code, filename);
+  const target = resolveArtifactFilePath(code, filename, opts.dataDir);
   const temporary = `${target}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, body, { flag: 'wx' });
@@ -133,12 +147,12 @@ export async function getSceneClip(topicCode: string, sceneNumber: number, refre
   locks.add(file);
   try {
     const progress = await trackProviderCall({ provider: 'runway', operation: 'task_status' }, async () => {
-      const response = await providerFetch('Runway', `https://api.dev.runwayml.com/v1/tasks/${encodeURIComponent(clip.taskId)}`, { headers: runwayHeaders() });
+      const response = await providerFetch('Runway', `${RUNWAY_API}/tasks/${encodeURIComponent(clip.taskId)}`, { headers: runwayHeaders() });
       return await response.json() as { status?: string; output?: string[] };
     }, () => ({ taskId: clip.taskId }));
     if (progress.status === 'SUCCEEDED') {
       if (typeof progress.output?.[0] !== 'string') throw providerError(502, 'Runway did not return a clip download.');
-      await downloadOutput(progress.output[0], clip.filename, code, clip.taskId);
+      await downloadClipOutput(progress.output[0], clip.filename, code, clip.taskId);
       clip.status = 'ready';
       clip.downloadUrl = `/api/media/download/${encodeURIComponent(code)}/${encodeURIComponent(clip.filename)}`;
     } else if (progress.status === 'FAILED' || progress.status === 'CANCELLED') {
