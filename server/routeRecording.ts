@@ -6,7 +6,8 @@ import { getSql } from './db/pool';
 import { recordPublishReceipts, recordRenderArtifact } from './db/workspaceRepository';
 import type { IdempotentOptions } from './idempotency';
 import { getLogger } from './logger';
-import { getCorrelationId } from './requestContext';
+import { recordImportedMasterVersion } from './provenance/artifacts';
+import { getCorrelationId, getRequestContext } from './requestContext';
 import { assertSafeFilename, assertSafeTopicCode, resolveArtifactFilePath } from './storage';
 
 interface AudioRef { topicCode: string; filename: string }
@@ -50,6 +51,30 @@ export const ttsReplayHooks: IdempotentOptions = {
 };
 
 const RETRY_WAITS_MS = [100, 400];
+
+type ArtifactSource = 'studio-render' | 'external-upload' | 'browser-transcode';
+
+/**
+ * Uploaded and browser-transcoded masters become versions too (D-16, D-17). Studio renders are versioned by the render
+ * job itself. A failure here is logged, never thrown: the master is already on disk.
+ */
+async function recordImportedVersion(input: { topicCode: string; source: ArtifactSource; result: MasterRenderResult }): Promise<void> {
+  if (input.source === 'studio-render') return;
+  try {
+    const ctx = getRequestContext();
+    await recordImportedMasterVersion(getSql(), input.topicCode, input.result.filename, {
+      source: input.source,
+      passed: input.result.report?.passedAllHardChecks === true,
+      createdBy: ctx?.userId ?? null,
+      createdByLabel: ctx?.user ?? 'Unknown',
+    });
+  } catch (err) {
+    getLogger().error(
+      { correlationId: getCorrelationId(), topicCode: input.topicCode, sqlstate: sqlstateOf(err) },
+      'imported master could not be recorded as a version',
+    );
+  }
+}
 
 function sqlstateOf(err: unknown): string | undefined {
   const code = (err as { code?: unknown } | null)?.code;
@@ -95,6 +120,7 @@ export async function recordArtifactWithRetry(
   for (let attempt = 0; attempt <= RETRY_WAITS_MS.length; attempt += 1) {
     try {
       await store(getSql(), input);
+      await recordImportedVersion(input);
       return { recorded: true };
     } catch (err) {
       lastError = err;
@@ -110,7 +136,7 @@ export async function recordArtifactWithRetry(
 
 export async function recordArtifactOrFail(input: {
   topicCode: string;
-  source: 'studio-render' | 'external-upload' | 'browser-transcode';
+  source: ArtifactSource;
   result: MasterRenderResult;
 }): Promise<void> {
   try {
@@ -122,4 +148,5 @@ export async function recordArtifactOrFail(input: {
     if (status === undefined || status === 500) throw Object.assign(storage, { statusCode: 503 });
     throw storage;
   }
+  await recordImportedVersion(input);
 }

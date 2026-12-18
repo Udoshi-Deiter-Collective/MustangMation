@@ -11,10 +11,17 @@ import test, { after, before } from 'node:test';
 import express from 'express';
 import type { MasterRenderResult } from '../src/types/media';
 import type { PublishReceipt } from '../src/types/pipeline';
+import type { JobView } from '../src/types/jobs';
 import { stripView } from '../src/utils/workspaceDiff';
 import { setSqlForTests } from './db/pool';
 import { replaceWorkspaceData } from './db/replaceWorkspace';
+import { readItem } from './db/workspaceRepository';
 import { createTestDatabase, databaseExists, type TestDatabase } from './db/testDb';
+import { jobError } from './jobs/errors';
+import type { JobService } from './jobs/service';
+import { activateVersion, completeVersion, listVersions, reserveVersion } from './provenance/artifacts';
+import { recordArtifactOrFail } from './routeRecording';
+import { writeClipMetadata } from './sceneClips';
 import { apiErrorHandler } from './errorHandler';
 import { markIdempotencySpent } from './idempotencySpend';
 import { registerPipelineRoutes, type PipelineProviders } from './pipelineRoutes';
@@ -28,7 +35,38 @@ let dataDir = '';
 let prevDataDir: string | undefined;
 const calls: Record<string, number> = {};
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const control = { ttsDelayMs: 0 };
+const control = { ttsDelayMs: 0, receiptStatus: 'published' as PublishReceipt['status'] };
+
+const baseJob: JobView = {
+  id: '11111111-1111-4111-8111-111111111111', kind: 'render', topicId: 13, topicCode: '013', sceneNumber: null, state: 'succeeded',
+  step: 'queued', steps: ['queued'], progressPct: null, queuePosition: null, attempt: 1, maxAttempts: 3, provider: null, paid: false,
+  providerAccepted: false, forced: false, dependsOn: null, resumedAfterRestart: false, cancelRequested: false, canCancel: false,
+  createdBy: { userId: null, label: 'Test' }, cancelledBy: null, createdVia: 'api', createdAt: '2026-01-01T00:00:00.000Z', startedAt: null,
+  finishedAt: null, updatedAt: '2026-01-01T00:00:00.000Z', params: {}, result: null, error: null, artifactVersionId: null,
+};
+
+/** Scripted JobService: records submits, returns the scripted view, never touches a provider. */
+const fakeJobs = {
+  submits: [] as Record<string, unknown>[],
+  job: baseJob,
+  dedup: null as 'running' | 'succeeded' | null,
+  submitError: null as Error | null,
+  set(over: Partial<JobView>): void {
+    fakeJobs.job = { ...baseJob, ...over };
+    fakeJobs.dedup = null;
+    fakeJobs.submitError = null;
+  },
+  service: {
+    async submit(input: Record<string, unknown>) {
+      fakeJobs.submits.push(input);
+      if (fakeJobs.submitError) throw fakeJobs.submitError;
+      return { job: fakeJobs.job, deduplicated: fakeJobs.dedup, chained: null };
+    },
+    async wait() {
+      return fakeJobs.job;
+    },
+  } as unknown as JobService,
+};
 
 function counted<K extends keyof PipelineProviders>(name: K, impl: (...args: unknown[]) => unknown): PipelineProviders[K] {
   return (async (...args: unknown[]) => {
@@ -57,18 +95,9 @@ const stubs: Partial<PipelineProviders> = {
   runStage5PackageGeneration: counted('runStage5PackageGeneration', () => ({ package: {}, generatedAt: 'now' })),
   runStage5FeedbackGeneration: counted('runStage5FeedbackGeneration', () => ({ feedbackActions: [] })),
   transcodeMasterMp4: counted('transcodeMasterMp4', () => master),
-  renderHeadlessMaster: counted('renderHeadlessMaster', () => {
-    markIdempotencySpent();
-    return master;
-  }),
-  // Mirrors the real renderer: the master is finished (spent) and then the run write-back hits a DB outage.
-  renderWorkspaceMaster: counted('renderWorkspaceMaster', () => {
-    markIdempotencySpent();
-    throw Object.assign(new Error('The studio database is unavailable. Try again shortly.'), { statusCode: 503 });
-  }),
-  startSceneClip: counted('startSceneClip', () => ({ status: 'pending' })),
-  publishEpisodeToAll: counted('publishEpisodeToAll', () => [{ platformId: 'youtube', ok: true, receipt: receipt('youtube') }]),
-  publishEpisodeToPlatform: counted('publishEpisodeToPlatform', () => receipt('tiktok')),
+  jobService: fakeJobs.service,
+  publishEpisodeToAll: counted('publishEpisodeToAll', () => [{ platformId: 'youtube', ok: true, receipt: { ...receipt('youtube'), status: control.receiptStatus } }]),
+  publishEpisodeToPlatform: counted('publishEpisodeToPlatform', () => ({ ...receipt('tiktok'), status: control.receiptStatus })),
 };
 
 before(async () => {
@@ -109,14 +138,12 @@ async function post(route: string, body: unknown, key: string, signal?: AbortSig
   return { status: res.status, replayed: res.headers.get('Idempotent-Replayed'), json: (await res.json()) as Record<string, unknown> };
 }
 
-const PAID_ROUTES: Array<{ route: string; provider: keyof PipelineProviders; body: unknown }> = [
+const PAID_ROUTES: Array<{ route: string; provider: 'runStage2ScriptGeneration' | 'runStage3StoryboardGeneration' | 'runStage3CriticAudit' | 'runStage4TtsSynthesis' | 'transcodeMasterMp4' | 'runStage5PackageGeneration' | 'runStage5FeedbackGeneration' | 'publishEpisodeToAll' | 'publishEpisodeToPlatform'; body: unknown }> = [
   { route: '/api/pipeline/script', provider: 'runStage2ScriptGeneration', body: { topic: { title: 'T', learningPearl: 'P' } } },
   { route: '/api/pipeline/storyboard', provider: 'runStage3StoryboardGeneration', body: { topic: { title: 'T' }, script: { beats: [{}] } } },
   { route: '/api/pipeline/critic', provider: 'runStage3CriticAudit', body: { scenes: [{}] } },
-  { route: '/api/pipeline/tts', provider: 'runStage4TtsSynthesis', body: { text: 'Hello there', topicCode: '013' } },
+  { route: '/api/pipeline/tts', provider: 'runStage4TtsSynthesis', body: { text: 'Hello there' } },
   { route: '/api/media/transcode', provider: 'transcodeMasterMp4', body: { topicCode: '013', videoBase64: 'AAAA' } },
-  { route: '/api/media/render-headless', provider: 'renderHeadlessMaster', body: { topicCode: '013', title: 'T', format: 'rapid-30s' } },
-  { route: '/api/media/scene-clips/013/1', provider: 'startSceneClip', body: { prompt: 'a clip' } },
   { route: '/api/pipeline/publish-package', provider: 'runStage5PackageGeneration', body: { topic: { title: 'T' }, script: {} } },
   { route: '/api/pipeline/feedback', provider: 'runStage5FeedbackGeneration', body: { topic: { title: 'T' }, telemetry: [{}] } },
   { route: '/api/publish/all', provider: 'publishEpisodeToAll', body: { topicCode: '013', filename: 'VID_013_master.mp4', topicId: 13 } },
@@ -143,42 +170,157 @@ test('publish records receipts exactly once across a replay', async () => {
   assert.equal(n, 2, 'one receipt from publish/all and one from publish/tiktok');
 });
 
-test('a client abort mid-TTS does not release the key: the same-key retry never pays twice', async () => {
-  control.ttsDelayMs = 600;
-  try {
-    const before = calls.runStage4TtsSynthesis ?? 0;
-    const key = 'route-tts-abort-0001';
-    const body = { text: 'Aborted narration', topicCode: '013' };
-    const controller = new AbortController();
-    const aborted = post('/api/pipeline/tts', body, key, controller.signal).then(() => 'completed', () => 'aborted');
-    await sleep(150);
-    controller.abort();
-    assert.equal(await aborted, 'aborted');
-    let retry = await post('/api/pipeline/tts', body, key);
-    for (let i = 0; i < 20 && retry.status === 409; i += 1) {
-      assert.equal(retry.json.code, 'IDEMPOTENCY_IN_PROGRESS');
-      await sleep(100);
-      retry = await post('/api/pipeline/tts', body, key);
-    }
-    assert.equal(retry.status, 200, JSON.stringify(retry.json));
-    assert.equal(retry.replayed, 'true');
-    assert.equal(retry.json.savedFilename, 'VID_013_voiceover.wav');
-    assert.equal(calls.runStage4TtsSynthesis, before + 1);
-  } finally {
-    control.ttsDelayMs = 0;
-  }
+const post2 = (route: string, body: unknown, headers: Record<string, string> = {}) =>
+  fetch(base + route, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+
+const masterResult = { kind: 'render' as const, master, artifactVersionId: 1 };
+
+test('render-headless by topic id: succeeded -> 200 with exactly the master; failed -> job status and code; running -> 202 with the job', async () => {
+  fakeJobs.submits.length = 0;
+  fakeJobs.set({ state: 'succeeded', result: masterResult });
+  const ok = await post2('/api/media/render-headless', { topicId: 13 });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), master);
+  assert.deepEqual(fakeJobs.submits[0], { kind: 'render', topicId: 13 });
+
+  fakeJobs.set({ state: 'failed', error: { code: 'LOCAL_FAILED', message: 'Encoding failed.', status: 502, retryable: false, correlationId: 'abc', attempts: 1 } });
+  const failed = await post2('/api/media/render-headless', { topicId: 13 });
+  assert.equal(failed.status, 502);
+  assert.deepEqual(await failed.json(), { error: 'Encoding failed.', code: 'LOCAL_FAILED', correlationId: 'abc' });
+
+  fakeJobs.set({ state: 'running' });
+  const running = await post2('/api/media/render-headless', { topicId: 13 });
+  assert.equal(running.status, 202);
+  assert.equal(((await running.json()) as { job: { id: string } }).job.id, baseJob.id);
 });
 
-test('a 5xx after the render was paid for is stored, so the retry replays it instead of rendering again', async () => {
-  const before = calls.renderWorkspaceMaster ?? 0;
-  const key = 'route-render-spent-01';
-  const first = await post('/api/media/render-headless', { topicId: 13 }, key);
-  assert.equal(first.status, 503);
-  assert.equal(first.json.retryable, false);
-  const second = await post('/api/media/render-headless', { topicId: 13 }, key);
-  assert.equal(second.status, 503);
-  assert.equal(second.replayed, 'true');
-  assert.equal(calls.renderWorkspaceMaster, before + 1);
+test('render-headless by topic code: draft storyboard 400, differing storyboard 409 RUN_CHANGED, unknown code 404, identical storyboard renders', async () => {
+  const stored = (await readItem(db.sql, 'run', 13))?.value as { stage3: { scenes: { kineticText: string }[] }; format: 'rapid-30s' | 'crosspost-65s' };
+  const approved = structuredClone(stored.stage3) as unknown as Record<string, unknown>;
+  const body = (storyboard: unknown, topicCode = '013') => ({ topicCode, title: 'T', format: stored.format, storyboard });
+  fakeJobs.submits.length = 0;
+  fakeJobs.set({ state: 'succeeded', result: masterResult });
+
+  const draft = await post2('/api/media/render-headless', body({ ...approved, verificationStatus: 'draft' }));
+  assert.equal(draft.status, 400);
+  assert.equal(((await draft.json()) as { error: string }).error, 'Approve a storyboard before rendering a master.');
+  assert.equal(fakeJobs.submits.length, 0);
+
+  const missing = await post2('/api/media/render-headless', body(approved, '998'));
+  assert.equal(missing.status, 404);
+  assert.equal(((await missing.json()) as { error: string }).error, 'No production run found for this topic.');
+
+  const same = await post2('/api/media/render-headless', body(approved));
+  assert.equal(same.status, 200, 'seed storyboard must be approved and valid');
+  assert.deepEqual(fakeJobs.submits, [{ kind: 'render', topicId: 13 }]);
+
+  const changed = structuredClone(approved) as { scenes: { kineticText: string }[] };
+  changed.scenes[0] = { ...changed.scenes[0], kineticText: 'A different caption' };
+  const differing = await post2('/api/media/render-headless', body(changed));
+  assert.equal(differing.status, 409);
+  assert.equal(((await differing.json()) as { code: string }).code, 'RUN_CHANGED');
+  assert.equal(fakeJobs.submits.length, 1);
+});
+
+test('render-headless: a stale narration from submit is a 409 NARRATION_STALE with the changed scenes', async () => {
+  fakeJobs.set({});
+  fakeJobs.submitError = jobError(409, 'NARRATION_STALE', 'Narration changed.', { changedScenes: [2] });
+  const res = await post2('/api/media/render-headless', { topicId: 13 });
+  assert.equal(res.status, 409);
+  const json = (await res.json()) as { code: string; details: { changedScenes: number[] } };
+  assert.equal(json.code, 'NARRATION_STALE');
+  assert.deepEqual(json.details.changedScenes, [2]);
+  fakeJobs.set({});
+});
+
+test('tts with a topic code runs as a job, keeps the legacy body and replays per Idempotency-Key', async () => {
+  const filename = 'VID_013_voiceover_v7.wav';
+  fs.writeFileSync(resolveArtifactFilePath('013', filename), 'RIFFjob');
+  fakeJobs.submits.length = 0;
+  fakeJobs.set({
+    kind: 'tts', state: 'succeeded',
+    result: { kind: 'tts', filename, downloadUrl: `/api/media/download/013/${filename}`, generatedAt: 'then', provider: 'gemini', mimeType: 'audio/wav', fingerprint: 'f', durationSec: 1, artifactVersionId: 2 },
+  });
+  const before = calls.runStage4TtsSynthesis ?? 0;
+  const first = await post('/api/pipeline/tts', { text: 'ignored', topicCode: '013', voice: 'Puck' }, 'route-tts-job-00001');
+  assert.equal(first.status, 200, JSON.stringify(first.json));
+  assert.equal(first.json.audioBase64, Buffer.from('RIFFjob').toString('base64'));
+  assert.equal(first.json.savedFilename, filename);
+  assert.equal(first.json.provider, 'gemini');
+  assert.deepEqual(fakeJobs.submits, [{ kind: 'tts', topicId: 13, voice: 'Puck' }]);
+  const replay = await post('/api/pipeline/tts', { text: 'ignored', topicCode: '013', voice: 'Puck' }, 'route-tts-job-00001');
+  assert.equal(replay.replayed, 'true');
+  assert.deepEqual(replay.json, first.json);
+  assert.equal(fakeJobs.submits.length, 1);
+  assert.equal(calls.runStage4TtsSynthesis ?? 0, before, 'the synchronous provider is not used on the job path');
+});
+
+test('scene clips: POST submits a job without waiting, refresh submits nothing, GET reports ready, failed, pending and fallback', async () => {
+  fakeJobs.submits.length = 0;
+  fakeJobs.set({ kind: 'scene_clip', state: 'queued', sceneNumber: 2, provider: 'runway' });
+  const started = await post2('/api/media/scene-clips/013/2', { prompt: 'a clip' });
+  assert.equal(started.status, 200);
+  assert.deepEqual(await started.json(), { sceneNumber: 2, provider: 'runway', status: 'pending', jobId: baseJob.id });
+  assert.deepEqual(fakeJobs.submits, [{ kind: 'scene_clip', topicId: 13, sceneNumber: 2, prompt: 'a clip' }]);
+
+  const none = await post2('/api/media/scene-clips/013/2', { refresh: true });
+  assert.equal(none.status, 200);
+  assert.equal(await none.json(), null);
+  assert.equal(fakeJobs.submits.length, 1);
+  assert.equal(await (await fetch(`${base}/api/media/scene-clips/013/2`)).json(), null);
+
+  const insertJob = (state: string, scene: number) => db.sql`insert into studio.jobs
+    (id, kind, topic_id, topic_code, scene_number, state, fingerprint, serial_key, created_by_label, created_via, step, steps, finished_at)
+    values (gen_random_uuid(), 'scene_clip', 13, '013', ${scene}, ${state}, ${'a'.repeat(64)}, ${`k${scene}${state}`}, 'T', 'api', 'queued', '["queued"]'::jsonb,
+      ${state === 'queued' || state === 'running' ? null : new Date()})`;
+  await insertJob('running', 3);
+  assert.deepEqual(await (await fetch(`${base}/api/media/scene-clips/013/3`)).json(), { sceneNumber: 3, provider: 'runway', status: 'pending' });
+  await insertJob('failed', 4);
+  assert.deepEqual(await (await fetch(`${base}/api/media/scene-clips/013/4`)).json(), { sceneNumber: 4, provider: 'runway', status: 'failed' });
+
+  const reserved = await reserveVersion(db.sql, {
+    topicCode: '013', kind: 'clip', sceneNumber: 5, fingerprint: null, revisions: {}, jobId: null, provider: 'runway', model: null,
+    createdBy: null, createdByLabel: 'T',
+  });
+  await completeVersion(db.sql, reserved.id, { details: {} });
+  await activateVersion(db.sql, reserved.id);
+  const ready = (await (await fetch(`${base}/api/media/scene-clips/013/5`)).json()) as { status: string; downloadUrl: string };
+  assert.equal(ready.status, 'ready');
+  assert.equal(ready.downloadUrl, `/api/media/download/013/${reserved.filename}`);
+
+  await writeClipMetadata('013', 6, { sceneNumber: 6, provider: 'runway', status: 'ready', downloadUrl: '/api/media/download/013/x.mp4', taskId: 't', filename: 'x.mp4' } as never);
+  assert.equal(((await (await fetch(`${base}/api/media/scene-clips/013/6`)).json()) as { status: string }).status, 'ready');
+});
+
+test('imported masters become versions: passing is active, failing is failed', async () => {
+  const versions = await listVersions(db.sql, '013', { kind: 'master' });
+  const transcoded = versions.find((v) => v.filename === 'VID_013_master.mp4');
+  assert.ok(transcoded, 'the browser transcode created a version');
+  assert.equal(transcoded.status, 'active');
+  await recordArtifactOrFail({
+    topicCode: '013', source: 'external-upload',
+    result: { ...master, filename: 'VID_013_failing.mp4', report: { checks: [], passedAllHardChecks: false } as unknown as MasterRenderResult['report'] },
+  });
+  const failing = (await listVersions(db.sql, '013', { kind: 'master' })).find((v) => v.filename === 'VID_013_failing.mp4');
+  assert.equal(failing?.status, 'failed');
+});
+
+test('publishing marks the published master; an all-failed publish does not', async () => {
+  const master1 = (await listVersions(db.sql, '013', { kind: 'master' })).find((v) => v.filename === 'VID_013_master.mp4');
+  assert.ok(master1?.publishedAt, 'earlier non-failed publishes marked the master');
+
+  fs.writeFileSync(resolveArtifactFilePath('013', 'VID_013_failing.mp4'), 'x');
+  control.receiptStatus = 'failed';
+  try {
+    const res = await post('/api/publish/tiktok', { topicCode: '013', filename: 'VID_013_failing.mp4' }, 'route-publish-failed-1');
+    assert.equal(res.status, 200);
+  } finally {
+    control.receiptStatus = 'published';
+  }
+  assert.equal((await listVersions(db.sql, '013', { kind: 'master' })).find((v) => v.filename === 'VID_013_failing.mp4')?.publishedAt, null);
+  const ok = await post('/api/publish/tiktok', { topicCode: '013', filename: 'VID_013_failing.mp4' }, 'route-publish-ok-0001');
+  assert.equal(ok.status, 200);
+  assert.ok((await listVersions(db.sql, '013', { kind: 'master' })).find((v) => v.filename === 'VID_013_failing.mp4')?.publishedAt);
 });
 
 test('a bad topic code is refused before the TTS provider is paid', async () => {
