@@ -1,9 +1,14 @@
 import type { ReferenceDraft } from '../utils/scriptReferences';
 import { Loader2, RefreshCw, ArrowRight, AlertTriangle } from 'lucide-react';
+import { CitationEditor } from './CitationEditor';
+import { useOptionalSessionUser } from './SessionUserContext';
+import { sourcedSummary } from '../utils/citations';
+import { pushToast } from '../utils/toast';
 import type {
   ContentPillar,
   LearnedHookFormula,
   ProductionRun,
+  ResearchStat,
   ScriptBeat,
   Stage2ScriptOutput,
   TopicItem,
@@ -29,6 +34,8 @@ interface Stage2ScriptWriterProps {
   scriptProvider?: string;
   onGenerateScript: () => void;
   onUpdateScript: (script: Stage2ScriptOutput) => void;
+  /** Citation edits only; must not reset the storyboard approval (D-07). Absent = read-only sources. */
+  onUpdateResearchStats?: (stats: ResearchStat[]) => void;
   onProceedToStage3: () => void;
 }
 
@@ -54,9 +61,12 @@ export function Stage2ScriptWriter({
   error,
   draft, onDraftChange, scriptProvider, onGenerateScript,
   onUpdateScript,
+  onUpdateResearchStats,
   onProceedToStage3,
 }: Stage2ScriptWriterProps) {
   const script = run?.stage2;
+  const sessionUser = useOptionalSessionUser();
+  const summary = script ? sourcedSummary(script.researchStats) : null;
 
   const metrics = script ? estimateScriptMetrics(script.beats, script.targetWpm) : null;
   const bannedHits = script
@@ -220,6 +230,11 @@ export function Stage2ScriptWriter({
               </span>
             </div>
 
+            {summary && (
+              <p>
+                <span className={`ember-badge ember-badge-${summary.tone}`}>{summary.text}</span>
+              </p>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {script.researchStats.map((stat, idx) => (
                 <div key={idx} className="ember-card p-6">
@@ -229,6 +244,22 @@ export function Stage2ScriptWriter({
                   <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] leading-5">
                     {stat.label}
                   </p>
+                  <CitationEditor
+                    stat={stat}
+                    index={idx}
+                    groundingStatus={script.grounding?.status ?? null}
+                    byLabel={sessionUser?.displayName}
+                    onChange={
+                      onUpdateResearchStats
+                        ? (citations, toast) => {
+                            onUpdateResearchStats(
+                              script.researchStats.map((s, i) => (i === idx ? { ...s, citations } : s)),
+                            );
+                            pushToast(toast, 'success');
+                          }
+                        : undefined
+                    }
+                  />
                 </div>
               ))}
             </div>
