@@ -48,19 +48,19 @@
 
 ### Durable Jobs
 
-- [ ] **JOB-01**: Renders, scene clips and TTS run as durable jobs with an ID, status and progress that the UI and MCP can poll
-- [ ] **JOB-02**: The editor can cancel a running job and the partial artifact is discarded
-- [ ] **JOB-03**: Jobs in progress at a server restart resume or fail cleanly and never leave orphaned locks
-- [ ] **JOB-04**: A duplicate submission for the same inputs returns the existing job instead of making a second paid provider call
-- [ ] **JOB-05**: Failed jobs retry with bounded backoff where the failure is retryable, and stop with an actionable message where it is not
-- [ ] **JOB-06**: Render timeouts and concurrent render requests are handled under load without crashing the server (load test)
-- [ ] **JOB-07**: Retention policies delete expired drafts and failed artifacts on a schedule
+- [x] **JOB-01**: Renders, scene clips and TTS run as durable jobs with an ID, status and progress that the UI and MCP can poll
+- [x] **JOB-02**: The editor can cancel a running job and the partial artifact is discarded
+- [x] **JOB-03**: Jobs in progress at a server restart resume or fail cleanly and never leave orphaned locks
+- [x] **JOB-04**: A duplicate submission for the same inputs returns the existing job instead of making a second paid provider call
+- [x] **JOB-05**: Failed jobs retry with bounded backoff where the failure is retryable, and stop with an actionable message where it is not
+- [x] **JOB-06**: Render timeouts and concurrent render requests are handled under load without crashing the server (load test)
+- [x] **JOB-07**: Retention policies delete expired drafts and failed artifacts on a schedule
 
 ### Provenance & Invalidation
 
-- [ ] **PROV-01**: Each master records the storyboard, voiceover and caption revisions that produced it
-- [ ] **PROV-02**: Editing scene voiceover text invalidates the saved voiceover, and the renderer refuses stale narration
-- [ ] **PROV-03**: Upstream edits invalidate only the approvals that depend on the changed artifact, and the UI shows what needs re-approval
+- [x] **PROV-01**: Each master records the storyboard, voiceover and caption revisions that produced it
+- [x] **PROV-02**: Editing scene voiceover text invalidates the saved voiceover, and the renderer refuses stale narration
+- [x] **PROV-03**: Upstream edits invalidate only the approvals that depend on the changed artifact, and the UI shows what needs re-approval
 
 ### Editorial Integrity
 
@@ -172,16 +172,16 @@ Deferred. Tracked but not in the current roadmap.
 | DATA-04 | Phase 2 | Complete |
 | DATA-05 | Phase 2 | Complete |
 | DATA-06 | Phase 2 | Complete |
-| JOB-01 | Phase 4 | Pending |
-| JOB-02 | Phase 4 | Pending |
-| JOB-03 | Phase 4 | Pending |
-| JOB-04 | Phase 4 | Pending |
-| JOB-05 | Phase 4 | Pending |
-| JOB-06 | Phase 4 | Pending |
-| JOB-07 | Phase 4 | Pending |
-| PROV-01 | Phase 4 | Pending |
-| PROV-02 | Phase 4 | Pending |
-| PROV-03 | Phase 4 | Pending |
+| JOB-01 | Phase 4 | Complete |
+| JOB-02 | Phase 4 | Complete |
+| JOB-03 | Phase 4 | Complete |
+| JOB-04 | Phase 4 | Complete |
+| JOB-05 | Phase 4 | Complete |
+| JOB-06 | Phase 4 | Complete |
+| JOB-07 | Phase 4 | Complete |
+| PROV-01 | Phase 4 | Complete |
+| PROV-02 | Phase 4 | Complete |
+| PROV-03 | Phase 4 | Complete |
 | EDIT-01 | Phase 5 | Pending |
 | EDIT-02 | Phase 5 | Pending |
 | EDIT-03 | Phase 5 | Pending |
