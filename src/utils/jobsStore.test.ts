@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { JobListResponse, JobView } from '../types/jobs';
 import { StudioApiError } from './apiError';
 import { makeJob } from './jobFixture';
-import { createJobsStore, TRACKED_FETCH_MAX_FAILURES, type JobTransition } from './jobsStore';
+import { createJobsStore, RECENT_PAGE_SIZE, TRACKED_FETCH_MAX_FAILURES, type JobTransition } from './jobsStore';
 
 function harness(initial: JobListResponse | (() => Promise<JobListResponse>)) {
   const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
@@ -236,4 +236,42 @@ test('tracking a terminal copy removes the job from Active (P3 WR-08)', async ()
   const snap = h.store.getSnapshot();
   assert.deepEqual(snap.active, []);
   assert.equal(snap.byId.q.state, 'cancelled');
+});
+
+test('Show older stays gone after the last page, across polls (P3 WR-09)', async () => {
+  const r1 = makeJob({ id: 'r1', state: 'succeeded' });
+  const r2 = makeJob({ id: 'r2', state: 'succeeded' });
+  const h = harness(list([], [r1], 'c1'));
+  h.store.start();
+  await flush();
+  h.setImpl(async () => list([], [r2], null));
+  await h.store.loadOlder();
+  assert.equal(h.store.getSnapshot().olderCursor, null);
+  // The latest page still says there is more; the loaded pages already reached the end.
+  h.setImpl(async () => list([], [r1], 'c1'));
+  await h.store.refresh();
+  const snap = h.store.getSnapshot();
+  assert.equal(snap.olderCursor, null);
+  assert.deepEqual(snap.recent.map((j) => j.id), ['r1', 'r2']);
+});
+
+test('Recent keeps at most 20 polled rows and drops jobs that age out, but keeps older pages (P3 WR-09)', async () => {
+  const many = Array.from({ length: RECENT_PAGE_SIZE + 5 }, (_, i) => makeJob({ id: `j${i}`, state: 'succeeded' }));
+  const h = harness(list([], many, 'c1'));
+  h.store.start();
+  await flush();
+  assert.equal(h.store.getSnapshot().recent.length, RECENT_PAGE_SIZE);
+
+  const aged = makeJob({ id: 'aged', state: 'succeeded' });
+  const fresh = makeJob({ id: 'fresh', state: 'succeeded' });
+  const older = makeJob({ id: 'older', state: 'failed' });
+  h.setImpl(async () => list([], [aged], 'c1'));
+  await h.store.refresh();
+  h.setImpl(async () => list([], [older], 'c2'));
+  await h.store.loadOlder();
+  h.setImpl(async () => list([], [fresh], 'c1'));
+  await h.store.refresh();
+  // "aged" dropped off the server's window without being loaded by Show older, so it is not kept.
+  assert.deepEqual(h.store.getSnapshot().recent.map((j) => j.id), ['fresh', 'older']);
+  assert.equal(h.store.getSnapshot().olderCursor, 'c2');
 });

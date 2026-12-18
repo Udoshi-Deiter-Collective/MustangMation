@@ -6,6 +6,8 @@ import { getJobApi, listJobsApi } from './jobsApi';
 export const ACTIVE_POLL_MS = 2000;
 export const TRAY_POLL_MS = 15000;
 export const POLL_FAILURES_BEFORE_LOST = 3;
+/** Recent shows the server's latest page, at most this many rows, plus pages loaded with "Show older" (UI-SPEC). */
+export const RECENT_PAGE_SIZE = 20;
 /** A tracked job that cannot be read this many times in a row is no longer polled (P3 WR-08). */
 export const TRACKED_FETCH_MAX_FAILURES = 5;
 
@@ -78,6 +80,9 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
   let currentUserId: string | null = null;
   // Tracked jobs whose GET keeps failing: retried with exponential backoff, then dropped (P3 WR-08).
   const trackedFailures = new Map<string, { count: number; retryAt: number }>();
+  // Only jobs fetched by loadOlder outlive a poll, and the cursor never comes back once those pages ran out (P3 WR-09).
+  const olderIds = new Set<string>();
+  let olderExhausted = false;
 
   function setState(next: JobsState): void {
     state = next;
@@ -175,17 +180,20 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
         }
       }),
     );
-    // Pages loaded via loadOlder stay visible across polls.
-    const recentIds = new Set(list.recent.map((j) => j.id));
-    const olderLoaded = state.recent.filter((j) => !recentIds.has(j.id) && byId[j.id] === undefined);
+    // Pages loaded via loadOlder stay visible across polls; a job that merely aged out of the latest page does not.
+    const latest = list.recent.slice(0, RECENT_PAGE_SIZE);
+    const listedIds = new Set([...latest, ...list.active].map((j) => j.id));
+    const olderLoaded = state.recent
+      .filter((j) => olderIds.has(j.id) && !listedIds.has(j.id))
+      .map((j) => byId[j.id] ?? j);
     for (const job of olderLoaded) byId[job.id] = job;
     failures = 0;
     setState({
       ...state,
       active: list.active,
-      recent: [...list.recent, ...olderLoaded],
+      recent: [...latest, ...olderLoaded],
       byId,
-      olderCursor: state.olderCursor !== null && olderLoaded.length > 0 ? state.olderCursor : list.olderCursor,
+      olderCursor: olderExhausted ? null : olderIds.size > 0 ? state.olderCursor : list.olderCursor,
       loaded: true,
       error: null,
       pollingLost: false,
@@ -265,7 +273,9 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
         for (const job of added) {
           byId[job.id] = job;
           lastStates.set(job.id, job.state);
+          olderIds.add(job.id);
         }
+        if (page.olderCursor === null) olderExhausted = true;
         setState({ ...state, recent: [...state.recent, ...added], byId, olderCursor: page.olderCursor });
       } catch (error) {
         setState({ ...state, error });
