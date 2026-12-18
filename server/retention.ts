@@ -3,14 +3,16 @@ import type { AuditMethod } from '../src/types/auth';
 import { recordAudit, type AuditActor } from './auth/audit';
 import { toStorageError } from './db/errors';
 import { RETENTION_LOCK } from './db/locks';
-import type { Sql } from './db/pool';
+import type { Sql, TxSql } from './db/pool';
+import { LEGACY_WORKSPACE_ID, workspaceId } from './db/workspaceScope';
 import { deleteFinishedJobsBefore } from './jobs/repository';
 import { jobConfig, type JobConfig } from './jobs/config';
 import { getLogger, logSwallowedError } from './logger';
+import { getCorrelationId, newCorrelationId, runWithContext } from './requestContext';
 import {
   assertSafeFilename,
   assertSafeTopicCode,
-  getRendersRootDir,
+  getWorkspaceDataDir,
   resolveArtifactFilePath,
   resolveConfinedPath,
 } from './storage';
@@ -30,7 +32,23 @@ const FIRST_RUN_DELAY_MS = 10 * 60 * 1000;
 const MARKER_KEY = 'retention_last_run';
 const TOPIC_DIR_RE = /^topic_[A-Za-z0-9_-]{1,24}$/;
 
-interface Candidate { topic_code: string; filename: string }
+interface Candidate { workspace_id: string; topic_code: string; filename: string }
+
+/** Retention has no request: each workspace's rows and files are handled inside that workspace's context. */
+function inWorkspace<T>(id: string, fn: () => T): T {
+  return runWithContext({ correlationId: getCorrelationId() ?? newCorrelationId(), user: 'Retention policy', workspaceId: id }, fn);
+}
+
+/** The original library, every account library, and any workspace that still has versions or jobs to age out. */
+async function retentionWorkspaces(tx: TxSql): Promise<string[]> {
+  const rows = await tx<{ id: string }[]>`
+    select ${LEGACY_WORKSPACE_ID}::uuid as id
+    union select workspace_id from studio.account_workspaces
+    union select distinct workspace_id from studio.artifact_versions where purged_at is null
+    union select distinct workspace_id from studio.jobs where finished_at is not null
+    order by 1`;
+  return rows.map((r) => r.id);
+}
 
 /** Removes stale `.render-*` dirs and `*.tmp` files in one directory. Symlinks are never followed or removed. */
 function sweepTempIn(dir: string, cutoffMs: number, allowRenderDirs: boolean): number {
@@ -58,8 +76,10 @@ function sweepTempIn(dir: string, cutoffMs: number, allowRenderDirs: boolean): n
   return removed;
 }
 
+/** The current workspace's render tree only; a workspace that never rendered has no directory and nothing is created. */
 function sweepTempFiles(dataDir: string, cutoffMs: number): number {
-  const root = getRendersRootDir(dataDir);
+  const root = resolveConfinedPath(getWorkspaceDataDir(dataDir), 'renders');
+  if (!fs.existsSync(root) || !fs.lstatSync(root).isDirectory()) return 0;
   let removed = 0;
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory() || !TOPIC_DIR_RE.test(entry.name)) continue;
@@ -94,22 +114,31 @@ export async function runRetentionPurge(
       if (Number.isFinite(last) && last > marker.getTime()) return 'recent' as const;
     }
 
-    // Active and published versions are never selected. A pending version is only orphaned when no live job owns it.
-    const candidates = await tx<(Candidate & { id: string })[]>`
-      select id, topic_code, filename from studio.artifact_versions av
-      where purged_at is null and published_at is null and (
-        (status in ('failed', 'cancelled') and created_at < ${failedCutoff})
-        or (status = 'pending' and created_at < ${failedCutoff} and not exists (
-          select 1 from studio.jobs j where j.id = av.job_id and j.state in ('queued', 'running')))
-        or (status = 'superseded' and superseded_at < ${supersededCutoff})
-      )
-      for update skip locked`;
-    if (candidates.length > 0) {
-      await tx`update studio.artifact_versions set status = 'purged', purged_at = ${now}
-        where id = any(${candidates.map((c) => c.id)}::bigint[]) and published_at is null and status <> 'active'`;
+    // One workspace at a time: its versions, its jobs and its temp files. A workspace's files are only ever resolved
+    // inside its own data directory, so no purge can reach another account's renders.
+    const candidates: Candidate[] = [];
+    let jobs = 0;
+    let tempEntries = 0;
+    for (const ws of await retentionWorkspaces(tx)) {
+      // Active and published versions are never selected. A pending version is only orphaned when no live job owns it.
+      const rows = await tx<(Candidate & { id: string })[]>`
+        select id, workspace_id, topic_code, filename from studio.artifact_versions av
+        where workspace_id = ${ws} and purged_at is null and published_at is null and (
+          (status in ('failed', 'cancelled') and created_at < ${failedCutoff})
+          or (status = 'pending' and created_at < ${failedCutoff} and not exists (
+            select 1 from studio.jobs j where j.workspace_id = av.workspace_id and j.id = av.job_id and j.state in ('queued', 'running')))
+          or (status = 'superseded' and superseded_at < ${supersededCutoff})
+        )
+        for update skip locked`;
+      if (rows.length > 0) {
+        await tx`update studio.artifact_versions set status = 'purged', purged_at = ${now}
+          where workspace_id = ${ws} and id = any(${rows.map((c) => c.id)}::bigint[]) and published_at is null and status <> 'active'`;
+      }
+      candidates.push(...rows.map(({ workspace_id, topic_code, filename }) => ({ workspace_id, topic_code, filename })));
+      jobs += await deleteFinishedJobsBefore(tx as unknown as Sql, jobCutoff, ws);
+      const dataDir = opts.dataDir;
+      if (dataDir) tempEntries += inWorkspace(ws, () => sweepTempFiles(dataDir, failedCutoff.getTime()));
     }
-    const jobs = await deleteFinishedJobsBefore(tx as unknown as Sql, jobCutoff);
-    const tempEntries = opts.dataDir ? sweepTempFiles(opts.dataDir, failedCutoff.getTime()) : 0;
 
     await tx`insert into studio.studio_meta (key, value) values (${MARKER_KEY}, ${tx.json({ at: now.toISOString() })})
       on conflict (key) do update set value = excluded.value, updated_at = now()`;
@@ -123,7 +152,7 @@ export async function runRetentionPurge(
         details: { ...counts, bytesFreed: 0 },
       });
     }
-    return { candidates: candidates as Candidate[], jobs, tempEntries };
+    return { candidates, jobs, tempEntries };
   });
 
   if (planned === 'locked' || planned === 'recent') return { ...report, skipped: planned === 'locked' ? 'locked' : 'recent' };
@@ -133,10 +162,12 @@ export async function runRetentionPurge(
   report.tempEntries = planned.tempEntries;
 
   // Files go only after the commit: a crash leaves at most an orphan file, never a live row pointing at a deleted file.
-  if (opts.dataDir) {
+  const dataDir = opts.dataDir;
+  if (dataDir) {
     for (const c of planned.candidates) {
       try {
-        const file = resolveArtifactFilePath(assertSafeTopicCode(c.topic_code), assertSafeFilename(c.filename), opts.dataDir);
+        const file = inWorkspace(c.workspace_id, () =>
+          resolveArtifactFilePath(assertSafeTopicCode(c.topic_code), assertSafeFilename(c.filename), dataDir));
         let size = 0;
         try {
           const st = fs.lstatSync(file);
@@ -191,17 +222,19 @@ export async function markTopicArtifactsDeleted(
   sql: Sql, topicCode: string, audit: { actor: AuditActor; method: AuditMethod | null; correlationId: string | null },
 ): Promise<{ versions: number }> {
   const code = assertSafeTopicCode(topicCode);
+  // The caller's account library only: deleting this account's Topic 013 files leaves every other account's alone.
+  const scope = workspaceId();
   try {
     return await sql.begin(async (tx) => {
       const rows = await tx<{ id: string; published_at: Date | null }[]>`select id, published_at from studio.artifact_versions
-        where topic_code = ${code} and status <> 'purged' order by id for update`;
+        where workspace_id = ${scope} and topic_code = ${code} and status <> 'purged' order by id for update`;
       if (rows.some((r) => r.published_at !== null)) {
         throw Object.assign(new Error('This topic has a published master, so its files cannot be deleted.'), {
           statusCode: 409, code: 'ARTIFACTS_PUBLISHED',
         });
       }
       const [{ live }] = await tx<{ live: number }[]>`select count(*)::int as live from studio.jobs
-        where topic_code = ${code} and state in ('queued', 'running')`;
+        where workspace_id = ${scope} and topic_code = ${code} and state in ('queued', 'running')`;
       if (live > 0) {
         throw Object.assign(new Error('A job for this topic is still queued or running. Cancel it or let it finish, then delete the files.'), {
           statusCode: 409, code: 'JOBS_ACTIVE',
@@ -209,7 +242,7 @@ export async function markTopicArtifactsDeleted(
       }
       if (rows.length > 0) {
         await tx`update studio.artifact_versions set status = 'purged', purged_at = now()
-          where id = any(${rows.map((r) => r.id)}::bigint[])`;
+          where workspace_id = ${scope} and id = any(${rows.map((r) => r.id)}::bigint[])`;
       }
       await recordAudit(tx, {
         action: 'retention.purged', outcome: 'success', actor: audit.actor, method: audit.method, correlationId: audit.correlationId,
