@@ -83,6 +83,14 @@ Requirements covered: EDIT-01, EDIT-02, EDIT-03, QA-01, QA-02, QA-03, QA-04, QA-
   - Each word has start and end times with small nudge controls, plus a preview of the affected segment.
   - Corrections are saved with the run. They change the caption revision, so the master becomes stale through the existing Phase 4 provenance.
 
+### Resolved during planning (auto mode, from 05-RESEARCH.md open questions — surface to user at phase end)
+- **D-16: Claims stage has no upstream dependency.** `APPROVAL_STAGES` gains `claims` (appended last in the tuple). In chain computation nothing depends on claims and claims depends on nothing (works for external uploads; later publish-copy edits never flip the master node). Display order in the chain UI follows 05-UI-SPEC (Storyboard → Voiceover → Claims → Master). The publish gate requires both a current master and a current claims approval, and hashes the **posted** package.
+- **D-17: Uploaded masters.** Loudness, speech onset and all existing hard checks apply to every file. Layout-dependent checks (safe zones, first proof figure, caption lines) report `Not assessed (uploaded file)` on uploads and do not gate; on studio renders they gate. `Not measured` on a studio render (measurement missing or errored) counts as a fail (05-UI-SPEC).
+- **D-18: Masters rendered before Phase 5 fail closed.** They lack measured checks, so they are not publishable until the editor runs the no-cost `Re-run QA` action (re-measures the stored file; no render, no provider call; writes a new report).
+- **D-19: Loudness pipeline fix is in scope.** Render audio uses two-pass linear `loudnorm` so masters actually land within −14 ±1 LUFS (research measured single-pass at −15.8). Prerequisite for the D-09 check.
+- **D-20: Claim phrase lint list** is the research starter set (absolutes/guarantees + over-precision near approximations), kept in one module so the editorial owner can amend it; the live-run "exact" example is a required fixture.
+- **D-21: Paid narration with studio captions** uses the proportional/energy estimate labelled `estimated`, corrected by the editor in the word list. No extra paid call. Caption words-per-line (5–7, ≤2 lines) is checked from the render-time layout records where available (planner discretion on adjusting renderer chunking).
+
 ### Claude's Discretion
 - **QA-05 fonts.**
   - Bundle the OFL brand fonts (JetBrains Mono, Bricolage Grotesque, DM Sans) in the repo with their licenses.
@@ -105,6 +113,8 @@ Requirements covered: EDIT-01, EDIT-02, EDIT-03, QA-01, QA-02, QA-03, QA-04, QA-
 - `HANDOFF.md` §6 "Security Invariants".
 - `.planning/PROJECT.md`: active items for editorial claims review, measured QA and brand fonts.
 - `.planning/REQUIREMENTS.md`: EDIT-01..03, QA-01..05.
+- `.planning/phases/05-editorial-integrity-measured-file-qa/05-RESEARCH.md`: technical approach, patterns 1–11, pitfalls 1–12, validation map.
+- `.planning/phases/05-editorial-integrity-measured-file-qa/05-UI-SPEC.md`: approved UI design contract.
 - `DESIGN.md`: Brand Visual Bible and typography.
 
 ### Phase 4 (approvals, provenance and publish gate, which Phase 5 extends)
