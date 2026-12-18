@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { ApprovalNode, ArtifactVersionView } from '../types/provenance';
+import { approveToast, builtFromLine, builtFromTitle, nodeBadge, nodeMeta, purgedText, stageLabel, versionBadges } from './provenanceView';
+
+function node(over: Partial<ApprovalNode>): ApprovalNode {
+  return {
+    stage: 'voiceover', state: 'not_approved', currentRevision: null, approvedRevision: null, approvedBy: null,
+    approvedAt: null, legacy: false, reasons: [], waitingOn: null, canApprove: true, blockedReason: null, ...over,
+  };
+}
+
+function version(over: Partial<ArtifactVersionView>): ArtifactVersionView {
+  return {
+    id: 1, kind: 'master', sceneNumber: null, version: 1, filename: 'a.mp4', downloadUrl: '/x', status: 'active', legacy: false,
+    published: false, passedQa: true, createdAt: '2026-12-17T00:00:00Z', createdBy: 'Ana', jobId: null, fingerprint: null,
+    storyboardRevision: null, voiceoverRevision: null, captionRevision: null, visualRevision: null, provider: null, model: null,
+    supersededAt: null, purgedAt: null, ...over,
+  };
+}
+
+test('nodeBadge', () => {
+  assert.deepEqual(nodeBadge(node({ state: 'approved' })), { label: 'Approved', tone: 'success' });
+  assert.deepEqual(nodeBadge(node({ state: 'needs_reapproval' })), { label: 'Needs re-approval', tone: 'warning' });
+  assert.deepEqual(nodeBadge(node({ state: 'not_approved' })), { label: 'Not approved', tone: 'neutral' });
+  assert.deepEqual(nodeBadge(node({ stage: 'master', state: 'waiting', waitingOn: 'voiceover' })), { label: 'Waiting on voiceover', tone: 'neutral' });
+});
+
+test('nodeMeta', () => {
+  assert.equal(
+    nodeMeta(node({ state: 'approved', approvedBy: { userId: 'u', label: 'Ana' }, approvedAt: '2026-12-17T15:04:00Z', approvedRevision: 'ab12cd34ef56' })),
+    'Approved by Ana · Dec 17, 2026, 3:04 PM · revision ab12cd34',
+  );
+  assert.equal(nodeMeta(node({ state: 'approved', legacy: true })), 'Approved before approvals were tracked');
+  assert.equal(nodeMeta(node({ state: 'not_approved' })), null);
+});
+
+test('versionBadges', () => {
+  assert.deepEqual(versionBadges(version({})), [{ label: 'Current', tone: 'info' }]);
+  assert.deepEqual(versionBadges(version({ published: true })), [{ label: 'Current', tone: 'info' }, { label: 'Published', tone: 'brand' }]);
+  assert.deepEqual(versionBadges(version({ status: 'superseded' })), [{ label: 'Superseded', tone: 'neutral' }]);
+  assert.deepEqual(versionBadges(version({ status: 'failed' })), [{ label: 'Failed QA', tone: 'error' }]);
+  assert.ok(versionBadges(version({ legacy: true })).some((b) => b.label === 'Legacy, provenance unknown'));
+  assert.ok(versionBadges(version({ status: 'purged', purgedAt: '2026-12-17T00:00:00Z' })).some((b) => b.label === 'Removed'));
+});
+
+test('builtFrom', () => {
+  const v = version({ storyboardRevision: 'ab12cd34ee', voiceoverRevision: '9f00aa11bb', captionRevision: '77aa0011cc', jobId: 'job-1', fingerprint: 'fp' });
+  assert.equal(builtFromLine(v), 'Storyboard ab12cd34 · Voiceover 9f00aa11 · Captions 77aa0011');
+  assert.equal(builtFromLine(version({ voiceoverRevision: '9f00aa11bb' })), 'Voiceover 9f00aa11');
+  assert.equal(builtFromLine(version({})), null);
+  assert.equal(builtFromTitle(v, 'storyboard'), 'Storyboard revision ab12cd34ee · job job-1 · fingerprint fp');
+  assert.equal(builtFromTitle(version({ voiceoverRevision: 'zz' }), 'voiceover'), 'Voiceover revision zz');
+});
+
+test('misc copy', () => {
+  assert.equal(purgedText('2026-12-17T00:00:00Z'), 'This version was removed by the retention policy on Dec 17, 2026.');
+  assert.equal(approveToast('voiceover'), 'Voiceover approved.');
+  assert.equal(stageLabel('master'), 'Master');
+});
