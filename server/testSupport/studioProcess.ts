@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -41,6 +41,8 @@ export interface StudioProcessOptions {
 
 export interface StudioProcess {
   base: string;
+  pid: number;
+  kill(signal: NodeJS.Signals): void;
   output(): string;
   exit: Promise<number | null>;
   stop(): Promise<void>;
@@ -82,7 +84,7 @@ async function spawnStudio(opts: StudioProcessOptions): Promise<{ proc: StudioPr
   const port = await freePort();
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-proc-'));
   let out = '';
-  const child = spawn(TSX, [path.join(ROOT, 'server.ts')], { cwd: scratch, env: productionEnv(opts, port), stdio: 'pipe' });
+  const child = spawn(TSX, [path.join(ROOT, 'server.ts')], { cwd: scratch, env: productionEnv(opts, port), stdio: 'pipe', detached: true });
   child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString('utf8'); });
   child.stderr.on('data', (chunk: Buffer) => { out += chunk.toString('utf8'); });
   const exit = new Promise<number | null>((resolve) => child.once('exit', (code) => {
@@ -91,6 +93,12 @@ async function spawnStudio(opts: StudioProcessOptions): Promise<{ proc: StudioPr
   }));
   const proc: StudioProcess = {
     base: `http://127.0.0.1:${port}`,
+    pid: child.pid ?? -1,
+    // tsx re-spawns node, so a bare SIGKILL would orphan the real server: signal the process group this helper created (its own child only).
+    kill: (signal) => {
+      if (child.pid === undefined || child.exitCode !== null) return;
+      try { process.kill(-child.pid, signal); } catch { child.kill(signal); }
+    },
     output: () => out,
     exit,
     async stop() {
@@ -146,4 +154,21 @@ export async function expectRefusal(opts: StudioProcessOptions, timeoutMs = 60_0
     throw new Error(`expected a boot refusal but the process kept running: ${proc.output().slice(-2000)}`);
   }
   return { code: result, output: proc.output() };
+}
+
+/** Polls `fn` until it returns a truthy value or the timeout elapses. */
+export async function waitFor<T>(fn: () => Promise<T | null | undefined | false>, timeoutMs: number, intervalMs = 250): Promise<T> {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await fn();
+    if (value) return value;
+    if (Date.now() > end) throw new Error(`waitFor timed out after ${timeoutMs} ms`);
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}
+
+/** Process command lines that reference `dir` (an FFmpeg still working on files there). No shell: argument array, filtered in JS. */
+export function ffmpegProcessesUnder(dir: string): string[] {
+  const out = execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' });
+  return out.split('\n').filter((line) => line.includes(dir));
 }
