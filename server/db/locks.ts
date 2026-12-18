@@ -10,3 +10,11 @@ export const MIGRATION_LOCK = 7243003;
 export const BACKUP_LOCK = 7243004;
 /** Serializes changes that must keep at least one active admin (role changes, disable). */
 export const USERS_LOCK = 7243005;
+/** Serializes job claims so per-kind concurrency limits hold across instances. */
+export const JOB_CLAIM_LOCK = 7243006;
+/** One instance runs lease recovery at a time. */
+export const JOB_RECOVERY_LOCK = 7243007;
+/** Daily retention purge (D-17). */
+export const RETENTION_LOCK = 7243008;
+/** First-start adoption of legacy artifacts. */
+export const PROVENANCE_ADOPTION_LOCK = 7243009;
