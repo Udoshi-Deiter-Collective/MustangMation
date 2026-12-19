@@ -211,7 +211,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       };
 
       try {
-        const { captionTimings: renderedTimings, captionWordsUsed: _wordsUsed, ...result }: MasterRenderResult & HeadlessRenderResult = await renderHeadlessMaster({
+        const { captionTimings: renderedTimings, captionWordsUsed: _wordsUsed, fontStatus, ...result }: MasterRenderResult & HeadlessRenderResult = await renderHeadlessMaster({
           topicCode: code, title, format: run.format, storyboard: run.stage3,
           includeBrandMark: run.stage4?.audioDirection.includeBrandMark ?? true,
           voiceoverProvider: voiceover ? (voiceover.provider as MasterRenderResult['voiceoverProvider']) : undefined,
@@ -234,6 +234,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
           details: {
             passedAllHardChecks: passed, qaSchema: result.report.qaSchema ?? null, narration: result.narration, captionProvider: result.captionProvider,
             voiceoverProvider: result.voiceoverProvider ?? null, durationSec: result.report.durationSec, sizeBytes: result.report.sizeBytes,
+            ...(fontStatus ? { fontStatus } : {}),
           },
         });
 

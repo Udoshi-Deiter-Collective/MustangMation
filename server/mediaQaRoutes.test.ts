@@ -12,8 +12,8 @@ import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { readItem } from './db/workspaceRepository';
 import { apiErrorHandler } from './errorHandler';
 import { captionTokens } from './captionAlign';
-import { registerMediaQaRoutes, validateTimingEdit } from './mediaQaRoutes';
-import { activateVersion, completeVersion, activeVersion, reserveVersion } from './provenance/artifacts';
+import { recordedFontStatus, registerMediaQaRoutes, validateTimingEdit } from './mediaQaRoutes';
+import { activateVersion, completeVersion, activeVersion, reserveVersion, type ArtifactVersionRecord } from './provenance/artifacts';
 import { currentMasterInputs } from './provenance/chain';
 import { assertMasterPublishable } from './provenance/publishGate';
 import { masterInputRevision, runRevisions } from './provenance/revisions';
@@ -33,7 +33,7 @@ function report(passed: boolean): MediaProbeReport {
   } as unknown as MediaProbeReport;
 }
 
-interface Spies { aligned: number; probes: number; drawn: CaptionWord[][]; passed: boolean; hold: Promise<void> | null }
+interface Spies { aligned: number; probes: number; drawn: CaptionWord[][]; passed: boolean; hold: Promise<void> | null; fonts: unknown[] }
 
 async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }) => Promise<void>): Promise<void> {
   const ws = structuredClone(stripView(createSeedWorkspace()));
@@ -41,7 +41,7 @@ async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }
   setSqlForTests(db.sql);
   await db.sql.begin((tx) => replaceWorkspaceData(tx, ws));
   const { user } = await createTestUser(db.sql, { role: 'editor' });
-  const spies: Spies = { aligned: 0, probes: 0, drawn: [], passed: true, hold: null };
+  const spies: Spies = { aligned: 0, probes: 0, drawn: [], passed: true, hold: null, fonts: [] };
   const app = express();
   app.use(correlationMiddleware);
   app.use(express.json());
@@ -54,7 +54,12 @@ async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }
       const tokens = captionTokens(text);
       return { source: 'flite', costRatio: 0, words: tokens.map((t, i) => ({ text: t, start: i * 0.2, end: i * 0.2 + 0.15 })) };
     },
-    probe: async () => { spies.probes += 1; if (spies.hold) await spies.hold; return report(spies.passed); },
+    probe: async (params: { measure?: { fonts?: unknown } }) => {
+      spies.probes += 1;
+      spies.fonts.push(params.measure?.fonts);
+      if (spies.hold) await spies.hold;
+      return report(spies.passed);
+    },
     drawFrame: ((_ctx: unknown, input: { captionWords?: CaptionWord[] }) => { if (input.captionWords) spies.drawn.push(input.captionWords); }) as never,
   });
   app.use(apiErrorHandler);
@@ -240,4 +245,42 @@ test('a second requalify for the same topic is refused while one runs', async ()
     spies.hold = null;
     assert.equal((await fetch(`${base}/api/topics/13/master/requalify`, { method: 'POST' })).status, 200);
   });
+});
+
+test('requalify judges fonts from the render, never from the current host', async () => {
+  await withApp(async ({ base, db, spies }) => {
+    // A pre-Phase-5 master: re-running QA twice must keep saying "not recorded", even after the first re-run
+    // has written qaSchema onto the version.
+    await addMaster(db);
+    for (let i = 0; i < 2; i++) assert.equal((await fetch(`${base}/api/topics/13/master/requalify`, { method: 'POST' })).status, 200);
+    assert.deepEqual(spies.fonts, ['not_recorded', 'not_recorded']);
+  });
+  await withApp(async ({ base, db, spies }) => {
+    // A master rendered with a missing face keeps failing on a host where every face loads, and vice versa.
+    const fontStatus = { loaded: ['JetBrains Mono', 'DM Sans'], missing: ['Bricolage Grotesque'] };
+    await addMaster(db, { passedAllHardChecks: false, qaSchema: 'measured-1', fontStatus });
+    assert.equal((await fetch(`${base}/api/topics/13/master/requalify`, { method: 'POST' })).status, 200);
+    assert.deepEqual(spies.fonts, [fontStatus]);
+    const version = (await activeVersion(db.sql, '013', 'master'))!;
+    assert.deepEqual(version.details.fontStatus, fontStatus);
+  });
+});
+
+test('recorded font status falls back to the stored fonts check for this file, else not recorded', () => {
+  const version = { filename: 'VID_013_master_v2.mp4', details: { qaSchema: 'measured-1' } } as unknown as ArtifactVersionRecord;
+  const runWith = (filename: string, check: Record<string, unknown> | null) => ({
+    stage4: { masterRender: { filename, report: { qaChecks: check ? [check] : [] } } },
+  }) as unknown as ProductionRun;
+  assert.deepEqual(
+    recordedFontStatus(version, runWith('VID_013_master_v2.mp4', { id: 'bin-fonts', status: 'fail', measured: 'Missing: Bricolage Grotesque, DM Sans' })),
+    { loaded: [], missing: ['Bricolage Grotesque', 'DM Sans'] },
+  );
+  assert.deepEqual(
+    recordedFontStatus(version, runWith('VID_013_master_v2.mp4', { id: 'bin-fonts', status: 'pass', measured: 'JetBrains Mono, DM Sans' })),
+    { loaded: ['JetBrains Mono', 'DM Sans'], missing: [] },
+  );
+  assert.equal(recordedFontStatus(version, runWith('VID_013_master_v1.mp4', { id: 'bin-fonts', status: 'fail', measured: 'Missing: DM Sans' })), 'not_recorded');
+  assert.equal(recordedFontStatus(version, runWith('VID_013_master_v2.mp4', null)), 'not_recorded');
+  const malformed = { ...version, details: { fontStatus: { loaded: 'DM Sans' } } } as unknown as ArtifactVersionRecord;
+  assert.equal(recordedFontStatus(malformed, runWith('x.mp4', null)), 'not_recorded');
 });

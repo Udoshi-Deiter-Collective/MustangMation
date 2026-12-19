@@ -22,7 +22,7 @@ import {
 } from './captionTimings';
 import { detectMediaBinaries, finalizeMasterArtifact } from './mediaEngine';
 import { registerBrandFonts } from './brandFonts';
-import { LAYOUT_SAMPLE_EVERY_N_FRAMES } from './fileQa';
+import { LAYOUT_SAMPLE_EVERY_N_FRAMES, type FontStatus } from './fileQa';
 import { recordTextBoxes, type LayoutSample } from './frameLayout';
 import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath } from './storage';
 import { markIdempotencySpent } from './idempotencySpend';
@@ -71,6 +71,8 @@ export interface HeadlessRenderOptions {
 export type HeadlessRenderResult = MasterRenderResult & {
   captionTimings?: CaptionTimings;
   captionWordsUsed?: CaptionWord[];
+  /** Brand fonts as registered for this render; stored on the version so Re-run QA judges the file's fonts. */
+  fontStatus?: FontStatus;
 };
 
 function abortError(): Error {
@@ -320,6 +322,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       narration: savedVoiceover ? 'saved-voiceover' : narration ? 'generated-voiceover' : 'local-synthesis',
       voiceoverProvider,
       captionProvider: routing.captions,
+      fontStatus: { loaded: [...fonts.loaded], missing: [...fonts.missing] },
       ...(narrationTiming ? { narrationTiming } : {}),
       ...(baseline.available ? {
         captionTimings: {

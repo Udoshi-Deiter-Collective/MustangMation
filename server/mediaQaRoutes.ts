@@ -25,7 +25,7 @@ import {
   computeCaptionBaseline, effectiveCaptionWords, renderCaptionBasis, type CaptionBaseline,
 } from './captionTimings';
 import type { AlignmentResult } from './captionAlign';
-import { LAYOUT_SAMPLE_EVERY_N_FRAMES, type MasterSource } from './fileQa';
+import { LAYOUT_SAMPLE_EVERY_N_FRAMES, type FontStatus, type MasterSource } from './fileQa';
 import { recordTextBoxes, type LayoutSample } from './frameLayout';
 import { validateStoryboard } from './headlessRenderer';
 import { idempotent } from './idempotency';
@@ -119,6 +119,28 @@ function sourceOf(version: ArtifactVersionRecord, run: ProductionRun): MasterSou
   if (raw === 'external-upload' || raw === 'browser-transcode' || raw === 'studio-render') return raw;
   if (run.origin === 'external' || run.stage4?.masterRender?.source === 'external-upload') return 'external-upload';
   return 'studio-render';
+}
+
+const isNameList = (value: unknown): value is string[] => Array.isArray(value) && value.every((name) => typeof name === 'string');
+
+function isFontStatus(value: unknown): value is FontStatus {
+  const status = value as Partial<FontStatus> | null;
+  return typeof status === 'object' && status !== null && isNameList(status.loaded) && isNameList(status.missing);
+}
+
+/**
+ * Which brand fonts the master was rendered with. Re-run QA re-measures the stored file, so the verdict comes from the
+ * render (the version's recorded font status, else the fonts check in the run's stored report for this file), never from
+ * the fonts registered on the host running the re-check. Masters with neither are 'not_recorded'.
+ */
+export function recordedFontStatus(version: ArtifactVersionRecord, run: ProductionRun): FontStatus | 'not_recorded' {
+  if (isFontStatus(version.details.fontStatus)) return { loaded: [...version.details.fontStatus.loaded], missing: [...version.details.fontStatus.missing] };
+  const render = run.stage4?.masterRender;
+  const check = render?.filename === version.filename ? render.report?.qaChecks?.find((c) => c.id === 'bin-fonts') : undefined;
+  const names = (text: string) => text.split(',').map((name) => name.trim()).filter(Boolean);
+  if (check?.status === 'pass') return { loaded: names(check.measured), missing: [] };
+  if (check?.status === 'fail' && check.measured.startsWith('Missing: ')) return { loaded: [], missing: names(check.measured.slice('Missing: '.length)) };
+  return 'not_recorded';
 }
 
 export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
@@ -265,13 +287,12 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       running.add(flightKey);
       claimed = true;
 
-      const recordedFonts = typeof version.details.qaSchema === 'string';
       let layout: LayoutSample[] | null = null;
-      let fonts: 'not_recorded' | ReturnType<typeof registerBrandFonts> | null = null;
+      let fonts: FontStatus | 'not_recorded' | null = null;
       if (source === 'studio-render') {
-        // Fonts are registered before any draw so the redrawn boxes have the real metrics.
-        const status = registerBrandFonts();
-        fonts = recordedFonts ? status : 'not_recorded';
+        // Registered before any draw so the redrawn boxes have the real metrics; this host's result is not the verdict.
+        registerBrandFonts();
+        fonts = recordedFontStatus(version, run);
         layout = await redrawLayout(topicId, loaded, version);
       }
 
@@ -284,7 +305,10 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       const at = now().toISOString();
       const by = labelOf(res);
       await completeVersion(sql, version.id, {
-        details: { qaSchema: report.qaSchema ?? null, passedAllHardChecks: report.passedAllHardChecks, requalifiedAt: at, requalifiedBy: by },
+        details: {
+          qaSchema: report.qaSchema ?? null, passedAllHardChecks: report.passedAllHardChecks, requalifiedAt: at, requalifiedBy: by,
+          ...(fonts && fonts !== 'not_recorded' ? { fontStatus: fonts } : {}),
+        },
       });
       await writeRunReport(topicId, version.filename, report);
       const principal = getPrincipal(res);
