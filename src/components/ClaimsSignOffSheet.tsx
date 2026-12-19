@@ -5,6 +5,7 @@ import type { ClaimFlagView, ClaimsStatView, LinkCheckView } from '../types/clai
 import type { TopicProvenance } from '../types/provenance';
 import { acknowledgementError, flagBadge, linkStatusText, linkSummary, safeHref, signOffHelper, uniqueLinkCount } from '../utils/claimsView';
 import { announce } from '../utils/announce';
+import { STAGE_HEADING_ID } from '../utils/stageFocus';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { useOptionalSessionUser } from './SessionUserContext';
 
@@ -183,8 +184,13 @@ export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, return
     onEscape: onClose,
     initialFocusRef: titleRef,
     shouldRestoreFocus: () => {
-      returnFocusTo?.focus();
-      return !returnFocusTo;
+      if (returnFocusTo?.isConnected) {
+        returnFocusTo.focus();
+        return false;
+      }
+      // The opener is gone (signing off removes the Review control): land on the stage heading, never on <body>.
+      requestAnimationFrame(() => document.getElementById(STAGE_HEADING_ID)?.focus());
+      return false;
     },
   });
 
