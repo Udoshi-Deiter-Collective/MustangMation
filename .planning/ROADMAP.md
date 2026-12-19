@@ -162,7 +162,25 @@ Plans:
   3. A second machine passes the acceptance run from a fresh clone using only the README/runbook, and a custom host bind mount works with the target UID
   4. Every enabled provider adapter has been exercised through one failure and a successful retry
   5. Sign-in through publish is completable by keyboard alone and passes a screen-reader review, and a 3-5 editor usability run is recorded with completion rate and time per task
-**Plans**: TBD
+**Plans:** 17 plans
+Plans:
+- [ ] 06-01-PLAN.md — Single live announcer and job/toast/approval/claims announcement copy (A11Y-02)
+- [ ] 06-02-PLAN.md — Shell focus: stage heading focus, document titles, sign-in errors, focus-trap fallback/busy, forced-colors (A11Y-01, A11Y-02)
+- [ ] 06-03-PLAN.md — Stage 1, sidebar, top bar and Jobs tray names and focus return (A11Y-01, A11Y-02)
+- [ ] 06-04-PLAN.md — Provider failure drill tooling: fault server, prod refusal of SDK base-URL override, scratch-instance CLI, drill CLI/report (EPIS-05)
+- [ ] 06-05-PLAN.md — Live run sheet, $10 spend ledger, Orca script and report template (EPIS-01, EPIS-02, A11Y-02)
+- [ ] 06-06-PLAN.md — Usability protocol, facilitator sheet, USABILITY-RUN template, read-only timeline CLI (A11Y-03)
+- [ ] 06-07-PLAN.md — Stage 2-5 citation form, word-timing table, Stage 4 heading, Mark published, confirm dialogs (A11Y-01, A11Y-02)
+- [ ] 06-08-PLAN.md — DATA_DIR startup check, configurable compose UID, bind-mount check script, D-17/D-18 runbook and drop-in (EPIS-04, EPIS-03)
+- [ ] 06-09-PLAN.md — axe-core CI gate on critical-path scan points, off-path report and backlog (A11Y-02, A11Y-01)
+- [ ] 06-10-PLAN.md — Fresh-clone second-machine run (DinD) with UID 1000/1001 bind-mount proof and doc fixes (EPIS-03, EPIS-04)
+- [ ] 06-11-PLAN.md — Keyboard-only critical path and overlay focus-restoration spec (A11Y-01)
+- [ ] 06-12-PLAN.md — [checkpoint] Live EPIS-01 import/export round trip on a scratch production-mode instance (EPIS-01)
+- [ ] 06-13-PLAN.md — [checkpoint] Provider failure drill: fault leg, approved live retries, drill report (EPIS-05)
+- [ ] 06-14-PLAN.md — [checkpoint] Orca screen-reader pass and D-16 triage (A11Y-02)
+- [ ] 06-15-PLAN.md — [checkpoint] Deploy gate: merge, deploy, systemd ordering drop-in, GitHub fresh-clone proof (EPIS-02, EPIS-03)
+- [ ] 06-16-PLAN.md — [checkpoint] Two production episodes (rapid + cross-post) with server-side evidence (EPIS-02)
+- [ ] 06-17-PLAN.md — [checkpoint] 3-5 editor usability run with completion rate and time per task (A11Y-03)
 **UI hint**: yes
 
 ### Phase 7: Live Publishing
