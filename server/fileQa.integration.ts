@@ -99,12 +99,12 @@ test('speech onset is found through the speech band despite a music bed', async 
  * (ffmpeg's built-in flite filter), two-pass loudnorm, then AAC in an MP4 like the render job writes.
  * Scene 1 carries no narration, so the narration scene starts at `narrationStartSec` over a bed-only intro.
  */
-async function studioMaster(dir: string, name: string, narrationStartSec: number) {
+async function studioMaster(dir: string, name: string, narrationStartSec: number, voiceover = 'Your paycheck already lost money before you even saw it.') {
   const durationSec = 6;
   const narration = { visualAction: '', kineticText: '', audioSfx: '', visualTemplate: 'metric-callout', hasFace: false, highlightWords: [], assetPrompt: '' };
   const scenes = [
     ...(narrationStartSec > 0 ? [{ ...narration, sceneNumber: 1, startSec: 0, endSec: narrationStartSec, voiceover: '' }] : []),
-    { ...narration, sceneNumber: 2, startSec: narrationStartSec, endSec: durationSec, voiceover: 'Your paycheck already lost money before you even saw it.' },
+    { ...narration, sceneNumber: 2, startSec: narrationStartSec, endSec: durationSec, voiceover },
   ] as StoryboardScene[];
   const workDir = path.join(dir, name);
   await run('mkdir', ['-p', workDir]);
@@ -130,6 +130,11 @@ test('speech onset on a studio master is not fooled by the pluck bed', async () 
     const earlyOnset = await measureSpeechOnset(early);
     assert.ok(earlyOnset !== null && earlyOnset >= 0.15 && earlyOnset <= 0.3, `early onset ${earlyOnset}`);
     assert.equal(speechOnsetCheck(earlyOnset, 'studio-render').passed, true);
+
+    // A short first word before a pause ("If ...") is still the first spoken word, not the word after the pause.
+    const shortFirst = await studioMaster(dir, 'short-first', 0, 'If "Buy Now, Pay Later" charges zero interest, how do they make billions?');
+    const shortOnset = await measureSpeechOnset(shortFirst);
+    assert.ok(shortOnset !== null && shortOnset >= 0.15 && shortOnset <= 0.3, `short first word onset ${shortOnset}`);
   });
 });
 

@@ -27,33 +27,33 @@ export const CAPTION_ROW_MIN_PIXELS = 3;
 export const CAPTION_LINE_MIN_ROWS = 12;
 export const MAX_CAPTION_LINES = 2;
 export const MAX_CAPTION_WORDS_PER_LINE = 7;
-/** Speech formant band, so the bed's low notes and bass do not read as the first spoken word. */
-export const SPEECH_BAND_FILTER = 'highpass=f=1200,lowpass=f=4500';
+/**
+ * Upper speech band (fricatives, third formant). The studio pluck bed is a triangle wave whose harmonics fall
+ * 12 dB per octave, so above 3 kHz its plucks sit 15-20 dB under narration, where at 1.2 kHz they were within 7 dB.
+ */
+export const SPEECH_BAND_FILTER = 'highpass=f=3000,lowpass=f=6000';
 /** Speech-band analysis: 10 ms RMS windows over 16 kHz mono PCM, at most the first two minutes. */
 export const SPEECH_SAMPLE_RATE = 16000;
 export const SPEECH_WINDOW_SEC = 0.01;
 const SPEECH_ANALYSIS_MAX_SEC = 120;
 /** A window is voiced when it is within this many dB of the file's loud (95th percentile) speech-band level. */
-export const SPEECH_ACTIVE_BELOW_REF_DB = 15;
+export const SPEECH_ACTIVE_BELOW_REF_DB = 12;
+/** Onset is the first window that starts a run with at least SPEECH_RUN_MIN_ACTIVE voiced of SPEECH_RUN_WINDOWS. */
+export const SPEECH_RUN_WINDOWS = 8;
+export const SPEECH_RUN_MIN_ACTIVE = 5;
 /**
- * Speech holds its level; a bed pluck decays about 1.5 dB per 10 ms and is gone within 40-60 ms. Onset is the
- * first run where at least SPEECH_RUN_MIN_ACTIVE of SPEECH_RUN_WINDOWS consecutive windows are voiced.
+ * A struck note is not speech: after its peak it decays steadily (each step between -1 and +5 dB, averaging
+ * 0.7-2.5 dB per window) for PLUCK_DECAY_WINDOWS. The decoded studio pluck loses about 1.5 dB per window for
+ * 200 ms; spoken words end in a few windows or keep moving.
  */
-export const SPEECH_RUN_WINDOWS = 12;
-export const SPEECH_RUN_MIN_ACTIVE = 10;
-/**
- * A run shaped like a struck note is not speech: it peaks in its first few windows and then only decays
- * (within SPEECH_DECAY_JITTER_DB per window) by at least SPEECH_PLUCK_MIN_DROP_DB. Syllables rise into their
- * peak and fluctuate. The decoded studio pluck loses 1.2-1.5 dB per 10 ms window.
- */
-const SPEECH_PLUCK_PEAK_WITHIN = 3;
-const SPEECH_DECAY_JITTER_DB = 1;
-const SPEECH_PLUCK_MIN_DROP_DB = 6;
+const PLUCK_DECAY_WINDOWS = 12;
+const PLUCK_STEP_DB = { min: -1, max: 5 } as const;
+const PLUCK_MEAN_DECAY_DB = { min: 0.7, max: 2.5 } as const;
 /** Below this the file has no audible speech-band content at all, so there is nothing to measure. */
 const SPEECH_MIN_REF_DB = -60;
-/** The onset is walked back over the rising edge of the first syllable, but not into the noise floor. */
-const SPEECH_EDGE_BELOW_REF_DB = 35;
-const SPEECH_EDGE_MAX_WINDOWS = 10;
+/** The onset is walked back over the first syllable's rising edge, by at most 20 ms. */
+const SPEECH_EDGE_BELOW_REF_DB = 24;
+const SPEECH_EDGE_MAX_WINDOWS = 2;
 export const LAYOUT_SAMPLE_EVERY_N_FRAMES = 3;
 const MAX_NAMED_OFFENDERS = 3;
 
@@ -97,35 +97,39 @@ export function speechBandLevelsDb(pcm: Buffer, sampleRate: number = SPEECH_SAMP
   return levels;
 }
 
-function isStruckNote(run: readonly number[]): boolean {
-  let peak = 0;
-  for (let i = 1; i < run.length; i++) if (run[i] > run[peak]) peak = i;
-  if (peak > SPEECH_PLUCK_PEAK_WITHIN) return false;
-  for (let i = peak + 1; i < run.length; i++) if (run[i] > run[i - 1] + SPEECH_DECAY_JITTER_DB) return false;
-  return run[peak] - run[run.length - 1] >= SPEECH_PLUCK_MIN_DROP_DB;
+/** True when the run peaking at `peak` decays like a struck note, or ends too close to EOF to tell (fail closed). */
+function decaysLikeStruckNote(levelsDb: readonly number[], peak: number): boolean {
+  if (peak + PLUCK_DECAY_WINDOWS >= levelsDb.length) return true;
+  for (let i = peak + 1; i <= peak + PLUCK_DECAY_WINDOWS; i++) {
+    const step = levelsDb[i - 1] - levelsDb[i];
+    if (step < PLUCK_STEP_DB.min || step > PLUCK_STEP_DB.max) return false;
+  }
+  const mean = (levelsDb[peak] - levelsDb[peak + PLUCK_DECAY_WINDOWS]) / PLUCK_DECAY_WINDOWS;
+  return mean >= PLUCK_MEAN_DECAY_DB.min && mean <= PLUCK_MEAN_DECAY_DB.max;
 }
 
 /**
- * First sustained speech in the speech band, in seconds. A window is voiced when it is within
- * SPEECH_ACTIVE_BELOW_REF_DB of the file's 95th-percentile window level; onset is the first run where
- * SPEECH_RUN_MIN_ACTIVE of SPEECH_RUN_WINDOWS windows are voiced and the run is not shaped like a struck note,
- * walked back over the syllable's rising edge.
- * Returns null when it cannot be measured (too little audio, no speech-band content, no sustained speech):
- * an unmeasurable onset is a fail, never a pass at 0.
+ * First speech in the upper speech band, in seconds. A window is voiced when it is within
+ * SPEECH_ACTIVE_BELOW_REF_DB of the file's 95th-percentile window level; onset is the first voiced window that
+ * starts a run of SPEECH_RUN_MIN_ACTIVE voiced of SPEECH_RUN_WINDOWS whose peak does not decay like a struck note,
+ * walked back over the syllable's rising edge. Returns null when it cannot be measured (too little audio, no
+ * speech-band content, nothing but struck notes): an unmeasurable onset is a fail, never a pass at 0.
  */
 export function speechOnsetFromLevels(levelsDb: readonly number[]): number | null {
   if (levelsDb.length < SPEECH_RUN_WINDOWS || !levelsDb.every(Number.isFinite)) return null;
   const sorted = [...levelsDb].sort((a, b) => a - b);
   const ref = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
   if (ref < SPEECH_MIN_REF_DB) return null;
-  const threshold = ref - SPEECH_ACTIVE_BELOW_REF_DB;
-  const active = levelsDb.map((level) => level >= threshold);
-  let count = active.slice(0, SPEECH_RUN_WINDOWS).filter(Boolean).length;
+  const active = levelsDb.map((level) => level >= ref - SPEECH_ACTIVE_BELOW_REF_DB);
   for (let start = 0; start + SPEECH_RUN_WINDOWS <= levelsDb.length; start++) {
-    if (start > 0) count += Number(active[start + SPEECH_RUN_WINDOWS - 1]) - Number(active[start - 1]);
-    if (!active[start] || count < SPEECH_RUN_MIN_ACTIVE) continue;
-    if (isStruckNote(levelsDb.slice(start, start + SPEECH_RUN_WINDOWS))) continue;
-    // Walk back while the level keeps falling: that is the attack of the first syllable, not a decaying pluck.
+    if (!active[start]) continue;
+    let voiced = 0;
+    let peak = start;
+    for (let i = start; i < start + SPEECH_RUN_WINDOWS; i++) {
+      if (active[i]) voiced++;
+      if (levelsDb[i] > levelsDb[peak]) peak = i;
+    }
+    if (voiced < SPEECH_RUN_MIN_ACTIVE || decaysLikeStruckNote(levelsDb, peak)) continue;
     let onset = start;
     const edgeFloor = ref - SPEECH_EDGE_BELOW_REF_DB;
     while (onset > 0 && start - onset < SPEECH_EDGE_MAX_WINDOWS && levelsDb[onset - 1] < levelsDb[onset] && levelsDb[onset - 1] >= edgeFloor) onset--;

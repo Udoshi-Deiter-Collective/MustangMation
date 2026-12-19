@@ -38,13 +38,22 @@ test('ebur128 summary is parsed, and missing summary is null', () => {
 /** A studio pluck in 10 ms speech-band windows: sharp attack, then about 1.5 dB of decay per window. */
 const pluck = (peakDb: number) => Array.from({ length: 27 }, (_, i) => Math.max(-70, peakDb - 1.5 * i));
 const syllable = [-48, -41, -38, -34, -31, -29, -28, -26, -25, -26, -28, -30, -32, -31, -29, -27];
+/** A short function word ("If") that ends abruptly before a pause, as flite says it above 3 kHz. */
+const shortWord = [-37, -31, -28, -31, -36, -40, -45, -50, -50, -47, -47, -47, -48, -50, -59];
+const near = (actual: number | null, expected: number, tolerance = 0.02) =>
+  assert.ok(actual !== null && Math.abs(actual - expected) <= tolerance, `onset ${actual}, expected about ${expected}`);
 
 test('speech onset ignores bed plucks and finds the first sustained speech', () => {
   const intro = [...pluck(-36), ...pluck(-33), ...pluck(-31), ...pluck(-34), ...pluck(-35)];
   const levels = [...intro, ...syllable, ...syllable, ...syllable, ...pluck(-40)];
-  // The rising edge of the first syllable (-48 dB) is the onset.
-  assert.equal(speechOnsetFromLevels(levels), intro.length / 100);
-  assert.equal(speechOnsetFromLevels([...syllable, ...syllable]), 0);
+  near(speechOnsetFromLevels(levels), intro.length / 100 + 0.01);
+  near(speechOnsetFromLevels([...syllable, ...syllable]), 0);
+});
+
+test('a short first word before a pause is the onset, not the next word', () => {
+  const intro = [...pluck(-45), ...pluck(-44), ...pluck(-46)];
+  const levels = [...intro, ...shortWord, ...syllable, ...syllable, ...syllable];
+  near(speechOnsetFromLevels(levels), intro.length / 100);
 });
 
 test('speech onset fails closed instead of defaulting to 0', () => {
