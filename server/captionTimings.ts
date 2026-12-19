@@ -13,7 +13,11 @@ import { measureSavedPlacement, sceneSpeed, type AudioPlacement } from './headle
 import { normaliseNarration, sha256Canonical } from './provenance/revisions';
 
 export type CaptionBaseline =
-  | { available: true; words: CaptionWord[]; source: 'flite' | 'provider' | 'estimated'; provider?: 'deepgram' | 'elevenlabs' }
+  | {
+    available: true; words: CaptionWord[]; source: 'flite' | 'provider' | 'estimated'; provider?: 'deepgram' | 'elevenlabs';
+    /** Some words are estimates only because a flite run failed (not because alignment was poor); worth retrying. */
+    alignFailed?: true;
+  }
   | { available: false; reason: 'no_storyboard' | 'no_narration' | 'provider_pending' };
 
 const byNumber = (scenes: readonly StoryboardScene[]): StoryboardScene[] => [...scenes].sort((a, b) => a.sceneNumber - b.sceneNumber);
@@ -65,9 +69,11 @@ export async function computeCaptionBaseline(input: {
     const slots = new Map((input.placement?.kind === 'per-scene' ? input.placement.scenes : []).map((slot) => [slot.sceneNumber, slot]));
     const words: CaptionWord[] = [];
     let allAligned = true;
+    let alignFailed = false;
     for (const scene of scenes) {
       if (!scene.voiceover.trim()) continue;
       const aligned = await align(scene.voiceover, { signal });
+      if (!aligned) alignFailed = true;
       const known = slots.get(scene.sceneNumber);
       const slotSec = scene.endSec - scene.startSec;
       const lastEnd = aligned?.words.length ? aligned.words[aligned.words.length - 1].end : slotSec;
@@ -80,13 +86,14 @@ export async function computeCaptionBaseline(input: {
         words.push(...estimateWordTimings(captionTokens(scene.voiceover), scene.startSec, scene.startSec + Math.min(slotSec, speechSec / speed)));
       }
     }
-    return { available: true, words, source: allAligned ? 'flite' : 'estimated' };
+    return { available: true, words, source: allAligned ? 'flite' : 'estimated', ...(alignFailed ? { alignFailed: true as const } : {}) };
   }
 
   const placement = input.placement?.kind === 'saved'
     ? input.placement
     : await measureSavedPlacement(input.voiceoverPath as string, durationSec, signal);
   const text = scenes.map((s) => s.voiceover.trim()).filter(Boolean).join(' ');
+  let alignFailed = false;
   if (input.voiceoverIsStudio) {
     const aligned = await align(text, { signal });
     if (aligned && aligned.source === 'flite') {
@@ -95,8 +102,12 @@ export async function computeCaptionBaseline(input: {
         words: placeOnMaster(aligned.words, { offsetSec: 0, speed: placement.speed, leadTrimSec: placement.leadTrimSec }),
       };
     }
+    alignFailed = aligned === null;
   }
-  return { available: true, source: 'estimated', words: estimateWordTimings(captionTokens(text), placement.voicedStartSec, placement.voicedEndSec) };
+  return {
+    available: true, source: 'estimated', words: estimateWordTimings(captionTokens(text), placement.voicedStartSec, placement.voicedEndSec),
+    ...(alignFailed ? { alignFailed: true as const } : {}),
+  };
 }
 
 /** Editor words win only while their basis is current and they cover exactly the baseline's words. */
@@ -136,4 +147,24 @@ export function providerBaselineReusable(input: {
   if (input.captionsRoute === 'studio') return false;
   if (!input.hasSavedVoiceover && input.voiceRoute !== 'studio') return false;
   return stored?.baselineSource === 'provider' && stored.basis === input.basis && Boolean(stored.baseline?.length);
+}
+
+/** Render-time caption words stored on a master version (job handler), capped so version rows stay small. */
+export const MAX_STORED_CAPTION_WORDS = 2000;
+
+const isCaptionWord = (word: unknown): word is CaptionWord => {
+  const w = word as Partial<CaptionWord> | null;
+  return typeof w === 'object' && w !== null && typeof w.text === 'string' && Number.isFinite(w.start) && Number.isFinite(w.end);
+};
+
+/**
+ * The caption words a studio render actually burned in, as recorded on its version: an array, null when the render drew
+ * no timed words, or 'not_recorded' for masters rendered before the words were stored (or with malformed details).
+ */
+export function storedCaptionWords(details: Record<string, unknown>): CaptionWord[] | null | 'not_recorded' {
+  if (!('captionWordsUsed' in details)) return 'not_recorded';
+  const words = details.captionWordsUsed;
+  if (words === null) return null;
+  if (!Array.isArray(words) || words.length > MAX_STORED_CAPTION_WORDS || !words.every(isCaptionWord)) return 'not_recorded';
+  return words.map((w) => ({ text: w.text, start: w.start, end: w.end }));
 }

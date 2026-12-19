@@ -33,7 +33,7 @@ function report(passed: boolean): MediaProbeReport {
   } as unknown as MediaProbeReport;
 }
 
-interface Spies { aligned: number; probes: number; drawn: CaptionWord[][]; passed: boolean; hold: Promise<void> | null; fonts: unknown[] }
+interface Spies { aligned: number; probes: number; drawn: CaptionWord[][]; passed: boolean; hold: Promise<void> | null; fonts: unknown[]; alignFails: boolean }
 
 async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }) => Promise<void>): Promise<void> {
   const ws = structuredClone(stripView(createSeedWorkspace()));
@@ -41,7 +41,7 @@ async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }
   setSqlForTests(db.sql);
   await db.sql.begin((tx) => replaceWorkspaceData(tx, ws));
   const { user } = await createTestUser(db.sql, { role: 'editor' });
-  const spies: Spies = { aligned: 0, probes: 0, drawn: [], passed: true, hold: null, fonts: [] };
+  const spies: Spies = { aligned: 0, probes: 0, drawn: [], passed: true, hold: null, fonts: [], alignFails: false };
   const app = express();
   app.use(correlationMiddleware);
   app.use(express.json());
@@ -51,6 +51,7 @@ async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }
     sql: db.sql,
     align: async (text) => {
       spies.aligned += 1;
+      if (spies.alignFails) return null;
       const tokens = captionTokens(text);
       return { source: 'flite', costRatio: 0, words: tokens.map((t, i) => ({ text: t, start: i * 0.2, end: i * 0.2 + 0.15 })) };
     },
@@ -60,6 +61,7 @@ async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }
       if (spies.hold) await spies.hold;
       return report(spies.passed);
     },
+    alignerAvailable: async () => true,
     drawFrame: ((_ctx: unknown, input: { captionWords?: CaptionWord[] }) => { if (input.captionWords) spies.drawn.push(input.captionWords); }) as never,
   });
   app.use(apiErrorHandler);
@@ -283,4 +285,28 @@ test('recorded font status falls back to the stored fonts check for this file, e
   assert.equal(recordedFontStatus(version, runWith('VID_013_master_v2.mp4', null)), 'not_recorded');
   const malformed = { ...version, details: { fontStatus: { loaded: 'DM Sans' } } } as unknown as ArtifactVersionRecord;
   assert.equal(recordedFontStatus(malformed, runWith('x.mp4', null)), 'not_recorded');
+});
+
+test('an estimate left by a failed flite run is not cached', async () => {
+  await withApp(async ({ base, spies }) => {
+    spies.alignFails = true;
+    const first = await getView(base);
+    assert.equal(first.source, 'estimated');
+    const calls = spies.aligned;
+    spies.alignFails = false;
+    const second = await getView(base);
+    assert.ok(spies.aligned > calls, 'alignment is retried');
+    assert.equal(second.source, 'flite');
+  });
+});
+
+test('requalify redraws the caption words the render recorded, not a recomputed baseline', async () => {
+  await withApp(async ({ base, db, spies }) => {
+    const rendered: CaptionWord[] = [{ text: 'RENDERED', start: 0.21, end: 0.5 }, { text: 'WORDS', start: 0.5, end: 0.9 }];
+    await addMaster(db, { passedAllHardChecks: true, qaSchema: 'measured-1', captionWordsUsed: rendered });
+    assert.equal((await fetch(`${base}/api/topics/13/master/requalify`, { method: 'POST' })).status, 200);
+    assert.ok(spies.drawn.length > 0);
+    for (const words of spies.drawn) assert.deepEqual(words, rendered);
+    assert.equal(spies.aligned, 0, 'no baseline was recomputed');
+  });
 });

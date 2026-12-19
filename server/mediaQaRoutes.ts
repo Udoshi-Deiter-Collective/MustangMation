@@ -22,9 +22,9 @@ import { applyWriteBatch, readItem } from './db/workspaceRepository';
 import { workspaceId } from './db/workspaceScope';
 import { registerBrandFonts } from './brandFonts';
 import {
-  computeCaptionBaseline, effectiveCaptionWords, renderCaptionBasis, type CaptionBaseline,
+  computeCaptionBaseline, effectiveCaptionWords, renderCaptionBasis, storedCaptionWords, type CaptionBaseline,
 } from './captionTimings';
-import type { AlignmentResult } from './captionAlign';
+import { fliteAvailable, type AlignmentResult } from './captionAlign';
 import { LAYOUT_SAMPLE_EVERY_N_FRAMES, type FontStatus, type MasterSource } from './fileQa';
 import { recordTextBoxes, type LayoutSample } from './frameLayout';
 import { validateStoryboard } from './headlessRenderer';
@@ -58,7 +58,10 @@ export interface MediaQaDeps {
   probe?: typeof probeMediaFile;
   /** Test seam: replaces the canvas frame drawer used for the layout redraw. */
   drawFrame?: typeof renderVideoFrame;
+  /** Test seam: whether the flite binary is installed (a failed run on an installed flite is retried, not cached). */
+  alignerAvailable?: () => Promise<boolean>;
 }
+
 
 const saveSchema = z.union([
   z.strictObject({
@@ -148,6 +151,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
   const now = deps.now ?? (() => new Date());
   const probe = deps.probe ?? probeMediaFile;
   const drawFrame = deps.drawFrame ?? renderVideoFrame;
+  const alignerAvailable = deps.alignerAvailable ?? fliteAvailable;
   const cache = new Map<string, CaptionBaseline>();
   const running = new Set<string>();
 
@@ -157,7 +161,13 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
     while (cache.size > BASELINE_CACHE_SIZE) cache.delete(cache.keys().next().value as string);
   };
 
-  /** Basis and baseline for the narration as it stands now. Only available baselines are cached. */
+  /**
+   * Basis and baseline for the narration as it stands now, for the editor's word list. Only available baselines are
+   * cached, and not an estimate left by a failed flite run on a host that has flite (it is retried). Per-scene timings
+   * here use flite's word ends as the speech length; a render measures the synthesized audio, so where a scene's speech
+   * overruns its slot the unedited words can differ slightly from the render's. Re-run QA does not depend on this: it
+   * redraws the words the render recorded.
+   */
   async function timingsFor(topicId: number, loaded: Loaded, captionsRoute?: string) {
     const { topicCode, run } = loaded;
     const scenes = sortedScenes(run);
@@ -178,7 +188,8 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
         voiceoverIsStudio: voiceover?.provider === 'studio',
         captionsRoute: routing.captions, stored: run.stage4?.captionTimings, basis, align: deps.align,
       });
-      if (baseline.available) remember(key, baseline);
+      const retry = baseline.available && baseline.alignFailed === true && await alignerAvailable();
+      if (baseline.available && !retry) remember(key, baseline);
     }
     return { basis, baseline, scenes, voiceover, routing };
   }
@@ -329,7 +340,8 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
 
   /**
    * Draws the current storyboard on an in-memory canvas (no encoding) to record where text lands. A current master was
-   * rendered from exactly these inputs, so the caption words drawn are the ones it burned in.
+   * rendered from exactly these inputs; the caption words are the ones the render recorded on its version. Masters from
+   * before that was recorded fall back to the current baseline, which can differ slightly from what was burned in.
    */
   async function redrawLayout(topicId: number, loaded: Loaded, master: ArtifactVersionRecord): Promise<LayoutSample[]> {
     const { run, title, topicCode } = loaded;
@@ -337,12 +349,17 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
     const details = master.details.captionProvider;
     const captionsRoute = typeof details === 'string' ? details : run.stage4?.masterRender?.captionProvider ?? 'studio';
     let captionWords: CaptionWord[] | undefined;
-    try {
-      const { basis, baseline } = await timingsFor(topicId, loaded, captionsRoute);
-      captionWords = effectiveCaptionWords(run.stage4?.captionTimings, basis, baseline);
-    } catch (err) {
-      // Without words the renderer's own progress captions are drawn, as a render with no baseline does.
-      getLogger().warn({ err, topicCode }, 'caption words unavailable for the QA layout redraw');
+    const recorded = storedCaptionWords(master.details);
+    if (recorded !== 'not_recorded') {
+      captionWords = recorded ?? undefined;
+    } else {
+      try {
+        const { basis, baseline } = await timingsFor(topicId, loaded, captionsRoute);
+        captionWords = effectiveCaptionWords(run.stage4?.captionTimings, basis, baseline);
+      } catch (err) {
+        // Without words the renderer's own progress captions are drawn, as a render with no baseline does.
+        getLogger().warn({ err, topicCode }, 'caption words unavailable for the QA layout redraw');
+      }
     }
     const includeBrandMark = run.stage4?.audioDirection.includeBrandMark ?? true;
     const logo = includeBrandMark
