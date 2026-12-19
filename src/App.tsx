@@ -66,6 +66,7 @@ import { AccountSettings } from './components/AccountSettings';
 import { addTopic as addTaxonomyTopic } from './utils/taxonomy';
 import { studioRequest } from './utils/studioRequest';
 import { pushToast } from './utils/toast';
+import { focusStageHeading, labelStageHeading, stageDocumentTitle } from './utils/stageFocus';
 import { toErrorNotice, type ErrorNotice } from './utils/apiError';
 import { ErrorReference } from './components/ErrorReference';
 import { AdminPanel, type AdminSectionId } from './components/AdminPanel';
@@ -94,6 +95,7 @@ interface StudioWorkspaceProps {
   sync: WorkspaceSync;
   setView: (view: Partial<ViewState>) => void;
   onSignOut: () => Promise<void>;
+  focusHeadingOnMount?: boolean;
 }
 
 function describeSyncNotice(syncState: SyncState): string | null {
@@ -107,7 +109,26 @@ function describeSyncNotice(syncState: SyncState): string | null {
   return null;
 }
 
-function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, onSignOut }: StudioWorkspaceProps) {
+function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, onSignOut, focusHeadingOnMount = false }: StudioWorkspaceProps) {
+  const mainRef = useRef<HTMLElement | null>(null);
+  const stageFirstRun = useRef(true);
+  const [headingId, setHeadingId] = useState('stage-heading');
+  // Focus follows a real stage change (sidebar, handoff, Back); a reload moves none unless the user just signed in.
+  useEffect(() => {
+    document.title = stageDocumentTitle(workspace.activeStage);
+    const frame = requestAnimationFrame(() => {
+      const heading = labelStageHeading(mainRef.current);
+      if (heading) setHeadingId(heading.id);
+      if (stageFirstRun.current) {
+        stageFirstRun.current = false;
+        if (focusHeadingOnMount) focusStageHeading(mainRef.current);
+        return;
+      }
+      focusStageHeading(mainRef.current);
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspace.activeStage]);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminSection, setAdminSection] = useState<AdminSectionId>('overview');
   const user = useSessionUser();
@@ -1082,7 +1103,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           }}
         />
 
-        <main id="main-content" className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <main id="main-content" ref={mainRef} tabIndex={-1} aria-labelledby={headingId} className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
           {syncNotice && (
             <div role="status" className="ember-alert ember-alert-warning mb-6">
               <Info className="size-4 shrink-0 mt-0.5" />
@@ -1101,7 +1122,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                   <ErrorReference correlationId={alert.correlationId} className="mt-1" />
                 </div>
               </div>
-              <button type="button" onClick={() => sync.dismissAlert(alert.id)} className="btn btn-outline btn-sm shrink-0">
+              <button type="button" onClick={() => sync.dismissAlert(alert.id)} aria-label="Dismiss sync notice" className="btn btn-outline btn-sm shrink-0">
                 Dismiss
               </button>
             </div>
@@ -1123,6 +1144,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               <button
                 type="button"
                 onClick={() => setImportNotice(null)}
+                aria-label="Dismiss import notice"
                 className="btn btn-outline btn-sm shrink-0"
               >
                 Dismiss
@@ -1424,7 +1446,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   );
 }
 
-export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
+export default function App({ onSignOut, focusHeadingOnMount = false }: { onSignOut: () => Promise<void>; focusHeadingOnMount?: boolean }) {
   const user = useSessionUser();
   const { workspace, setWorkspace, syncState, sync, retryLoad, setView } = useWorkspaceSync(user);
   // Send the last edits while the session is still valid; whatever cannot be sent stays stored for the next sign-in.
@@ -1468,6 +1490,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       sync={sync}
       setView={setView}
       onSignOut={signOut}
+      focusHeadingOnMount={focusHeadingOnMount}
     />
   );
 }

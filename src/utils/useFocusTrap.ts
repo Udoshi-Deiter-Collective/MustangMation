@@ -30,6 +30,10 @@ interface UseFocusTrapOptions {
   paused?: boolean;
   /** Read when the trap closes; return false to leave focus where the user put it (e.g. after a click outside). */
   shouldRestoreFocus?: () => boolean;
+  /** Where focus goes on close when the opener is gone (e.g. a row that was removed); never leave focus on body. */
+  restoreFallbackRef?: RefObject<HTMLElement | null>;
+  /** While it returns true Escape is swallowed (not forwarded to onEscape); Tab still cycles. */
+  isBusy?: () => boolean;
 }
 
 /**
@@ -44,6 +48,8 @@ export function useFocusTrap({
   lockScroll = true,
   paused = false,
   shouldRestoreFocus,
+  restoreFallbackRef,
+  isBusy,
 }: UseFocusTrapOptions): void {
   const onEscapeRef = useRef(onEscape);
   onEscapeRef.current = onEscape;
@@ -51,6 +57,10 @@ export function useFocusTrap({
   pausedRef.current = paused;
   const shouldRestoreRef = useRef(shouldRestoreFocus);
   shouldRestoreRef.current = shouldRestoreFocus;
+  const fallbackRef = useRef(restoreFallbackRef);
+  fallbackRef.current = restoreFallbackRef;
+  const isBusyRef = useRef(isBusy);
+  isBusyRef.current = isBusy;
 
   useEffect(() => {
     if (!active) return;
@@ -76,6 +86,7 @@ export function useFocusTrap({
       if (pausedRef.current) return;
       if (event.key === 'Escape') {
         event.preventDefault();
+        if (isBusyRef.current?.()) return;
         onEscapeRef.current();
         return;
       }
@@ -114,8 +125,15 @@ export function useFocusTrap({
         document.body.style.overflow = prevOverflow;
       }
       const restore = shouldRestoreRef.current?.() ?? true;
-      if (restore && previouslyFocused && document.contains(previouslyFocused)) {
+      if (!restore) return;
+      if (previouslyFocused && document.contains(previouslyFocused)) {
         requestAnimationFrame(() => previouslyFocused.focus());
+      } else {
+        const fallback = fallbackRef.current;
+        requestAnimationFrame(() => {
+          const el = fallback?.current;
+          if (el?.isConnected) el.focus();
+        });
       }
     };
   }, [active, containerRef, initialFocusRef, lockScroll]);

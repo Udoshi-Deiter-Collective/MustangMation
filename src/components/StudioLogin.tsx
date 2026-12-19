@@ -22,6 +22,7 @@ import {
 import { onForbidden, onSessionEnded, onSessionStale, type SessionEndedReason } from '../utils/sessionEvents';
 import { setExpectedUser } from '../utils/studioRequest';
 import { pushToast } from '../utils/toast';
+import { SIGN_IN_TITLE } from '../utils/stageFocus';
 import type { LinkPurpose, SessionResponse, SessionUser } from '../types/auth';
 
 const TOKEN_PATH = /^\/(invite|reset)\/([^/]+)\/?$/;
@@ -63,6 +64,8 @@ export function StudioLogin() {
   const [error, setError] = useState<ErrorNotice | null>(null);
   const [banner, setBanner] = useState<Banner | null>(null);
   const [busy, setBusy] = useState(false);
+  const [enteredBySignIn, setEnteredBySignIn] = useState(false);
+  const passwordRef = useRef<HTMLInputElement | null>(null);
   // Read by the session-ended listener, which outlives renders; updated eagerly so back-to-back events see the change.
   const sessionRef = useRef<SessionResponse | null>(null);
   useEffect(() => {
@@ -149,7 +152,13 @@ export function StudioLogin() {
     };
   }, []);
 
+  const showingSignIn = !(session?.authenticated && session.user) && !(linkRoute && session);
+  useEffect(() => {
+    if (showingSignIn) document.title = SIGN_IN_TITLE;
+  }, [showingSignIn]);
+
   function enterApp(user: SessionUser) {
+    setEnteredBySignIn(true);
     setExpectedUser(user.id);
     // The link page already consumed and scrubbed its token; it must not be reported as "opened while signed in".
     setLinkRoute(null);
@@ -173,6 +182,13 @@ export function StudioLogin() {
       } else {
         setError(toErrorNotice(failure, 'Sign-in failed. Try again.'));
       }
+      // The disabled submit button drops focus to body; hand it to a field so the error is reachable by keyboard.
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (active === document.body || (active instanceof HTMLButtonElement && active.type === 'submit')) {
+          passwordRef.current?.focus();
+        }
+      });
     } finally {
       setBusy(false);
       setPassword('');
@@ -191,7 +207,7 @@ export function StudioLogin() {
       <>
         <SessionUserProvider user={session.user}>
           {/* Keyed by user: another identity always gets a fresh sync engine bound to its own storage namespace. */}
-          <App key={session.user.id} onSignOut={handleSignOut} />
+          <App key={session.user.id} onSignOut={handleSignOut} focusHeadingOnMount={enteredBySignIn} />
         </SessionUserProvider>
         <ToastRegion />
       </>
@@ -235,6 +251,8 @@ export function StudioLogin() {
                 required
                 autoFocus
                 type="email"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? 'sign-in-error' : undefined}
                 inputMode="email"
                 name="email"
                 autoComplete="username"
@@ -250,6 +268,9 @@ export function StudioLogin() {
               </label>
               <input
                 id="studio-password"
+                ref={passwordRef}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? 'sign-in-error' : undefined}
                 required
                 type="password"
                 name="password"
@@ -262,7 +283,7 @@ export function StudioLogin() {
           </div>
 
           {error && (
-            <div role="alert" className="ember-alert ember-alert-error mt-4">
+            <div role="alert" id="sign-in-error" className="ember-alert ember-alert-error mt-4">
               <AlertTriangle className="size-4 shrink-0 mt-0.5" />
               <div>
                 <p className="text-sm">{error.message}</p>
