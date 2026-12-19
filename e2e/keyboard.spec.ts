@@ -208,7 +208,8 @@ test.describe('keyboard-only operation', () => {
     await expectFocusOn(page, addTopic, 'Add topic opener');
 
     // Import confirm: the file chooser stands in for the OS dialog.
-    const importInput = page.locator('input[aria-label="Import studio workspace JSON"]').first();
+    // The file input itself is display:none; the sidebar Import button opens the chooser and is the opener.
+    const importInput = page.getByRole('button', { name: 'Import', exact: true });
     await reach(page, importInput);
     const chooserPromise = page.waitForEvent('filechooser');
     await page.keyboard.press('Enter');
