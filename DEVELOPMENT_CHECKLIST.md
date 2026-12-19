@@ -32,7 +32,7 @@ In a Docker deployment, use `docker compose exec -T studio npm run --silent mcp`
 - [x] Install with `npm ci`, run `npm run lint`, `npm test`, and `npm run build`.
 - [x] Start with `npm run dev`. For production, build then run `NODE_ENV=production npm start`.
 - [x] Build and run with Docker Compose as the non-root runtime user. Verify health, render Topic 013, restart, and confirm the MP4 and QA metadata remain available.
-- [ ] Verify a custom host bind mount with the target deployment UID.
+- [x] Verify a custom host bind mount with the target deployment UID. (Phase 6, 06-FRESH-CLONE-RUN.md)
 - [x] Keep credentials server-side. Set `GEMINI_API_KEY` for AI generation and `MCP_API_TOKEN` for bearer authentication on the HTTP MCP endpoint.
 
 ## 2. Workspace and editorial flow
@@ -205,7 +205,7 @@ Items marked ↑ are already tracked in sections 1–5 above. They are repeated 
 - [ ] Protect `main` and require the CI checks. Blocked: GitHub offers branch protection on private repositories only on a paid plan (API returns 403 on the current free plan). Until then, merge only after CI is green.
 - [ ] ↑ Exercise workspace import/export and one newly created topic end to end with a live Gemini key.
 - [ ] ↑ Verify a Gemini voiceover through browser playback, the saved WAV, and a rendered master.
-- [ ] Run the prototype acceptance run above on a second machine from a fresh clone. Confirm the README/runbook alone is sufficient.
+- [ ] Run the prototype acceptance run above on a second machine from a fresh clone. Confirm the README/runbook alone is sufficient. (Phase 6: passed from a git-bundle clone in an isolated second machine, 06-FRESH-CLONE-RUN.md; GitHub-clone proof pending 06-15.)
 
 **Milestone B — Shared beta exit (all P0 gates in BETA_READINESS.md plus the following)**
 
@@ -236,7 +236,7 @@ Items marked ↑ are already tracked in sections 1–5 above. They are repeated 
 - [ ] ↑ Replace whole-workspace writes with transactional storage (SQLite or PostgreSQL per HANDOFF P2.4) and a migration from `workspace.json`.
 - [ ] ↑ Put renders, clips, and TTS behind a durable job queue with progress, retry, cancellation, deduplication, and restart recovery. The in-memory `activeRenders`, scene-clip locks, and sessions do not survive a restart.
 - [ ] ↑ Produce one new rapid episode and one new cross-post episode from a blank topic with live providers. Include cited research, editorial sign-off, caption review, and measured loudness, safe-zone, and first-word timing on the actual file.
-- [ ] ↑ Verify a custom host bind mount with the target deployment UID.
+- [x] ↑ Verify a custom host bind mount with the target deployment UID. (Phase 6, 06-FRESH-CLONE-RUN.md)
 - [ ] ↑ Complete the keyboard and screen-reader pass and a 3–5 editor usability run.
 
 **Milestone C — Production automation (HANDOFF P2.2–P2.5)**
