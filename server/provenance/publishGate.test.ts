@@ -3,13 +3,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import type { MediaProbeReport } from '../../src/types/media';
 import type { ProductionRun, PublishingPackage } from '../../src/types/pipeline';
 import { stripView } from '../../src/utils/workspaceDiff';
 import { workspaceId } from '../db/workspaceScope';
 import { replaceWorkspaceData } from '../db/replaceWorkspace';
 import { createTestDatabase, type TestDatabase } from '../db/testDb';
 import { readItem } from '../db/workspaceRepository';
-import { createSeedWorkspace } from '../storage';
+import { createSeedWorkspace, getTopicRenderDir } from '../storage';
 import { activateVersion, completeVersion, recordImportedMasterVersion, reserveVersion } from './artifacts';
 import { currentMasterInputs } from './chain';
 import { claimsRevision } from './claims';
@@ -132,5 +133,62 @@ test('uploaded masters are held to measured QA, passing checks and claims sign-o
     await assert.rejects(gate('VID_013_upload_m.mp4'), isCode('CLAIMS_NOT_APPROVED'));
     await signClaims(f);
     await gate('VID_013_upload_m.mp4');
+  } finally { await cleanup(f); }
+});
+
+// WR-01: run.stage4.masterRender and run.origin are workspace fields any editor can write through sync, so the gate
+// must take QA and "uploaded" only from the server-written version row.
+const forgedMeasuredReport = (run: ProductionRun, filename: string): void => {
+  run.origin = 'external';
+  run.stage4 = {
+    ...(run.stage4 ?? {}),
+    masterRender: {
+      filename, downloadUrl: '', narration: 'external-upload', source: 'external-upload',
+      report: { passedAllHardChecks: true, qaSchema: 'measured-1' } as unknown as MediaProbeReport,
+    },
+  } as ProductionRun['stage4'];
+};
+
+test('an upload with no version row is refused even when the run claims a measured, passing report (WR-01)', async () => {
+  const name = 'VID_013_upload_unrecorded.mp4';
+  const f = await fixture((run) => forgedMeasuredReport(run, name));
+  try {
+    await addCurrentMaster(f);
+    await f.db.sql`update studio.artifact_versions set status = 'superseded' where topic_code = '013' and kind = 'master'`;
+    await signClaims(f);
+    await assert.rejects(
+      assertMasterPublishable(f.db.sql, { topicCode: '013', filename: name, topicId: 13, dataDir: f.dataDir }),
+      (err: Error & { statusCode?: number; code?: string }) =>
+        err.statusCode === 409 && err.code === 'MASTER_NOT_RECORDED' && /upload/i.test(err.message),
+    );
+  } finally { await cleanup(f); }
+});
+
+test('flipping run.origin to external does not skip the studio staleness check (WR-01)', async () => {
+  const f = await fixture();
+  try {
+    const name = await addCurrentMaster(f);
+    await signClaims(f);
+    await f.db.sql`update studio.runs set value = jsonb_set(value, '{stage3,scenes,0,kineticText}', '"CHANGED CAPTION"') where topic_id = 13`;
+    await f.db.sql`update studio.runs set value = jsonb_set(value, '{origin}', '"external"') where topic_id = 13`;
+    await assert.rejects(
+      assertMasterPublishable(f.db.sql, { topicCode: '013', filename: name, topicId: 13, dataDir: f.dataDir }),
+      isNotCurrent,
+    );
+  } finally { await cleanup(f); }
+});
+
+test('a pre-Phase-4 upload on disk is adopted as a version and then fails closed on measured QA, so Re-run QA can reach it (WR-01, D-18)', async () => {
+  const name = 'VID_013_upload_prephase4.mp4';
+  const f = await fixture((run) => forgedMeasuredReport(run, name));
+  try {
+    fs.writeFileSync(path.join(getTopicRenderDir('013', f.dataDir), name), Buffer.from('not really an mp4'));
+    await signClaims(f);
+    await assert.rejects(
+      assertMasterPublishable(f.db.sql, { topicCode: '013', filename: name, topicId: 13, dataDir: f.dataDir }),
+      isCode('MASTER_QA_NOT_MEASURED'),
+    );
+    const rows = await f.db.sql<{ status: string }[]>`select status from studio.artifact_versions where topic_code = '013' and kind = 'master' and filename = ${name}`;
+    assert.deepEqual(rows.map((r) => r.status), ['active']);
   } finally { await cleanup(f); }
 });
