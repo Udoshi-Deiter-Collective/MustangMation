@@ -4,6 +4,7 @@ import { TERMINAL_JOB_STATES } from '../types/jobs';
 import { useJobs, useJobTransitions } from '../hooks/useJobs';
 import { announce } from '../utils/announce';
 import { announcementPoliteness, announcementText, jobStartedText } from '../utils/jobFormat';
+import { detectStartedJobs } from '../utils/startedJobs';
 import { jobsStore } from '../utils/jobsStore';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { JobsTray } from './JobsTray';
@@ -13,7 +14,7 @@ export function JobsIndicator({ onOpenTopic }: { onOpenTopic: (topicId: number) 
   const user = useOptionalSessionUser();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  // null until the first snapshot so jobs already running at load are not announced as new.
+  // null until the store has loaded its first snapshot so jobs already running at load are not announced as new.
   const seenRunning = useRef<Set<string> | null>(null);
 
   useJobTransitions((transition) => {
@@ -25,17 +26,16 @@ export function JobsIndicator({ onOpenTopic }: { onOpenTopic: (topicId: number) 
   useEffect(() => {
     if (user === null) return;
     const running = state.active.filter((job) => job.state === 'running' && job.createdBy.userId === user.id);
-    const seen = seenRunning.current;
-    if (seen === null) {
-      seenRunning.current = new Set(running.map((job) => job.id));
-      return;
-    }
+    const result = detectStartedJobs(
+      seenRunning.current,
+      state.loaded,
+      running.map((job) => job.id),
+    );
+    seenRunning.current = result.seen;
     for (const job of running) {
-      if (seen.has(job.id)) continue;
-      seen.add(job.id);
-      announce(jobStartedText(job), 'polite');
+      if (result.started.includes(job.id)) announce(jobStartedText(job), 'polite');
     }
-  }, [state.active, user]);
+  }, [state.active, state.loaded, user]);
 
   const active = state.active.length;
   const attention = state.unseenAttention;
