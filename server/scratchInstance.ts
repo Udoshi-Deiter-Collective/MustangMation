@@ -235,7 +235,9 @@ export async function startScratch(opts: StartScratchOptions): Promise<ScratchSt
   const adminEmail = `scratch-${opts.label}@example.test`;
   let dbName: string;
   let createdAt: string;
+  // Only what THIS start created is removed on failure, so a reused instance and its data are never touched.
   let createdDb = false;
+  let createdDir = false;
   try {
     if (previous) {
       dbName = previous.dbName;
@@ -243,6 +245,7 @@ export async function startScratch(opts: StartScratchOptions): Promise<ScratchSt
       assertScratchDbName(dbName);
     } else {
       fs.mkdirSync(stateDir, { mode: 0o700 });
+      createdDir = true;
       fs.chmodSync(stateDir, 0o700);
       fs.mkdirSync(dataDir, { mode: 0o700, recursive: true });
       dbName = newTestDatabaseName('e2e');
@@ -291,7 +294,9 @@ export async function startScratch(opts: StartScratchOptions): Promise<ScratchSt
     }
     return state;
   } catch (err) {
-    if (createdDb) await stopScratch(opts.label, { keepData: false }).catch(() => undefined);
+    // Direct cleanup: state.json may not exist yet, so stopScratch cannot be relied on here.
+    if (createdDb) await dropTestDatabase(dbName!).catch(() => undefined);
+    if (createdDir && isUnderScratchRoot(stateDir)) fs.rmSync(stateDir, { recursive: true, force: true });
     throw err;
   }
 }
