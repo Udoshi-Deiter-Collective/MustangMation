@@ -31,21 +31,44 @@ function sweepStaleE2eDirs(): void {
   }
 }
 
-// Set at module load in the runner process so forked workers inherit identical values.
-process.env.E2E_PORT ??= String(randomInt(4100, 4900));
-if (!process.env.E2E_DATA_DIR) {
-  sweepStaleE2eDirs();
-  // Only a path: the studio creates DATA_DIR on first write, so loading the config (e.g. --list)
-  // leaves nothing behind. globalTeardown removes it after a run.
-  process.env.E2E_DATA_DIR = path.join(tmpdir(), `${E2E_DIR_PREFIX}${randomBytes(6).toString('hex')}`);
+// External-target mode: run the specs against an already-running local studio (the fresh-clone second-machine
+// proof). No scratch database, data dir or web server is started, and teardown does nothing.
+const externalBaseUrl = process.env.E2E_BASE_URL?.trim() || null;
+
+function assertLocalNonProductionStudio(url: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('E2E_BASE_URL must be a local non-production studio');
+  }
+  const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+  const localHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+  if (!localHost || port === '3100') throw new Error('E2E_BASE_URL must be a local non-production studio');
 }
-// One freshly migrated database per run; globalTeardown drops it, e2e-db.ts prepare sweeps stale ones.
-process.env.E2E_DATABASE_NAME ??= newTestDatabaseName('e2e');
-process.env.E2E_ADMIN_EMAIL ??= `e2e-admin-${randomBytes(4).toString('hex')}@example.test`;
-process.env.E2E_ADMIN_PASSWORD ??= randomBytes(18).toString('base64url');
-process.env.E2E_EDITOR_EMAIL ??= `e2e-editor-${randomBytes(4).toString('hex')}@example.test`;
-process.env.E2E_EDITOR_PASSWORD ??= randomBytes(18).toString('base64url');
-process.env.E2E_SETTINGS_KEY ??= randomBytes(32).toString('hex');
+
+if (externalBaseUrl) {
+  assertLocalNonProductionStudio(externalBaseUrl);
+  if (!process.env.E2E_ADMIN_EMAIL || !process.env.E2E_ADMIN_PASSWORD) {
+    throw new Error('E2E_BASE_URL needs E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD');
+  }
+} else {
+  // Set at module load in the runner process so forked workers inherit identical values.
+  process.env.E2E_PORT ??= String(randomInt(4100, 4900));
+  if (!process.env.E2E_DATA_DIR) {
+    sweepStaleE2eDirs();
+    // Only a path: the studio creates DATA_DIR on first write, so loading the config (e.g. --list)
+    // leaves nothing behind. globalTeardown removes it after a run.
+    process.env.E2E_DATA_DIR = path.join(tmpdir(), `${E2E_DIR_PREFIX}${randomBytes(6).toString('hex')}`);
+  }
+  // One freshly migrated database per run; globalTeardown drops it, e2e-db.ts prepare sweeps stale ones.
+  process.env.E2E_DATABASE_NAME ??= newTestDatabaseName('e2e');
+  process.env.E2E_ADMIN_EMAIL ??= `e2e-admin-${randomBytes(4).toString('hex')}@example.test`;
+  process.env.E2E_ADMIN_PASSWORD ??= randomBytes(18).toString('base64url');
+  process.env.E2E_EDITOR_EMAIL ??= `e2e-editor-${randomBytes(4).toString('hex')}@example.test`;
+  process.env.E2E_EDITOR_PASSWORD ??= randomBytes(18).toString('base64url');
+  process.env.E2E_SETTINGS_KEY ??= randomBytes(32).toString('hex');
+}
 
 // Read by the server but not listed in CREDENTIALS: the shared Meta token fallback, publishing
 // account IDs and model overrides. Blank so the run never targets a real account or model.
@@ -64,8 +87,8 @@ function credentialFreeEnv(): Record<string, string> {
   return Object.fromEntries(names.map((name) => [name, '']));
 }
 
-const port = process.env.E2E_PORT;
-const baseURL = `http://127.0.0.1:${port}`;
+const port = process.env.E2E_PORT ?? '';
+const baseURL = externalBaseUrl ?? `http://127.0.0.1:${port}`;
 
 // Playwright requires a default export here (same tooling exception as vite.config.ts).
 export default defineConfig({
@@ -89,7 +112,7 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
   ],
-  webServer: {
+  webServer: externalBaseUrl ? undefined : {
     command: `npx tsx scripts/e2e-db.ts prepare ${process.env.E2E_DATABASE_NAME} && ${
       process.env.E2E_SKIP_BUILD === '1'
         ? 'node --import tsx server.ts'
@@ -105,8 +128,8 @@ export default defineConfig({
       NODE_ENV: 'production',
       PORT: port,
       STUDIO_BIND_HOST: '127.0.0.1',
-      DATA_DIR: process.env.E2E_DATA_DIR,
-      DATABASE_URL: databaseUrlFor(process.env.E2E_DATABASE_NAME),
+      DATA_DIR: process.env.E2E_DATA_DIR ?? '',
+      DATABASE_URL: databaseUrlFor(process.env.E2E_DATABASE_NAME ?? ''),
       DATABASE_MIGRATION_URL: '',
       WORKSPACE_BACKUP_INTERVAL_SECONDS: '0',
       STUDIO_ADMIN_USERNAME: '',
@@ -116,16 +139,16 @@ export default defineConfig({
       OIDC_CLIENT_ID: '',
       OIDC_CLIENT_SECRET: '',
       OIDC_REDIRECT_URI: '',
-      E2E_ADMIN_EMAIL: process.env.E2E_ADMIN_EMAIL,
-      E2E_ADMIN_PASSWORD: process.env.E2E_ADMIN_PASSWORD,
-      E2E_EDITOR_EMAIL: process.env.E2E_EDITOR_EMAIL,
-      E2E_EDITOR_PASSWORD: process.env.E2E_EDITOR_PASSWORD,
+      E2E_ADMIN_EMAIL: process.env.E2E_ADMIN_EMAIL ?? '',
+      E2E_ADMIN_PASSWORD: process.env.E2E_ADMIN_PASSWORD ?? '',
+      E2E_EDITOR_EMAIL: process.env.E2E_EDITOR_EMAIL ?? '',
+      E2E_EDITOR_PASSWORD: process.env.E2E_EDITOR_PASSWORD ?? '',
       LOG_LEVEL: process.env.LOG_LEVEL ?? 'info',
       STUDIO_ORIGIN: '',
       STUDIO_SECURE_COOKIES: 'false',
       STUDIO_DEV_PROXY_AUTH: '',
       STUDIO_TRUST_PROXY: '',
-      STUDIO_SETTINGS_KEY: process.env.E2E_SETTINGS_KEY,
+      STUDIO_SETTINGS_KEY: process.env.E2E_SETTINGS_KEY ?? '',
       // Every Admin credential (AI providers, YouTube/TikTok OAuth, Meta tokens, MCP), derived from
       // CREDENTIALS so a newly added credential is blanked too, plus EXTRA_PROVIDER_ENV.
       ...credentialFreeEnv(),
