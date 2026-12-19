@@ -13,7 +13,7 @@ npm run dev
 
 Open `http://localhost:3000`, sign in with `admin / admin` on the local prototype, and select **Video Producer → Master MP4 (FFmpeg)** on Topic 013. The sample works without a Gemini key. The server uses a saved voiceover when present and local flite narration otherwise. A master typically takes several dozen seconds.
 
-Use **Admin** to set provider routes and keys. The separate HTTP MCP endpoint requires a configured bearer token. For Docker, run `docker compose up --build -d`. Compose binds to localhost and stores the workspace and media in the `studio-data` named volume. To retain the original project-folder bind mount, create `./data` writable by UID 1000 and set `MUSTANGMATION_DATA_MOUNT=./data` in `.env`.
+Use **Admin** to set provider routes and keys. The separate HTTP MCP endpoint requires a configured bearer token. For Docker, run `docker compose up --build -d`. Compose binds to localhost and stores the workspace and media in the `studio-data` named volume. To retain the original project-folder bind mount, create `./data` owned by the deployment UID, and set `MUSTANGMATION_DATA_MOUNT=./data` plus `MUSTANGMATION_UID` / `MUSTANGMATION_GID` (default 1000) in `.env`.
 
 Run `npm run test:render` to generate and probe both formats in temporary directories. For a single stored run over stdio MCP:
 
