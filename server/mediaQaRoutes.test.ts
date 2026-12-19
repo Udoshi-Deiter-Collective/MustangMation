@@ -33,7 +33,7 @@ function report(passed: boolean): MediaProbeReport {
   } as unknown as MediaProbeReport;
 }
 
-interface Spies { aligned: number; probes: number; drawn: CaptionWord[][]; passed: boolean; hold: Promise<void> | null; fonts: unknown[]; alignFails: boolean }
+interface Spies { aligned: number; probes: number; drawn: CaptionWord[][]; passed: boolean; hold: Promise<void> | null; fonts: unknown[]; sources: unknown[]; alignFails: boolean }
 
 async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }) => Promise<void>): Promise<void> {
   const ws = structuredClone(stripView(createSeedWorkspace()));
@@ -41,7 +41,7 @@ async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }
   setSqlForTests(db.sql);
   await db.sql.begin((tx) => replaceWorkspaceData(tx, ws));
   const { user } = await createTestUser(db.sql, { role: 'editor' });
-  const spies: Spies = { aligned: 0, probes: 0, drawn: [], passed: true, hold: null, fonts: [], alignFails: false };
+  const spies: Spies = { aligned: 0, probes: 0, drawn: [], passed: true, hold: null, fonts: [], sources: [], alignFails: false };
   const app = express();
   app.use(correlationMiddleware);
   app.use(express.json());
@@ -55,9 +55,10 @@ async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }
       const tokens = captionTokens(text);
       return { source: 'flite', costRatio: 0, words: tokens.map((t, i) => ({ text: t, start: i * 0.2, end: i * 0.2 + 0.15 })) };
     },
-    probe: async (params: { measure?: { fonts?: unknown } }) => {
+    probe: async (params: { measure?: { fonts?: unknown; source?: unknown } }) => {
       spies.probes += 1;
       spies.fonts.push(params.measure?.fonts);
+      spies.sources.push(params.measure?.source);
       if (spies.hold) await spies.hold;
       return report(spies.passed);
     },
@@ -81,13 +82,13 @@ const getView = async (base: string) => (await (await fetch(`${base}/api/topics/
 const put = (base: string, body: unknown) => fetch(`${base}/api/topics/13/caption-timings`, { method: 'PUT', headers: J, body: JSON.stringify(body) });
 const times = (view: CaptionTimingsView, shift = 0) => view.words.map((w) => ({ start: w.start + shift, end: w.end + shift }));
 
-async function addMaster(db: TestDatabase, details: Record<string, unknown> = { passedAllHardChecks: true }): Promise<string> {
+async function addMaster(db: TestDatabase, details: Record<string, unknown> = { passedAllHardChecks: true }, provider: string | null = 'studio-render'): Promise<string> {
   const run = (await readItem(db.sql, 'run', 13))!.value as ProductionRun;
   const revs = runRevisions(run, TITLE())!;
   const rec = await reserveVersion(db.sql, {
     topicCode: '013', kind: 'master', sceneNumber: null, fingerprint: null,
     revisions: { storyboard: revs.storyboard, captions: revs.captions, visuals: revs.visuals, voiceover: revs.narration, input: masterInputRevision(currentMasterInputs(run, TITLE(), null, 'studio')) },
-    jobId: null, provider: 'studio-render', model: null, createdBy: null, createdByLabel: 'Test',
+    jobId: null, provider, model: null, createdBy: null, createdByLabel: 'Test',
   });
   await completeVersion(db.sql, rec.id, { details });
   await activateVersion(db.sql, rec.id);
@@ -308,5 +309,22 @@ test('requalify redraws the caption words the render recorded, not a recomputed 
     assert.ok(spies.drawn.length > 0);
     for (const words of spies.drawn) assert.deepEqual(words, rendered);
     assert.equal(spies.aligned, 0, 'no baseline was recomputed');
+  });
+});
+
+test('Re-run QA takes the master source from the version row, never from the client-writable run origin', async () => {
+  await withApp(async ({ base, db, spies }) => {
+    // A job render of the free studio voice records no provider and (before IN-02) no details.source.
+    await addMaster(db, { passedAllHardChecks: true, qaSchema: 'measured-1' }, null);
+    // An editor flips the run to "external": the studio master must still be measured as a studio render.
+    await db.sql`update studio.runs set value = jsonb_set(value, '{origin}', '"external"') where topic_id = 13`;
+    assert.equal((await fetch(`${base}/api/topics/13/master/requalify`, { method: 'POST' })).status, 200);
+    assert.deepEqual(spies.sources, ['studio-render']);
+  });
+  await withApp(async ({ base, db, spies }) => {
+    // An upload recorded by the server keeps its upload source.
+    await addMaster(db, { passedAllHardChecks: true, qaSchema: 'measured-1', source: 'external-upload' });
+    assert.equal((await fetch(`${base}/api/topics/13/master/requalify`, { method: 'POST' })).status, 200);
+    assert.deepEqual(spies.sources, ['external-upload']);
   });
 });

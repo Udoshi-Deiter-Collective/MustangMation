@@ -117,10 +117,14 @@ function labelOf(res: Response): string {
   return (p.displayName || p.email || 'Editor').slice(0, 120);
 }
 
-function sourceOf(version: ArtifactVersionRecord, run: ProductionRun): MasterSource {
+/**
+ * How the master was made, from the server-written version row only. The run document is client-writable, so
+ * `run.origin` or its stored render record could relabel a studio master as an upload and switch off the layout gates.
+ * A missing or unknown source is a studio render: the layout checks then apply (Not measured without a layout = fail).
+ */
+export function sourceOf(version: Pick<ArtifactVersionRecord, 'details' | 'provider'>): MasterSource {
   const raw = version.details.source ?? version.provider;
-  if (raw === 'external-upload' || raw === 'browser-transcode' || raw === 'studio-render') return raw;
-  if (run.origin === 'external' || run.stage4?.masterRender?.source === 'external-upload') return 'external-upload';
+  if (raw === 'external-upload' || raw === 'browser-transcode') return raw;
   return 'studio-render';
 }
 
@@ -286,7 +290,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       const { topicCode, run } = loaded;
       const version = await activeVersion(sql, topicCode, 'master');
       if (!version) throw httpError(404, 'There is no master to check.');
-      const source = sourceOf(version, run);
+      const source = sourceOf(version);
       if (source === 'studio-render') {
         const provenance = await computeProvenance(sql, topicId, { dataDir });
         if (provenance?.masterCurrent !== true) throw httpError(409, 'Render a current master first.', 'MASTER_NOT_CURRENT');
