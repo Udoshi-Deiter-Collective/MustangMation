@@ -749,8 +749,12 @@ export function Stage4VideoProducer({
           </button>
           <button
             type="button"
-            onClick={() => void handleExportMasterVideo(true)}
-            disabled={isExportingVideo || submittingRender || renderJobActive || renderBlockedReason !== null}
+            onClick={() => {
+              // aria-disabled keeps this element mounted and focused while the render runs.
+              if (isExportingVideo || submittingRender || renderJobActive || renderBlockedReason !== null) return;
+              void handleExportMasterVideo(true);
+            }}
+            aria-disabled={isExportingVideo || submittingRender || renderJobActive || renderBlockedReason !== null}
             aria-busy={isExportingVideo || submittingRender || renderJobActive}
             aria-describedby={renderBlockedReason ? 'render-blocked-reason' : undefined}
             data-testid="render-master-button"

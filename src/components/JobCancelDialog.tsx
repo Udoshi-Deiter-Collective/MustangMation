@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { Loader2 } from 'lucide-react';
 import type { JobView } from '../types/jobs';
 import { kindLabel, providerLabel } from '../utils/jobFormat';
@@ -10,9 +10,11 @@ interface JobCancelDialogProps {
   busy: boolean;
   onConfirm: () => void;
   onClose: () => void;
+  /** Where focus lands on close when the opener is gone (e.g. the tray title); default none. */
+  fallbackRef?: RefObject<HTMLElement | null>;
 }
 
-export function JobCancelDialog({ job, open, busy, onConfirm, onClose }: JobCancelDialogProps) {
+export function JobCancelDialog({ job, open, busy, onConfirm, onClose, fallbackRef }: JobCancelDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const visible = open && job !== null;
@@ -20,10 +22,10 @@ export function JobCancelDialog({ job, open, busy, onConfirm, onClose }: JobCanc
   useFocusTrap({
     active: visible,
     containerRef: dialogRef,
-    onEscape: () => {
-      if (!busy) onClose();
-    },
+    onEscape: onClose,
     initialFocusRef: keepRef,
+    isBusy: () => busy,
+    restoreFallbackRef: fallbackRef,
   });
 
   // Disabled buttons drop focus to <body>; keep it on the dialog while the cancel is in flight.

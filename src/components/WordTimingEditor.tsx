@@ -333,24 +333,35 @@ export function WordTimingEditor({ topicId, scenes, topicTitle, masterAudioUrl, 
                     <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-on-surface-variant)]">
                       Caption {group.caption}
                     </p>
-                    <ul className="divide-y divide-[var(--color-outline-variant)]">
+                    <table className="w-full border-collapse">
+                      <caption className="sr-only">Word timings for caption {group.caption}</caption>
+                      <thead className="sr-only">
+                        <tr>
+                          <th scope="col">Word</th>
+                          <th scope="col">Timing controls</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--color-outline-variant)]">
                       {group.words.map(({ index, word }) => {
                         const error = errors[index];
                         const errorId = `word-timing-error-${topicId}-${index}`;
                         const edited = editedIndexes.has(index);
                         return (
-                          <li
+                          <tr
                             key={index}
                             data-testid="word-row"
-                            className="py-3 min-h-[44px] md:min-h-[40px] flex flex-col md:flex-row md:items-center gap-2"
+                            className="min-h-[44px] md:min-h-[40px] align-middle"
                           >
-                            <div className="flex items-center gap-3 md:w-48 min-w-0">
+                            <th scope="row" className="py-3 pr-2 text-left font-normal md:w-48 min-w-0">
+                            <div className="flex items-center gap-3 min-w-0">
                               <span className="text-xs ember-data w-8 shrink-0 text-[var(--color-on-surface-variant)]">
                                 {index + 1}
                               </span>
                               <span className="text-sm font-semibold truncate">{word.text}</span>
                               {edited && <span className="ember-badge ember-badge-neutral">Edited</span>}
                             </div>
+                            </th>
+                            <td className="py-3">
                             <div className="flex flex-wrap items-center gap-2">
                               <TimeInput
                                 label={`Start of "${word.text}" in seconds`}
@@ -413,10 +424,12 @@ export function WordTimingEditor({ topicId, scenes, topicTitle, masterAudioUrl, 
                                 {error}
                               </p>
                             )}
-                          </li>
+                            </td>
+                          </tr>
                         );
                       })}
-                    </ul>
+                      </tbody>
+                    </table>
                   </div>
                 ))}
               </div>
@@ -453,24 +466,34 @@ export function WordTimingEditor({ topicId, scenes, topicTitle, masterAudioUrl, 
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                disabled={!dirty || hasErrors || saving}
-                onClick={() => void save('words')}
+                aria-disabled={!dirty || hasErrors || saving}
+                onClick={() => {
+                  if (!dirty || hasErrors || saving) return;
+                  void save('words');
+                }}
               >
                 {saving ? 'Saving' : 'Save timings'}
               </button>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                disabled={!dirty || saving}
-                onClick={() => updateDraft(savedWords)}
+                aria-disabled={!dirty || saving}
+                onClick={() => {
+                  if (!dirty || saving) return;
+                  updateDraft(savedWords);
+                }}
               >
                 Discard changes
               </button>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                disabled={saving || view.source !== 'editor'}
-                onClick={() => (confirmReset ? void save('reset') : setConfirmReset(true))}
+                aria-disabled={saving || view.source !== 'editor'}
+                onClick={() => {
+                  if (saving || view.source !== 'editor') return;
+                  if (confirmReset) void save('reset');
+                  else setConfirmReset(true);
+                }}
               >
                 {confirmReset ? 'Confirm reset' : `Reset all to ${label}`}
               </button>
