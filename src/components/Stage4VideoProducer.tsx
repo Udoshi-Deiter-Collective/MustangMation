@@ -517,7 +517,7 @@ export function Stage4VideoProducer({
           onUpdateStage4(recordMasterRender(stage4, reused.master), run.stage3);
         }
         if (reused?.kind === 'render') announceMaster(reused.master);
-        setFocusRenderPanel(true);
+        // Focus stays on the control that started the job; progress is announced, not focused (UI-SPEC).
       } catch (err) {
         setExportSeverity('error');
         const notice = toErrorNotice(err, 'Failed to start the master render.');
