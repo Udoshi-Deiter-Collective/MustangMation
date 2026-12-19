@@ -66,3 +66,9 @@ test('a missing directory under a read-only parent is refused', (t) => {
   fs.chmodSync(parent, 0o500);
   assert.throws(() => assertDataDirWritable(path.join(parent, 'data')), /does not exist and could not be created/);
 });
+
+test('a non-permission probe failure is a clean one-line refusal, not a raw error', (t) => {
+  const dir = tempDir(t);
+  fs.writeFileSync(path.join(dir, 'renders'), 'not a directory');
+  assert.throws(() => assertDataDirWritable(dir), (err: unknown) => err instanceof StartupRefusal && /ENOTDIR/.test(err.message) && !err.message.includes('\n'));
+});

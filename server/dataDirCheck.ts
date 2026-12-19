@@ -16,7 +16,9 @@ function probeWritable(dir: string, uid: number, gid: number): void {
     fs.writeFileSync(probe, '', { flag: 'wx', mode: 0o600 });
     fs.unlinkSync(probe);
   } catch (err) {
-    if (!PERMISSION_CODES.has(errorCode(err))) throw err;
+    if (!PERMISSION_CODES.has(errorCode(err))) {
+      throw new StartupRefusal(`DATA_DIR ${dir} could not be checked for writability (${errorCode(err)}). Fix the directory (it must be a writable directory with free space) and restart.`);
+    }
     const st = fs.statSync(dir);
     throw new StartupRefusal(
       `DATA_DIR ${dir} is not writable by this process (uid ${uid}, gid ${gid}); it is owned by uid ${st.uid}, gid ${st.gid} ` +
