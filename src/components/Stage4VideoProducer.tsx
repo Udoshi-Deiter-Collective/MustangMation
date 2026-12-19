@@ -663,7 +663,7 @@ export function Stage4VideoProducer({
                 <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
                   Output Manifest &amp; Saved Renders
                 </h2>
-                <pre className="ember-code">{JSON.stringify(stage4.manifest, null, 2)}</pre>
+                <pre tabIndex={0} className="ember-code">{JSON.stringify(stage4.manifest, null, 2)}</pre>
                 {savedArtifacts.length > 0 && (
                   <ul className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)] pt-2">
                     {savedArtifacts.map((art) => (
@@ -1213,7 +1213,7 @@ export function Stage4VideoProducer({
             <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
               4C. Finalized Output Manifest
             </h2>
-            <pre className="ember-code">
+            <pre tabIndex={0} className="ember-code">
               {JSON.stringify(stage4.manifest, null, 2)}
             </pre>
 

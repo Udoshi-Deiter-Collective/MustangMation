@@ -39,7 +39,8 @@ export function JobsIndicator({ onOpenTopic }: { onOpenTopic: (topicId: number) 
 
   const active = state.active.length;
   const attention = state.unseenAttention;
-  const label = attention > 0 ? `Jobs: ${attention} need attention` : active > 0 ? `Jobs: ${active} active` : 'Jobs: none active';
+  // The accessible name starts with the visible text ("Jobs" and the count) so voice-control users can say it (WCAG 2.5.3).
+  const label = attention > 0 ? `Jobs ${attention} need attention` : active > 0 ? `Jobs ${active} active` : 'Jobs none active';
   const shown = attention > 0 ? attention : active;
   const display = shown > 99 ? '99+' : String(shown);
 
@@ -64,6 +65,7 @@ export function JobsIndicator({ onOpenTopic }: { onOpenTopic: (topicId: number) 
         <span className="hidden sm:inline">Jobs</span>
         {shown > 0 && (
           <span className={`ember-badge ${attention > 0 ? 'ember-badge-warning' : 'ember-badge-info'} tabular-nums`} aria-hidden="true">
+            {' '}
             {display}
           </span>
         )}

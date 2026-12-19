@@ -113,7 +113,7 @@ export function FileQaReport({ topicId, report, versionLabel, onRequalified }: F
         </span>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="File QA results table">
         <table className="w-full text-left border-collapse">
           <caption className="sr-only">File QA results for version {versionLabel ?? 'unknown'}</caption>
           <thead className="max-md:sr-only">

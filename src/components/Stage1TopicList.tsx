@@ -370,7 +370,7 @@ export function Stage1TopicList({
                       Priority #{active.priority}
                     </span>
                   </div>
-                  <pre className="ember-code whitespace-pre-wrap">
+                  <pre tabIndex={0} className="ember-code whitespace-pre-wrap">
                     {JSON.stringify(seedObj, null, 2)}
                   </pre>
                 </div>
