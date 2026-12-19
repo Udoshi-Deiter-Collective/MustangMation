@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ClaimFlagView, ClaimsReview, LinkCheckVerdict } from '../types/claims';
-import { acknowledgementError, flagBadge, linkStatusText, linkSummary, safeHref, signOffHelper } from './claimsView';
+import { acknowledgementError, flagBadge, linkStatusText, linkSummary, safeHref, signOffHelper, uniqueLinkCount } from './claimsView';
 
 test('linkStatusText maps verdicts to editor copy', () => {
   assert.equal(linkStatusText({ verdict: 'http_error', status: 404 }), 'Dead link · 404');
@@ -24,6 +24,12 @@ test('linkSummary counts results and reports checking', () => {
   assert.equal(linkSummary([r('ok'), r('ok'), r('dns'), r('not_checked')], false), '2 reachable, 1 dead, 1 not checked.');
   assert.equal(linkSummary([], true, 3), 'Checking 3 links…');
   assert.equal(linkSummary([], true, 1), 'Checking 1 link…');
+});
+
+test('uniqueLinkCount counts distinct URLs, matching the link-check results map', () => {
+  const c = (url: string) => ({ url, title: 't', date: '2026-12-18', dateKind: 'accessed' as const, origin: 'editor' as const });
+  assert.equal(uniqueLinkCount([{ citations: [c('https://a.org/'), c('https://a.org/')] }, { citations: [c('https://a.org/'), c('https://b.org/')] }]), 2);
+  assert.equal(uniqueLinkCount([]), 0);
 });
 
 test('flagBadge labels each state', () => {

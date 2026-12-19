@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useClaimsReview } from '../hooks/useClaimsReview';
 import type { ClaimFlagView, ClaimsStatView, LinkCheckView } from '../types/claims';
 import type { TopicProvenance } from '../types/provenance';
-import { acknowledgementError, flagBadge, linkStatusText, linkSummary, safeHref, signOffHelper } from '../utils/claimsView';
+import { acknowledgementError, flagBadge, linkStatusText, linkSummary, safeHref, signOffHelper, uniqueLinkCount } from '../utils/claimsView';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { useOptionalSessionUser } from './SessionUserContext';
 
@@ -190,7 +190,7 @@ export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, return
 
   const checking = linksState === 'checking';
   const results = links ? Array.from(links.values()) : [];
-  const totalLinks = review ? review.stats.reduce((n, s) => n + s.citations.length, 0) : 0;
+  const totalLinks = review ? uniqueLinkCount(review.stats) : 0;
   const helper = review ? signOffHelper(review) : null;
   const unsourced = review?.stats.filter((s) => s.unsourced) ?? [];
   const canSign = Boolean(review?.hasContent && review.openFlagCount === 0 && review.revision && !signing && !loading);
@@ -311,8 +311,8 @@ export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, return
                       ) : null}
                       {stat.citations.length > 0 ? (
                         <ul className="space-y-2">
-                          {stat.citations.map((citation) => (
-                            <CitationRow key={citation.url} citation={citation} link={links?.get(citation.url)} checking={checking} />
+                          {stat.citations.map((citation, i) => (
+                            <CitationRow key={`${stat.index}:${i}`} citation={citation} link={links?.get(citation.url)} checking={checking} />
                           ))}
                         </ul>
                       ) : null}

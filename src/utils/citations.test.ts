@@ -87,6 +87,18 @@ test('applyCitationEdit refuses an 11th source and never mutates', () => {
   assert.equal(list.length, 10);
 });
 
+test('applyCitationEdit rejects a URL already listed on the same stat (UI-SPEC copy)', () => {
+  const a = { ...good, url: 'https://a.org/', origin: 'grounding' as const };
+  const b = { ...good, url: 'https://b.org/', origin: 'editor' as const };
+  const dupAdd = applyCitationEdit([a, b], { kind: 'add', citation: { ...b, title: 'Other' } });
+  assert.deepEqual(dupAdd, { ok: false, error: 'That source is already listed.', field: 'url' });
+  const dupReplace = applyCitationEdit([a, b], { kind: 'replace', target: a, citation: { ...a, url: 'https://b.org/', origin: 'editor' } });
+  assert.equal(dupReplace.ok, false);
+  // Replacing a source with its own URL (e.g. fixing the title) is not a duplicate.
+  const sameUrl = applyCitationEdit([a, b], { kind: 'replace', target: a, citation: { ...a, title: 'Fixed', origin: 'editor' } });
+  assert.ok(sameUrl.ok);
+});
+
 test('citationRowKeys are unique even when a URL repeats', () => {
   const keys = citationRowKeys([
     { ...good, origin: 'grounding' },

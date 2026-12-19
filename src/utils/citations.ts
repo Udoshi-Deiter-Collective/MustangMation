@@ -123,6 +123,7 @@ export type CitationEdit =
 
 export const SOURCE_GONE = 'That source no longer exists.';
 export const SOURCES_FULL = `A stat can have at most ${MAX_CITATIONS_PER_STAT} sources.`;
+export const SOURCE_DUPLICATE = 'That source is already listed.';
 
 export type CitationEditResult =
   | { ok: true; citations: ResearchCitation[] }
@@ -132,11 +133,15 @@ export type CitationEditResult =
 export function applyCitationEdit(citations: readonly ResearchCitation[], edit: CitationEdit): CitationEditResult {
   if (edit.kind === 'add') {
     if (citations.length >= MAX_CITATIONS_PER_STAT) return { ok: false, error: SOURCES_FULL };
+    if (citations.some((c) => c.url === edit.citation.url)) return { ok: false, error: SOURCE_DUPLICATE, field: 'url' };
     return { ok: true, citations: [...citations, edit.citation] };
   }
   const at = citations.findIndex((c) => sameCitation(c, edit.target));
   if (at < 0) return { ok: false, error: SOURCE_GONE };
   if (edit.kind === 'remove') return { ok: true, citations: citations.filter((_, i) => i !== at) };
+  if (citations.some((c, i) => i !== at && c.url === edit.citation.url)) {
+    return { ok: false, error: SOURCE_DUPLICATE, field: 'url' };
+  }
   return { ok: true, citations: citations.map((c, i) => (i === at ? edit.citation : c)) };
 }
 
