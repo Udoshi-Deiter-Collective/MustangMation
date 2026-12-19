@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   ListOrdered,
   FileText,
@@ -68,6 +68,17 @@ export function Sidebar({
     onEscape: onCloseMobile,
     initialFocusRef: closeDrawerRef,
   });
+
+  // The opener lives in TopBar and the drawer can close by selecting a stage, so hand focus back explicitly.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !mobileOpen) {
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLButtonElement>('button[aria-label="Open navigation menu"]')?.focus();
+      });
+    }
+    wasOpen.current = mobileOpen;
+  }, [mobileOpen]);
 
   const stageCompletion: Record<number, boolean> = {
     1: true,
