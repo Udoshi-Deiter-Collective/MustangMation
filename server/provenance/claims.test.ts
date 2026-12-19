@@ -35,6 +35,8 @@ const MUST_CHANGE: [string, (r: ProductionRun) => void][] = [
   ['kineticText', (r) => { r.stage3!.scenes[0].kineticText += ' more'; }],
   ['graphicLabels', (r) => { r.stage3!.scenes[0].graphicLabels = { label: 'Changed' }; }],
   ['youtube description', (r) => { r.stage5!.package.youtubeShorts.description += ' more'; }],
+  // WR-02: the YouTube publisher appends "Related: <link>" to the posted description, so it is published copy.
+  ['relatedVideoLink', (r) => { r.stage5!.package.youtubeShorts.relatedVideoLink = 'other'; }],
 ];
 for (const [name, fn] of MUST_CHANGE) {
   test(`claims revision changes when ${name} changes`, () => {
@@ -47,7 +49,6 @@ const MUST_NOT_CHANGE: [string, (r: ProductionRun) => void][] = [
   ['assetPrompt', (r) => { r.stage3!.scenes[0].assetPrompt += ' x'; }],
   ['timing', (r) => { r.stage3!.scenes[0].startSec += 1; r.stage3!.scenes[0].endSec += 1; }],
   ['highlightWords', (r) => { r.stage3!.scenes[0].highlightWords = ['zzz']; }],
-  ['relatedVideoLink', (r) => { r.stage5!.package.youtubeShorts.relatedVideoLink = 'other'; }],
   ['coverFrameSpec', (r) => { r.stage5!.package.instagramReels.coverFrameSpec = 'other'; }],
   ['fastTrackSlotDay', (r) => { r.stage5!.package.facebookReels.fastTrackSlotDay += 1; }],
   ['generatedAt', (r) => { r.stage2!.generatedAt = 'later'; r.stage3!.generatedAt = 'later'; r.stage5!.generatedAt = 'later'; }],

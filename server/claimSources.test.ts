@@ -145,6 +145,17 @@ test('package claim flags validate field and quote', () => {
   assert.deepEqual(flags[0].location, { kind: 'package', ref: 'youtubeShorts.description' });
 });
 
+test('a Stage 5 flag on the related-video line is kept, since it is posted in the YouTube description (WR-02)', () => {
+  const pkg = {
+    tiktok: { caption: 'c', pinnedComment: 'p' },
+    youtubeShorts: { title: 't', description: 'd', relatedVideoLink: 'Guaranteed 10% returns' },
+    instagramReels: { caption: 'i', coverFrameSpec: '' },
+    facebookReels: { caption: 'f', fastTrackSlotDay: 1 },
+  } as PublishingPackage;
+  const flags = parsePackageClaimFlags([{ field: 'youtubeShorts.relatedVideoLink', quote: 'Guaranteed 10%', issue: 'x' }], pkg);
+  assert.deepEqual(flags.map((f) => f.location), [{ kind: 'package', ref: 'youtubeShorts.relatedVideoLink' }]);
+});
+
 test('editor citations are forced to editor origin with attribution', () => {
   const { stats, dropped } = normaliseEditorCitations([
     { value: '1', label: 'a', citations: [

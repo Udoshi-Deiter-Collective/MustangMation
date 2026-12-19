@@ -619,7 +619,7 @@ Tailor metadata cleanly for all 4 short-form monetization platforms:
 - YouTube Shorts: SEO-optimized searchable title, concise description reinforcing the keyword & payoff, and related video/playlist link idea.
 - Instagram Reels: High-forwardability caption triggering sends per reach, plus a 1:1 profile-grid cover frame spec.
 - Facebook Reels: Direct punchy cross-post caption suitable for Meta Creator Fast Track.
-Do not use absolute or over-precise wording (always, never, guaranteed, exactly on an estimate). If you must, report each instance in claimFlags with the exact quote and field (tiktok.caption, tiktok.pinnedComment, youtubeShorts.title, youtubeShorts.description, instagramReels.caption or facebookReels.caption).
+Do not use absolute or over-precise wording (always, never, guaranteed, exactly on an estimate). If you must, report each instance in claimFlags with the exact quote and field (tiktok.caption, tiktok.pinnedComment, youtubeShorts.title, youtubeShorts.description, youtubeShorts.relatedVideoLink, instagramReels.caption or facebookReels.caption).
 Keep tone authentic, educational, zero hard-sell hype.`,
     input: `Topic #${params.topic.topicCode}: "${params.topic.title}" (${params.pillarName})
 Keyword: ${params.script.topicKeyword}

@@ -10,7 +10,9 @@ import type { ClaimAcknowledgementRecord, ClaimFlagView, ClaimPart, ClaimsStatVi
 import { claimLocationLabel, lintRun, quotePresent, segmentText } from '../../src/utils/claimLint';
 import { normaliseNarration, sha256Canonical } from './revisions';
 
-export const CLAIMS_REVISION_TAG = 'claims-1';
+// claims-2 (WR-02): the YouTube related-video line joined the publish copy. Bumping the tag makes every claims-1
+// sign-off stale once, on purpose, so no approval silently covers copy it never hashed.
+export const CLAIMS_REVISION_TAG = 'claims-2';
 
 const byNumber = (scenes: readonly StoryboardScene[]): StoryboardScene[] => [...scenes].sort((a, b) => a.sceneNumber - b.sceneNumber);
 
@@ -36,6 +38,8 @@ export function claimParts(run: ProductionRun, opts?: { postedPackage?: Publishi
       copy: [
         pkg?.tiktok?.caption ?? '', pkg?.tiktok?.pinnedComment ?? '', pkg?.youtubeShorts?.title ?? '',
         pkg?.youtubeShorts?.description ?? '', pkg?.instagramReels?.caption ?? '', pkg?.facebookReels?.caption ?? '',
+        // Posted as "Related: <link>" in the YouTube description (publishers/youtube.ts).
+        pkg?.youtubeShorts?.relatedVideoLink ?? '',
       ],
     }),
   };

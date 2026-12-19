@@ -61,6 +61,8 @@ const PACKAGE_FIELDS: { ref: string; read: (pkg: NonNullable<ProductionRun['stag
   { ref: 'tiktok.pinnedComment', read: (p) => p.tiktok?.pinnedComment },
   { ref: 'youtubeShorts.title', read: (p) => p.youtubeShorts?.title },
   { ref: 'youtubeShorts.description', read: (p) => p.youtubeShorts?.description },
+  // Appended to the posted YouTube description as "Related: <link>" (WR-02).
+  { ref: 'youtubeShorts.relatedVideoLink', read: (p) => p.youtubeShorts?.relatedVideoLink },
   { ref: 'instagramReels.caption', read: (p) => p.instagramReels?.caption },
   { ref: 'facebookReels.caption', read: (p) => p.facebookReels?.caption },
 ];
@@ -132,6 +134,7 @@ const PACKAGE_LABELS: Record<string, string> = {
   'tiktok.pinnedComment': 'Pinned comment',
   'youtubeShorts.title': 'YouTube title',
   'youtubeShorts.description': 'Description',
+  'youtubeShorts.relatedVideoLink': 'Related video link',
   'instagramReels.caption': 'Instagram caption',
   'facebookReels.caption': 'Facebook caption',
 };
