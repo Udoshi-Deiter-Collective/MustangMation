@@ -25,10 +25,14 @@ services:
     container_name: mustangmation-studio
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
+    # Runs as the deployment UID:GID (default 1000:1000, the image's node user). Any other UID needs a bind mount
+    # (MUSTANGMATION_DATA_MOUNT=./data) owned by that UID; the named volume is created owned by 1000.
+    user: "${MUSTANGMATION_UID:-1000}:${MUSTANGMATION_GID:-1000}"
     env_file:
       - path: .env
         required: false
     environment:
+      HOME: /tmp
       NODE_ENV: production
       PORT: 3000
       DATA_DIR: /app/data
@@ -42,10 +46,10 @@ services:
       postgres:
         condition: service_healthy
     # First start: the studio refuses to boot until an admin exists. Create one, then start and open the printed link:
-    #   docker compose run --rm studio sh -c "npx tsx scripts/db-migrate.ts && npx tsx scripts/user-admin.ts create --admin you@example.com --name 'Your Name' --origin http://localhost:3000"
+    #   docker compose run --rm studio sh -c "node --import tsx scripts/db-migrate.ts && node --import tsx scripts/user-admin.ts create --admin you@example.com --name 'Your Name' --origin http://localhost:3000"
     #   docker compose up -d
     # Apply schema migrations, then start; the server refuses to boot on a stale schema.
-    command: ["sh", "-c", "npx tsx scripts/db-migrate.ts && exec npx tsx server.ts"]
+    command: ["sh", "-c", "node --import tsx scripts/db-migrate.ts && exec node --import tsx server.ts"]
     volumes:
       - ${MUSTANGMATION_DATA_MOUNT:-studio-data}:/app/data
     # Retry a failed boot (for example migrations racing a database that is still starting), but not forever: a
