@@ -80,3 +80,10 @@ Scratch instances `plan0604` and `plan0604-drill` were stopped and their databas
 
 ## Self-Check: PASSED
 Created files exist; commits 89de574, b0b623a, 430e73e present; lint, test (1137 pass) and build green.
+
+## Post-wave fix (orchestrator, 7fe3fe0)
+Drill findings 1 and 2 are fixed:
+- **Finding 1, hung TTS job.** The job's TTS request now carries a 90 s deadline (`AbortSignal.any`). `paidGeminiError(..., timedOut)` maps that deadline to a paid timeout: spent, not retried, `possiblyAccepted`.
+- **Finding 2, wrong log category.** `categorizeProviderFailure` now recognises the SDK's timeout classes by constructor name. Job cancels still log as `failed`.
+
+The fault leg was re-run on scratch label `w1fix` and passed 6/6. `tts-timeout` now fails at 90 s. The scratch instance was stopped and cleaned up, and the prod :3100 PID was unchanged.
