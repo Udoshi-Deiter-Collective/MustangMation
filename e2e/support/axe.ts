@@ -26,6 +26,12 @@ function validateWaivers(): void {
     if (!waiver.reason.trim() || !waiver.owner.trim()) {
       throw new Error(`axe waiver for ${waiver.ruleId} needs a reason and an owner`);
     }
+    if (waiver.expires !== undefined) {
+      const expiry = Date.parse(waiver.expires);
+      if (Number.isNaN(expiry)) throw new Error(`axe waiver for ${waiver.ruleId} has an invalid expires date: ${waiver.expires}`);
+      // Inclusive of the stated day; a waiver that has lapsed fails the scan so it is fixed or consciously renewed.
+      if (Date.now() > expiry + 24 * 60 * 60 * 1000) throw new Error(`axe waiver for ${waiver.ruleId} expired on ${waiver.expires}`);
+    }
   }
 }
 

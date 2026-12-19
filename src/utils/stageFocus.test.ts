@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { focusStageHeading, labelStageHeading, SIGN_IN_TITLE, STAGE_NAMES, stageDocumentTitle } from './stageFocus';
+import { focusStageHeading, focusStageHeadingWhenReady, labelStageHeading, SIGN_IN_TITLE, STAGE_NAMES, stageDocumentTitle } from './stageFocus';
 
 function fakeH1(attrs: Record<string, string> = {}) {
   const a = { ...attrs };
@@ -53,4 +53,46 @@ test('missing h1 returns false / null', () => {
   assert.equal(focusStageHeading(root), false);
   assert.equal(labelStageHeading(root), null);
   assert.equal(focusStageHeading(null), false);
+});
+
+function manualFrames() {
+  const queue: Array<() => void> = [];
+  return {
+    scheduler: { request: (fn: () => void) => queue.push(fn), cancel: () => { queue.length = 0; } },
+    step: () => queue.shift()?.(),
+    pending: () => queue.length,
+  };
+}
+
+test('focusStageHeadingWhenReady retries until the h1 mounts, then focuses it', () => {
+  const h = fakeH1();
+  let mounted = false;
+  const f = manualFrames();
+  const results: boolean[] = [];
+  focusStageHeadingWhenReady(() => (mounted ? h.root : { querySelector: () => null }), f.scheduler, (ok) => results.push(ok));
+  f.step();
+  f.step();
+  assert.equal(h.focused(), 0);
+  mounted = true;
+  f.step();
+  assert.equal(h.focused(), 1);
+  assert.deepEqual(results, [true]);
+  assert.equal(f.pending(), 0);
+});
+
+test('focusStageHeadingWhenReady gives up after the frame budget', () => {
+  const f = manualFrames();
+  const results: boolean[] = [];
+  focusStageHeadingWhenReady(() => ({ querySelector: () => null }), f.scheduler, (ok) => results.push(ok), 3);
+  for (let i = 0; i < 10; i += 1) f.step();
+  assert.deepEqual(results, [false]);
+});
+
+test('focusStageHeadingWhenReady cancel stops further attempts', () => {
+  const h = fakeH1();
+  const f = manualFrames();
+  const cancel = focusStageHeadingWhenReady(() => h.root, f.scheduler);
+  cancel();
+  f.step();
+  assert.equal(h.focused(), 0);
 });

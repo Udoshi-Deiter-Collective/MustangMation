@@ -66,7 +66,7 @@ import { AccountSettings } from './components/AccountSettings';
 import { addTopic as addTaxonomyTopic } from './utils/taxonomy';
 import { studioRequest } from './utils/studioRequest';
 import { pushToast } from './utils/toast';
-import { focusStageHeading, labelStageHeading, stageDocumentTitle } from './utils/stageFocus';
+import { FOCUS_REQUEST_TTL_MS, focusStageHeadingWhenReady, labelStageHeading, stageDocumentTitle } from './utils/stageFocus';
 import { toErrorNotice, type ErrorNotice } from './utils/apiError';
 import { ErrorReference } from './components/ErrorReference';
 import { AdminPanel, type AdminSectionId } from './components/AdminPanel';
@@ -113,20 +113,42 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const mainRef = useRef<HTMLElement | null>(null);
   const stageFirstRun = useRef(true);
   const [headingId, setHeadingId] = useState('stage-heading');
-  // Focus follows a real stage change (sidebar, handoff, Back); a reload moves none unless the user just signed in.
+  // Focus follows a user-initiated stage change only (sidebar, handoff, open topic, autopilot start). A sync pull,
+  // import or other background write that changes activeStage retitles the page but never moves focus.
+  const stageFocusRequestedAt = useRef<number | null>(null);
+  const requestStageFocus = () => {
+    stageFocusRequestedAt.current = performance.now();
+  };
   useEffect(() => {
     document.title = stageDocumentTitle(workspace.activeStage);
-    const frame = requestAnimationFrame(() => {
+    const requestedAt = stageFocusRequestedAt.current;
+    stageFocusRequestedAt.current = null;
+    const userInitiated = requestedAt !== null && performance.now() - requestedAt < FOCUS_REQUEST_TTL_MS;
+    const frames = { request: (fn: () => void) => requestAnimationFrame(fn), cancel: (h: number) => cancelAnimationFrame(h) };
+    const label = requestAnimationFrame(() => {
       const heading = labelStageHeading(mainRef.current);
       if (heading) setHeadingId(heading.id);
-      if (stageFirstRun.current) {
-        stageFirstRun.current = false;
-        if (focusHeadingOnMount) focusStageHeading(mainRef.current);
-        return;
-      }
-      focusStageHeading(mainRef.current);
     });
-    return () => cancelAnimationFrame(frame);
+    let cancelFocus: (() => void) | null = null;
+    if (stageFirstRun.current) {
+      stageFirstRun.current = false;
+      // A reload moves no focus unless the user just signed in.
+      if (focusHeadingOnMount) cancelFocus = focusStageHeadingWhenReady(() => mainRef.current, frames);
+    } else if (userInitiated) {
+      // The new stage's h1 may mount after async data, so retry for a bounded number of frames.
+      cancelFocus = focusStageHeadingWhenReady(
+        () => mainRef.current,
+        frames,
+        () => {
+          const heading = labelStageHeading(mainRef.current);
+          if (heading) setHeadingId(heading.id);
+        },
+      );
+    }
+    return () => {
+      cancelAnimationFrame(label);
+      cancelFocus?.();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspace.activeStage]);
   const [adminOpen, setAdminOpen] = useState(false);
@@ -293,6 +315,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
   const handleSelectTopic = (topicId: number, goToStage2 = false) => {
     setStageError(null);
+    if (goToStage2) requestStageFocus();
     const existing = workspace.runs[topicId];
     if (existing) {
       setSelectedFormat(existing.format);
@@ -306,11 +329,13 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
   const handleSelectStage = (stage: PipelineStage) => {
     setStageError(null);
+    requestStageFocus();
     setWorkspace((prev) => ({ ...prev, activeStage: stage }));
   };
 
   const handleOpenTopicInStage = (topicId: number, stage: PipelineStage) => {
     setStageError(null);
+    requestStageFocus();
     const existing = workspace.runs[topicId];
     if (existing) {
       setSelectedFormat(existing.format);
@@ -351,6 +376,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const handlePullNextQueued = () => {
     const next = getNextQueuedTopic(workspace.topics);
     if (!next) return;
+    requestStageFocus();
     setSelectedFormat('crosspost-65s');
     setWorkspace((prev) => ({
       ...prev,
@@ -732,6 +758,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
     const targetFormat: VideoFormat = workspace.runs[targetTopic.id]?.format ?? selectedFormat;
 
+    requestStageFocus();
     setWorkspace((prev) => ({
       ...prev,
       activeTopicId: targetTopic.id,

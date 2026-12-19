@@ -19,7 +19,14 @@ export async function expectFocusVisible(page: Page, label: string): Promise<voi
     if (el.matches('h1[tabindex="-1"], h2[tabindex="-1"], main[tabindex="-1"]')) return { ok: true, reason: 'programmatic heading' };
     const style = getComputedStyle(el);
     const outline = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
-    const shadow = style.boxShadow !== 'none';
+    // A decorative shadow is not a focus ring: require a visible spread (>= 2px) on a non-transparent layer.
+    const shadow = style.boxShadow
+      .split(/,(?![^(]*\))/)
+      .some((layer) => {
+        if (layer.trim() === 'none' || /rgba?\([^)]*,\s*0\)/.test(layer) || /transparent/.test(layer)) return false;
+        const lengths = layer.replace(/rgba?\([^)]*\)/g, '').match(/-?\d*\.?\d+px/g) ?? [];
+        return lengths.length >= 4 && parseFloat(lengths[3]) >= 2;
+      });
     return { ok: outline || shadow, reason: `outline ${style.outlineStyle} ${style.outlineWidth}, shadow ${style.boxShadow}` };
   });
   expect(result.ok, `${label}: focus indicator not visible on ${await describeActive(page)} (${result.reason})`).toBe(true);
@@ -27,18 +34,19 @@ export async function expectFocusVisible(page: Page, label: string): Promise<voi
 
 /** Asserts focus is on `target` (polled for 2 s) and shows a visible indicator. */
 export async function expectFocusOn(page: Page, target: Locator, label: string): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        try {
-          return await target.evaluate((el) => el === document.activeElement);
-        } catch {
-          return false;
-        }
-      },
-      { timeout: 2_000, message: `${label}: focus is on ${await describeActive(page)}` },
-    )
-    .toBe(true);
+  const isFocused = async () => {
+    try {
+      return await target.evaluate((el) => el === document.activeElement);
+    } catch {
+      return false;
+    }
+  };
+  try {
+    await expect.poll(isFocused, { timeout: 2_000 }).toBe(true);
+  } catch {
+    // Described after polling so the message names where focus actually ended up.
+    throw new Error(`${label}: expected focus on target but it is on ${await describeActive(page)}`);
+  }
   await expectFocusVisible(page, label);
 }
 

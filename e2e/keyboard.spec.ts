@@ -3,6 +3,7 @@ import { createSampleCopyTopic, removeSampleCopyTopic } from './support/claims';
 import { expectFocusOn, expectFocusVisible, pressUntilFocused } from './support/keyboard';
 import { expectNoSeriousViolations } from './support/axe';
 import { signIn, studioCredentials, type StageName } from './support/studio';
+import { CLAIMS_NEED_RESIGN, CLAIMS_NOT_SIGNED_OFF, CLAIMS_STATE_UNKNOWN, MASTER_NOT_CURRENT, MASTER_QA_NOT_MEASURED } from '../src/utils/productionRun';
 
 // D-13 / A11Y-01: the critical path is completable with the keyboard alone, and every overlay hands focus back.
 // Test bodies use only page.keyboard.* plus the helpers; the pointer-free rule is checked by a grep in the plan.
@@ -179,18 +180,29 @@ test.describe('keyboard-only operation', () => {
     await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBe(true);
     await expectFocusVisible(page, 'focus after claims sign-off');
 
-    // Publish-ready: Mark published is reachable by Tab, and explains itself when something else still blocks it.
+    // Publish-ready: Mark published is reachable by Tab. Claims are signed off, so either it is enabled and
+    // activating it publishes the topic, or its own help text names the specific remaining blocker (never a claims one).
     const markPublished = page.getByRole('button', { name: 'Mark published' });
     await reach(page, markPublished);
+    await expectFocusOn(page, markPublished, 'Mark published');
     if ((await markPublished.getAttribute('aria-disabled')) === 'true') {
-      const describedBy = await markPublished.getAttribute('aria-describedby');
-      expect(describedBy).toBeTruthy();
-      for (const id of (describedBy ?? '').split(' ')) {
-        await expect(page.locator(`#${id}`)).toBeVisible();
+      await expect(markPublished).toHaveAttribute('aria-describedby', /\bmark-published-help\b/);
+      const help = page.locator('#mark-published-help');
+      await expect(help).toBeVisible();
+      await expect(help).toContainText('Not available yet:');
+      const helpText = (await help.textContent()) ?? '';
+      for (const claimsBlocker of [CLAIMS_NOT_SIGNED_OFF, CLAIMS_NEED_RESIGN, CLAIMS_STATE_UNKNOWN]) {
+        expect(helpText, 'claims were signed off, so no claims blocker may remain').not.toContain(claimsBlocker);
       }
+      const named = [MASTER_QA_NOT_MEASURED, MASTER_NOT_CURRENT, 'Requires publishing metadata, passed QA, and an unlisted claim check'];
+      expect(
+        named.some((text) => helpText.includes(text)),
+        `help text must name a specific remaining blocker, got: ${helpText}`,
+      ).toBe(true);
     } else {
       await page.keyboard.press('Enter');
-      await expect(page.getByText(/published/i).first()).toBeVisible();
+      await expect(markPublished).toBeHidden({ timeout: 30_000 });
+      await expect(page.getByText(`Marked Topic #${topicCode} as published.`).first()).toBeVisible();
     }
   });
 
