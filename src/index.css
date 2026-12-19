@@ -344,6 +344,13 @@
     outline-offset: 2px;
   }
 
+  /* Programmatic focus targets are not interactive; a ring there would read as a control. */
+  h1[tabindex="-1"]:focus,
+  h2[tabindex="-1"]:focus,
+  main[tabindex="-1"]:focus {
+    outline: none;
+  }
+
   input[type="checkbox"],
   input[type="radio"],
   input[type="range"] {
@@ -853,6 +860,11 @@
 }
 
 @media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
   .ember-card,
   .ember-card-interactive,
   .ember-card-selected,
