@@ -68,7 +68,7 @@ test.describe('claims review and sign-off', () => {
     await page.getByLabel('URL', { exact: true }).fill(SOURCE_URL);
     await page.getByLabel('Publisher or page title').fill('Duplicate');
     await page.getByRole('button', { name: 'Save source' }).click();
-    await expect(page.getByText('That source is already listed.')).toBeVisible();
+    await expect(page.locator('.field-helper', { hasText: 'That source is already listed.' })).toBeVisible();
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(page.getByTestId('citation-row')).toHaveCount(1);
 
