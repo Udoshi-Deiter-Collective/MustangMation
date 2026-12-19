@@ -102,7 +102,8 @@ jobs:
   e2e:
     name: E2E acceptance (Playwright)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Phase 6: axe specs measured at +1.8 min locally (T_base 223 s, T_new 331 s; projected 16.3 min in CI); 25 keeps headroom over the 1-retry policy.
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:17

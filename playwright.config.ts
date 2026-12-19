@@ -7,7 +7,7 @@ import { databaseUrlFor, newTestDatabaseName } from './server/db/testDb';
 import { CLAUDE_CLI_MODEL, CREDENTIALS, LLM_PROVIDERS } from './src/types/admin';
 
 const E2E_DIR_PREFIX = 'mustangmation-e2e-';
-// Longer than any real run (CI caps the job at 20 min), so a concurrent run's directory is never swept.
+// Longer than any real run (CI caps the job at 25 min), so a concurrent run's directory is never swept.
 const STALE_E2E_DIR_MS = 6 * 60 * 60 * 1000;
 
 /** Removes data dirs left by runs that never reached globalTeardown (SIGKILL, CI cancel). */
