@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
   Check,
@@ -30,6 +30,7 @@ import {
 import { computeTelemetryRates } from '../utils/feedbackEngine';
 import { evaluateMonetizationReadiness } from '../utils/qaValidator';
 import { pushToast } from '../utils/toast';
+import { announce } from '../utils/announce';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { publishAttemptId, publishAttemptKey, publishPendingMessage, settlePublishAttempt } from '../utils/publishAttempts';
 import { ErrorReference } from './ErrorReference';
@@ -150,6 +151,29 @@ export function Stage5PublisherMonitor({
     ? claimsNode.reasons.map((reason) => reapprovalReasonText(reason, { stage: 'claims', approvedBy: claimsNode.approvedBy?.label ?? null, approvedAt: claimsNode.approvedAt })).join(' ')
     : null;
   const showBlockers = topic.status !== 'published';
+
+  // Every current blocker in text, reused from the visible notes; the generic requirement is the fallback.
+  const claimsBlockerText = claimsUnknown
+    ? CLAIMS_STATE_UNKNOWN
+    : publishState.claimsState === 'needs_reapproval'
+      ? CLAIMS_NEED_RESIGN
+      : CLAIMS_NOT_SIGNED_OFF;
+  const blockerParts: string[] = [];
+  if (claimsBlocked) blockerParts.push(claimsBlockerText);
+  else if (!publishState.qaMeasured) blockerParts.push(MASTER_QA_NOT_MEASURED);
+  if (provenance?.masterCurrent === false) blockerParts.push(MASTER_NOT_CURRENT);
+  const blockerText = blockerParts.length > 0
+    ? blockerParts.join(' ')
+    : 'Requires publishing metadata, passed QA, and an unlisted claim check';
+  const claimsAnnounce = showBlockers && claimsBlocked ? claimsBlockerText : null;
+  const lastClaimsAnnounce = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    // Silent on first mount; announce only when the blocker changes afterwards (visible text carries the first state).
+    if (lastClaimsAnnounce.current !== undefined && claimsAnnounce && claimsAnnounce !== lastClaimsAnnounce.current) {
+      announce(claimsAnnounce, 'polite');
+    }
+    lastClaimsAnnounce.current = claimsAnnounce;
+  }, [claimsAnnounce]);
 
   // Publish keys live in a shared per-tab store (also used by the Catalogue) and survive remounts; a key is kept
   // while its publish may still be running so a retry never posts twice (C-WR-06).
@@ -312,10 +336,20 @@ export function Stage5PublisherMonitor({
           {stage5 && topic.status !== 'published' && (
             <button
               type="button"
-              onClick={onMarkPublished}
-              disabled={!canMarkPublished}
+              onClick={() => {
+                // aria-disabled keeps the control focusable; the server gate stays authoritative.
+                if (!canMarkPublished) return;
+                onMarkPublished();
+              }}
+              aria-disabled={!canMarkPublished}
               title="Requires publishing metadata, passed QA, and an unlisted claim check"
-              aria-describedby={showBlockers && !masterIsCurrent ? 'publish-blocked-help' : undefined}
+              aria-describedby={
+                !canMarkPublished
+                  ? showBlockers && !masterIsCurrent
+                    ? 'mark-published-help publish-blocked-help'
+                    : 'mark-published-help'
+                  : undefined
+              }
               className={claimsBlocked ? 'btn btn-outline' : 'btn btn-primary'}
             >
               Mark published
@@ -324,11 +358,17 @@ export function Stage5PublisherMonitor({
         </div>
       </div>
 
+      {stage5 && showBlockers && !canMarkPublished && (
+        <p id="mark-published-help" className="text-xs text-[var(--color-on-surface-variant)]">
+          Not available yet: {blockerText}
+        </p>
+      )}
+
       {showBlockers && claimsBlocked && (
-        <div role="status" data-testid="claims-blocker" className="ember-alert ember-alert-warning">
+        <div data-testid="claims-blocker" className="ember-alert ember-alert-warning">
           <AlertTriangle className="size-4 shrink-0 mt-0.5" />
           <div className="space-y-2">
-            <p>{claimsUnknown ? CLAIMS_STATE_UNKNOWN : publishState.claimsState === 'needs_reapproval' ? CLAIMS_NEED_RESIGN : CLAIMS_NOT_SIGNED_OFF}</p>
+            <p>{claimsBlockerText}</p>
             {claimsStaleReason && <p className="text-xs">{claimsStaleReason}</p>}
             {!claimsUnknown && onReviewClaims && (
               <>
@@ -614,9 +654,12 @@ export function Stage5PublisherMonitor({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  disabled={!masterMp4Filename || !masterIsCurrent || readyPlatforms.length === 0 || publishingPlatform !== null}
+                  aria-disabled={!masterMp4Filename || !masterIsCurrent || readyPlatforms.length === 0 || publishingPlatform !== null}
                   aria-busy={publishingPlatform === 'all'}
-                  onClick={() => void handlePublishAll()}
+                  onClick={() => {
+                    if (!masterMp4Filename || !masterIsCurrent || readyPlatforms.length === 0 || publishingPlatform !== null) return;
+                    void handlePublishAll();
+                  }}
                   title={
                     !masterMp4Filename
                       ? 'Render or upload a master MP4 first'
@@ -667,9 +710,12 @@ export function Stage5PublisherMonitor({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.tiktok || publishingPlatform !== null}
+                      aria-disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.tiktok || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'tiktok'}
-                      onClick={() => void handlePublishSingle('tiktok')}
+                      onClick={() => {
+                        if (!masterMp4Filename || !masterIsCurrent || !platformReadiness?.tiktok || publishingPlatform !== null) return;
+                        void handlePublishSingle('tiktok');
+                      }}
                       title={
                         !platformReadiness?.tiktok
                           ? 'Add TikTok credentials in Admin → Publishing Platforms'
@@ -735,9 +781,12 @@ export function Stage5PublisherMonitor({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.youtube || publishingPlatform !== null}
+                      aria-disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.youtube || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'youtube'}
-                      onClick={() => void handlePublishSingle('youtube')}
+                      onClick={() => {
+                        if (!masterMp4Filename || !masterIsCurrent || !platformReadiness?.youtube || publishingPlatform !== null) return;
+                        void handlePublishSingle('youtube');
+                      }}
                       title={
                         !platformReadiness?.youtube
                           ? 'Add YouTube OAuth credentials in Admin → Publishing Platforms'
@@ -804,9 +853,12 @@ export function Stage5PublisherMonitor({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.instagram || publishingPlatform !== null}
+                      aria-disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.instagram || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'instagram'}
-                      onClick={() => void handlePublishSingle('instagram')}
+                      onClick={() => {
+                        if (!masterMp4Filename || !masterIsCurrent || !platformReadiness?.instagram || publishingPlatform !== null) return;
+                        void handlePublishSingle('instagram');
+                      }}
                       title={
                         !platformReadiness?.instagram
                           ? 'Add Instagram Account ID & token in Admin → Publishing Platforms'
@@ -864,9 +916,12 @@ export function Stage5PublisherMonitor({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.facebook || publishingPlatform !== null}
+                      aria-disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.facebook || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'facebook'}
-                      onClick={() => void handlePublishSingle('facebook')}
+                      onClick={() => {
+                        if (!masterMp4Filename || !masterIsCurrent || !platformReadiness?.facebook || publishingPlatform !== null) return;
+                        void handlePublishSingle('facebook');
+                      }}
                       title={
                         !platformReadiness?.facebook
                           ? 'Add Facebook Page ID & token in Admin → Publishing Platforms'
