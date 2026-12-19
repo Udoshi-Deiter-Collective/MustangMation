@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import type { ResearchStat } from '../types/pipeline';
 import {
   addCitation,
+  applyCitationEdit,
   citationHref,
+  citationRowKeys,
   citationMeta,
   originBadgeText,
   removeCitation,
@@ -55,6 +57,42 @@ test('replaceCitation turns grounding sources into editor sources', () => {
 
 test('removeCitation leaves an empty list', () => {
   assert.deepEqual(removeCitation(stats(), 1, 0)[1].citations, []);
+});
+
+test('applyCitationEdit replaces by identity, not position, after the list shifts', () => {
+  const a = { ...good, url: 'https://a.org/', origin: 'grounding' as const };
+  const b = { ...good, url: 'https://b.org/', origin: 'grounding' as const };
+  const c = { ...good, url: 'https://c.org/', origin: 'grounding' as const };
+  const replacement = { ...good, url: 'https://new.org/', origin: 'editor' as const, addedByLabel: 'Ana' };
+  // Form opened on b (position 1), then a (position 0) was removed: b is now at position 0.
+  const removed = applyCitationEdit([a, b, c], { kind: 'remove', target: a });
+  assert.ok(removed.ok);
+  const saved = applyCitationEdit(removed.citations, { kind: 'replace', target: b, citation: replacement });
+  assert.ok(saved.ok);
+  assert.deepEqual(saved.citations.map((x) => x.url), ['https://new.org/', 'https://c.org/']);
+});
+
+test('applyCitationEdit refuses to replace or remove a source that is gone', () => {
+  const a = { ...good, origin: 'grounding' as const };
+  const r = applyCitationEdit([], { kind: 'replace', target: a, citation: { ...a, origin: 'editor' } });
+  assert.deepEqual(r, { ok: false, error: 'That source no longer exists.' });
+  assert.equal(applyCitationEdit([], { kind: 'remove', target: a }).ok, false);
+});
+
+test('applyCitationEdit refuses an 11th source and never mutates', () => {
+  const list = Array.from({ length: 10 }, (_, i) => ({ ...good, url: `https://x.org/${i}`, origin: 'editor' as const }));
+  const r = applyCitationEdit(list, { kind: 'add', citation: { ...good, url: 'https://y.org/', origin: 'editor' } });
+  assert.equal(r.ok, false);
+  assert.equal(list.length, 10);
+});
+
+test('citationRowKeys are unique even when a URL repeats', () => {
+  const keys = citationRowKeys([
+    { ...good, origin: 'grounding' },
+    { ...good, origin: 'editor' },
+    { ...good, url: 'https://other.org/', origin: 'editor' },
+  ]);
+  assert.equal(new Set(keys).size, 3);
 });
 
 test('sourcedSummary', () => {

@@ -2,7 +2,7 @@ import type { ReferenceDraft } from '../utils/scriptReferences';
 import { Loader2, RefreshCw, ArrowRight, AlertTriangle } from 'lucide-react';
 import { CitationEditor } from './CitationEditor';
 import { useOptionalSessionUser } from './SessionUserContext';
-import { sourcedSummary } from '../utils/citations';
+import { applyCitationEdit, sourcedSummary } from '../utils/citations';
 import { pushToast } from '../utils/toast';
 import type {
   ContentPillar,
@@ -249,13 +249,16 @@ export function Stage2ScriptWriter({
                     index={idx}
                     groundingStatus={script.grounding?.status ?? null}
                     byLabel={sessionUser?.displayName}
-                    onChange={
+                    onEdit={
                       onUpdateResearchStats
-                        ? (citations, toast) => {
+                        ? (edit, toast) => {
+                            const result = applyCitationEdit(stat.citations ?? [], edit);
+                            if (!result.ok) return result.error;
                             onUpdateResearchStats(
-                              script.researchStats.map((s, i) => (i === idx ? { ...s, citations } : s)),
+                              script.researchStats.map((s, i) => (i === idx ? { ...s, citations: result.citations } : s)),
                             );
                             pushToast(toast, 'success');
+                            return null;
                           }
                         : undefined
                     }

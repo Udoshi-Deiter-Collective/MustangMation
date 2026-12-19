@@ -2,11 +2,14 @@ import { useId, useState } from 'react';
 import { ExternalLink, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { ResearchCitation, ResearchStat } from '../types/pipeline';
 import {
+  applyCitationEdit,
   citationHref,
   citationMeta,
+  citationRowKeys,
   MAX_CITATIONS_PER_STAT,
   originBadgeText,
   validateCitationInput,
+  type CitationEdit,
   type CitationErrors,
   type CitationInput,
 } from '../utils/citations';
@@ -15,8 +18,11 @@ interface CitationEditorProps {
   stat: ResearchStat;
   index: number;
   groundingStatus: 'grounded' | 'no_sources' | 'not_available' | null;
-  /** Receives the validated, fully attributed citations for this stat. Absent = read-only. */
-  onChange?: (citations: ResearchCitation[], toast: string) => void;
+  /**
+   * Receives one validated, fully attributed edit for this stat, keyed by citation identity (never by position).
+   * Returns an error message when the edit could not be applied, otherwise null. Absent = read-only.
+   */
+  onEdit?: (edit: CitationEdit, toast: string) => string | null;
   /** Display name stamped on sources the editor adds. */
   byLabel?: string;
 }
@@ -27,26 +33,28 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function CitationEditor({ stat, index, groundingStatus, onChange, byLabel }: CitationEditorProps) {
+type EditTarget = { kind: 'new' } | { kind: 'replace'; target: ResearchCitation };
+
+export function CitationEditor({ stat, index, groundingStatus, onEdit, byLabel }: CitationEditorProps) {
   const uid = useId();
   const citations = stat.citations ?? [];
-  const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const rowKeys = citationRowKeys(citations);
+  const [editing, setEditing] = useState<EditTarget | null>(null);
   const [form, setForm] = useState<CitationInput>(EMPTY);
   const [errors, setErrors] = useState<CitationErrors>({});
-  const readOnly = !onChange;
+  const readOnly = !onEdit;
   const unsourced = citations.length === 0;
 
-  const open = (target: number | 'new') => {
-    const existing = target === 'new' ? null : citations[target];
-    setForm(existing
-      ? { url: existing.url, title: existing.title, date: existing.date, dateKind: existing.dateKind }
+  const open = (target: EditTarget) => {
+    setForm(target.kind === 'replace'
+      ? { url: target.target.url, title: target.target.title, date: target.target.date, dateKind: target.target.dateKind }
       : { ...EMPTY, date: today() });
     setErrors({});
     setEditing(target);
   };
 
   const save = () => {
-    if (!onChange || editing === null) return;
+    if (!onEdit || editing === null) return;
     const found = validateCitationInput(form);
     if (Object.keys(found).length > 0) {
       setErrors(found);
@@ -60,15 +68,23 @@ export function CitationEditor({ stat, index, groundingStatus, onChange, byLabel
       origin: 'editor',
       addedByLabel: (byLabel ?? '').slice(0, 120) || undefined,
     };
-    const list = editing === 'new' ? [...citations, next] : citations.map((c, i) => (i === editing ? next : c));
-    onChange(list, 'Source saved.');
+    const edit: CitationEdit = editing.kind === 'new'
+      ? { kind: 'add', citation: next }
+      : { kind: 'replace', target: editing.target, citation: next };
+    // Check against what is on screen first so the error lands on the form, then let the owner apply it.
+    const local = applyCitationEdit(citations, edit);
+    const error = local.ok ? onEdit(edit, 'Source saved.') : local.error;
+    if (error) {
+      setErrors({ url: error });
+      return;
+    }
     setEditing(null);
   };
 
-  const remove = (i: number) => {
-    if (!onChange) return;
-    const list = citations.filter((_, j) => j !== i);
-    onChange(list, list.length === 0 ? `Source removed. ${stat.label} is now unsourced.` : 'Source removed.');
+  const remove = (target: ResearchCitation) => {
+    if (!onEdit || editing !== null) return;
+    const remaining = citations.length - 1;
+    onEdit({ kind: 'remove', target }, remaining === 0 ? `Source removed. ${stat.label} is now unsourced.` : 'Source removed.');
   };
 
   const field = (key: 'url' | 'title' | 'date') => `${uid}-${key}`;
@@ -79,7 +95,7 @@ export function CitationEditor({ stat, index, groundingStatus, onChange, byLabel
       {citations.map((c, i) => {
         const href = citationHref(c.url);
         return (
-          <div key={i} data-testid="citation-row" className="text-sm">
+          <div key={rowKeys[i]} data-testid="citation-row" className="text-sm">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 {href ? (
@@ -96,10 +112,22 @@ export function CitationEditor({ stat, index, groundingStatus, onChange, byLabel
               </div>
               {!readOnly && (
                 <div className="flex shrink-0">
-                  <button type="button" className="btn btn-ghost btn-sm" aria-label={`Replace source for ${stat.label}`} onClick={() => open(i)}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    aria-label={`Replace source for ${stat.label}`}
+                    disabled={editing !== null}
+                    onClick={() => open({ kind: 'replace', target: c })}
+                  >
                     <Pencil className="size-4" aria-hidden="true" />
                   </button>
-                  <button type="button" className="btn btn-ghost btn-sm" aria-label={`Remove source for ${stat.label}`} onClick={() => remove(i)}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    aria-label={`Remove source for ${stat.label}`}
+                    disabled={editing !== null}
+                    onClick={() => remove(c)}
+                  >
                     <Trash2 className="size-4" aria-hidden="true" />
                   </button>
                 </div>
@@ -126,7 +154,7 @@ export function CitationEditor({ stat, index, groundingStatus, onChange, byLabel
       )}
 
       {!readOnly && editing === null && citations.length < MAX_CITATIONS_PER_STAT && (
-        <button type="button" data-testid="citation-add" className="btn btn-outline btn-sm" onClick={() => open('new')}>
+        <button type="button" data-testid="citation-add" className="btn btn-outline btn-sm" onClick={() => open({ kind: 'new' })}>
           <Plus className="size-4" aria-hidden="true" /> Add source
         </button>
       )}
