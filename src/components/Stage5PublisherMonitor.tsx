@@ -79,6 +79,8 @@ interface Stage5PublisherMonitorProps {
   onRecordReceipts: (receipts: PublishReceipt[]) => void;
   onOpenPublishingAdmin?: () => void;
   onReviewClaims?: () => void;
+  /** Set while unsaved edits would make the claims review show an older revision. */
+  claimsReviewWait?: string | null;
   canMarkPublished: boolean;
   onMarkPublished: () => void;
 }
@@ -102,6 +104,7 @@ export function Stage5PublisherMonitor({
   onRecordReceipts,
   onOpenPublishingAdmin,
   onReviewClaims,
+  claimsReviewWait = null,
   canMarkPublished,
   onMarkPublished,
 }: Stage5PublisherMonitorProps) {
@@ -328,9 +331,18 @@ export function Stage5PublisherMonitor({
             <p>{claimsUnknown ? CLAIMS_STATE_UNKNOWN : publishState.claimsState === 'needs_reapproval' ? CLAIMS_NEED_RESIGN : CLAIMS_NOT_SIGNED_OFF}</p>
             {claimsStaleReason && <p className="text-xs">{claimsStaleReason}</p>}
             {!claimsUnknown && onReviewClaims && (
-              <button type="button" className="btn btn-primary btn-sm" onClick={onReviewClaims}>
-                Review and sign off claims
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={claimsReviewWait !== null}
+                  aria-describedby={claimsReviewWait ? 'claims-review-wait-stage5' : undefined}
+                  onClick={onReviewClaims}
+                >
+                  Review and sign off claims
+                </button>
+                {claimsReviewWait && <p id="claims-review-wait-stage5" className="text-xs">{claimsReviewWait}</p>}
+              </>
             )}
           </div>
         </div>

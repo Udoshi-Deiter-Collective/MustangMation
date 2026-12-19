@@ -13,6 +13,8 @@ interface ClaimsSignOffSheetProps {
   onClose: () => void;
   onSignedOff: (provenance: TopicProvenance) => void;
   returnFocusTo?: HTMLElement | null;
+  /** Set while this browser has edits the server has not confirmed; sign-off waits so it never records an older revision. */
+  savingEdits?: string | null;
 }
 
 function hostOf(url: string): string {
@@ -146,7 +148,7 @@ function FlagRow({ flag, onAcknowledge }: { flag: ClaimFlagView; onAcknowledge: 
   );
 }
 
-export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, returnFocusTo }: ClaimsSignOffSheetProps) {
+export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, returnFocusTo, savingEdits = null }: ClaimsSignOffSheetProps) {
   const user = useOptionalSessionUser();
   const { review, loading, error, links, linksState, linksCooldown, checkLinks, acknowledge, signOff, signedProvenance, reload } =
     useClaimsReview(topicId, open);
@@ -191,9 +193,9 @@ export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, return
   const checking = linksState === 'checking';
   const results = links ? Array.from(links.values()) : [];
   const totalLinks = review ? uniqueLinkCount(review.stats) : 0;
-  const helper = review ? signOffHelper(review) : null;
+  const helper = review ? (savingEdits && review.hasContent ? savingEdits : signOffHelper(review)) : null;
   const unsourced = review?.stats.filter((s) => s.unsourced) ?? [];
-  const canSign = Boolean(review?.hasContent && review.openFlagCount === 0 && review.revision && !signing && !loading);
+  const canSign = Boolean(review?.hasContent && review.openFlagCount === 0 && review.revision && !signing && !loading && !savingEdits);
 
   const handleSignOff = async () => {
     setSigning(true);

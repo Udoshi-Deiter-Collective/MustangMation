@@ -43,6 +43,18 @@ export function flagBadge(flag: Pick<ClaimFlagView, 'state'>): FlagBadge {
   return { label: 'Acknowledged', tone: 'neutral' };
 }
 
+/**
+ * Claims are reviewed and signed on the SERVER's copy of the content. While this browser still has edits the server
+ * has not confirmed, the review would show (and the sign-off would record) the previous revision, so it waits.
+ */
+export function claimsReviewWait(sync: { status: string; pendingCount: number }): string | null {
+  if (sync.pendingCount <= 0 && sync.status !== 'saving') return null;
+  if (sync.status === 'offline') {
+    return 'Your latest edits are not saved yet. Claims can be reviewed once they reach the server.';
+  }
+  return 'Saving your latest edits… Claims can be reviewed once they are saved.';
+}
+
 export function signOffHelper(review: Pick<ClaimsReview, 'hasContent' | 'openFlagCount'>): string | null {
   if (!review.hasContent) return 'Nothing to sign off yet';
   if (review.openFlagCount > 0) {

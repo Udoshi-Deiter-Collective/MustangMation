@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ClaimFlagView, ClaimsReview, LinkCheckVerdict } from '../types/claims';
-import { acknowledgementError, flagBadge, linkStatusText, linkSummary, safeHref, signOffHelper, uniqueLinkCount } from './claimsView';
+import {
+  acknowledgementError, claimsReviewWait, flagBadge, linkStatusText, linkSummary, safeHref, signOffHelper, uniqueLinkCount,
+} from './claimsView';
 
 test('linkStatusText maps verdicts to editor copy', () => {
   assert.equal(linkStatusText({ verdict: 'http_error', status: 404 }), 'Dead link · 404');
@@ -30,6 +32,15 @@ test('uniqueLinkCount counts distinct URLs, matching the link-check results map'
   const c = (url: string) => ({ url, title: 't', date: '2026-12-18', dateKind: 'accessed' as const, origin: 'editor' as const });
   assert.equal(uniqueLinkCount([{ citations: [c('https://a.org/'), c('https://a.org/')] }, { citations: [c('https://a.org/'), c('https://b.org/')] }]), 2);
   assert.equal(uniqueLinkCount([]), 0);
+});
+
+test('claimsReviewWait holds the review until local edits reach the server', () => {
+  assert.equal(claimsReviewWait({ status: 'ready', pendingCount: 0 }), null);
+  assert.equal(claimsReviewWait({ status: 'saving', pendingCount: 1 }), 'Saving your latest edits… Claims can be reviewed once they are saved.');
+  // A batch in flight with nothing else queued still has not been confirmed.
+  assert.ok(claimsReviewWait({ status: 'saving', pendingCount: 0 }));
+  assert.match(claimsReviewWait({ status: 'offline', pendingCount: 2 }) ?? '', /not saved yet/);
+  assert.equal(claimsReviewWait({ status: 'offline', pendingCount: 0 }), null);
 });
 
 test('flagBadge labels each state', () => {

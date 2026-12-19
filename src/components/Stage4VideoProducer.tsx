@@ -73,6 +73,8 @@ interface Stage4VideoProducerProps {
   approving?: ApprovalStage | null;
   onApprove?: (stage: ApprovalStage) => void;
   onRefreshProvenance?: () => void;
+  /** Set while unsaved edits would make the claims review show an older revision. */
+  claimsReviewWait?: string | null;
   /** Set when this topic's provenance could not be loaded; the chain is then hidden, never another topic's. */
   provenanceError?: unknown | null;
   invalidation?: { reset: ApprovalStage[]; cause: 'narration' | 'captions' | 'visuals' | 'storyboard' } | null;
@@ -116,6 +118,7 @@ export function Stage4VideoProducer({
   approving = null,
   onApprove,
   onRefreshProvenance,
+  claimsReviewWait = null,
   provenanceError = null,
   invalidation = null,
   onDismissInvalidation,
@@ -784,6 +787,7 @@ export function Stage4VideoProducer({
           approving={approving}
           onApprove={onApprove}
           showStoryboardAction
+          claimsReviewWait={claimsReviewWait}
           invalidation={invalidation}
           onDismissInvalidation={onDismissInvalidation}
         />

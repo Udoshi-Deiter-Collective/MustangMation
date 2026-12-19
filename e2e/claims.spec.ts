@@ -31,8 +31,7 @@ test.describe('claims review and sign-off', () => {
     await expect(page.getByText('Source saved.').first()).toBeVisible();
     await expect(page.getByTestId('citation-row').first()).toContainText('Added by');
     await expect(page.getByTestId('stat-unsourced').first()).toBeVisible();
-    // Let the workspace save land so the server-side claims review sees the new source.
-    await page.waitForTimeout(2500);
+    // No sleep: `Review claims` stays disabled until the workspace save lands, and click() waits for it (WR-05).
 
     await openStage(page, 'Video Producer');
     await expect(claimsNode(page)).not.toContainText('Approved');
