@@ -39,6 +39,21 @@ export function assertScratchDbName(name: string): void {
   if (!TEST_DB_NAME_RE.test(name)) throw new Error(`Refusing database "${name}": scratch instances use mustangmation_test_* / mustangmation_e2e_* only.`);
 }
 
+/** A base-URL override is only for the loopback fault server; the real key must never be sent to it or to any other host. */
+export function assertGeminiBaseUrlAllowed(opts: { geminiBaseUrl?: string; keyEnvFile?: string }): void {
+  if (!opts.geminiBaseUrl) return;
+  if (opts.keyEnvFile) throw new Error('--gemini-base-url (fault drill) cannot be combined with --key-env-file.');
+  let host: string;
+  try {
+    host = new URL(opts.geminiBaseUrl).hostname;
+  } catch {
+    throw new Error('The Gemini base URL override is not a valid URL.');
+  }
+  if (host !== '127.0.0.1' && host !== 'localhost' && host !== '[::1]' && host !== '::1') {
+    throw new Error('The Gemini base URL override must be loopback (127.0.0.1, localhost or ::1).');
+  }
+}
+
 export function assertScratchLabel(label: string): void {
   if (!/^[a-z0-9-]{1,32}$/.test(label)) throw new Error('Label must be 1-32 characters of a-z, 0-9 and "-".');
 }
@@ -202,6 +217,7 @@ export interface StartScratchOptions {
 export async function startScratch(opts: StartScratchOptions): Promise<ScratchState> {
   const mode = opts.mode ?? 'production';
   const stateDir = scratchStateDir(opts.label);
+  assertGeminiBaseUrlAllowed(opts);
   if (opts.geminiBaseUrl && mode === 'production') {
     throw new Error('The studio refuses GOOGLE_GEMINI_BASE_URL in production; use --mode development.');
   }

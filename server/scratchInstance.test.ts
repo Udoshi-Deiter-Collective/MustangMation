@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { assertSafeStopTarget, assertScratchDbName, assertScratchLabel, assertScratchPort, dbAgeHours, readKeyEnvFile } from './scratchInstance';
+import { assertGeminiBaseUrlAllowed, assertSafeStopTarget, assertScratchDbName, assertScratchLabel, assertScratchPort, dbAgeHours, readKeyEnvFile } from './scratchInstance';
 
 const dataDir = path.join(os.tmpdir(), 'mustangmation-scratch-x', 'data');
 
@@ -14,6 +14,17 @@ test('scratch port, database and label guards', () => {
   assert.doesNotThrow(() => assertScratchDbName('mustangmation_e2e_1734567890_abcdef12'));
   assert.doesNotThrow(() => assertScratchLabel('plan0604-drill'));
   for (const bad of ['', 'Upper', 'a/b', 'a'.repeat(33), 'a_b']) assert.throws(() => assertScratchLabel(bad));
+});
+
+test('a Gemini base URL override is loopback-only and never combined with a key file', () => {
+  assert.doesNotThrow(() => assertGeminiBaseUrlAllowed({}));
+  assert.doesNotThrow(() => assertGeminiBaseUrlAllowed({ geminiBaseUrl: 'http://127.0.0.1:4555' }));
+  assert.doesNotThrow(() => assertGeminiBaseUrlAllowed({ geminiBaseUrl: 'http://localhost:4555' }));
+  assert.doesNotThrow(() => assertGeminiBaseUrlAllowed({ geminiBaseUrl: 'http://[::1]:4555' }));
+  assert.throws(() => assertGeminiBaseUrlAllowed({ geminiBaseUrl: 'http://127.0.0.1:4555', keyEnvFile: '/tmp/k' }), /key-env-file/);
+  assert.throws(() => assertGeminiBaseUrlAllowed({ geminiBaseUrl: 'https://attacker.example' }), /loopback/);
+  assert.throws(() => assertGeminiBaseUrlAllowed({ geminiBaseUrl: 'http://127.0.0.1.evil.example' }), /loopback/);
+  assert.throws(() => assertGeminiBaseUrlAllowed({ geminiBaseUrl: 'not a url' }), /valid URL/);
 });
 
 test('stop refuses a PID whose environment does not match the recorded instance', () => {
