@@ -128,7 +128,7 @@ export function Stage2ScriptWriter({
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           {/* Format Switcher */}
-          <div role="group" aria-label="Target video format" className="ember-segmented">
+          <div role="group" aria-label="Video format" className="ember-segmented">
             <button
               type="button"
               aria-pressed={format === 'crosspost-65s'}
@@ -343,7 +343,7 @@ export function Stage2ScriptWriter({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div role="group" aria-label="Hook variant" className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               {script.hookVariants.map((variant) => {
                 const selected = script.selectedHookId === variant.id;
                 return (
