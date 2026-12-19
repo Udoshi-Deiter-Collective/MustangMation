@@ -26,14 +26,14 @@
 - **AI SDK**: `@google/genai` (`^2.4.0`) using the **Interactions API** (`ai.interactions.create`).
 - **Media Engine**: System `ffmpeg` and `ffprobe` invoked via `child_process.execFile` (`server/mediaEngine.ts`).
 - **MCP Server**: Spec-compliant JSON-RPC 2.0 MCP server (`server/mcpServer.ts`) accessible over **Streamable HTTP** (`POST /api/mcp`) and **stdio** (`mcp-stdio.ts` / `npm run mcp`).
-- **Packaging**: Multi-stage `Dockerfile` (Node 22 + FFmpeg + non-root user + healthcheck) and `docker-compose.yml` (a `postgres:16` service on the `pgdata` volume plus the studio, which migrates then starts; `/app/data` in the `studio-data` named volume) (set `MUSTANGMATION_DATA_MOUNT=./data` for a host bind mount).
+- **Packaging**: Multi-stage `Dockerfile` (Node 22 + FFmpeg + non-root user + healthcheck) and `docker-compose.yml` (a `postgres:16` service on the `pgdata` volume plus the studio, which migrates then starts; `/app/data` in the `studio-data` named volume) (set `MUSTANGMATION_DATA_MOUNT=./data` for a host bind mount, plus `MUSTANGMATION_UID`/`MUSTANGMATION_GID` if it is not owned by UID 1000).
 
 ---
 
 ## 2. Repository File Inventory
 
 ### Root & Docker
-- `Dockerfile` — Multi-stage build (`node:22-bookworm-slim`), installs `ffmpeg` + `curl`, builds `dist/`, runs `npx tsx server.ts` as non-root user `node` on port `3000`.
+- `Dockerfile` — Multi-stage build (`node:22-bookworm-slim`), installs `ffmpeg` + `curl`, builds `dist/`, runs `node --import tsx server.ts` as non-root user `node` (UID 1000 by default; compose can override with `MUSTANGMATION_UID`/`MUSTANGMATION_GID`) on port `3000`.
 - `docker-compose.yml` — Local container runner storing `/app/data` in the `studio-data` named volume (`MUSTANGMATION_DATA_MOUNT=./data` for a bind mount), reading `.env`, with commented templates for Phase 2 `postgres` + `redis`.
 - `.dockerignore` — Excludes `node_modules`, `dist`, `data`, `.env`, `.git`, `.playwright-cli`.
 - `.env.example` — Complete environment template for Phase 1 + Phase 2 variables.
@@ -315,6 +315,16 @@ curl -s -X POST http://localhost:3000/api/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq
 ```
 
+### Custom data directory (bind mount)
+
+The default `studio-data` named volume works only for UID 1000 (the image's `node` user). To keep data in a host folder, or to run as another UID:
+
+1. Set `MUSTANGMATION_DATA_MOUNT=./data` (or an absolute path) and `MUSTANGMATION_UID` / `MUSTANGMATION_GID` to the deployment UID in `.env`.
+2. Create the directory owned by that UID: `mkdir -p ./data && sudo chown 1001:1001 ./data`.
+3. `docker compose up -d` (not `restart`; environment changes need `up`).
+
+Compose runs the studio as `${MUSTANGMATION_UID:-1000}:${MUSTANGMATION_GID:-1000}` with `HOME=/tmp`. If the directory (or an existing `renders`, `backups` or `workspaces` subdirectory) is not writable by that UID, the studio stops at startup with one line: `MustangMation Studio refused to start: DATA_DIR /app/data is not writable by this process (uid 1001, gid 1001); it is owned by uid ...`. Fix it by chowning the host directory to the container UID, or set `MUSTANGMATION_UID` / `MUSTANGMATION_GID` to the directory owner. `scripts/bind-mount-check.sh` proves UID 1000 and 1001 plus this refusal; it runs only inside an isolated Docker daemon (`MM_ISOLATED_DOCKER=1`).
+
 ### Storage operations
 
 All commands read `DATABASE_URL`; `db:migrate` prefers `DATABASE_MIGRATION_URL` (the owner role).
@@ -456,9 +466,9 @@ Before starting: take a database backup (`pg_dump` of `mustangmation`) and a fil
 **Rollback.** Migrations 0006 and 0007 are additive: the Phase 3 build ignores the new tables and can run against the migrated database. Versioned files stay on disk; remove nothing by hand.
 
 
-### Phase 5 rollout (editorial integrity and measured QA)
+### Phase 5 rollout (deployed 2026-12-18)
 
-Phase 5 adds one migration, one system package, one optional env flag, new routes and a one-off no-cost step for existing masters. Run these in order on kylo-ren; none of it has been run yet.
+Phase 5 adds one migration, one system package, one optional env flag, new routes and a one-off no-cost step for existing masters. **Status: deployed.** Phase 5 merged to `main` as PR #16 (merge commit `c645f06`) and went live on www.mustangmation.com on 2026-12-18: the flite CLI was installed on the host, migration `0008_claims_approval_stage` was applied, and no pre-Phase 5 masters existed, so step 6 (Re-run QA) was not needed. The steps below are kept for other hosts.
 
 1. **flite CLI.** `sudo apt-get install -y flite` on the host (the Docker image installs it from the Dockerfile). Verify with `flite -voice slt -t check -psdur -o none | head -1`, which must print phone timings. Without flite, burned-in caption timing falls back to `estimated` (proportional) and the flite integration test is skipped; renders still work.
 2. **Code.** Fast-forward `main`, `npm ci`, `npm run build`. Brand fonts are self-hosted in `public/fonts` (OFL files with licences); the CSP no longer allows Google Fonts hosts.
@@ -471,6 +481,26 @@ Phase 5 adds one migration, one system package, one optional env flag, new route
 9. **Verify.** Render a scratch topic and confirm the File QA table shows 11 checks (six format, five measured: loudness, first speech, safe zones, caption lines, first proof); open the claims sheet and run the link check; confirm `/fonts/*.woff2` is served and the response CSP names no Google host.
 
 **Rollback.** The 0008 constraint can be restored to the three-stage form only if no `claims` approval rows exist. Otherwise leave it: Phase 4 builds ignore the extra stage value. No data is rewritten by Phase 5, so rolling the code back is safe. Do not delete masters, `_failed` files or approvals by hand.
+
+### Systemd ordering (PostgreSQL before the studio)
+
+Incident: on the 2026-12-18 21:44 reboot the studio crash-looped 4 times with `CONNECT_TIMEOUT` / "the database system is starting up" before PostgreSQL was ready; a slower start would have hit systemd's start limit. The unit only had `After=network-online.target`. The fix is a drop-in, `deploy/systemd/mustangmation.service.d/40-postgresql-order.conf`:
+
+```ini
+[Unit]
+After=postgresql.service
+Wants=postgresql.service
+```
+
+On Ubuntu, `postgresql.service` is a oneshot meta unit and `postgresql@17-main.service` is ordered `Before=postgresql.service`, so this orders the studio after the cluster finished starting. Install:
+
+```bash
+sudo -A install -D -m 0644 deploy/systemd/mustangmation.service.d/40-postgresql-order.conf /etc/systemd/system/mustangmation.service.d/40-postgresql-order.conf
+sudo -A systemctl daemon-reload
+systemctl show mustangmation -p After -p Wants   # must list postgresql.service
+```
+
+Then restart the unit in a maintenance window. Status: reviewed in Phase 6. Applied to www.mustangmation.com only at the Phase 6 deploy gate after explicit approval; the record is in `.planning/phases/06-shared-beta-exit-live-episodes-accessibility/06-15-SUMMARY.md`.
 
 ### Local Development & Test Verification Suite
 Run all of these before every commit or PR:
