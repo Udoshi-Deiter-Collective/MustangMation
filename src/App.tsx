@@ -1232,6 +1232,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               error={stageError}
               onGenerateVoiceover={(voice, opts) => submitVoiceoverJob(voice, activeTopic, opts)}
               onFlushWorkspace={() => sync.flush()}
+              onRefreshWorkspace={() => void sync.refresh()}
               onUpdateStage4={(stage4, expectedStoryboard) =>
                 upsertRun(activeTopic.id, (prev) => expectedStoryboard && prev && prev.stage3 !== expectedStoryboard ? prev : ({
                   ...(prev ?? {
