@@ -191,7 +191,7 @@ Run on the final HEAD (c168e5e) in this worktree:
 - `npm run lint` (tsc --noEmit): pass
 - `npm run build`: pass
 - `npm test`: 1097/1098 pass. The 1 failure is `server/auth/audit.test.ts` "listAudit paginates, filters and validates". It is pre-existing: it also fails on base a9a8759 in a clean worktree. It is a UTC/local date-boundary problem: the test runs at 19:47 EST, when the UTC date is already Dec 19. It is unrelated to these fixes.
-- `npm run test:render`: 35 pass, 0 fail, 1 skipped. The skipped test is the paid-provider transcript test `deepgram and elevenlabs transcripts parse into caption words`, which needs live credentials. The JOB-03 restart test passed in the full run and did not need re-running.
+- `npm run test:render`: 35 pass, 0 fail, 1 skipped. The skipped test is `alignWithFlite times a synthesized narration monotonically and ends at its duration`, which needs the flite CLI (not installed on this host). The JOB-03 restart test passed in the full run and did not need re-running.
 
 The flite CLI is not installed on this host, so the flite-gated `captionAlign.integration` assertions run on their `estimated` path. Synthesis uses ffmpeg's built-in flite filter, which is present. No paid provider calls were made. Only scratch databases (`mustangmation_test_*` via claude_dev) were used.
 
