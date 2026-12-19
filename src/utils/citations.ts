@@ -140,6 +140,28 @@ export function applyCitationEdit(citations: readonly ResearchCitation[], edit: 
   return { ok: true, citations: citations.map((c, i) => (i === at ? edit.citation : c)) };
 }
 
+export const STAT_CHANGED = 'That stat changed while you were editing. Reopen the source and try again.';
+
+export type StatCitationPatchResult = { ok: true; stats: ResearchStat[] } | { ok: false; error: string };
+
+/**
+ * Applies a citation edit to one stat of the LATEST research stats (not a render-time copy), so a concurrent
+ * change to any other stat, or to another source of this stat, survives. The stat is matched by index and its
+ * value + label: if the stat at that index is no longer the one the editor was looking at, nothing changes.
+ */
+export function patchStatCitations(
+  stats: readonly ResearchStat[],
+  statIndex: number,
+  expected: Pick<ResearchStat, 'value' | 'label'>,
+  edit: CitationEdit,
+): StatCitationPatchResult {
+  const stat = stats[statIndex];
+  if (!stat || stat.value !== expected.value || stat.label !== expected.label) return { ok: false, error: STAT_CHANGED };
+  const result = applyCitationEdit(stat.citations ?? [], edit);
+  if (!result.ok) return { ok: false, error: result.error };
+  return { ok: true, stats: stats.map((s, i) => (i === statIndex ? { ...s, citations: result.citations } : s)) };
+}
+
 export function sourcedSummary(stats: ResearchStat[]): { text: string; tone: 'warning' | 'success' } {
   const n = stats.filter((s) => (s.citations?.length ?? 0) > 0).length;
   return { text: `${n} of ${stats.length} stats have sources.`, tone: n < stats.length ? 'warning' : 'success' };

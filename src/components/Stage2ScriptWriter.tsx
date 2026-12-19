@@ -2,7 +2,7 @@ import type { ReferenceDraft } from '../utils/scriptReferences';
 import { Loader2, RefreshCw, ArrowRight, AlertTriangle } from 'lucide-react';
 import { CitationEditor } from './CitationEditor';
 import { useOptionalSessionUser } from './SessionUserContext';
-import { applyCitationEdit, sourcedSummary } from '../utils/citations';
+import { sourcedSummary, type CitationEdit } from '../utils/citations';
 import { pushToast } from '../utils/toast';
 import type {
   ContentPillar,
@@ -34,8 +34,15 @@ interface Stage2ScriptWriterProps {
   scriptProvider?: string;
   onGenerateScript: () => void;
   onUpdateScript: (script: Stage2ScriptOutput) => void;
-  /** Citation edits only; must not reset the storyboard approval (D-07). Absent = read-only sources. */
-  onUpdateResearchStats?: (stats: ResearchStat[]) => void;
+  /**
+   * Citation edits only; must not reset the storyboard approval (D-07). The owner applies the edit to the latest
+   * stats at write time. Returns an error message when it could not be applied. Absent = read-only sources.
+   */
+  onEditResearchCitations?: (
+    statIndex: number,
+    expected: Pick<ResearchStat, 'value' | 'label'>,
+    edit: CitationEdit,
+  ) => string | null;
   onProceedToStage3: () => void;
 }
 
@@ -61,7 +68,7 @@ export function Stage2ScriptWriter({
   error,
   draft, onDraftChange, scriptProvider, onGenerateScript,
   onUpdateScript,
-  onUpdateResearchStats,
+  onEditResearchCitations,
   onProceedToStage3,
 }: Stage2ScriptWriterProps) {
   const script = run?.stage2;
@@ -250,13 +257,14 @@ export function Stage2ScriptWriter({
                     groundingStatus={script.grounding?.status ?? null}
                     byLabel={sessionUser?.displayName}
                     onEdit={
-                      onUpdateResearchStats
+                      onEditResearchCitations
                         ? (edit, toast) => {
-                            const result = applyCitationEdit(stat.citations ?? [], edit);
-                            if (!result.ok) return result.error;
-                            onUpdateResearchStats(
-                              script.researchStats.map((s, i) => (i === idx ? { ...s, citations: result.citations } : s)),
-                            );
+                            const error = onEditResearchCitations(idx, { value: stat.value, label: stat.label }, edit);
+                            if (error) {
+                              // Save errors show on the form; a refused remove has no form, so it needs a toast.
+                              if (edit.kind === 'remove') pushToast(`Could not remove the source. ${error}`, 'error');
+                              return error;
+                            }
                             pushToast(toast, 'success');
                             return null;
                           }

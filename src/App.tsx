@@ -56,6 +56,7 @@ import {
   recordMasterRender,
   recordVoiceoverTake,
 } from './utils/productionRun';
+import { patchStatCitations } from './utils/citations';
 import { CREDENTIALS, type CredentialId } from './types/admin';
 import type { SettingsSummary } from './types/auth';
 import { useSessionUser } from './components/SessionUserContext';
@@ -1164,13 +1165,24 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                   updatedAt: new Date().toISOString(),
                 }))
               }
-              onUpdateResearchStats={(stats) => {
+              onEditResearchCitations={(statIndex, expected, edit) => {
                 // Citation edits touch only the research stats: storyboard approval stays, claims need re-sign-off.
+                // Checked against the latest committed state, then re-applied to `prev` inside the updater so a
+                // sync or regeneration that lands in between is merged, never overwritten.
+                const topicId = activeTopic.id;
+                const check = patchStatCitations(workspace.runs[topicId]?.stage2?.researchStats ?? [], statIndex, expected, edit);
+                if (!check.ok) return check.error;
                 const notice = claimsResetNotice(topicProvenance.provenance, 'research');
-                upsertRun(activeTopic.id, (prev) => (prev?.stage2
-                  ? { ...prev, stage2: { ...prev.stage2, researchStats: stats }, updatedAt: new Date().toISOString() }
-                  : prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() }));
+                setWorkspace((prev) => {
+                  const run = prev.runs[topicId];
+                  if (!run?.stage2) return prev;
+                  const patched = patchStatCitations(run.stage2.researchStats, statIndex, expected, edit);
+                  if (!patched.ok) return prev;
+                  const stage2 = { ...run.stage2, researchStats: patched.stats };
+                  return { ...prev, runs: { ...prev.runs, [topicId]: { ...run, stage2, updatedAt: new Date().toISOString() } } };
+                });
                 if (notice) pushToast(notice);
+                return null;
               }}
               onProceedToStage3={() => handleSelectStage(3)}
             />

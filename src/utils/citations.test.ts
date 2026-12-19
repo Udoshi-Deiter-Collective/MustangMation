@@ -8,6 +8,7 @@ import {
   citationRowKeys,
   citationMeta,
   originBadgeText,
+  patchStatCitations,
   removeCitation,
   replaceCitation,
   sourcedSummary,
@@ -93,6 +94,31 @@ test('citationRowKeys are unique even when a URL repeats', () => {
     { ...good, url: 'https://other.org/', origin: 'editor' },
   ]);
   assert.equal(new Set(keys).size, 3);
+});
+
+test('patchStatCitations merges onto the latest stats and keeps concurrent changes', () => {
+  const latest: ResearchStat[] = [
+    { value: '1', label: 'a', citations: [{ ...good, url: 'https://synced.org/', origin: 'editor', addedByLabel: 'Bo' }] },
+    { value: '2', label: 'b', citations: [{ ...good, origin: 'grounding' }] },
+    { value: '3', label: 'added by a sync' },
+  ];
+  const r = patchStatCitations(latest, 1, { value: '2', label: 'b' }, {
+    kind: 'add', citation: { ...good, url: 'https://mine.org/', origin: 'editor', addedByLabel: 'Ana' },
+  });
+  assert.ok(r.ok);
+  assert.equal(r.stats.length, 3);
+  assert.equal(r.stats[0].citations?.[0].url, 'https://synced.org/');
+  assert.deepEqual(r.stats[1].citations?.map((c) => c.url), ['https://example.org/a', 'https://mine.org/']);
+  assert.equal(latest[1].citations?.length, 1);
+});
+
+test('patchStatCitations refuses when the stat at that index changed', () => {
+  const latest: ResearchStat[] = [{ value: '9', label: 'regenerated' }];
+  const r = patchStatCitations(latest, 0, { value: '1', label: 'a' }, {
+    kind: 'add', citation: { ...good, origin: 'editor' },
+  });
+  assert.equal(r.ok, false);
+  assert.equal(patchStatCitations([], 0, { value: '1', label: 'a' }, { kind: 'add', citation: { ...good, origin: 'editor' } }).ok, false);
 });
 
 test('sourcedSummary', () => {
