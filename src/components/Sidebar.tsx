@@ -159,7 +159,7 @@ export function Sidebar({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold leading-5 whitespace-nowrap truncate">
-                    <span className="ember-data text-xs opacity-75 mr-1.5">
+                    <span className="ember-data text-xs mr-1.5">
                       {item.indexLabel}
                     </span>
                     {item.label}

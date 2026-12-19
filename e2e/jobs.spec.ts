@@ -49,7 +49,7 @@ async function cancelIfRunning(page: Page): Promise<void> {
 }
 
 function trayButton(page: Page) {
-  return page.locator('header').getByRole('button', { name: /^Jobs:/ });
+  return page.locator('header').getByRole('button', { name: /^Jobs / });
 }
 
 test.describe('jobs UI', () => {
@@ -58,7 +58,7 @@ test.describe('jobs UI', () => {
     await openProducer(page);
     await startRender(page);
 
-    await expect(trayButton(page)).toHaveAttribute('aria-label', 'Jobs: 1 active', { timeout: 30_000 });
+    await expect(trayButton(page)).toHaveAttribute('aria-label', 'Jobs 1 active', { timeout: 30_000 });
     await trayButton(page).click();
     const tray = page.getByRole('dialog', { name: 'Jobs' });
     await expect(tray.getByRole('list', { name: 'Active jobs' }).getByText('Master render · 013')).toBeVisible();

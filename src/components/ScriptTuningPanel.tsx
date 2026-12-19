@@ -527,7 +527,7 @@ function AssetPreviewModal({
             <div className="w-full self-stretch space-y-2">
               {textContent?.file === file ? (
                 <>
-                  <pre className="ember-code whitespace-pre-wrap break-words max-h-[62vh] overflow-y-auto">
+                  <pre tabIndex={0} className="ember-code whitespace-pre-wrap break-words max-h-[62vh] overflow-y-auto">
                     {textContent.text}
                   </pre>
                   {textContent.truncated && (
