@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { assertSafeStopTarget, assertScratchDbName, assertScratchLabel, assertScratchPort, dbAgeHours, readKeyEnvFile } from './scratchInstance';
+import fs from 'node:fs';
+import { assertGeminiBaseUrlAllowed, assertOwnedStateDir, assertSafeStopTarget, assertScratchDbName, assertScratchLabel, assertScratchPort, dbAgeHours, readKeyEnvFile } from './scratchInstance';
 
 const dataDir = path.join(os.tmpdir(), 'mustangmation-scratch-x', 'data');
 
@@ -14,6 +15,17 @@ test('scratch port, database and label guards', () => {
   assert.doesNotThrow(() => assertScratchDbName('mustangmation_e2e_1734567890_abcdef12'));
   assert.doesNotThrow(() => assertScratchLabel('plan0604-drill'));
   for (const bad of ['', 'Upper', 'a/b', 'a'.repeat(33), 'a_b']) assert.throws(() => assertScratchLabel(bad));
+});
+
+test('a Gemini base URL override is loopback-only and never combined with a key file', () => {
+  assert.doesNotThrow(() => assertGeminiBaseUrlAllowed({}));
+  assert.doesNotThrow(() => assertGeminiBaseUrlAllowed({ geminiBaseUrl: 'http://127.0.0.1:4555' }));
+  assert.doesNotThrow(() => assertGeminiBaseUrlAllowed({ geminiBaseUrl: 'http://localhost:4555' }));
+  assert.doesNotThrow(() => assertGeminiBaseUrlAllowed({ geminiBaseUrl: 'http://[::1]:4555' }));
+  assert.throws(() => assertGeminiBaseUrlAllowed({ geminiBaseUrl: 'http://127.0.0.1:4555', keyEnvFile: '/tmp/k' }), /key-env-file/);
+  assert.throws(() => assertGeminiBaseUrlAllowed({ geminiBaseUrl: 'https://attacker.example' }), /loopback/);
+  assert.throws(() => assertGeminiBaseUrlAllowed({ geminiBaseUrl: 'http://127.0.0.1.evil.example' }), /loopback/);
+  assert.throws(() => assertGeminiBaseUrlAllowed({ geminiBaseUrl: 'not a url' }), /valid URL/);
 });
 
 test('stop refuses a PID whose environment does not match the recorded instance', () => {
@@ -36,4 +48,23 @@ test('readKeyEnvFile returns only GEMINI_API_KEY', () => {
 test('dbAgeHours reads the epoch embedded in the name', () => {
   const now = 1_734_567_890_000 + 5 * 3_600_000;
   assert.equal(Math.round(dbAgeHours('mustangmation_e2e_1734567890_abcdef12', now)), 5);
+});
+
+test('state directory must be a private directory owned by this user', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-ownchk-'));
+  try {
+    assert.doesNotThrow(() => assertOwnedStateDir(path.join(base, 'missing')));
+    const open = path.join(base, 'open');
+    fs.mkdirSync(open, { mode: 0o755 });
+    fs.chmodSync(open, 0o755);
+    assert.throws(() => assertOwnedStateDir(open), /allows group or other/);
+    const priv = path.join(base, 'priv');
+    fs.mkdirSync(priv, { mode: 0o700 });
+    assert.doesNotThrow(() => assertOwnedStateDir(priv));
+    const link = path.join(base, 'link');
+    fs.symlinkSync(priv, link);
+    assert.throws(() => assertOwnedStateDir(link), /not a plain directory/);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
 });

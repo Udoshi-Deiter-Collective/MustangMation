@@ -5,8 +5,10 @@
 # STUDIO_SETTINGS_KEY.
 set -euo pipefail
 
-if [ "${MM_ISOLATED_DOCKER:-}" != "1" ]; then
-  echo "bind-mount-check runs only inside the isolated fresh-clone container; it recreates the compose stack and its volumes" >&2
+# The env var alone is spoofable; also require positive evidence of the throwaway container that run.sh creates
+# (a Docker container whose hostname run.sh sets to "second-machine").
+if [ "${MM_ISOLATED_DOCKER:-}" != "1" ] || [ ! -f /.dockerenv ] || [ "$(hostname)" != "second-machine" ]; then
+  echo "bind-mount-check runs only inside the isolated fresh-clone container (/.dockerenv present, hostname second-machine); it recreates the compose stack and its volumes" >&2
   exit 2
 fi
 

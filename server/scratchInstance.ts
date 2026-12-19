@@ -39,6 +39,21 @@ export function assertScratchDbName(name: string): void {
   if (!TEST_DB_NAME_RE.test(name)) throw new Error(`Refusing database "${name}": scratch instances use mustangmation_test_* / mustangmation_e2e_* only.`);
 }
 
+/** A base-URL override is only for the loopback fault server; the real key must never be sent to it or to any other host. */
+export function assertGeminiBaseUrlAllowed(opts: { geminiBaseUrl?: string; keyEnvFile?: string }): void {
+  if (!opts.geminiBaseUrl) return;
+  if (opts.keyEnvFile) throw new Error('--gemini-base-url (fault drill) cannot be combined with --key-env-file.');
+  let host: string;
+  try {
+    host = new URL(opts.geminiBaseUrl).hostname;
+  } catch {
+    throw new Error('The Gemini base URL override is not a valid URL.');
+  }
+  if (host !== '127.0.0.1' && host !== 'localhost' && host !== '[::1]' && host !== '::1') {
+    throw new Error('The Gemini base URL override must be loopback (127.0.0.1, localhost or ::1).');
+  }
+}
+
 export function assertScratchLabel(label: string): void {
   if (!/^[a-z0-9-]{1,32}$/.test(label)) throw new Error('Label must be 1-32 characters of a-z, 0-9 and "-".');
 }
@@ -92,7 +107,23 @@ export function dbAgeHours(dbName: string, now: number = Date.now()): number {
 
 const statePath = (label: string) => path.join(scratchStateDir(label), 'state.json');
 
+/** The state directory is predictable under /tmp; trust it only when it is a real directory we own with no group/other access. */
+export function assertOwnedStateDir(dir: string): void {
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(dir);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw err;
+  }
+  const uid = process.getuid?.();
+  if (!st.isDirectory() || st.isSymbolicLink()) throw new Error(`Refusing ${dir}: not a plain directory.`);
+  if (uid !== undefined && st.uid !== uid) throw new Error(`Refusing ${dir}: owned by uid ${st.uid}, not ${uid}.`);
+  if ((st.mode & 0o077) !== 0) throw new Error(`Refusing ${dir}: mode ${(st.mode & 0o777).toString(8)} allows group or other access.`);
+}
+
 export function readScratchState(label: string): ScratchState | null {
+  assertOwnedStateDir(scratchStateDir(label));
   try {
     return JSON.parse(fs.readFileSync(statePath(label), 'utf8')) as ScratchState;
   } catch {
@@ -202,6 +233,7 @@ export interface StartScratchOptions {
 export async function startScratch(opts: StartScratchOptions): Promise<ScratchState> {
   const mode = opts.mode ?? 'production';
   const stateDir = scratchStateDir(opts.label);
+  assertGeminiBaseUrlAllowed(opts);
   if (opts.geminiBaseUrl && mode === 'production') {
     throw new Error('The studio refuses GOOGLE_GEMINI_BASE_URL in production; use --mode development.');
   }
@@ -219,7 +251,9 @@ export async function startScratch(opts: StartScratchOptions): Promise<ScratchSt
   const adminEmail = `scratch-${opts.label}@example.test`;
   let dbName: string;
   let createdAt: string;
+  // Only what THIS start created is removed on failure, so a reused instance and its data are never touched.
   let createdDb = false;
+  let createdDir = false;
   try {
     if (previous) {
       dbName = previous.dbName;
@@ -227,6 +261,7 @@ export async function startScratch(opts: StartScratchOptions): Promise<ScratchSt
       assertScratchDbName(dbName);
     } else {
       fs.mkdirSync(stateDir, { mode: 0o700 });
+      createdDir = true;
       fs.chmodSync(stateDir, 0o700);
       fs.mkdirSync(dataDir, { mode: 0o700, recursive: true });
       dbName = newTestDatabaseName('e2e');
@@ -275,7 +310,9 @@ export async function startScratch(opts: StartScratchOptions): Promise<ScratchSt
     }
     return state;
   } catch (err) {
-    if (createdDb) await stopScratch(opts.label, { keepData: false }).catch(() => undefined);
+    // Direct cleanup: state.json may not exist yet, so stopScratch cannot be relied on here.
+    if (createdDb) await dropTestDatabase(dbName!).catch(() => undefined);
+    if (createdDir && isUnderScratchRoot(stateDir)) fs.rmSync(stateDir, { recursive: true, force: true });
     throw err;
   }
 }

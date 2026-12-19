@@ -179,27 +179,34 @@ async function liveLeg(): Promise<void> {
 
   await stopScratch(label, { keepData: true });
   const state = await startScratch({ label, reuse: true, mode: 'production', keyEnvFile: keyFile });
+  // The instance holds the real key in its environment: always stop it (keeping data and evidence files), also on failure.
+  // Failures after this point throw instead of calling fail(), because process.exit would skip this cleanup.
+  try {
+    await liveCases(state, text503.idempotencyKey!, tts503.jobId!);
+  } finally {
+    await stopScratch(label, { keepData: true }).catch(() => process.stderr.write(`WARNING: could not stop the live scratch instance; stop it with: scratch-instance.ts stop --label ${label}\n`));
+  }
+}
+
+async function liveCases(state: ScratchState, text503Key: string, tts503JobId: string): Promise<void> {
   const client = await signedIn(state);
   const probe = await client.send('POST', '/api/admin/connectivity/gemini');
-  if (probe.status !== 200 || probe.json.ok !== true) {
-    await stopScratch(label, { keepData: true });
-    fail('Gemini connectivity probe failed; no paid call was made.');
-  }
+  if (probe.status !== 200 || probe.json.ok !== true) throw new Error('Gemini connectivity probe failed; no paid call was made.');
   const cases: LiveReportCase[] = [];
   const offset = logSize(state);
 
-  const script = await client.send('POST', '/api/pipeline/script', SCRIPT_BODY, { 'Idempotency-Key': text503.idempotencyKey });
+  const script = await client.send('POST', '/api/pipeline/script', SCRIPT_BODY, { 'Idempotency-Key': text503Key });
   await sleep(500);
   const scriptCalls = parseProviderCalls(logSince(state, offset));
   const scriptVerdict = evaluateLiveRetry({ operation: 'interactions.create:script', succeeded: script.status === 200, callsSinceRestart: scriptCalls, httpStatus: script.status });
   cases.push({ adapter: 'Gemini text (script)', observation: { operation: 'interactions.create:script', succeeded: script.status === 200, callsSinceRestart: scriptCalls, httpStatus: script.status }, ...scriptVerdict });
 
   const versionsBefore = voiceoverVersionCount(state);
-  let retry = await client.send('POST', `/api/jobs/${tts503.jobId}/retry`, {}, { 'Idempotency-Key': `drill-live-retry-${Date.now()}` });
+  let retry = await client.send('POST', `/api/jobs/${tts503JobId}/retry`, {}, { 'Idempotency-Key': `drill-live-retry-${Date.now()}` });
   let confirmPaidRequired = false;
   if (retry.status === 409 && retry.json.code === 'JOB_RETRY_CONFIRM_REQUIRED') {
     confirmPaidRequired = true;
-    retry = await client.send('POST', `/api/jobs/${tts503.jobId}/retry`, { confirmPaid: true }, { 'Idempotency-Key': `drill-live-retry-confirm-${Date.now()}` });
+    retry = await client.send('POST', `/api/jobs/${tts503JobId}/retry`, { confirmPaid: true }, { 'Idempotency-Key': `drill-live-retry-confirm-${Date.now()}` });
   }
   const newJobId = (retry.json.job as { id?: string } | undefined)?.id;
   const done = newJobId ? await pollJob(client, newJobId) : null;
@@ -215,7 +222,7 @@ async function liveLeg(): Promise<void> {
   fs.writeFileSync(liveFile, JSON.stringify({ finishedAt: new Date().toISOString(), cases }, null, 2), { mode: 0o600 });
   const paid = (op: string) => cases.find((c) => c.observation.operation === op)?.paidCalls ?? 0;
   process.stdout.write(`paid provider calls: text=${paid('interactions.create:script')} tts=${paid('interactions.create:tts')}\n`);
-  if (cases.some((c) => !c.pass)) fail('Live leg finished with mismatches. See drill-live.json.');
+  if (cases.some((c) => !c.pass)) throw new Error('Live leg finished with mismatches. See drill-live.json.');
 }
 
 /** Counts saved voiceover takes for the topic by file name; each new take is a new numbered WAV. */
