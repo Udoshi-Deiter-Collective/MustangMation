@@ -103,6 +103,12 @@ set -e
 ACCEPT_OK=0
 [ "$ACCEPT_STATUS" = 0 ] && grep -qE "[0-9]+ passed" /out/acceptance.log && ACCEPT_OK=1
 unset ADMIN_PASSWORD
+if [ "$ACCEPT_OK" != 1 ]; then
+  # HARNESS: failure evidence for the run record (studio logs hold no secrets; Playwright context shows the UI error).
+  docker compose logs --no-color studio 2>&1 | tail -120 > /out/studio-logs.txt || true
+  cp -r test-results /out/test-results 2>/dev/null || true
+  grep -h -A12 -i "export-notice" test-results/*/error-context.md 2>/dev/null | head -40 || true
+fi
 [ "$ACCEPT_OK" = 1 ] || { echo "acceptance spec failed"; exit 1; }
 
 step 6 bind-mount
