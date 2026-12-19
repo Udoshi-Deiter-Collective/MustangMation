@@ -25,8 +25,33 @@ export const CAPTION_ROW_MIN_PIXELS = 3;
 export const CAPTION_LINE_MIN_ROWS = 12;
 export const MAX_CAPTION_LINES = 2;
 export const MAX_CAPTION_WORDS_PER_LINE = 7;
-/** Speech formant band so a music bed does not mask the first spoken word. */
-export const SPEECH_BAND_FILTER = 'highpass=f=1200,lowpass=f=4500,silencedetect=n=-45dB:d=0.04';
+/** Speech formant band, so the bed's low notes and bass do not read as the first spoken word. */
+export const SPEECH_BAND_FILTER = 'highpass=f=1200,lowpass=f=4500';
+/** Speech-band analysis: 10 ms RMS windows over 16 kHz mono PCM, at most the first two minutes. */
+export const SPEECH_SAMPLE_RATE = 16000;
+export const SPEECH_WINDOW_SEC = 0.01;
+const SPEECH_ANALYSIS_MAX_SEC = 120;
+/** A window is voiced when it is within this many dB of the file's loud (95th percentile) speech-band level. */
+export const SPEECH_ACTIVE_BELOW_REF_DB = 15;
+/**
+ * Speech holds its level; a bed pluck decays about 1.5 dB per 10 ms and is gone within 40-60 ms. Onset is the
+ * first run where at least SPEECH_RUN_MIN_ACTIVE of SPEECH_RUN_WINDOWS consecutive windows are voiced.
+ */
+export const SPEECH_RUN_WINDOWS = 12;
+export const SPEECH_RUN_MIN_ACTIVE = 10;
+/**
+ * A run shaped like a struck note is not speech: it peaks in its first few windows and then only decays
+ * (within SPEECH_DECAY_JITTER_DB per window) by at least SPEECH_PLUCK_MIN_DROP_DB. Syllables rise into their
+ * peak and fluctuate. The decoded studio pluck loses 1.2-1.5 dB per 10 ms window.
+ */
+const SPEECH_PLUCK_PEAK_WITHIN = 3;
+const SPEECH_DECAY_JITTER_DB = 1;
+const SPEECH_PLUCK_MIN_DROP_DB = 6;
+/** Below this the file has no audible speech-band content at all, so there is nothing to measure. */
+const SPEECH_MIN_REF_DB = -60;
+/** The onset is walked back over the rising edge of the first syllable, but not into the noise floor. */
+const SPEECH_EDGE_BELOW_REF_DB = 35;
+const SPEECH_EDGE_MAX_WINDOWS = 10;
 export const LAYOUT_SAMPLE_EVERY_N_FRAMES = 3;
 const MAX_NAMED_OFFENDERS = 3;
 
@@ -54,11 +79,57 @@ export function parseEbur128Summary(stderr: string): { lufs: number; lra: number
   return [lufs, lra, truePeakDbfs].every(Number.isFinite) ? { lufs, lra, truePeakDbfs } : null;
 }
 
-/** Onset = end of a silence that starts at 0; no leading silence means audio from the first sample. */
-export function parseSpeechOnsetSec(stderr: string): number {
-  const start = /silence_start:\s*(-?\d+(?:\.\d+)?)/.exec(stderr);
-  const end = /silence_end:\s*(\d+(?:\.\d+)?)/.exec(stderr);
-  return start && Math.abs(Number(start[1])) < 0.001 && end ? Number(end[1]) : 0;
+/** RMS level in dBFS of each SPEECH_WINDOW_SEC window of s16le mono PCM (a trailing partial window is dropped). */
+export function speechBandLevelsDb(pcm: Buffer, sampleRate: number = SPEECH_SAMPLE_RATE): number[] {
+  const windowSamples = Math.round(sampleRate * SPEECH_WINDOW_SEC);
+  const windows = Math.floor(pcm.length / 2 / windowSamples);
+  const levels: number[] = [];
+  for (let w = 0; w < windows; w++) {
+    let sum = 0;
+    for (let i = 0; i < windowSamples; i++) {
+      const value = pcm.readInt16LE((w * windowSamples + i) * 2) / 32768;
+      sum += value * value;
+    }
+    levels.push(10 * Math.log10(sum / windowSamples + 1e-12));
+  }
+  return levels;
+}
+
+function isStruckNote(run: readonly number[]): boolean {
+  let peak = 0;
+  for (let i = 1; i < run.length; i++) if (run[i] > run[peak]) peak = i;
+  if (peak > SPEECH_PLUCK_PEAK_WITHIN) return false;
+  for (let i = peak + 1; i < run.length; i++) if (run[i] > run[i - 1] + SPEECH_DECAY_JITTER_DB) return false;
+  return run[peak] - run[run.length - 1] >= SPEECH_PLUCK_MIN_DROP_DB;
+}
+
+/**
+ * First sustained speech in the speech band, in seconds. A window is voiced when it is within
+ * SPEECH_ACTIVE_BELOW_REF_DB of the file's 95th-percentile window level; onset is the first run where
+ * SPEECH_RUN_MIN_ACTIVE of SPEECH_RUN_WINDOWS windows are voiced and the run is not shaped like a struck note,
+ * walked back over the syllable's rising edge.
+ * Returns null when it cannot be measured (too little audio, no speech-band content, no sustained speech):
+ * an unmeasurable onset is a fail, never a pass at 0.
+ */
+export function speechOnsetFromLevels(levelsDb: readonly number[]): number | null {
+  if (levelsDb.length < SPEECH_RUN_WINDOWS || !levelsDb.every(Number.isFinite)) return null;
+  const sorted = [...levelsDb].sort((a, b) => a - b);
+  const ref = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
+  if (ref < SPEECH_MIN_REF_DB) return null;
+  const threshold = ref - SPEECH_ACTIVE_BELOW_REF_DB;
+  const active = levelsDb.map((level) => level >= threshold);
+  let count = active.slice(0, SPEECH_RUN_WINDOWS).filter(Boolean).length;
+  for (let start = 0; start + SPEECH_RUN_WINDOWS <= levelsDb.length; start++) {
+    if (start > 0) count += Number(active[start + SPEECH_RUN_WINDOWS - 1]) - Number(active[start - 1]);
+    if (!active[start] || count < SPEECH_RUN_MIN_ACTIVE) continue;
+    if (isStruckNote(levelsDb.slice(start, start + SPEECH_RUN_WINDOWS))) continue;
+    // Walk back while the level keeps falling: that is the attack of the first syllable, not a decaying pluck.
+    let onset = start;
+    const edgeFloor = ref - SPEECH_EDGE_BELOW_REF_DB;
+    while (onset > 0 && start - onset < SPEECH_EDGE_MAX_WINDOWS && levelsDb[onset - 1] < levelsDb[onset] && levelsDb[onset - 1] >= edgeFloor) onset--;
+    return Math.round(onset * SPEECH_WINDOW_SEC * 1000) / 1000;
+  }
+  return null;
 }
 
 export function parseSignalstatsYmax(text: string): number[] {
@@ -355,9 +426,13 @@ export async function measureLoudness(file: string, options: RunOptions = {}) {
   return parseEbur128Summary(stderr);
 }
 
-export async function measureSpeechOnset(file: string, options: RunOptions = {}): Promise<number> {
-  const { stderr } = await ffmpegText(['-hide_banner', '-nostats', '-i', file, '-vn', '-af', SPEECH_BAND_FILTER, '-f', 'null', '-'], options);
-  return parseSpeechOnsetSec(stderr);
+/** Decodes the speech band of the master's audio and returns the first sustained speech, or null when unmeasurable. */
+export async function measureSpeechOnset(file: string, options: RunOptions = {}): Promise<number | null> {
+  const { stdout } = await execFileAsync('ffmpeg', [
+    '-nostdin', '-v', 'error', '-i', file, '-vn', '-t', String(SPEECH_ANALYSIS_MAX_SEC), '-af', SPEECH_BAND_FILTER,
+    '-ac', '1', '-ar', String(SPEECH_SAMPLE_RATE), '-f', 's16le', 'pipe:1',
+  ], { encoding: 'buffer', timeout: FFMPEG_TIMEOUT_MS, maxBuffer: SPEECH_ANALYSIS_MAX_SEC * SPEECH_SAMPLE_RATE * 2 + 1024 * 1024, signal: options.signal });
+  return speechOnsetFromLevels(speechBandLevelsDb(stdout));
 }
 
 const OUTSIDE_REGIONS = {

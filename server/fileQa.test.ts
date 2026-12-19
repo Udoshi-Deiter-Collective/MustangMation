@@ -10,10 +10,11 @@ import {
   loudnessCheck,
   parseEbur128Summary,
   parseSignalstatsYmax,
-  parseSpeechOnsetSec,
   proofCheck,
   safeZoneCheck,
+  speechBandLevelsDb,
   speechOnsetCheck,
+  speechOnsetFromLevels,
 } from './fileQa';
 
 const box = (text: string, y0: number, y1: number, px: number, font = '700 84px x', x0 = 100): TextBox => ({
@@ -32,10 +33,33 @@ test('ebur128 summary is parsed, and missing summary is null', () => {
   assert.equal(parseEbur128Summary('nothing here'), null);
 });
 
-test('speech onset is the end of a silence that starts at zero', () => {
-  assert.equal(parseSpeechOnsetSec('silence_start: 0\n[silencedetect] silence_end: 0.2184 | silence_duration: 0.2184'), 0.2184);
-  assert.equal(parseSpeechOnsetSec('silence_start: 1.5\nsilence_end: 2.0'), 0);
-  assert.equal(parseSpeechOnsetSec('no silence at all'), 0);
+/** A studio pluck in 10 ms speech-band windows: sharp attack, then about 1.5 dB of decay per window. */
+const pluck = (peakDb: number) => Array.from({ length: 27 }, (_, i) => Math.max(-70, peakDb - 1.5 * i));
+const syllable = [-48, -41, -38, -34, -31, -29, -28, -26, -25, -26, -28, -30, -32, -31, -29, -27];
+
+test('speech onset ignores bed plucks and finds the first sustained speech', () => {
+  const intro = [...pluck(-36), ...pluck(-33), ...pluck(-31), ...pluck(-34), ...pluck(-35)];
+  const levels = [...intro, ...syllable, ...syllable, ...syllable, ...pluck(-40)];
+  // The rising edge of the first syllable (-48 dB) is the onset.
+  assert.equal(speechOnsetFromLevels(levels), intro.length / 100);
+  assert.equal(speechOnsetFromLevels([...syllable, ...syllable]), 0);
+});
+
+test('speech onset fails closed instead of defaulting to 0', () => {
+  assert.equal(speechOnsetFromLevels([]), null, 'no audio');
+  assert.equal(speechOnsetFromLevels(syllable.slice(0, 5)), null, 'too short to judge');
+  assert.equal(speechOnsetFromLevels(Array(300).fill(-120)), null, 'digital silence');
+  assert.equal(speechOnsetFromLevels([...pluck(-33), ...pluck(-31), ...pluck(-35), ...pluck(-32)]), null, 'bed only');
+  assert.equal(speechOnsetFromLevels([...syllable, Number.NaN]), null, 'unparseable level');
+});
+
+test('speech-band levels are RMS per 10 ms window', () => {
+  const pcm = Buffer.alloc(160 * 2 * 3 + 10);
+  for (let i = 160; i < 320; i++) pcm.writeInt16LE(i % 2 ? 16384 : -16384, i * 2);
+  const levels = speechBandLevelsDb(pcm);
+  assert.equal(levels.length, 3);
+  assert.ok(levels[0] < -100);
+  assert.ok(Math.abs(levels[1] - -6.02) < 0.05, `level ${levels[1]}`);
 });
 
 test('signalstats YMAX values are collected per frame', () => {

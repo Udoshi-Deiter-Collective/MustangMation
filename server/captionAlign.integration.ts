@@ -69,7 +69,7 @@ test('studio captions follow the narration and editor edits are drawn on the nex
     for (let i = 1; i < words.length; i += 1) assert.ok(words[i].start >= words[i - 1].start, `word ${i} out of order`);
     if (flite) {
       const onset = await measureSpeechOnset(resolveArtifactFilePath('013', first.filename, dataDir));
-      assert.ok(Math.abs(words[0].start - onset) <= 0.1, `first word ${words[0].start} vs speech onset ${onset}`);
+      assert.ok(onset !== null && Math.abs(words[0].start - onset) <= 0.1, `first word ${words[0].start} vs speech onset ${onset}`);
     }
 
     const basis = first.captionTimings!.basis;

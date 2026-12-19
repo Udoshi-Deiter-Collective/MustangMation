@@ -5,7 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
+import type { StoryboardScene } from '../src/types/pipeline';
 import type { LayoutSample } from './frameLayout';
+import { renderMasterAudio } from './headlessAudio';
 import {
   loudnessCheck,
   measureBoxLuma,
@@ -82,13 +84,61 @@ test('speech onset is found through the speech band despite a music bed', async 
   await withDir(async (dir) => {
     const late = await makeClip(dir, 'late', { speechDelaySec: 0.6, bed: true });
     const lateOnset = await measureSpeechOnset(late);
-    assert.ok(lateOnset >= 0.55 && lateOnset <= 0.65, `late onset ${lateOnset}`);
+    assert.ok(lateOnset !== null && lateOnset >= 0.55 && lateOnset <= 0.65, `late onset ${lateOnset}`);
     assert.equal(speechOnsetCheck(lateOnset, 'studio-render').passed, false);
 
     const early = await makeClip(dir, 'early', { speechDelaySec: 0.2, bed: true });
     const earlyOnset = await measureSpeechOnset(early);
-    assert.ok(earlyOnset <= 0.25, `early onset ${earlyOnset}`);
+    assert.ok(earlyOnset !== null && earlyOnset <= 0.25, `early onset ${earlyOnset}`);
     assert.equal(speechOnsetCheck(earlyOnset, 'studio-render').passed, true);
+  });
+});
+
+/**
+ * A studio master through the real pipeline: the studio pluck bed from renderMasterAudio, local flite narration
+ * (ffmpeg's built-in flite filter), two-pass loudnorm, then AAC in an MP4 like the render job writes.
+ * Scene 1 carries no narration, so the narration scene starts at `narrationStartSec` over a bed-only intro.
+ */
+async function studioMaster(dir: string, name: string, narrationStartSec: number) {
+  const durationSec = 6;
+  const narration = { visualAction: '', kineticText: '', audioSfx: '', visualTemplate: 'metric-callout', hasFace: false, highlightWords: [], assetPrompt: '' };
+  const scenes = [
+    ...(narrationStartSec > 0 ? [{ ...narration, sceneNumber: 1, startSec: 0, endSec: narrationStartSec, voiceover: '' }] : []),
+    { ...narration, sceneNumber: 2, startSec: narrationStartSec, endSec: durationSec, voiceover: 'Your paycheck already lost money before you even saw it.' },
+  ] as StoryboardScene[];
+  const workDir = path.join(dir, name);
+  await run('mkdir', ['-p', workDir]);
+  const { audioPath } = await renderMasterAudio({ scenes, durationSec, workDir });
+  const file = path.join(dir, `${name}.mp4`);
+  await run('ffmpeg', [
+    '-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=0x0E1117:s=1080x1920:r=30:d=${durationSec}`, '-i', audioPath,
+    '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-shortest', file,
+  ], { timeout: 60000 });
+  return file;
+}
+
+test('speech onset on a studio master is not fooled by the pluck bed', async () => {
+  await withDir(async (dir) => {
+    // flite leads each utterance with about 0.22 s of silence, so a narration scene at 1.5 s speaks at about 1.7 s.
+    const late = await studioMaster(dir, 'late', 1.5);
+    const lateOnset = await measureSpeechOnset(late);
+    assert.ok(lateOnset !== null && lateOnset >= 1.6 && lateOnset <= 1.85, `late onset ${lateOnset}`);
+    assert.equal(speechOnsetCheck(lateOnset, 'studio-render').passed, false);
+
+    // Narration from the first frame: the first word is audible at about 0.22 s, inside the 0.33 s gate.
+    const early = await studioMaster(dir, 'early', 0);
+    const earlyOnset = await measureSpeechOnset(early);
+    assert.ok(earlyOnset !== null && earlyOnset >= 0.15 && earlyOnset <= 0.3, `early onset ${earlyOnset}`);
+    assert.equal(speechOnsetCheck(earlyOnset, 'studio-render').passed, true);
+  });
+});
+
+test('a master with only the music bed and no speech is Not measured, never a pass', async () => {
+  await withDir(async (dir) => {
+    const bedOnly = await studioMaster(dir, 'bed', 6);
+    const onset = await measureSpeechOnset(bedOnly);
+    assert.equal(onset, null, `bed-only onset ${onset}`);
+    assert.equal(speechOnsetCheck(onset, 'studio-render').status, 'not_measured');
   });
 });
 
