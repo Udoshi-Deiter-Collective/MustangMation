@@ -102,7 +102,7 @@ jobs:
   e2e:
     name: E2E acceptance (Playwright)
     runs-on: ubuntu-24.04
-    # Phase 6: axe specs measured at +1.8 min locally (T_base 223 s, T_new 331 s; projected 16.3 min in CI); 25 keeps headroom over the 1-retry policy.
+    # Phase 6: axe + keyboard specs measured locally at 471 s for 44 tests vs 223 s for the 39 pre-existing (projected 11 x 471/223 = 23.2 min in CI); 25 keeps headroom over the 1-retry policy.
     timeout-minutes: 25
     services:
       postgres:
