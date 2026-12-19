@@ -24,7 +24,7 @@ import { latestApprovals } from './approvals';
 import { adoptTopicIfNeeded } from './adoption';
 import { activeVersion, type ArtifactVersionRecord } from './artifacts';
 import { computeProvenance } from './chain';
-import { claimsRevision } from './claims';
+import { claimsApprovalCurrent, claimsRevision, evaluateClaims } from './claims';
 
 export const MASTER_NOT_CURRENT_CODE = 'MASTER_NOT_CURRENT';
 export const CLAIMS_NOT_APPROVED_CODE = 'CLAIMS_NOT_APPROVED';
@@ -110,5 +110,14 @@ export async function assertMasterPublishable(
   }
   if (latest.claims.revision !== claimsRevision(run, { postedPackage: input.postedPackage })) {
     throw refuseWith(CLAIMS_NOT_CURRENT_CODE, 'Claims need re-sign-off: the content changed after sign-off.');
+  }
+  // The revision hashes content, not flags: a flag that opened after sign-off must be fixed, or acknowledged and
+  // signed off again so the record carries it (WR-03, D-08). The revision matched, so the posted copy equals the
+  // stored copy these flags were read from.
+  const evaluation = evaluateClaims(run);
+  if (!claimsApprovalCurrent(evaluation, latest.claims)) {
+    throw refuseWith(CLAIMS_NOT_CURRENT_CODE, evaluation.openFlagCount > 0
+      ? `New claim flags need review before publishing: resolve ${evaluation.openFlagCount} claim flag(s), then sign off the claims again.`
+      : 'A claim flag was acknowledged after sign-off. Sign off the claims again so the approval records it.');
   }
 }

@@ -21,7 +21,7 @@ import { getProductionSettings } from '../adminSettings';
 import { geminiTtsModel } from '../pipelineService';
 import { adoptTopicIfNeeded } from './adoption';
 import { latestApprovals, type ApprovalRecord } from './approvals';
-import { evaluateClaims } from './claims';
+import { claimsApprovalCurrent, evaluateClaims } from './claims';
 import { activeVersion, listVersions, toVersionView, type ArtifactVersionRecord } from './artifacts';
 import {
   changedNarrationScenes, masterInputRevision, REVISION_RE, narrationRevision, runRevisions, sha256Canonical, voiceoverFingerprint,
@@ -195,8 +195,9 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
     storyboard: sb.approved,
     voiceover: sb.approved && voMatch,
     master: sb.approved && voMatch && maMatch,
-    // Claims sign-off is independent of every other stage (D-16).
-    claims: claims.revision !== null && approvals.claims?.revision === claims.revision,
+    // Claims sign-off is independent of every other stage (D-16). Flags are not in the revision, so a flag that opens
+    // after sign-off (a critic re-run over unchanged text, a wider lint list) un-currents it until resolved (WR-03, D-08).
+    claims: claimsApprovalCurrent(claims, approvals.claims),
   };
 
   const reasonsFor = (stage: ApprovalStage): ReapprovalReason[] => {

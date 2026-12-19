@@ -13,6 +13,7 @@ import { readItem } from '../db/workspaceRepository';
 import { createSeedWorkspace, getTopicRenderDir } from '../storage';
 import { activateVersion, completeVersion, recordImportedMasterVersion, reserveVersion } from './artifacts';
 import { currentMasterInputs } from './chain';
+import { claimFlagKey } from '../../src/utils/claimLint';
 import { claimsRevision } from './claims';
 import { assertMasterPublishable } from './publishGate';
 import { masterInputRevision, runRevisions } from './revisions';
@@ -21,7 +22,10 @@ interface F { db: TestDatabase; dataDir: string; title: string }
 
 async function fixture(mutate?: (run: ProductionRun) => void): Promise<F> {
   const ws = structuredClone(stripView(createSeedWorkspace()));
-  mutate?.(ws.runs[13] as ProductionRun);
+  // The seed's send trigger carries a lint flag ("always"); clear it so a sign-off here has no open flags (WR-03).
+  const seeded = ws.runs[13] as ProductionRun;
+  seeded.stage2!.sendTriggerLine = seeded.stage2!.sendTriggerLine.replace(/always/gi, 'often');
+  mutate?.(seeded);
   const db = await createTestDatabase();
   await db.sql.begin((tx) => replaceWorkspaceData(tx, ws));
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-gate-'));
@@ -190,5 +194,23 @@ test('a pre-Phase-4 upload on disk is adopted as a version and then fails closed
     );
     const rows = await f.db.sql<{ status: string }[]>`select status from studio.artifact_versions where topic_code = '013' and kind = 'master' and filename = ${name}`;
     assert.deepEqual(rows.map((r) => r.status), ['active']);
+  } finally { await cleanup(f); }
+});
+
+test('a claim flag that opens after sign-off blocks publishing even though the revision still matches (WR-03, D-08)', async () => {
+  const f = await fixture();
+  try {
+    const name = await addCurrentMaster(f);
+    await signClaims(f);
+    const gate = () => assertMasterPublishable(f.db.sql, { topicCode: '013', filename: name, topicId: 13, dataDir: f.dataDir });
+    await gate();
+    const run = (await readItem(f.db.sql, 'run', 13))!.value as ProductionRun;
+    const scene = [...run.stage3!.scenes].sort((a, b) => a.sceneNumber - b.sceneNumber)[0];
+    const quote = scene.voiceover.trim().split(/\s+/).slice(0, 3).join(' ');
+    const location = { kind: 'scene' as const, ref: `scene:${scene.sceneNumber}:voiceover` };
+    const flags = [{ key: claimFlagKey('critic', location, quote), source: 'critic', location, quote, issue: 'Over-precise.' }];
+    await f.db.sql`update studio.runs set value = jsonb_set(value, '{stage3,claimFlags}', ${f.db.sql.json(flags)}) where topic_id = 13`;
+    await assert.rejects(gate(), (err: Error & { statusCode?: number; code?: string }) =>
+      err.statusCode === 409 && err.code === 'CLAIMS_NOT_CURRENT' && /flag/i.test(err.message));
   } finally { await cleanup(f); }
 });

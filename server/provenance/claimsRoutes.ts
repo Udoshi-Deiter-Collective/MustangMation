@@ -17,7 +17,7 @@ import { idempotent } from '../idempotency';
 import { linkChecker, type LinkChecker } from '../linkCheck';
 import { getCorrelationId } from '../requestContext';
 import { latestApprovals, type ApprovalRecord } from './approvals';
-import { citationUrls, evaluateClaims } from './claims';
+import { citationUrls, claimsApprovalCurrent, evaluateClaims, type ClaimsEvaluation } from './claims';
 import { fail, httpError, topicIdOf } from './routes';
 
 export const LINK_CHECK_COOLDOWN_MS = 10_000;
@@ -32,13 +32,14 @@ export function summariseLinkChecks(results: LinkCheckView[]): LinkCheckResponse
   return { ok, dead: results.length - ok - notChecked, notChecked };
 }
 
-function signedOffOf(latest: ApprovalRecord | null, currentRevision: string | null): ClaimsReview['signedOff'] {
+function signedOffOf(latest: ApprovalRecord | null, evaluation: ClaimsEvaluation): ClaimsReview['signedOff'] {
   if (!latest) return null;
   return {
     byLabel: latest.approvedByLabel,
     at: latest.approvedAt.toISOString(),
     revision: latest.revision,
-    current: currentRevision !== null && latest.revision === currentRevision,
+    // Same rule as the chain and the publish gate (WR-03): an open or unrecorded flag un-currents the sign-off.
+    current: claimsApprovalCurrent(evaluation, latest),
     details: latest.details as unknown as ClaimsSignOffDetails,
   };
 }
@@ -47,7 +48,7 @@ export function buildClaimsReview(topicId: number, topicCode: string, run: Produ
   const ev = evaluateClaims(run);
   return {
     topicId, topicCode, hasContent: ev.hasContent, revision: ev.revision, stats: ev.stats, flags: ev.flags,
-    openFlagCount: ev.openFlagCount, unsourcedCount: ev.unsourcedCount, signedOff: signedOffOf(latestClaims, ev.revision),
+    openFlagCount: ev.openFlagCount, unsourcedCount: ev.unsourcedCount, signedOff: signedOffOf(latestClaims, ev),
   };
 }
 

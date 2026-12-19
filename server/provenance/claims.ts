@@ -103,6 +103,29 @@ export function evaluateClaims(run: ProductionRun): ClaimsEvaluation {
   };
 }
 
+/**
+ * Whether a claims approval still stands (WR-03, D-08). The revision hashes content, not flags, so it is not enough on
+ * its own: a critic re-run over unchanged text or a wider lint list can open new flags after sign-off. The approval is
+ * current only while no flag is open and every acknowledged flag is in the approval's own record, so an
+ * acknowledgement made after sign-off needs a fresh sign-off that records it.
+ */
+export function claimsApprovalCurrent(
+  evaluation: Pick<ClaimsEvaluation, 'revision' | 'flags' | 'openFlagCount'>,
+  approval: { revision: string; details: Record<string, unknown> } | null | undefined,
+): boolean {
+  if (!approval || evaluation.revision === null || approval.revision !== evaluation.revision) return false;
+  if (evaluation.openFlagCount > 0) return false;
+  const recorded = new Set<string>();
+  const acks = approval.details.acknowledgements;
+  if (Array.isArray(acks)) {
+    for (const a of acks) {
+      const key = (a as { key?: unknown } | null)?.key;
+      if (typeof key === 'string') recorded.add(key);
+    }
+  }
+  return evaluation.flags.every((f) => f.state !== 'acknowledged' || recorded.has(f.key));
+}
+
 /** Distinct citation URLs of the run, in first-seen order. */
 export function citationUrls(run: ProductionRun): string[] {
   const urls = new Set<string>();

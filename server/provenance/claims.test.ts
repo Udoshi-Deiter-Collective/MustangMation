@@ -3,7 +3,7 @@ import test from 'node:test';
 import { SAMPLE_RUN_TOPIC_13 } from '../../src/data/sampleRun';
 import type { ClaimFlag, ProductionRun } from '../../src/types/pipeline';
 import { claimFlagKey } from '../../src/utils/claimLint';
-import { claimParts, claimsHaveContent, claimsRevision, evaluateClaims } from './claims';
+import { claimParts, claimsApprovalCurrent, claimsHaveContent, claimsRevision, evaluateClaims } from './claims';
 
 const HEX = /^[a-f0-9]{64}$/;
 const sample = (): ProductionRun => structuredClone(SAMPLE_RUN_TOPIC_13);
@@ -143,4 +143,30 @@ test('evaluateClaims: stats with no citations are unsourced and the run is not m
   assert.equal(result.unsourcedCount, run.stage2!.researchStats.length);
   assert.ok(result.stats.every((s) => s.unsourced));
   assert.equal(JSON.stringify(run), frozen);
+});
+
+// WR-03: flags are not in the revision, so "current" also needs no open flag and every acknowledgement in the record.
+test('claimsApprovalCurrent needs a matching revision, no open flag and every acknowledgement recorded (WR-03, D-08)', () => {
+  const run = sample();
+  run.stage2!.sendTriggerLine = run.stage2!.sendTriggerLine.replace(/always/gi, 'often');
+  const clean = evaluateClaims(run);
+  assert.equal(clean.openFlagCount, 0);
+  assert.equal(claimsApprovalCurrent(clean, null), false);
+  assert.equal(claimsApprovalCurrent(clean, { revision: 'other', details: {} }), false);
+  assert.equal(claimsApprovalCurrent(clean, { revision: clean.revision!, details: {} }), true);
+
+  const scene = run.stage3!.scenes[0];
+  const quote = scene.voiceover.trim().split(/\s+/).slice(0, 3).join(' ');
+  const location = { kind: 'scene' as const, ref: `scene:${scene.sceneNumber}:voiceover` };
+  const key = claimFlagKey('critic', location, quote);
+  run.stage3!.claimFlags = [{ key, source: 'critic', location, quote, issue: 'x' }];
+  const flagged = evaluateClaims(run);
+  assert.equal(flagged.revision, clean.revision);
+  assert.equal(claimsApprovalCurrent(flagged, { revision: clean.revision!, details: {} }), false, 'open flag');
+
+  run.claimAcknowledgements = { [key]: { reason: 'Rounded figure, stated as such.', quote, locationLabel: 'x', byUserId: 'u', byLabel: 'Ana', at: '2026-12-18T00:00:00Z' } };
+  const acked = evaluateClaims(run);
+  assert.equal(acked.openFlagCount, 0);
+  assert.equal(claimsApprovalCurrent(acked, { revision: clean.revision!, details: { acknowledgements: [] } }), false, 'ack not in the record');
+  assert.equal(claimsApprovalCurrent(acked, { revision: clean.revision!, details: { acknowledgements: [{ key }] } }), true);
 });

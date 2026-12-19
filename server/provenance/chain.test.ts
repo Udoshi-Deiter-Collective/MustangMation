@@ -12,7 +12,8 @@ import { createSeedWorkspace } from '../storage';
 import type { Principal } from '../auth/context';
 import { createTestUser, principalFor } from '../testSupport/authHarness';
 import { adoptLegacyArtifacts } from './adoption';
-import { claimParts } from './claims';
+import { claimFlagKey } from '../../src/utils/claimLint';
+import { acknowledgementRecords, claimParts } from './claims';
 import { grantApproval } from './approvals';
 import { activateVersion, completeVersion, reserveVersion } from './artifacts';
 import {
@@ -88,7 +89,7 @@ async function approve(f: F, stage: ApprovalStage): Promise<void> {
   const details = stage === 'voiceover'
     ? { versionId: vo!.id, sceneNarration: sceneNarrationHashes(run.stage3!.scenes) }
     : stage === 'master' ? { versionId: ma!.id, inputRevision: ma!.inputRevision }
-      : stage === 'claims' ? { parts: claimParts(run) } : {};
+      : stage === 'claims' ? { parts: claimParts(run), acknowledgements: acknowledgementRecords(run) } : {};
   await grantApproval(f.db.sql, {
     topicId: 13, topicCode: '013', stage, revision: node.currentRevision!,
     artifactVersionId: stage === 'voiceover' ? vo!.id : stage === 'master' ? ma!.id : null, details, principal: f.principal, source: 'user', correlationId: null,
@@ -359,6 +360,49 @@ test('a claims row without details.parts yields no named parts; publish copy nev
     assert.deepEqual(node(p, 'claims').reasons, [{ kind: 'claims_changed', parts: [] }]);
     assert.equal(node(p, 'voiceover').state, 'approved');
     assert.equal(node(p, 'master').state, 'approved');
+  } finally { await cleanup(f); }
+});
+
+// WR-03: a critic re-run can report new claim flags with identical text, so the revision alone cannot keep the
+// sign-off current: an open flag makes it not current until it is fixed or acknowledged (D-08).
+function addCriticFlag(r: ProductionRun): void {
+  const scene = [...r.stage3!.scenes].sort((a, b) => a.sceneNumber - b.sceneNumber)[0];
+  const quote = scene.voiceover.trim().split(/\s+/).slice(0, 3).join(' ');
+  const location = { kind: 'scene' as const, ref: `scene:${scene.sceneNumber}:voiceover` };
+  r.stage3!.claimFlags = [{ key: claimFlagKey('critic', location, quote), source: 'critic', location, quote, issue: 'Over-precise.' }];
+}
+
+test('a new open claim flag with unchanged text makes the claims sign-off not current (WR-03)', async () => {
+  const f = await fixture();
+  try {
+    await clearLintFlag(f);
+    await approve(f, 'claims');
+    const signed = node(await prov(f), 'claims');
+    assert.equal(signed.state, 'approved');
+    await editRun(f, addCriticFlag);
+    const c = node(await prov(f), 'claims');
+    assert.equal(c.currentRevision, signed.currentRevision, 'flags alone do not move the revision');
+    assert.notEqual(c.state, 'approved');
+    assert.equal(c.canApprove, false);
+    assert.equal(c.blockedReason, 'Resolve 1 claim flag(s) before signing off.');
+  } finally { await cleanup(f); }
+});
+
+test('a flag acknowledged after sign-off needs a fresh sign-off so the record carries it (WR-03, D-08)', async () => {
+  const f = await fixture();
+  try {
+    await clearLintFlag(f);
+    await approve(f, 'claims');
+    await editRun(f, addCriticFlag);
+    await editRun(f, (r) => {
+      const flag = r.stage3!.claimFlags![0];
+      r.claimAcknowledgements = { [flag.key]: { reason: 'Rounded figure, stated as such.', quote: flag.quote, locationLabel: 'x', byUserId: 'u', byLabel: 'Ana', at: '2026-12-18T00:00:00Z' } };
+    });
+    const c = node(await prov(f), 'claims');
+    assert.equal(c.state, 'needs_reapproval');
+    assert.equal(c.canApprove, true);
+    await approve(f, 'claims');
+    assert.equal(node(await prov(f), 'claims').state, 'approved');
   } finally { await cleanup(f); }
 });
 
