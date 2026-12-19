@@ -17,10 +17,10 @@ Operator checklist for the human-gated live work. Every step has an approver (Cl
 
 | # | Step | Approver | Paid? |
 |---|------|----------|-------|
-| 1.1 | [ ] Read the ledger running total (must be under $10.00) | Claude | no |
-| 1.2 | [ ] `curl -s https://www.mustangmation.com/api/health` shows database ok | Claude | no |
-| 1.3 | [ ] `systemctl is-active mustangmation` prints `active` | Claude | no |
-| 1.4 | [ ] Routing snapshot (read-only): `select value->'routing' from studio.admin_settings;` Expect script/storyboard/publishing = gemini, voiceover = gemini, captions = studio, sceneClips = runway | Claude | no |
+| 1.1 | [x] 07:51Z running total $0.00 (no paid rows). Read the ledger running total (must be under $10.00) | Claude | no |
+| 1.2 | [x] 07:52Z. From kylo-ren the public URL can't connect (the router does not loop back to its own public IP), so I checked the same vhost locally: `curl --resolve www.mustangmation.com:443:127.0.0.1` gave 200, and :3100 gave `database: ok`. The user confirms the public site in their browser. `curl -s https://www.mustangmation.com/api/health` shows database ok | Claude | no |
+| 1.3 | [x] 07:51Z active. `systemctl is-active mustangmation` prints `active` | Claude | no |
+| 1.4 | [x] 07:51Z matches the expected routing: script/storyboard/publishing/voiceover gemini, captions studio, sceneClips runway. The text model is saved as `gemini-4-neon`; the TTS model is the default, and its exact value gets read from Admin in 1.5. Routing snapshot (read-only): `select value->'routing' from studio.admin_settings;` Expect script/storyboard/publishing = gemini, voiceover = gemini, captions = studio, sceneClips = runway | Claude | no |
 | 1.5 | [ ] Admin -> connectivity check for Gemini (free probe) | Claude | no |
 | 1.6 | [ ] Screenshot the Google AI Studio usage page; note current spend in the ledger | user | no |
 | 1.7 | [ ] Copy per-unit prices for the text model and the TTS model from the pricing page into the ledger header, with the date | Claude | no |
