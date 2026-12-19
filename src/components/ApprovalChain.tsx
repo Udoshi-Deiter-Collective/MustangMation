@@ -104,7 +104,6 @@ export function ApprovalChain({
                 {node.state === 'needs_reapproval' && node.reasons.map((reason) => (
                   <p
                     key={reason.kind}
-                    role="status"
                     className="text-sm"
                   >
                     {reapprovalReasonText(reason, { stage: node.stage, approvedBy: node.approvedBy?.label ?? null, approvedAt: node.approvedAt })}
@@ -133,7 +132,7 @@ export function ApprovalChain({
           );
         })}
       </ol>
-      <p className="sr-only" role="status" aria-live="polite">{live}</p>
+      <p className="sr-only" role="status">{live}</p>
     </section>
   );
 }

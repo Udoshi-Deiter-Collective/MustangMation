@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ListChecks } from 'lucide-react';
 import { TERMINAL_JOB_STATES } from '../types/jobs';
 import { useJobs, useJobTransitions } from '../hooks/useJobs';
-import { announcementText } from '../utils/jobFormat';
+import { announce } from '../utils/announce';
+import { announcementPoliteness, announcementText, jobStartedText } from '../utils/jobFormat';
 import { jobsStore } from '../utils/jobsStore';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { JobsTray } from './JobsTray';
@@ -12,13 +13,29 @@ export function JobsIndicator({ onOpenTopic }: { onOpenTopic: (topicId: number) 
   const user = useOptionalSessionUser();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [announcement, setAnnouncement] = useState('');
+  // null until the first snapshot so jobs already running at load are not announced as new.
+  const seenRunning = useRef<Set<string> | null>(null);
 
   useJobTransitions((transition) => {
     if (user === null || transition.job.createdBy.userId !== user.id) return;
     if (!TERMINAL_JOB_STATES.includes(transition.to)) return;
-    setAnnouncement(announcementText(transition.job));
+    announce(announcementText(transition.job), announcementPoliteness(transition.job));
   });
+
+  useEffect(() => {
+    if (user === null) return;
+    const running = state.active.filter((job) => job.state === 'running' && job.createdBy.userId === user.id);
+    const seen = seenRunning.current;
+    if (seen === null) {
+      seenRunning.current = new Set(running.map((job) => job.id));
+      return;
+    }
+    for (const job of running) {
+      if (seen.has(job.id)) continue;
+      seen.add(job.id);
+      announce(jobStartedText(job), 'polite');
+    }
+  }, [state.active, user]);
 
   const active = state.active.length;
   const attention = state.unseenAttention;
@@ -52,9 +69,6 @@ export function JobsIndicator({ onOpenTopic }: { onOpenTopic: (topicId: number) 
         )}
       </button>
       <JobsTray open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} onOpenTopic={onOpenTopic} />
-      <div aria-live="polite" className="sr-only">
-        {announcement}
-      </div>
     </div>
   );
 }
