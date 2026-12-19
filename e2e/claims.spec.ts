@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { claimsNode, createSampleCopyTopic, selectTopic } from './support/claims';
+import { claimsNode, createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/claims';
 import { ensureStoryboardApproved, openStage, signIn } from './support/studio';
 
 // Credential-free: the sample run's stats are unsourced and its send line contains "always".
@@ -31,6 +31,11 @@ async function waitForEditsSaved(page: Page): Promise<void> {
 test.describe('claims review and sign-off', () => {
   test.beforeAll(async ({ browser }) => {
     topicCode = await createSampleCopyTopic(browser, 'Claims e2e');
+  });
+
+  // Leave the workspace as it was found: later specs (e.g. the catalogue checks) expect only the 013 sample.
+  test.afterAll(async ({ browser }) => {
+    await removeSampleCopyTopic(browser, topicCode);
   });
 
   test.beforeEach(async ({ page }) => {

@@ -110,7 +110,8 @@ test.describe('visual and accessibility regression', () => {
     await page.getByRole('button', { name: /Save account metrics/ }).click();
     await expect(page.locator('#monetization-modal-title')).toHaveCount(0);
 
-    await page.getByRole('button', { name: /Edit 48h stats/ }).click();
+    // One entry is enough for this flow; do not depend on how many videos earlier specs left in the catalogue.
+    await page.getByRole('button', { name: /Edit 48h stats/ }).first().click();
     await page.getByRole('button', { name: /Done editing/ }).click();
 
     await page.getByRole('button', { name: /^Table/ }).click();
