@@ -26,6 +26,7 @@ import { jobConfig } from './server/jobs/config';
 import { createJobHandlers } from './server/jobs/handlers';
 import { recoverJobs } from './server/jobs/recovery';
 import { createJobRuntime, setCurrentJobRuntime } from './server/jobs/runtime';
+import { assertDataDirWritable } from './server/dataDirCheck';
 import { adoptLegacyArtifacts } from './server/provenance/adoption';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -46,6 +47,7 @@ async function createApp() {
     throw new Error('A non-local studio origin requires STUDIO_TRUST_PROXY (usually 1) so sign-in limits apply per client.');
   }
   assertNoProviderEndpointOverride();
+  assertDataDirWritable(getDataDir());
   // Runtime never applies DDL: refuse to serve unless the schema is current, then seed/migrate before listening.
   let sql: ReturnType<typeof getSql>;
   try {
