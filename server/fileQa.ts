@@ -540,23 +540,34 @@ function offenderNames(layout: LayoutSample[]): string[] {
   return names;
 }
 
-async function attempt<T>(check: string, work: () => Promise<T>): Promise<T | null> {
+/** The error a cancelled measurement raises; the render job handler reads `name` to cancel rather than fail. */
+export function measurementAbortError(): Error {
+  return Object.assign(new Error('The file QA measurement was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
+}
+
+async function attempt<T>(check: string, work: () => Promise<T>, signal: AbortSignal | undefined): Promise<T | null> {
   try {
     return await work();
   } catch (err) {
+    // A cancelled job is not a measurement failure: degrading to Not measured would keep a "failed" master.
+    if (signal?.aborted) throw measurementAbortError();
     // Fixed fields only: ffmpeg stderr and temp paths stay out of the log line.
     getLogger().warn({ check, reason: err instanceof Error ? err.name : 'unknown' }, 'file QA measurement failed');
     return null;
   }
 }
 
-/** Measures the actual master and returns the five measured QA checks. Never throws. */
+/**
+ * Measures the actual master and returns the five measured QA checks. A failed measurement degrades to Not measured;
+ * the only throw is an AbortError when `signal` fires, so a cancelled job is cancelled rather than failed.
+ */
 export async function measureMaster(file: string, options: MeasureMasterOptions): Promise<QaCheck[]> {
   const { source, layout, fonts, signal } = options;
+  if (signal?.aborted) throw measurementAbortError();
   const run: RunOptions = { signal };
   const [loudness, onset] = await Promise.all([
-    attempt('loudness', () => measureLoudness(file, run)),
-    attempt('speech-onset', () => measureSpeechOnset(file, run)),
+    attempt('loudness', () => measureLoudness(file, run), signal),
+    attempt('speech-onset', () => measureSpeechOnset(file, run), signal),
   ]);
   const checks: QaCheck[] = [loudnessCheck(loudness), speechOnsetCheck(onset, source)];
 
@@ -568,8 +579,8 @@ export async function measureMaster(file: string, options: MeasureMasterOptions)
   }
 
   const [regions, pixelCaptions] = await Promise.all([
-    attempt('outside-zone', () => measureOutsideZoneLuma(file, run)),
-    attempt('caption-lines', () => measureCaptionLines(file, run)),
+    attempt('outside-zone', () => measureOutsideZoneLuma(file, run), signal),
+    attempt('caption-lines', () => measureCaptionLines(file, run), signal),
   ]);
   const stats = captionLineStats(layout, CAPTION_FONT);
   const safeInput: SafeZoneInput | null =
@@ -586,9 +597,10 @@ export async function measureMaster(file: string, options: MeasureMasterOptions)
   if (!first) {
     proof = 'none';
   } else {
-    const luma = await attempt('proof-luma', () => measureBoxLuma(file, first.timeSec, first.box, run));
+    const luma = await attempt('proof-luma', () => measureBoxLuma(file, first.timeSec, first.box, run), signal);
     proof = luma === null ? null : { ...first, verifiedLuma: luma };
   }
 
+  if (signal?.aborted) throw measurementAbortError();
   return [...checks, proofCheck(proof, source), safeZoneCheck(safeInput, source), fontsCheck(fonts, source)];
 }

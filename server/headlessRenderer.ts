@@ -24,7 +24,7 @@ import { detectMediaBinaries, finalizeMasterArtifact } from './mediaEngine';
 import { registerBrandFonts } from './brandFonts';
 import { LAYOUT_SAMPLE_EVERY_N_FRAMES } from './fileQa';
 import { recordTextBoxes, type LayoutSample } from './frameLayout';
-import { assertSafeTopicCode, getTopicRenderDir } from './storage';
+import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath } from './storage';
 import { markIdempotencySpent } from './idempotencySpend';
 
 // Only these fields feed a render; edits to anything else mid-render must not discard it.
@@ -308,6 +308,11 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       temporaryMaster, topicCode: code, format, dataDir, filename: options.outputFilename, failedFilename: options.failedFilename,
       measure: { source: 'studio-render', layout, fonts, signal },
     });
+    if (signal?.aborted) {
+      // Cancelled after the master was renamed into place: remove it, since a cancelled version keeps no file.
+      await rm(resolveArtifactFilePath(code, result.filename, dataDir), { force: true });
+      throw abortError();
+    }
     // A finished master is irreversible work; later bookkeeping failures must not let a retry render (and pay) again.
     markIdempotencySpent();
     return {

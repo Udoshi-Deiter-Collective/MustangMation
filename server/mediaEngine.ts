@@ -12,7 +12,7 @@ import {
   resolveConfinedPath,
   getTopicRenderDir,
 } from './storage';
-import { measureMaster, type FontStatus, type MasterSource } from './fileQa';
+import { measureMaster, measurementAbortError, type FontStatus, type MasterSource } from './fileQa';
 import type { LayoutSample } from './frameLayout';
 
 const execFileAsync = promisify(execFile);
@@ -294,6 +294,8 @@ export async function finalizeMasterArtifact(params: {
   const passName = params.filename !== undefined ? assertSafeFilename(params.filename) : `${stem}.mp4`;
   const failName = params.failedFilename !== undefined ? assertSafeFilename(params.failedFilename) : `${stem}_failed_${randomUUID()}.mp4`;
   const report = await probeMediaFile({ filePath: temporaryMaster, filename: passName, format, measure: params.measure });
+  // Cancelled while measuring: leave the temporary file for the caller's work-dir cleanup instead of keeping a master.
+  if (params.measure.signal?.aborted) throw measurementAbortError();
   const filename = report.passedAllHardChecks ? report.filename : failName;
   fs.renameSync(temporaryMaster, resolveArtifactFilePath(topicCode, filename, dataDir));
   return {

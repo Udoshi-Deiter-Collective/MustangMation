@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -8,6 +8,8 @@ import { promisify } from 'node:util';
 import type { StoryboardScene } from '../src/types/pipeline';
 import type { LayoutSample } from './frameLayout';
 import { renderMasterAudio } from './headlessAudio';
+import { finalizeMasterArtifact } from './mediaEngine';
+import { getTopicRenderDir } from './storage';
 import {
   loudnessCheck,
   measureBoxLuma,
@@ -222,4 +224,30 @@ test('measureMaster degrades to Not measured for an unreadable file', async () =
     assert.equal(check.status, 'not_measured', check.id);
     assert.equal(check.passed, false);
   }
+});
+
+test('cancelling during measurement is a cancellation, not a Not measured master', async () => {
+  const layout: LayoutSample[] = [{ timeSec: 1.0, boxes: [] }];
+  await assert.rejects(
+    measureMaster('/nonexistent/path/master.mp4', { source: 'studio-render', layout, fonts: null, signal: AbortSignal.abort() }),
+    { name: 'AbortError' },
+  );
+});
+
+test('a render cancelled during qa_checks is not finalized under the failed name', async () => {
+  await withDir(async (dir) => {
+    const temporaryMaster = await makeClip(dir, 'cancelled', { rects: [INSIDE], durationSec: 2 });
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(
+      finalizeMasterArtifact({
+        temporaryMaster, topicCode: '013', format: 'rapid-30s', dataDir: dir,
+        filename: 'VID_013_master_v9.mp4', failedFilename: 'VID_013_master_v9_failed.mp4',
+        measure: { source: 'studio-render', layout: [], fonts: null, signal: controller.signal },
+      }),
+      { name: 'AbortError' },
+    );
+    assert.ok((await stat(temporaryMaster)).isFile(), 'the temporary master is left for the work-dir cleanup');
+    assert.deepEqual((await readdir(getTopicRenderDir('013', dir))).filter((name) => name.endsWith('.mp4')), []);
+  });
 });
