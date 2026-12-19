@@ -10,7 +10,7 @@ Mustangmation is a working single-operator prototype. This roadmap takes it to a
 - [x] **Phase 2: Transactional Storage** - Relational database replaces whole-workspace JSON writes, with lossless migration and concurrency safety (completed 2026-12-17)
 - [x] **Phase 3: Identity, Secrets & Access Control** - Named accounts, persisted sessions, roles, audit trail, external key, rotation, backup/restore (completed 2026-12-17)
 - [x] **Phase 4: Durable Jobs & Artifact Provenance** - Renders, clips and TTS as durable cancellable jobs; stale narration and approvals invalidated by upstream edits (completed 2026-12-18)
-- [ ] **Phase 5: Editorial Integrity & Measured File QA** - Cited research, claims review and sign-off; QA measured on the actual master; word-level captions; brand font parity
+- [x] **Phase 5: Editorial Integrity & Measured File QA** - Cited research, claims review and sign-off; QA measured on the actual master; word-level captions; brand font parity (completed 2026-12-19)
 - [ ] **Phase 6: Shared Beta Exit - Live Episodes & Accessibility** - Live-provider episodes, fresh-clone and bind-mount verification, keyboard/screen-reader pass, usability run
 - [ ] **Phase 7: Live Publishing** - In-app OAuth, YouTube unlisted-first with claim check, approval-gated publishing, adapters live-verified
 - [ ] **Phase 8: Analytics, Feedback Loop & Production Runtime** - Per-post collectors, T+48h snapshots, reviewable feedback, compiled runtime image, asset cleanup
@@ -149,8 +149,8 @@ Plans:
 - [x] 05-15-PLAN.md — Wave 4: Stage 4 File QA report, Re-run QA, font-ready previews, acceptance e2e
 - [x] 05-17-PLAN.md — Wave 5: App wiring: Claims node action, Stage 5 blockers, claim flag storage, citation callback
 - [x] 05-18-PLAN.md — Wave 5: Stage 4 word-timing editor
-- [ ] 05-19-PLAN.md — Wave 6: Playwright specs for claims, fonts and the four-node chain
-- [ ] 05-20-PLAN.md — Wave 6: HANDOFF (Phase 4 deployed, Phase 5 rollout), architecture and checklist docs
+- [x] 05-19-PLAN.md — Wave 6: Playwright specs for claims, fonts and the four-node chain
+- [x] 05-20-PLAN.md — Wave 6: HANDOFF (Phase 4 deployed, Phase 5 rollout), architecture and checklist docs
 
 ### Phase 6: Shared Beta Exit - Live Episodes & Accessibility
 **Goal**: The shared beta is proven by real episodes with live providers on a clean machine, and critical paths are usable by every editor.
@@ -199,7 +199,7 @@ Plans:
 | 2. Transactional Storage | 15/15 | Complete    | 2026-12-17 |
 | 3. Identity, Secrets & Access Control | 20/20 | Complete    | 2026-12-17 |
 | 4. Durable Jobs & Artifact Provenance | 22/22 | Complete    | 2026-12-18 |
-| 5. Editorial Integrity & Measured File QA | 18/20 | In Progress|  |
+| 5. Editorial Integrity & Measured File QA | 20/20 | Complete   | 2026-12-19 |
 | 6. Shared Beta Exit - Live Episodes & Accessibility | 0/TBD | Not started | - |
 | 7. Live Publishing | 0/TBD | Not started | - |
 | 8. Analytics, Feedback Loop & Production Runtime | 0/TBD | Not started | - |
