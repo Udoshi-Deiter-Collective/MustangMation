@@ -69,17 +69,35 @@ function buildDefaultBlockList(): net.BlockList {
     ['169.254.0.0', 16],
     ['172.16.0.0', 12],
     ['192.0.0.0', 24],
+    ['192.0.2.0', 24], // TEST-NET-1
+    ['192.88.99.0', 24], // 6to4 relay anycast (deprecated)
     ['192.168.0.0', 16],
     ['198.18.0.0', 15],
+    ['198.51.100.0', 24], // TEST-NET-2
+    ['203.0.113.0', 24], // TEST-NET-3
     ['224.0.0.0', 4],
     ['240.0.0.0', 4],
   ];
   for (const [net4, prefix] of v4) list.addSubnet(net4, prefix, 'ipv4');
-  list.addAddress('::1', 'ipv6');
-  list.addAddress('::', 'ipv6');
-  list.addSubnet('fc00::', 7, 'ipv6');
-  list.addSubnet('fe80::', 10, 'ipv6');
-  list.addSubnet('ff00::', 8, 'ipv6');
+  // IPv4-mapped ::ffff:0:0/96 needs no entry: BlockList checks it against the IPv4 rules above. The ranges below can
+  // embed or translate to an arbitrary IPv4 address (WR-07), which BlockList does NOT map, so they are blocked whole:
+  // a hostile citation domain only needs a AAAA record in one of them to reach an internal address.
+  const v6: Array<[string, number]> = [
+    ['::', 96], // unspecified, loopback-adjacent and deprecated IPv4-compatible ::a.b.c.d
+    ['::1', 128],
+    ['64:ff9b::', 96], // NAT64 well-known prefix
+    ['64:ff9b:1::', 48], // local-use NAT64
+    ['100::', 64], // discard-only
+    ['2001::', 32], // Teredo
+    ['2001:db8::', 32], // documentation
+    ['2002::', 16], // 6to4
+    ['3fff::', 20], // documentation (RFC 9637)
+    ['fc00::', 7], // unique local
+    ['fe80::', 10], // link-local
+    ['fec0::', 10], // site-local (deprecated)
+    ['ff00::', 8], // multicast
+  ];
+  for (const [net6, prefix] of v6) list.addSubnet(net6, prefix, 'ipv6');
   return list;
 }
 
