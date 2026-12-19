@@ -45,3 +45,45 @@ export function focusStageHeading(root: ParentNode | RootLike | null): boolean {
   h1.focus({ preventScroll: false });
   return true;
 }
+
+export const FOCUS_RETRY_FRAMES = 30;
+/** A stage-focus request counts only for this long, so a click on the current stage cannot leak into a later background change. */
+export const FOCUS_REQUEST_TTL_MS = 2000;
+
+export interface FrameScheduler {
+  request(fn: () => void): number;
+  cancel(handle: number): void;
+}
+
+/**
+ * Focuses the stage h1, retrying once per animation frame (at most maxFrames) until it has mounted.
+ * Returns a cancel function. Calls onDone(true) when focus moved, onDone(false) when the budget ran out.
+ */
+export function focusStageHeadingWhenReady(
+  root: () => ParentNode | RootLike | null,
+  frames: FrameScheduler,
+  onDone?: (focused: boolean) => void,
+  maxFrames: number = FOCUS_RETRY_FRAMES,
+): () => void {
+  let handle = 0;
+  let left = maxFrames;
+  let cancelled = false;
+  const tick = () => {
+    if (cancelled) return;
+    if (focusStageHeading(root())) {
+      onDone?.(true);
+      return;
+    }
+    left -= 1;
+    if (left <= 0) {
+      onDone?.(false);
+      return;
+    }
+    handle = frames.request(tick);
+  };
+  handle = frames.request(tick);
+  return () => {
+    cancelled = true;
+    frames.cancel(handle);
+  };
+}
