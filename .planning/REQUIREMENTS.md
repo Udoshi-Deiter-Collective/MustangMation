@@ -64,17 +64,17 @@
 
 ### Editorial Integrity
 
-- [ ] **EDIT-01**: Stage 2 research returns source citations for each stat, and the editor can view them
-- [ ] **EDIT-02**: The Stage 5 prompt and the critic flag absolute or over-precise claims (for example "exactly" applied to an approximation) before publishing
-- [ ] **EDIT-03**: An editor must sign off on research and claims before the publish action is enabled
+- [x] **EDIT-01**: Stage 2 research returns source citations for each stat, and the editor can view them
+- [x] **EDIT-02**: The Stage 5 prompt and the critic flag absolute or over-precise claims (for example "exactly" applied to an approximation) before publishing
+- [x] **EDIT-03**: An editor must sign off on research and claims before the publish action is enabled
 
 ### File QA & Render Parity
 
-- [ ] **QA-01**: The file QA measures integrated loudness on the actual master and reports pass/fail against the −14 LUFS target tolerance
-- [ ] **QA-02**: The file QA verifies the first spoken word starts at or before 0.33 s and the first proof figure appears before 5.0 s on the actual file
-- [ ] **QA-03**: The file QA verifies text and key visuals stay within safe zones (x 90–990, y 270–1250; captions y 950–1250)
-- [ ] **QA-04**: Captions are aligned to the narration at word level, and the editor can correct word timings
-- [ ] **QA-05**: Headless masters and the browser preview render with the bundled brand fonts (JetBrains Mono, Bricolage Grotesque, DM Sans)
+- [x] **QA-01**: The file QA measures integrated loudness on the actual master and reports pass/fail against the −14 LUFS target tolerance
+- [x] **QA-02**: The file QA verifies the first spoken word starts at or before 0.33 s and the first proof figure appears before 5.0 s on the actual file
+- [x] **QA-03**: The file QA verifies text and key visuals stay within safe zones (x 90–990, y 270–1250; captions y 950–1250)
+- [x] **QA-04**: Captions are aligned to the narration at word level, and the editor can correct word timings
+- [x] **QA-05**: Headless masters and the browser preview render with the bundled brand fonts (JetBrains Mono, Bricolage Grotesque, DM Sans)
 
 ### Live Episode Acceptance
 
@@ -182,14 +182,14 @@ Deferred. Tracked but not in the current roadmap.
 | PROV-01 | Phase 4 | Complete |
 | PROV-02 | Phase 4 | Complete |
 | PROV-03 | Phase 4 | Complete |
-| EDIT-01 | Phase 5 | Pending |
-| EDIT-02 | Phase 5 | Pending |
-| EDIT-03 | Phase 5 | Pending |
-| QA-01 | Phase 5 | Pending |
-| QA-02 | Phase 5 | Pending |
-| QA-03 | Phase 5 | Pending |
-| QA-04 | Phase 5 | Pending |
-| QA-05 | Phase 5 | Pending |
+| EDIT-01 | Phase 5 | Complete |
+| EDIT-02 | Phase 5 | Complete |
+| EDIT-03 | Phase 5 | Complete |
+| QA-01 | Phase 5 | Complete |
+| QA-02 | Phase 5 | Complete |
+| QA-03 | Phase 5 | Complete |
+| QA-04 | Phase 5 | Complete |
+| QA-05 | Phase 5 | Complete |
 | EPIS-01 | Phase 6 | Pending |
 | EPIS-02 | Phase 6 | Pending |
 | EPIS-03 | Phase 6 | Pending |

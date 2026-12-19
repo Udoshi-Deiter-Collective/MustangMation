@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, Circle, Clock, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { AlertTriangle, Check, Circle, Clock, ShieldCheck, X } from 'lucide-react';
 import type { ApprovalNode, ApprovalStage, TopicProvenance } from '../types/provenance';
 import { formatChangedScenes, reapprovalReasonText, selectiveInvalidationSummary } from '../utils/provenanceCopy';
 import { nodeBadge, nodeMeta, stageLabel } from '../utils/provenanceView';
@@ -11,6 +11,8 @@ export interface ApprovalChainProps {
   showStoryboardAction?: boolean;
   invalidation?: { reset: ApprovalStage[]; cause: 'narration' | 'captions' | 'visuals' | 'storyboard' } | null;
   onDismissInvalidation?: () => void;
+  /** Set while the claims review must wait (unsaved edits); disables `Review claims` and explains why. */
+  claimsReviewWait?: string | null;
 }
 
 function BadgeIcon({ state }: { state: ApprovalNode['state'] }) {
@@ -34,11 +36,21 @@ function announcement(prev: ApprovalNode[], next: ApprovalNode[]): string {
 }
 
 function actionLabel(stage: ApprovalStage): string {
-  return `Approve ${stage}`;
+  return stage === 'claims' ? 'Review claims' : `Approve ${stage}`;
 }
 
-export function ApprovalChain({ provenance, approving, onApprove, showStoryboardAction = false, invalidation, onDismissInvalidation }: ApprovalChainProps) {
+function claimsBadge(node: ApprovalNode): { label: string; tone: 'success' | 'warning' | 'neutral' } | null {
+  if (node.state === 'approved') return { label: 'Approved', tone: 'success' };
+  if (node.state === 'needs_reapproval') return { label: 'Needs re-sign-off', tone: 'warning' };
+  if (node.state === 'not_approved') return { label: 'Not signed off', tone: 'neutral' };
+  return null;
+}
+
+export function ApprovalChain({
+  provenance, approving, onApprove, showStoryboardAction = false, invalidation, onDismissInvalidation, claimsReviewWait = null,
+}: ApprovalChainProps) {
   const previous = useRef<ApprovalNode[]>(provenance.chain);
+  const claimsWaitId = useId();
   const [live, setLive] = useState('');
 
   useEffect(() => {
@@ -51,7 +63,7 @@ export function ApprovalChain({ provenance, approving, onApprove, showStoryboard
     <section className="ember-card p-6" aria-labelledby="approval-chain-heading">
       <h3 id="approval-chain-heading" className="text-base font-semibold">Approvals</h3>
       <p className="mt-1 text-sm text-[var(--color-on-surface-variant)]">
-        Each approval is tied to the exact version it was given for. Changing something resets only the approvals that depend on it.
+        Each approval is tied to the exact version it was given for. Changing something resets only the approvals that depend on it. Claims sign-off covers research, script, on-screen labels and caption text.
       </p>
       {invalidation && (
         <div className="ember-alert ember-alert-warning mt-4 flex items-start justify-between gap-3">
@@ -65,7 +77,7 @@ export function ApprovalChain({ provenance, approving, onApprove, showStoryboard
       )}
       <ol className="mt-4 flex flex-col lg:flex-row lg:items-stretch">
         {provenance.chain.map((node, index) => {
-          const badge = nodeBadge(node);
+          const badge = (node.stage === 'claims' ? claimsBadge(node) : null) ?? nodeBadge(node);
           const meta = nodeMeta(node);
           const upstream = index > 0 ? provenance.chain[index - 1] : null;
           const linked = upstream?.state === 'approved';
@@ -80,7 +92,10 @@ export function ApprovalChain({ provenance, approving, onApprove, showStoryboard
                 />
               )}
               <div className="flex min-w-0 flex-1 flex-col gap-2">
-                <p className="text-sm font-semibold">{stageLabel(node.stage)}</p>
+                <p className="flex items-center gap-1 text-sm font-semibold">
+                  {node.stage === 'claims' && <ShieldCheck size={14} aria-hidden="true" />}
+                  {stageLabel(node.stage)}
+                </p>
                 <span className={`ember-badge ember-badge-${badge.tone} inline-flex w-fit items-center gap-1`}>
                   <BadgeIcon state={node.state} />
                   {badge.label}
@@ -100,13 +115,17 @@ export function ApprovalChain({ provenance, approving, onApprove, showStoryboard
                     <button
                       type="button"
                       className="btn btn-secondary w-fit"
-                      disabled={!node.canApprove || approving !== null}
+                      disabled={(node.stage !== 'claims' && !node.canApprove) || (node.stage === 'claims' && claimsReviewWait !== null) || approving !== null}
                       aria-busy={busy}
+                      aria-describedby={node.stage === 'claims' && claimsReviewWait ? claimsWaitId : undefined}
                       onClick={() => onApprove(node.stage)}
                     >
                       {actionLabel(node.stage)}
                     </button>
-                    {!node.canApprove && node.blockedReason && <p className="text-xs text-[var(--color-on-surface-variant)]">{node.blockedReason}</p>}
+                    {node.stage === 'claims' && claimsReviewWait && (
+                      <p id={claimsWaitId} data-testid="claims-review-wait" className="text-xs text-[var(--color-on-surface-variant)]">{claimsReviewWait}</p>
+                    )}
+                    {node.stage !== 'claims' && !node.canApprove && node.blockedReason && <p className="text-xs text-[var(--color-on-surface-variant)]">{node.blockedReason}</p>}
                   </div>
                 )}
               </div>

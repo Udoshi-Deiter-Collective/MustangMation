@@ -9,9 +9,10 @@
  * by the per-scene narration baseline stored on the version (details.sceneNarration), so a legacy voiceover is stale
  * exactly when narration text changed after it was made.
  */
+import type { ClaimPart } from '../../src/types/claims';
 import type { ProductionRun, StoryboardScene } from '../../src/types/pipeline';
 import {
-  APPROVAL_STAGES, type ApprovalNode, type ApprovalStage, type NarrationStatus, type ReapprovalReason, type TopicProvenance,
+  APPROVAL_DISPLAY_ORDER, STAGE_UPSTREAM, type ApprovalNode, type ApprovalStage, type NarrationStatus, type ReapprovalReason, type TopicProvenance,
 } from '../../src/types/provenance';
 import type { Principal } from '../auth/context';
 import type { Sql } from '../db/pool';
@@ -20,9 +21,10 @@ import { getProductionSettings } from '../adminSettings';
 import { geminiTtsModel } from '../pipelineService';
 import { adoptTopicIfNeeded } from './adoption';
 import { latestApprovals, type ApprovalRecord } from './approvals';
+import { claimsApprovalCurrent, evaluateClaims } from './claims';
 import { activeVersion, listVersions, toVersionView, type ArtifactVersionRecord } from './artifacts';
 import {
-  changedNarrationScenes, masterInputRevision, narrationRevision, runRevisions, sha256Canonical, voiceoverFingerprint,
+  changedNarrationScenes, masterInputRevision, REVISION_RE, narrationRevision, runRevisions, sha256Canonical, voiceoverFingerprint,
   type MasterInputs, type SceneNarrationHash, type VoiceoverSettings,
 } from './revisions';
 
@@ -88,6 +90,21 @@ function baselineOf(details: Record<string, unknown>): SceneNarrationHash[] | nu
     const e = entry as { sceneNumber?: unknown; hash?: unknown };
     if (typeof e?.sceneNumber !== 'number' || typeof e.hash !== 'string') return null;
     out.push({ sceneNumber: e.sceneNumber, hash: e.hash });
+  }
+  return out;
+}
+
+const CLAIM_PART_ORDER: readonly ClaimPart[] = ['research', 'script', 'labels', 'package'];
+
+/** The part hashes recorded on a claims approval row; anything malformed is treated as missing. */
+function claimPartsOf(details: Record<string, unknown>): Record<ClaimPart, string> | null {
+  const raw = details.parts;
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {} as Record<ClaimPart, string>;
+  for (const part of CLAIM_PART_ORDER) {
+    const v = (raw as Record<string, unknown>)[part];
+    if (typeof v !== 'string' || !REVISION_RE.test(v)) return null;
+    out[part] = v;
   }
   return out;
 }
@@ -164,10 +181,11 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
     }
   }
 
+  const claims = evaluateClaims(run);
   const sbCurrent = revs?.storyboardApproval ?? null;
   const voCurrent = voiceover ? voiceoverApprovalRevision(voiceover, run) : null;
   const maCurrent = master ? masterApprovalRevision(master) : null;
-  const currents: Record<ApprovalStage, string | null> = { storyboard: sbCurrent, voiceover: voCurrent, master: maCurrent };
+  const currents: Record<ApprovalStage, string | null> = { storyboard: sbCurrent, voiceover: voCurrent, master: maCurrent, claims: claims.revision };
 
   const sb = storyboardGate(run, approvals.storyboard, sbCurrent);
   // An approval only stands while everything upstream of it stands too (chain order, D-13).
@@ -177,6 +195,9 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
     storyboard: sb.approved,
     voiceover: sb.approved && voMatch,
     master: sb.approved && voMatch && maMatch,
+    // Claims sign-off is independent of every other stage (D-16). Flags are not in the revision, so a flag that opens
+    // after sign-off (a critic re-run over unchanged text, a wider lint list) un-currents it until resolved (WR-03, D-08).
+    claims: claimsApprovalCurrent(claims, approvals.claims),
   };
 
   const reasonsFor = (stage: ApprovalStage): ReapprovalReason[] => {
@@ -191,6 +212,11 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
       if (changed.length > 0) out.push({ kind: 'narration_changed', scenes: changed });
       return out;
     }
+    if (stage === 'claims') {
+      const before = claimPartsOf(row.details);
+      const changed = before ? CLAIM_PART_ORDER.filter((part) => before[part] !== claims.parts[part]) : [];
+      return [{ kind: 'claims_changed', parts: changed }];
+    }
     const out: ReapprovalReason[] = [];
     if (row.details.versionId !== master?.id) return [{ kind: 'master_replaced' }];
     if (masterCurrent === false && master && revs) {
@@ -204,9 +230,9 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
     return out;
   };
 
-  const chain: ApprovalNode[] = APPROVAL_STAGES.map((stage) => {
+  const chain: ApprovalNode[] = APPROVAL_DISPLAY_ORDER.map((stage) => {
     const row = approvals[stage];
-    const upstream = APPROVAL_STAGES.slice(0, APPROVAL_STAGES.indexOf(stage));
+    const upstream = STAGE_UPSTREAM[stage];
     const blocker = upstream.find((s) => !approvedNow[s]) ?? null;
     let state: ApprovalNode['state'];
     if (approvedNow[stage]) state = 'approved';
@@ -221,6 +247,9 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
       if (!voiceover) blockedReason = 'Generate a voiceover first.';
       else if (!approvedNow.storyboard) blockedReason = 'Approve the storyboard first.';
       else if (!narration.current) blockedReason = 'Regenerate the voiceover first.';
+    } else if (stage === 'claims') {
+      if (!claims.hasContent) blockedReason = 'Write the script and run research first.';
+      else if (claims.openFlagCount > 0) blockedReason = `Resolve ${claims.openFlagCount} claim flag(s) before signing off.`;
     } else if (!approvedNow.voiceover) blockedReason = 'Approve the voiceover first.';
     else if (!master || masterCurrent !== true || master.details.passedAllHardChecks === false) blockedReason = 'Render a current master first.';
 

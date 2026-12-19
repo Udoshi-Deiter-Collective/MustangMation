@@ -13,6 +13,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { AudioDirection, ProductionRun, StoryboardScene, VideoFormat } from '../../src/types/pipeline';
+import type { CaptionWord } from '../../src/types/media';
 import { canonicalJson } from '../../src/utils/itemFields';
 import { LEGACY_WORKSPACE_ID, workspaceId } from '../db/workspaceScope';
 
@@ -70,11 +71,23 @@ export function voiceoverFingerprint(scenes: readonly StoryboardScene[], s: Voic
   });
 }
 
-export function captionRevision(scenes: readonly StoryboardScene[]): string {
-  return sha256Canonical({
+const round3 = (value: number): number => Math.round(value * 1000) / 1000;
+
+/**
+ * Editor-saved word timings join the hash only when they exist (key absent otherwise), so every revision computed
+ * before the timing editor stays byte-identical. Authorship (by/at) is deliberately not hashed.
+ */
+export function captionRevision(
+  scenes: readonly StoryboardScene[],
+  edited?: { basis: string; words: readonly CaptionWord[] } | null,
+): string {
+  const base = {
     v: 'captions-1',
     scenes: byNumber(scenes).map((s) => [s.sceneNumber, s.kineticText, s.highlightWords, s.graphicLabels ?? null]),
-  });
+  };
+  return sha256Canonical(edited
+    ? { ...base, timings: { basis: edited.basis, words: edited.words.map((w) => [w.text, round3(w.start), round3(w.end)]) } }
+    : base);
 }
 
 export function visualRevision(input: { format: VideoFormat; title: string; audioDirection: AudioDirection | undefined; scenes: readonly StoryboardScene[] }): string {
@@ -147,7 +160,7 @@ export function runRevisions(run: ProductionRun, title: string): RunRevisions | 
     storyboard: storyboardRevision(run.format, scenes),
     storyboardApproval: storyboardApprovalRevision(run.format, scenes),
     narration: narrationRevision(scenes),
-    captions: captionRevision(scenes),
+    captions: captionRevision(scenes, run.stage4?.captionTimings?.edited ?? null),
     visuals: visualRevision({ format: run.format, title, audioDirection: run.stage4?.audioDirection, scenes }),
     sceneNarration: sceneNarrationHashes(scenes),
   };

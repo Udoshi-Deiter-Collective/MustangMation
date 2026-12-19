@@ -12,6 +12,8 @@ import { createSeedWorkspace } from '../storage';
 import type { Principal } from '../auth/context';
 import { createTestUser, principalFor } from '../testSupport/authHarness';
 import { adoptLegacyArtifacts } from './adoption';
+import { claimFlagKey } from '../../src/utils/claimLint';
+import { acknowledgementRecords, claimParts } from './claims';
 import { grantApproval } from './approvals';
 import { activateVersion, completeVersion, reserveVersion } from './artifacts';
 import {
@@ -86,7 +88,8 @@ async function approve(f: F, stage: ApprovalStage): Promise<void> {
   const ma = await activeVersion(f.db.sql, '013', 'master');
   const details = stage === 'voiceover'
     ? { versionId: vo!.id, sceneNarration: sceneNarrationHashes(run.stage3!.scenes) }
-    : stage === 'master' ? { versionId: ma!.id, inputRevision: ma!.inputRevision } : {};
+    : stage === 'master' ? { versionId: ma!.id, inputRevision: ma!.inputRevision }
+      : stage === 'claims' ? { parts: claimParts(run), acknowledgements: acknowledgementRecords(run) } : {};
   await grantApproval(f.db.sql, {
     topicId: 13, topicCode: '013', stage, revision: node.currentRevision!,
     artifactVersionId: stage === 'voiceover' ? vo!.id : stage === 'master' ? ma!.id : null, details, principal: f.principal, source: 'user', correlationId: null,
@@ -127,7 +130,8 @@ test('all approved at current revisions', async () => {
   try {
     await fullyApproved(f);
     const p = await prov(f);
-    assert.deepEqual(p.chain.map((n) => n.state), ['approved', 'approved', 'approved']);
+    assert.deepEqual(p.chain.map((n) => n.stage), ['storyboard', 'voiceover', 'claims', 'master']);
+    assert.deepEqual(p.chain.map((n) => n.state), ['approved', 'approved', 'not_approved', 'approved']);
     assert.equal(p.narration.current, true);
     assert.equal(p.masterCurrent, true);
   } finally { await cleanup(f); }
@@ -296,4 +300,118 @@ test('without a voiceover version the master input uses the routed provider, not
   // The provider the last master happened to use must not leak into what "current" means for the next one.
   assert.deepEqual(currentMasterInputs(withOldMaster, 'T', null, 'studio').voiceover, routed.voiceover);
   assert.deepEqual(currentMasterInputs(run, 'T', null, 'studio', 'gemini').voiceover, { local: { provider: 'gemini' } });
+});
+
+async function clearLintFlag(f: F): Promise<void> {
+  await editRun(f, (r) => { r.stage2!.sendTriggerLine = r.stage2!.sendTriggerLine.replace(/always/gi, 'often'); });
+}
+
+test('claims node sits between voiceover and master with no upstream dependency', async () => {
+  const f = await fixture();
+  try {
+    const p = await prov(f);
+    assert.deepEqual(p.chain.map((n) => n.stage), ['storyboard', 'voiceover', 'claims', 'master']);
+    const c = node(p, 'claims');
+    assert.equal(c.state, 'not_approved');
+    assert.equal(c.waitingOn, null);
+    assert.equal(c.canApprove, false);
+    assert.equal(c.blockedReason, 'Resolve 1 claim flag(s) before signing off.');
+  } finally { await cleanup(f); }
+});
+
+test('claims can be signed off once flags are resolved, independent of other stages', async () => {
+  const f = await fixture({ status: 'draft' });
+  try {
+    await clearLintFlag(f);
+    const before = await prov(f);
+    assert.equal(node(before, 'claims').canApprove, true);
+    assert.equal(node(before, 'claims').blockedReason, null);
+    await approve(f, 'claims');
+    const p = await prov(f);
+    assert.equal(node(p, 'claims').state, 'approved');
+    assert.equal(node(p, 'storyboard').state, 'not_approved');
+    assert.equal(node(p, 'master').state, before.chain.find((n) => n.stage === 'master')!.state);
+  } finally { await cleanup(f); }
+});
+
+test('claims go stale with the changed part named; visual edits do not stale them', async () => {
+  const f = await fixture();
+  try {
+    await clearLintFlag(f);
+    await approve(f, 'claims');
+    await editRun(f, (r) => { r.stage3!.scenes[0].visualAction += ' x'; r.stage3!.scenes[0].endSec += 1; });
+    assert.equal(node(await prov(f), 'claims').state, 'approved');
+    await editRun(f, (r) => { r.stage3!.scenes[0].voiceover += ' more words'; });
+    const p = await prov(f);
+    assert.equal(node(p, 'claims').state, 'needs_reapproval');
+    assert.deepEqual(node(p, 'claims').reasons, [{ kind: 'claims_changed', parts: ['script'] }]);
+  } finally { await cleanup(f); }
+});
+
+test('a claims row without details.parts yields no named parts; publish copy never touches voiceover or master', async () => {
+  const f = await fixture();
+  try {
+    await clearLintFlag(f);
+    await fullyApproved(f);
+    const cur = node(await prov(f), 'claims').currentRevision!;
+    await grantApproval(f.db.sql, { topicId: 13, topicCode: '013', stage: 'claims', revision: cur, artifactVersionId: null, details: {}, principal: f.principal, source: 'user', correlationId: null });
+    await editRun(f, (r) => { r.stage5!.package.tiktok.caption += ' extra'; });
+    const p = await prov(f);
+    assert.deepEqual(node(p, 'claims').reasons, [{ kind: 'claims_changed', parts: [] }]);
+    assert.equal(node(p, 'voiceover').state, 'approved');
+    assert.equal(node(p, 'master').state, 'approved');
+  } finally { await cleanup(f); }
+});
+
+// WR-03: a critic re-run can report new claim flags with identical text, so the revision alone cannot keep the
+// sign-off current: an open flag makes it not current until it is fixed or acknowledged (D-08).
+function addCriticFlag(r: ProductionRun): void {
+  const scene = [...r.stage3!.scenes].sort((a, b) => a.sceneNumber - b.sceneNumber)[0];
+  const quote = scene.voiceover.trim().split(/\s+/).slice(0, 3).join(' ');
+  const location = { kind: 'scene' as const, ref: `scene:${scene.sceneNumber}:voiceover` };
+  r.stage3!.claimFlags = [{ key: claimFlagKey('critic', location, quote), source: 'critic', location, quote, issue: 'Over-precise.' }];
+}
+
+test('a new open claim flag with unchanged text makes the claims sign-off not current (WR-03)', async () => {
+  const f = await fixture();
+  try {
+    await clearLintFlag(f);
+    await approve(f, 'claims');
+    const signed = node(await prov(f), 'claims');
+    assert.equal(signed.state, 'approved');
+    await editRun(f, addCriticFlag);
+    const c = node(await prov(f), 'claims');
+    assert.equal(c.currentRevision, signed.currentRevision, 'flags alone do not move the revision');
+    assert.notEqual(c.state, 'approved');
+    assert.equal(c.canApprove, false);
+    assert.equal(c.blockedReason, 'Resolve 1 claim flag(s) before signing off.');
+  } finally { await cleanup(f); }
+});
+
+test('a flag acknowledged after sign-off needs a fresh sign-off so the record carries it (WR-03, D-08)', async () => {
+  const f = await fixture();
+  try {
+    await clearLintFlag(f);
+    await approve(f, 'claims');
+    await editRun(f, addCriticFlag);
+    await editRun(f, (r) => {
+      const flag = r.stage3!.claimFlags![0];
+      r.claimAcknowledgements = { [flag.key]: { reason: 'Rounded figure, stated as such.', quote: flag.quote, locationLabel: 'x', byUserId: 'u', byLabel: 'Ana', at: '2026-12-18T00:00:00Z' } };
+    });
+    const c = node(await prov(f), 'claims');
+    assert.equal(c.state, 'needs_reapproval');
+    assert.equal(c.canApprove, true);
+    await approve(f, 'claims');
+    assert.equal(node(await prov(f), 'claims').state, 'approved');
+  } finally { await cleanup(f); }
+});
+
+test('claims cannot be signed off without claim content', async () => {
+  const f = await fixture();
+  try {
+    await editRun(f, (r) => { delete r.stage2; delete r.stage5; });
+    const c = node(await prov(f), 'claims');
+    assert.equal(c.canApprove, false);
+    assert.equal(c.blockedReason, 'Write the script and run research first.');
+  } finally { await cleanup(f); }
 });

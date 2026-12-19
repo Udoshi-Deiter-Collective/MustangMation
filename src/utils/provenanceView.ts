@@ -7,7 +7,7 @@ export interface Badge {
 
 export type BuiltFromPart = 'storyboard' | 'voiceover' | 'captions';
 
-const STAGE_LABELS: Record<ApprovalStage, string> = { storyboard: 'Storyboard', voiceover: 'Voiceover', master: 'Master' };
+const STAGE_LABELS: Record<ApprovalStage, string> = { storyboard: 'Storyboard', voiceover: 'Voiceover', master: 'Master', claims: 'Claims' };
 
 export function stageLabel(stage: ApprovalStage): string {
   return STAGE_LABELS[stage];
@@ -89,6 +89,7 @@ export function purgedText(purgedAt: string | null): string {
 }
 
 export function approveToast(stage: ApprovalStage): string {
+  if (stage === 'claims') return 'Claims signed off.';
   return `${stageLabel(stage)} approved.`;
 }
 

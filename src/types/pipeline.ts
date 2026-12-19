@@ -1,4 +1,4 @@
-import type { MasterRenderResult } from './media';
+import type { CaptionWord, MasterRenderResult } from './media';
 
 export type PipelineStage = 1 | 2 | 3 | 4 | 5 | 'catalogue' | 'playbook';
 
@@ -40,10 +40,102 @@ export interface TopicItem {
   archivedAt?: string;
 }
 
+/** D-02: a citation is a grounding result or editor input, never model free text (D-01). */
+export interface ResearchCitation {
+  url: string; // http(s) only, <= 2048 chars
+  title: string; // publisher or page title, 1..200 chars
+  date: string; // ISO calendar date YYYY-MM-DD
+  dateKind: 'published' | 'accessed';
+  origin: 'grounding' | 'editor';
+  addedByLabel?: string; // display name of the editor who added it, <= 120 chars
+  resolvedFrom?: string; // the grounding redirect URL this was resolved from, <= 2048 chars
+}
+
+export interface GroundingSource {
+  url: string;
+  title: string;
+}
+
+export interface ResearchGrounding {
+  status: 'grounded' | 'no_sources' | 'not_available';
+  provider: string; // e.g. 'gemini', 'claude-cli', 'openai'
+  queriedAt: string; // ISO timestamp
+  /** Deduplicated pool an editor can attach from (never auto-attached beyond the mapped ones). */
+  sources: GroundingSource[];
+}
+
 export interface ResearchStat {
   value: string;
   label: string;
+  citations?: ResearchCitation[];
 }
+
+export type ClaimLocationKind = 'stat' | 'script' | 'beat' | 'scene' | 'label' | 'package';
+
+/**
+ * Ref grammar: stat `stat:<index>`; script `payoff` | `sendTrigger` | `bullet:<index>` | `pearl:<index>`;
+ * beat `beat:<beatId>:voiceover` | `beat:<beatId>:headline`; scene `scene:<sceneNumber>:voiceover` |
+ * `scene:<sceneNumber>:kineticText`; label `scene:<sceneNumber>:labels`; package `tiktok.caption` |
+ * `tiktok.pinnedComment` | `youtubeShorts.title` | `youtubeShorts.description` | `instagramReels.caption` |
+ * `facebookReels.caption`.
+ */
+export interface ClaimLocation {
+  kind: ClaimLocationKind;
+  ref: string;
+}
+
+export type ClaimFlagSource = 'lint' | 'critic' | 'package';
+
+export interface ClaimFlag {
+  key: string;
+  source: ClaimFlagSource;
+  location: ClaimLocation;
+  quote: string;
+  issue: string;
+  suggestion?: string;
+}
+
+export interface ClaimAcknowledgement {
+  reason: string;
+  quote: string;
+  locationLabel: string;
+  byUserId: string;
+  byLabel: string;
+  at: string;
+}
+
+export type CaptionTimingSource = 'flite' | 'provider' | 'estimated' | 'editor';
+
+export interface CaptionTimings {
+  /** sha256 hex of what the timings were aligned to (narration, voiceover take, scene timing). */
+  basis: string;
+  baselineSource: 'flite' | 'provider' | 'estimated';
+  provider?: 'deepgram' | 'elevenlabs';
+  /** Stored only when baselineSource is 'provider' (not recomputable for free). */
+  baseline?: CaptionWord[];
+  /** basis = the baseline basis the edits were made against. */
+  edited?: { basis: string; words: CaptionWord[]; by: string; at: string };
+}
+
+export interface CaptionTimingsView {
+  topicId: number;
+  basis: string;
+  available: boolean;
+  /** provider_pending: captions routed to Deepgram/ElevenLabs and no render has produced their words yet. */
+  unavailableReason: 'no_storyboard' | 'no_narration' | 'provider_pending' | null;
+  /** Source of `words`; 'editor' when edits are current. */
+  source: CaptionTimingSource;
+  baselineSource: 'flite' | 'provider' | 'estimated';
+  provider: 'deepgram' | 'elevenlabs' | null;
+  words: CaptionWord[];
+  baseline: CaptionWord[];
+  /** Upper bound for start/end validation. */
+  durationSec: number;
+}
+
+export type CaptionTimingsSaveRequest =
+  | { basis: string; words: { start: number; end: number }[] }
+  | { basis: string; reset: true };
 
 export interface HookVariant {
   id: 'a' | 'b' | 'c';
@@ -73,6 +165,7 @@ export interface Stage2ScriptOutput {
   sendTriggerLine: string;
   selectedHookId: 'a' | 'b' | 'c';
   hookVariants: HookVariant[];
+  grounding?: ResearchGrounding;
   researchStats: ResearchStat[];
   researchBullets: string[];
   learningPearls: {
@@ -118,6 +211,8 @@ export interface Stage3StoryboardOutput {
   verificationStatus: 'draft' | 'revision_requested' | 'approved';
   scenes: StoryboardScene[];
   criticFlags: CriticFlag[];
+  /** Critic claim flags, kept apart from criticFlags so storyboard approval never resolves them. */
+  claimFlags?: ClaimFlag[];
 }
 
 export interface AudioDirection {
@@ -171,6 +266,7 @@ export interface Stage4ProducerOutput {
   youtubeUnlistedVerified: boolean;
   exportedVideoUrl?: string;
   masterRender?: MasterRenderResult;
+  captionTimings?: CaptionTimings;
   manifest: OutputManifest;
 }
 
@@ -244,6 +340,7 @@ export interface Stage5PublishOutput {
   telemetry: PlatformTelemetryRow[];
   feedbackActions: FeedbackLoopAction[];
   receipts?: PublishReceipt[];
+  claimFlags?: ClaimFlag[];
 }
 
 export interface ProductionRun {
@@ -257,6 +354,8 @@ export interface ProductionRun {
   stage3?: Stage3StoryboardOutput;
   stage4?: Stage4ProducerOutput;
   stage5?: Stage5PublishOutput;
+  /** Server-owned; keyed by claim flag key. */
+  claimAcknowledgements?: Record<string, ClaimAcknowledgement>;
 }
 
 export interface LearnedHookFormula {

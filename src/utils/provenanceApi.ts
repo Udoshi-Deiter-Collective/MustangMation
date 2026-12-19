@@ -3,7 +3,7 @@ import type { ApprovalRequest, TopicProvenance } from '../types/provenance';
 import { StudioApiError } from './apiError';
 import { newIdempotencyKey, studioRequest, type StudioRequestOptions } from './studioRequest';
 
-const stageSchema = z.enum(['storyboard', 'voiceover', 'master']);
+const stageSchema = z.enum(['storyboard', 'voiceover', 'master', 'claims']);
 
 const reasonSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('narration_changed'), scenes: z.array(z.number().int()) }),
@@ -12,6 +12,7 @@ const reasonSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('storyboard_changed') }),
   z.object({ kind: z.literal('voiceover_replaced') }),
   z.object({ kind: z.literal('master_replaced') }),
+  z.object({ kind: z.literal('claims_changed'), parts: z.array(z.enum(['research', 'script', 'labels', 'package'])).max(4) }),
 ]);
 
 const nodeSchema = z.object({

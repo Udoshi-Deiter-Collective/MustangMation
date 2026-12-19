@@ -1,6 +1,6 @@
 import { LEGACY_WORKSPACE_ID, workspaceId } from './workspaceScope';
 import type { MasterRenderResult } from '../../src/types/media';
-import type { PublishReceipt } from '../../src/types/pipeline';
+import type { ClaimAcknowledgement, ProductionRun, PublishReceipt } from '../../src/types/pipeline';
 import {
   SECTION_NAMES, type BatchResponse, type ChangeFeed, type FieldExpectation, type IdReservation, type ItemChange, type ItemId,
   type ItemKind, type ItemVersions, type ItemWrite, type ItemWriteResult, type SectionName, type WorkspaceData,
@@ -10,7 +10,7 @@ import { describeItem } from '../../src/utils/itemFields';
 import { mergeItem } from '../../src/utils/itemMerge';
 import { formatTopicCode } from '../../src/utils/taxonomy';
 import { diffWorkspace } from '../../src/utils/workspaceDiff';
-import { parseItemValue } from '../../src/utils/workspaceSchema';
+import { MAX_CLAIM_ACKNOWLEDGEMENTS, parseItemValue } from '../../src/utils/workspaceSchema';
 import { assertSafeFilename, assertSafeTopicCode } from '../storage';
 import { ConflictError, RejectedWriteError, conflictMessage } from './conflicts';
 import { toStorageError } from './errors';
@@ -297,6 +297,48 @@ export async function recordPublishReceipts(
         version = rows[0]?.version ?? null;
       }
       return { inserted, version };
+    });
+  } catch (err) {
+    throw toStorageError(err);
+  }
+}
+
+/**
+ * Server-owned write of one claim acknowledgement into the run (clients cannot write this field through sync).
+ *
+ * WR-06: every edit-and-acknowledge cycle mints a new key (the key includes the quote and location), so the run keeps
+ * only acknowledgements of flags that still exist, read under the row lock via `liveKeysOf`. Without that the run
+ * passes the schema's key cap and every whole-workspace validation fails. Pruned acknowledgements are not lost: each
+ * one has its `claims.acknowledged` audit event, and the sign-off ledger records the acknowledgements it covered.
+ */
+export async function recordClaimAcknowledgement(
+  sql: Sql, topicId: number, key: string, ack: ClaimAcknowledgement,
+  liveKeysOf: (run: ProductionRun) => Iterable<string>,
+): Promise<{ version: number }> {
+  try {
+    return await sql.begin(async (tx) => {
+      await withWriterLock(tx);
+      const locked = await readItem(tx, 'run', topicId, { forUpdate: true });
+      const run = locked && !locked.deleted ? (locked.value as ProductionRun | null) : null;
+      if (!run) throw Object.assign(new Error('No production run found for this topic.'), { statusCode: 404 });
+      const live = new Set(liveKeysOf(run));
+      if (!live.has(key)) {
+        throw Object.assign(new Error('That flag is no longer in the script. Reload the review.'), { statusCode: 409, code: 'FLAG_NOT_FOUND' });
+      }
+      const kept = Object.entries(run.claimAcknowledgements ?? {}).filter(([k]) => live.has(k) && k !== key);
+      if (kept.length + 1 > MAX_CLAIM_ACKNOWLEDGEMENTS) {
+        throw Object.assign(new Error('This run has too many acknowledged claim flags. Fix some of the flagged wording instead.'), {
+          statusCode: 409, code: 'TOO_MANY_ACKNOWLEDGEMENTS',
+        });
+      }
+      const next: Record<string, ClaimAcknowledgement> = { ...Object.fromEntries(kept), [key]: ack };
+      const seq = await nextSeq(tx);
+      const rows = await tx<{ version: number }[]>`update studio.runs set
+          value = jsonb_set(value, '{claimAcknowledgements}', ${json(tx, next)}::jsonb, true),
+          version = version + 1, change_seq = ${seq}, updated_at = now()
+        where workspace_id = ${workspaceId()} and topic_id = ${topicId} and deleted_at is null returning version`;
+      if (rows.length === 0) throw Object.assign(new Error('No production run found for this topic.'), { statusCode: 404 });
+      return { version: Number(rows[0].version) };
     });
   } catch (err) {
     throw toStorageError(err);

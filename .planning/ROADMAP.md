@@ -10,7 +10,7 @@ Mustangmation is a working single-operator prototype. This roadmap takes it to a
 - [x] **Phase 2: Transactional Storage** - Relational database replaces whole-workspace JSON writes, with lossless migration and concurrency safety (completed 2026-12-17)
 - [x] **Phase 3: Identity, Secrets & Access Control** - Named accounts, persisted sessions, roles, audit trail, external key, rotation, backup/restore (completed 2026-12-17)
 - [x] **Phase 4: Durable Jobs & Artifact Provenance** - Renders, clips and TTS as durable cancellable jobs; stale narration and approvals invalidated by upstream edits (completed 2026-12-18)
-- [ ] **Phase 5: Editorial Integrity & Measured File QA** - Cited research, claims review and sign-off; QA measured on the actual master; word-level captions; brand font parity
+- [x] **Phase 5: Editorial Integrity & Measured File QA** - Cited research, claims review and sign-off; QA measured on the actual master; word-level captions; brand font parity (completed 2026-12-19)
 - [ ] **Phase 6: Shared Beta Exit - Live Episodes & Accessibility** - Live-provider episodes, fresh-clone and bind-mount verification, keyboard/screen-reader pass, usability run
 - [ ] **Phase 7: Live Publishing** - In-app OAuth, YouTube unlisted-first with claim check, approval-gated publishing, adapters live-verified
 - [ ] **Phase 8: Analytics, Feedback Loop & Production Runtime** - Per-post collectors, T+48h snapshots, reviewable feedback, compiled runtime image, asset cleanup
@@ -127,8 +127,30 @@ Plans:
   3. File QA reports measured loudness against −14 LUFS, first spoken word at or before 0.33 s, first proof figure before 5.0 s, and safe-zone compliance, all from the rendered file
   4. Captions align at word level and the editor can correct word timings
   5. Headless masters and the browser preview both use the bundled JetBrains Mono, Bricolage Grotesque and DM Sans
-**Plans**: TBD
+**Plans**: 20 plans
 **UI hint**: yes
+
+Plans:
+- [x] 05-01-PLAN.md — Wave 1: Phase 5 type contracts, bounded workspace schema, deterministic claim lint
+- [x] 05-02-PLAN.md — Wave 1: Measured QA engine (FFmpeg parsers/runners) and render text-box recorder
+- [x] 05-03-PLAN.md — Wave 1: Bundled brand fonts + tightened CSP; two-pass loudnorm and voiceover lead trim
+- [x] 05-04-PLAN.md — Wave 1: flite forced alignment module; flite in Docker image and CI
+- [x] 05-05-PLAN.md — Wave 1: SSRF-safe link checker and grounding annotation-to-stat mapping
+- [x] 05-06-PLAN.md — Wave 2: Claims ledger stage (migration 0008), claims revision/evaluation, Claims chain node
+- [x] 05-07-PLAN.md — Wave 2: Measured QA wired into render, transcode and upload; qaSchema in versions
+- [x] 05-08-PLAN.md — Wave 2: Grounded Stage 2, critic and Stage 5 claim flags, MCP editor citations
+- [x] 05-16-PLAN.md — Wave 2: Stage 2 per-stat citation editor
+- [x] 05-09-PLAN.md — Wave 3: Claims review, link-check, acknowledgement routes and claims sign-off branch
+- [x] 05-10-PLAN.md — Wave 3: Publish gate requires current claims over the posted copy and measured QA
+- [x] 05-11-PLAN.md — Wave 3: Caption timings in render (flite/provider/estimated), caption revision with edits
+- [x] 05-12-PLAN.md — Wave 3: Client claims/QA-aware gating and typed claims/media QA API clients
+- [x] 05-13-PLAN.md — Wave 4: Caption-timings API and no-cost Re-run QA route
+- [x] 05-14-PLAN.md — Wave 4: Claims sign-off sheet, hook and view helpers
+- [x] 05-15-PLAN.md — Wave 4: Stage 4 File QA report, Re-run QA, font-ready previews, acceptance e2e
+- [x] 05-17-PLAN.md — Wave 5: App wiring: Claims node action, Stage 5 blockers, claim flag storage, citation callback
+- [x] 05-18-PLAN.md — Wave 5: Stage 4 word-timing editor
+- [x] 05-19-PLAN.md — Wave 6: Playwright specs for claims, fonts and the four-node chain
+- [x] 05-20-PLAN.md — Wave 6: HANDOFF (Phase 4 deployed, Phase 5 rollout), architecture and checklist docs
 
 ### Phase 6: Shared Beta Exit - Live Episodes & Accessibility
 **Goal**: The shared beta is proven by real episodes with live providers on a clean machine, and critical paths are usable by every editor.
@@ -177,7 +199,7 @@ Plans:
 | 2. Transactional Storage | 15/15 | Complete    | 2026-12-17 |
 | 3. Identity, Secrets & Access Control | 20/20 | Complete    | 2026-12-17 |
 | 4. Durable Jobs & Artifact Provenance | 22/22 | Complete    | 2026-12-18 |
-| 5. Editorial Integrity & Measured File QA | 0/TBD | Not started | - |
+| 5. Editorial Integrity & Measured File QA | 20/20 | Complete    | 2026-12-19 |
 | 6. Shared Beta Exit - Live Episodes & Accessibility | 0/TBD | Not started | - |
 | 7. Live Publishing | 0/TBD | Not started | - |
 | 8. Analytics, Feedback Loop & Production Runtime | 0/TBD | Not started | - |

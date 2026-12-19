@@ -8,8 +8,8 @@ import { getLogger } from './logger';
 import { getCorrelationId } from './requestContext';
 import { parseGraphicLabels } from '../src/data/visualTemplates';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import type { MasterRenderResult } from '../src/types/media';
-import type { Stage3StoryboardOutput, VideoFormat } from '../src/types/pipeline';
+import type { CaptionWord, MasterRenderResult } from '../src/types/media';
+import type { CaptionTimings, Stage3StoryboardOutput, VideoFormat } from '../src/types/pipeline';
 import { renderVideoFrame } from '../src/utils/canvasRenderer';
 import { getProductionSettings } from './adminSettings';
 import { jobConfig } from './jobs/config';
@@ -17,12 +17,18 @@ import { runStage4TtsSynthesis } from './pipelineService';
 import { providerError, requireCredential, transcribeCaptions } from './providerClient';
 import { wavDurationSec } from './jobs/handlers/tts';
 import { renderMasterAudio } from './headlessAudio';
+import {
+  computeCaptionBaseline, effectiveCaptionWords, providerBaselineReusable, renderCaptionBasis, takeReproducible, type CaptionBaseline,
+} from './captionTimings';
 import { detectMediaBinaries, finalizeMasterArtifact } from './mediaEngine';
-import { assertSafeTopicCode, getTopicRenderDir } from './storage';
+import { registerBrandFonts } from './brandFonts';
+import { LAYOUT_SAMPLE_EVERY_N_FRAMES, type FontStatus } from './fileQa';
+import { recordTextBoxes, type LayoutSample } from './frameLayout';
+import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath } from './storage';
 import { markIdempotencySpent } from './idempotencySpend';
 
 // Only these fields feed a render; edits to anything else mid-render must not discard it.
-export const RENDER_INPUT_FIELDS = ['format', 'stage3.scenes', 'stage4.audioDirection', 'stage4.ttsGeneratedAt', 'stage4.ttsProvider'];
+export const RENDER_INPUT_FIELDS = ['format', 'stage3.scenes', 'stage4.audioDirection', 'stage4.ttsGeneratedAt', 'stage4.ttsProvider', 'stage4.captionTimings'];
 export const RUN_CHANGED_MESSAGE = 'The run changed during rendering. Render the current storyboard to update its QA status.';
 
 const WIDTH = 1080;
@@ -55,7 +61,19 @@ export interface HeadlessRenderOptions {
   routing?: { voiceover: 'studio' | 'gemini' | 'elevenlabs'; captions: 'studio' | 'deepgram' | 'elevenlabs' };
   outputFilename?: string;
   failedFilename?: string;
+  /** Stored caption timings: a current provider baseline is reused (no paid call) and current editor edits are drawn. */
+  captionTimings?: CaptionTimings;
+  /** The active voiceover take, for the caption basis. */
+  voiceoverVersion?: { id: number; fingerprint: string | null } | null;
 }
+
+/** Render result plus internal caption-timing facts; the job handler strips these before storing the master record. */
+export type HeadlessRenderResult = MasterRenderResult & {
+  captionTimings?: CaptionTimings;
+  captionWordsUsed?: CaptionWord[];
+  /** Brand fonts as registered for this render; stored on the version so Re-run QA judges the file's fonts. */
+  fontStatus?: FontStatus;
+};
 
 function abortError(): Error {
   return Object.assign(new Error('The render was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
@@ -176,7 +194,7 @@ async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputP
   }
 }
 
-export async function renderHeadlessMaster(options: HeadlessRenderOptions): Promise<MasterRenderResult> {
+export async function renderHeadlessMaster(options: HeadlessRenderOptions): Promise<HeadlessRenderResult> {
   const { topicCode, title, format, storyboard, includeBrandMark, dataDir } = options;
   const { scenes, frameCount } = validateStoryboard(storyboard, format);
   const code = assertSafeTopicCode(topicCode);
@@ -195,9 +213,22 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     await onStep?.('narration');
     const savedVoiceover = options.voiceoverPath ?? undefined;
     const routing = options.routing ?? getProductionSettings().routing;
+    const basis = renderCaptionBasis({
+      scenes,
+      voiceover: savedVoiceover && options.voiceoverVersion
+        ? { id: options.voiceoverVersion.id, fingerprint: options.voiceoverVersion.fingerprint, provider: options.voiceoverProvider ?? '' }
+        : null,
+      routing,
+    });
+    const reuseProviderBaseline = providerBaselineReusable({
+      stored: options.captionTimings, basis, captionsRoute: routing.captions, hasSavedVoiceover: Boolean(savedVoiceover), voiceRoute: routing.voiceover,
+    });
+    // A stored transcript needs no credential; every other provider route fails fast before any paid voice call.
+    if (routing.captions !== 'studio' && !reuseProviderBaseline) {
+      requireCredential(routing.captions, routing.captions === 'deepgram' ? 'Deepgram' : 'ElevenLabs');
+    }
     let narration = savedVoiceover;
     let voiceoverProvider = savedVoiceover ? options.voiceoverProvider : routing.voiceover;
-    if (routing.captions !== 'studio') requireCredential(routing.captions, routing.captions === 'deepgram' ? 'Deepgram' : 'ElevenLabs');
     if (!narration && routing.voiceover !== 'studio') {
       // purpose 'job': no SDK-level retries inside a job; the job's own pre-spend retry policy is the only one.
       const generated = await runStage4TtsSynthesis({
@@ -216,7 +247,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       await writeFile(narration, audio);
       voiceoverProvider = generated.provider;
     }
-    const { audioPath, dryNarration, narrationTiming } = await renderMasterAudio({
+    const { audioPath, dryNarration, narrationTiming, placement } = await renderMasterAudio({
       scenes,
       durationSec: frameCount / FPS,
       workDir,
@@ -226,26 +257,48 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     });
     if (signal?.aborted) throw abortError();
     await onStep?.('captions');
-    const captionWords = routing.captions !== 'studio' && dryNarration
-      ? await transcribeCaptions(routing.captions, dryNarration, { signal })
-      : undefined;
-    if (captionWords) {
+    let baseline: CaptionBaseline;
+    if (routing.captions === 'studio') {
+      baseline = await computeCaptionBaseline({
+        scenes, placement, voiceoverPath: narration ?? null,
+        voiceoverIsStudio: Boolean(savedVoiceover) && voiceoverProvider === 'studio',
+        captionsRoute: routing.captions, stored: options.captionTimings, basis, signal,
+      });
+    } else if (reuseProviderBaseline) {
+      // Paid word timestamps are kept; nothing changed, so there is nothing to pay for again.
+      baseline = { available: true, words: options.captionTimings?.baseline ?? [], source: 'provider', ...(options.captionTimings?.provider ? { provider: options.captionTimings.provider } : {}) };
+    } else if (dryNarration) {
+      const words = await transcribeCaptions(routing.captions, dryNarration, { signal });
       markIdempotencySpent();
       await options.markSpent?.();
+      baseline = { available: true, words, source: 'provider', provider: routing.captions };
+    } else {
+      baseline = { available: false, reason: 'no_narration' };
     }
+    const captionWords = effectiveCaptionWords(options.captionTimings, basis, baseline, {
+      reproducible: takeReproducible({ hasSavedVoiceover: Boolean(savedVoiceover), voiceRoute: routing.voiceover }),
+    });
 
+    // Fonts must be registered before the first draw; the load proof goes into the QA report (QA-05).
+    const fonts = registerBrandFonts();
     const canvas = createCanvas(WIDTH, HEIGHT);
     const context = canvas.getContext('2d') as unknown as CanvasRenderingContext2D;
+    const recorder = recordTextBoxes(context);
+    const layout: LayoutSample[] = [];
     const logo = includeBrandMark
       ? await loadImage(fileURLToPath(new URL('../public/assets/aistudio/mustangmation_0fe0acca.png', import.meta.url)))
       : undefined;
     function* frames() {
       for (let frame = 0; frame < frameCount; frame++) {
-        renderVideoFrame(context, {
+        const sampled = frame % LAYOUT_SAMPLE_EVERY_N_FRAMES === 0;
+        recorder.boxes.length = 0;
+        renderVideoFrame(sampled ? recorder.ctx : context, {
           scenes, topicTitle: title, timeSec: frame / FPS, overlay: 'none', includeBrandMark: Boolean(logo),
           captionWords,
           brandLogoImg: logo as unknown as HTMLImageElement | undefined,
         });
+        // Bounded memory: every third frame, at most 200 boxes per sample (T-05-07-03).
+        if (sampled) layout.push({ timeSec: frame / FPS, boxes: recorder.boxes.slice(0, 200) });
         yield Buffer.from(canvas.data());
       }
     }
@@ -257,7 +310,13 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     await onStep?.('qa_checks');
     const result = await finalizeMasterArtifact({
       temporaryMaster, topicCode: code, format, dataDir, filename: options.outputFilename, failedFilename: options.failedFilename,
+      measure: { source: 'studio-render', layout, fonts, signal },
     });
+    if (signal?.aborted) {
+      // Cancelled after the master was renamed into place: remove it, since a cancelled version keeps no file.
+      await rm(resolveArtifactFilePath(code, result.filename, dataDir), { force: true });
+      throw abortError();
+    }
     // A finished master is irreversible work; later bookkeeping failures must not let a retry render (and pay) again.
     markIdempotencySpent();
     return {
@@ -265,7 +324,16 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       narration: savedVoiceover ? 'saved-voiceover' : narration ? 'generated-voiceover' : 'local-synthesis',
       voiceoverProvider,
       captionProvider: routing.captions,
+      fontStatus: { loaded: [...fonts.loaded], missing: [...fonts.missing] },
       ...(narrationTiming ? { narrationTiming } : {}),
+      ...(baseline.available ? {
+        captionTimings: {
+          basis,
+          baselineSource: baseline.source,
+          ...(baseline.source === 'provider' ? { provider: baseline.provider, baseline: baseline.words } : {}),
+        },
+        captionWordsUsed: captionWords,
+      } : {}),
     };
   } finally {
     if (workDir) await rm(workDir, { force: true, recursive: true });

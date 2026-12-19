@@ -222,6 +222,7 @@ test('external standalone uploads integrate with catalogue summary, CSV, publica
       videoBitrateMbps: 6.1,
       maxSilenceSec: 0.18,
       qaChecks: [],
+      qaSchema: 'measured-1' as const,
       passedAllHardChecks: true,
     },
   };
@@ -237,12 +238,13 @@ test('external standalone uploads integrate with catalogue summary, CSV, publica
   };
 
   // Blocked until YouTube unlisted verification checkbox is checked
-  assert.equal(canRecordPublication(externalRun, DEFAULT_BAN_LIST), false);
+  assert.equal(canRecordPublication(externalRun, DEFAULT_BAN_LIST, { claimsState: 'approved' }), false);
   const verifiedRun: ProductionRun = {
     ...externalRun,
     stage4: { ...stage4, youtubeUnlistedVerified: true },
   };
-  assert.equal(canRecordPublication(verifiedRun, DEFAULT_BAN_LIST), true);
+  assert.equal(canRecordPublication(verifiedRun, DEFAULT_BAN_LIST, { claimsState: 'approved' }), true)
+  assert.equal(canRecordPublication(verifiedRun, DEFAULT_BAN_LIST), false);;
 
   const summary = buildCatalogueSummary({
     topics,

@@ -33,7 +33,15 @@ import { pushToast } from '../utils/toast';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { publishAttemptId, publishAttemptKey, publishPendingMessage, settlePublishAttempt } from '../utils/publishAttempts';
 import { ErrorReference } from './ErrorReference';
-import { masterPublishState, MASTER_NOT_CURRENT } from '../utils/productionRun';
+import {
+  CLAIMS_NEED_RESIGN,
+  CLAIMS_NOT_SIGNED_OFF,
+  CLAIMS_STATE_UNKNOWN,
+  MASTER_NOT_CURRENT,
+  MASTER_QA_NOT_MEASURED,
+  masterPublishState,
+} from '../utils/productionRun';
+import { reapprovalReasonText } from '../utils/provenanceCopy';
 import type { TopicProvenance } from '../types/provenance';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
 
@@ -70,6 +78,9 @@ interface Stage5PublisherMonitorProps {
   onApplyAllFeedback: () => void;
   onRecordReceipts: (receipts: PublishReceipt[]) => void;
   onOpenPublishingAdmin?: () => void;
+  onReviewClaims?: () => void;
+  /** Set while unsaved edits would make the claims review show an older revision. */
+  claimsReviewWait?: string | null;
   canMarkPublished: boolean;
   onMarkPublished: () => void;
 }
@@ -92,6 +103,8 @@ export function Stage5PublisherMonitor({
   onApplyAllFeedback,
   onRecordReceipts,
   onOpenPublishingAdmin,
+  onReviewClaims,
+  claimsReviewWait = null,
   canMarkPublished,
   onMarkPublished,
 }: Stage5PublisherMonitorProps) {
@@ -130,6 +143,13 @@ export function Stage5PublisherMonitor({
   const publishState = masterPublishState(run, topic.id, provenance);
   const masterIsCurrent = publishState.publishable;
   const masterBlockedTitle = publishState.reason ?? MASTER_NOT_CURRENT;
+  const claimsNode = provenance?.chain.find((node) => node.stage === 'claims');
+  const claimsBlocked = publishState.claimsState !== 'approved';
+  const claimsUnknown = provenance == null || publishState.claimsState === null;
+  const claimsStaleReason = claimsNode?.state === 'needs_reapproval'
+    ? claimsNode.reasons.map((reason) => reapprovalReasonText(reason, { stage: 'claims', approvedBy: claimsNode.approvedBy?.label ?? null, approvedAt: claimsNode.approvedAt })).join(' ')
+    : null;
+  const showBlockers = topic.status !== 'published';
 
   // Publish keys live in a shared per-tab store (also used by the Catalogue) and survive remounts; a key is kept
   // while its publish may still be running so a retry never posts twice (C-WR-06).
@@ -295,13 +315,51 @@ export function Stage5PublisherMonitor({
               onClick={onMarkPublished}
               disabled={!canMarkPublished}
               title="Requires publishing metadata, passed QA, and an unlisted claim check"
-              className="btn btn-primary"
+              aria-describedby={showBlockers && !masterIsCurrent ? 'publish-blocked-help' : undefined}
+              className={claimsBlocked ? 'btn btn-outline' : 'btn btn-primary'}
             >
               Mark published
             </button>
           )}
         </div>
       </div>
+
+      {showBlockers && claimsBlocked && (
+        <div role="status" data-testid="claims-blocker" className="ember-alert ember-alert-warning">
+          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+          <div className="space-y-2">
+            <p>{claimsUnknown ? CLAIMS_STATE_UNKNOWN : publishState.claimsState === 'needs_reapproval' ? CLAIMS_NEED_RESIGN : CLAIMS_NOT_SIGNED_OFF}</p>
+            {claimsStaleReason && <p className="text-xs">{claimsStaleReason}</p>}
+            {!claimsUnknown && onReviewClaims && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={claimsReviewWait !== null}
+                  aria-describedby={claimsReviewWait ? 'claims-review-wait-stage5' : undefined}
+                  onClick={onReviewClaims}
+                >
+                  Review and sign off claims
+                </button>
+                {claimsReviewWait && <p id="claims-review-wait-stage5" className="text-xs">{claimsReviewWait}</p>}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {showBlockers && !claimsBlocked && !publishState.qaMeasured && (
+        <div role="status" data-testid="qa-blocker" className="ember-alert ember-alert-warning">
+          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+          <p>{MASTER_QA_NOT_MEASURED}</p>
+        </div>
+      )}
+
+      {showBlockers && !masterIsCurrent && (
+        <p id="publish-blocked-help" className="text-xs text-[var(--color-on-surface-variant)]">
+          Publishing is blocked. See the notes above.
+        </p>
+      )}
 
       {provenance?.masterCurrent === false && topic.status !== 'published' && (
         <div role="status" data-testid="publish-blocker" className="ember-alert ember-alert-warning">

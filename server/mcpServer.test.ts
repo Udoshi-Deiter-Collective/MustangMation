@@ -1047,3 +1047,55 @@ test('save_storyboard approved fails closed when the approval cannot be recorded
   assert.equal(after.stage3!.verificationStatus, 'draft');
   assert.equal((await db.sql`select 1 from studio.approvals where topic_id = 13`).length, 0);
 }));
+
+test('save_script records citations as attributed editor citations and strips caller grounding', () => withMcpDb(async ({ db, tempDir }) => {
+  const seedScript = (await readSnapshot(db.sql)).workspace.runs[13].stage2!;
+  const caller: Principal = { ...SERVICE_PRINCIPAL, displayName: 'Service' };
+  const script = {
+    ...seedScript,
+    grounding: { status: 'grounded', provider: 'forged', queriedAt: '2026-01-01T00:00:00.000Z', sources: [] },
+    researchStats: [
+      {
+        value: '1%', label: 'cited',
+        citations: [
+          { url: 'https://example.org/r', title: 'Report', origin: 'grounding' },
+          { url: 'javascript:alert(1)', title: 'Bad' },
+        ],
+      },
+      ...seedScript.researchStats.slice(1).map((s) => ({ value: s.value, label: s.label })),
+    ],
+  };
+  const saved = await callTool(tempDir, 'save_script', { topicId: 1, format: 'rapid-30s', script }, 901, caller);
+  assert.equal(saved.isError, false, JSON.stringify(saved.body));
+  assert.equal(saved.body.droppedCitations, 1);
+  const stored = (await readSnapshot(db.sql)).workspace.runs[1].stage2!;
+  const citation = stored.researchStats[0].citations?.[0];
+  assert.ok(citation);
+  assert.equal(citation.origin, 'editor');
+  assert.equal(citation.addedByLabel, 'Service');
+  assert.equal(citation.dateKind, 'accessed');
+  assert.match(citation.date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(stored.researchStats[0].citations?.length, 1);
+  assert.equal((stored as { grounding?: unknown }).grounding, undefined);
+}));
+
+test('save_script without citations reports zero dropped citations', () => withMcpDb(async ({ db, tempDir }) => {
+  const seedScript = (await readSnapshot(db.sql)).workspace.runs[13].stage2!;
+  const saved = await callTool(tempDir, 'save_script', { topicId: 1, format: 'rapid-30s', script: seedScript }, 902);
+  assert.equal(saved.isError, false, JSON.stringify(saved.body));
+  assert.equal(saved.body.droppedCitations, 0);
+}));
+
+test('save_storyboard keeps the critic claim flags already on the run (WR-05, D-08)', () => withMcpDb(async ({ db, tempDir }) => {
+  const seed = (await readSnapshot(db.sql)).workspace.runs[13];
+  const scene = [...seed.stage3!.scenes].sort((a, b) => a.sceneNumber - b.sceneNumber)[0];
+  const quote = scene.voiceover.trim().split(/\s+/).slice(0, 3).join(' ');
+  const location = { kind: 'scene' as const, ref: `scene:${scene.sceneNumber}:voiceover` };
+  const { claimFlagKey } = await import('../src/utils/claimLint');
+  const flags = [{ key: claimFlagKey('critic', location, quote), source: 'critic', location, quote, issue: 'Over-precise.' }];
+  await editorWrite(db, 'run', 13, (r) => ({ ...r, stage3: { ...r.stage3, claimFlags: flags } }));
+  const saved = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes: seed.stage3!.scenes, verificationStatus: 'draft' });
+  assert.equal(saved.isError, false, JSON.stringify(saved.body));
+  const after = (await readSnapshot(db.sql)).workspace.runs[13];
+  assert.deepEqual(after.stage3!.claimFlags, flags);
+}));

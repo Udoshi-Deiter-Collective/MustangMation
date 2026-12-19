@@ -1,9 +1,14 @@
 import type { ReferenceDraft } from '../utils/scriptReferences';
 import { Loader2, RefreshCw, ArrowRight, AlertTriangle } from 'lucide-react';
+import { CitationEditor } from './CitationEditor';
+import { useOptionalSessionUser } from './SessionUserContext';
+import { sourcedSummary, type CitationEdit } from '../utils/citations';
+import { pushToast } from '../utils/toast';
 import type {
   ContentPillar,
   LearnedHookFormula,
   ProductionRun,
+  ResearchStat,
   ScriptBeat,
   Stage2ScriptOutput,
   TopicItem,
@@ -29,6 +34,15 @@ interface Stage2ScriptWriterProps {
   scriptProvider?: string;
   onGenerateScript: () => void;
   onUpdateScript: (script: Stage2ScriptOutput) => void;
+  /**
+   * Citation edits only; must not reset the storyboard approval (D-07). The owner applies the edit to the latest
+   * stats at write time. Returns an error message when it could not be applied. Absent = read-only sources.
+   */
+  onEditResearchCitations?: (
+    statIndex: number,
+    expected: Pick<ResearchStat, 'value' | 'label'>,
+    edit: CitationEdit,
+  ) => string | null;
   onProceedToStage3: () => void;
 }
 
@@ -54,9 +68,12 @@ export function Stage2ScriptWriter({
   error,
   draft, onDraftChange, scriptProvider, onGenerateScript,
   onUpdateScript,
+  onEditResearchCitations,
   onProceedToStage3,
 }: Stage2ScriptWriterProps) {
   const script = run?.stage2;
+  const sessionUser = useOptionalSessionUser();
+  const summary = script ? sourcedSummary(script.researchStats) : null;
 
   const metrics = script ? estimateScriptMetrics(script.beats, script.targetWpm) : null;
   const bannedHits = script
@@ -220,6 +237,11 @@ export function Stage2ScriptWriter({
               </span>
             </div>
 
+            {summary && (
+              <p>
+                <span className={`ember-badge ember-badge-${summary.tone}`}>{summary.text}</span>
+              </p>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {script.researchStats.map((stat, idx) => (
                 <div key={idx} className="ember-card p-6">
@@ -229,6 +251,26 @@ export function Stage2ScriptWriter({
                   <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] leading-5">
                     {stat.label}
                   </p>
+                  <CitationEditor
+                    stat={stat}
+                    index={idx}
+                    groundingStatus={script.grounding?.status ?? null}
+                    byLabel={sessionUser?.displayName}
+                    onEdit={
+                      onEditResearchCitations
+                        ? (edit, toast) => {
+                            const error = onEditResearchCitations(idx, { value: stat.value, label: stat.label }, edit);
+                            if (error) {
+                              // Save errors show on the form; a refused remove has no form, so it needs a toast.
+                              if (edit.kind === 'remove') pushToast(`Could not remove the source. ${error}`, 'error');
+                              return error;
+                            }
+                            pushToast(toast, 'success');
+                            return null;
+                          }
+                        : undefined
+                    }
+                  />
                 </div>
               ))}
             </div>

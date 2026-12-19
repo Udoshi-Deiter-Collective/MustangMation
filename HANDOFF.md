@@ -76,7 +76,7 @@
 | `GET /api/workspace/export` | Full Export JSON (same format as the scheduled backups). |
 | `POST /api/workspace/import` | Replace-all import; writes a `workspace-preimport-<stamp>.json` snapshot first. |
 | `PUT /api/workspace` | Retired: returns HTTP 410. |
-| `POST /api/pipeline/script` | Stage 2 Gemini script + research + 3 hook variants. |
+| `POST /api/pipeline/script` | Stage 2 Gemini script + research + 3 hook variants. On the Gemini route the same call is grounded with Google Search (`STAGE2_GROUNDING_ENABLED`); citations come only from returned `url_citation` annotations. MCP `save_script` citations are recorded as editor citations. |
 | `POST /api/pipeline/storyboard` | Stage 3A Gemini Brand Visual Bible storyboard. |
 | `POST /api/pipeline/critic` | Stage 3B Gemini Critic Gate audit & auto-refinement. |
 | `POST /api/pipeline/tts` | Stage 4A TTS. With a `topicCode` that matches a live topic it submits a voiceover job (see Durable jobs below) and ignores `text`: it synthesizes the stored narration and returns the versioned `savedFilename` (e.g. `VID_013_voiceover_v7.wav`). A `topicCode` that matches no live topic, or no `topicCode`, uses the old synchronous path. |
@@ -87,7 +87,12 @@
 | `POST /api/jobs/:jobId/cancel` | Cancel a queued or running job. Starter or admin only. |
 | `POST /api/jobs/:jobId/retry` | Retry a failed or interrupted job. Paid work needs `{ "confirmPaid": true }` (cost confirmation). |
 | `GET /api/topics/:topicId/provenance` | Storyboard -> voiceover -> master chain: active versions, approvals, computed validity and re-approval reasons. |
-| `POST /api/topics/:topicId/approvals` | Body `{ stage: storyboard\|voiceover\|master, revision }`: appends an approval for that stage at the revision the client saw (`APPROVAL_STALE` if it moved, `APPROVAL_BLOCKED` if upstream is not approved). Append-only; source `user` (or `mcp` / `migrated`). Role editor. |
+| `POST /api/topics/:topicId/approvals` | Body `{ stage: storyboard\|voiceover\|master\|claims, revision }`: appends an approval for that stage at the revision the client saw (`APPROVAL_STALE` if it moved, `APPROVAL_BLOCKED` if upstream is not approved). Append-only; source `user` (or `mcp` / `migrated`). Role editor. |
+| `GET /api/topics/:topicId/claims` | Claims review: flags (lint, critic, package), stats and citations, link-check results, acknowledgements, approval state. |
+| `POST /api/topics/:topicId/claims/link-check` | Bounded SSRF-safe check of the topic's citation URLs (10 s per user/topic cooldown, `429 LINK_CHECK_COOLDOWN`). A failed or blocked link never blocks sign-off. |
+| `POST /api/topics/:topicId/claims/acknowledgements` | Records an attributed acknowledgement of a claim flag (server-written, `Idempotency-Key` honoured). Role editor. |
+| `GET /api/topics/:topicId/caption-timings`, `PUT .../caption-timings` | Read the caption word-timing basis, baseline and editor edits / write corrected timings (`TIMINGS_STALE` 409 if the basis moved, `RUN_CHANGED` 409; a reset drops edits). An edit stales the master only. |
+| `POST /api/topics/:topicId/master/requalify` | Re-measure the stored active master with no render and no provider call ("Re-run QA"); studio masters must be current (`MASTER_NOT_CURRENT`); one at a time per topic (`REQUALIFY_IN_PROGRESS`). |
 | `POST /api/media/probe` | Runs FFprobe + FFmpeg `silencedetect` on an existing artifact on disk. |
 | `GET /api/media/artifacts/:topicCode` | Lists saved `.mp4`/`.wav` renders for a topic. |
 | `/api/media/scene-clips*` | Scene clip start/refresh. Start submits a scene clip job (waits up to `JOB_COMPAT_WAIT_SECONDS`, then `202 { job }`). Refresh no longer calls the provider: status comes from the active clip version, then the newest clip job, then `.clips` metadata. |
@@ -258,6 +263,8 @@ These hard specs come directly from the user's attached Playbook & Checklist PDF
 7. **YouTube Monetization Gate**: Upload unlisted first, verify `0` copyright claims, then publish. Track the **Feb 1, 2027** 10M Shorts views / 90-day revenue threshold.
 8. **Stale narration**: a master render is refused (`409 NARRATION_STALE`) when any scene's narration changed after the voiceover was made. There is no override: regenerate the voiceover first.
 9. **Versioned filenames**: every render and voiceover is a new numbered file, never overwritten: `VID_<code>_master_v<N>.mp4`, `VID_<code>_voiceover_v<N>.wav`; a master that fails file QA is kept as `..._master_v<N>_failed.mp4`. Scene clips are `VID_<code>_scene_<n>_<taskId>.mp4`. Files adopted from before Phase 4 keep their names and become version 1.
+10. **Measured file QA (Phase 5)**: a master passes only when six format checks and five measured checks pass (any fail or not-measured check fails it): loudness -14 LUFS ±1 (masters are normalised with two-pass linear loudnorm; a near-silent mix cannot reach target and is a real finding), first speech `≤ 0.33 s`, silence `≤ 0.5 s`, first proof `< 5.0 s`, safe zones (`x 90-990`, `y 270-1250`) and the caption band (`y 950-1250`, `≤ 2` lines, `≤ 7` words per line; the 5-word minimum is reported, not gated). Studio renders record text boxes every third frame for the layout checks; uploads and browser transcodes report layout as Not assessed.
+11. **Claims gate (Phase 5)**: publishing needs a current `claims` approval for the exact posted copy and a measured, passing master (`CLAIMS_NOT_APPROVED`, `CLAIMS_NOT_CURRENT`, `MASTER_QA_NOT_MEASURED`).
 
 ---
 
@@ -271,6 +278,7 @@ These hard specs come directly from the user's attached Playbook & Checklist PDF
 - **Sessions and routes**: sessions are stored hashed in PostgreSQL; every `/api` route must have a `ROUTE_POLICY` entry (the coverage test enforces it); the audit trail is append-only by permissions plus a trigger.
 - **Settings key**: never on the data volume in production and never in backups; credential values are never logged or audited.
 - **No duplicate paid calls**: a job retries a provider call only before a provider accepted or charged it; once spend is recorded the job fails or is interrupted instead of retrying, and a resume reuses the stored provider task ID rather than submitting again. Retrying paid work by hand needs explicit cost confirmation.
+- **Link checker (SSRF)**: `server/linkCheck.ts` only fetches http(s) URLs, resolves DNS itself and pins the validated address, refuses private, loopback and link-local targets, re-validates every manual redirect, and bounds the number of URLs (first 20 distinct), time and response size. Citations are http(s) only and are rendered with `rel="noopener noreferrer"`.
 - **Gemini SDK**: Continue using `@google/genai` Interactions API (`ai.interactions.create`) with `store: false` and `apiVersion: 'v1beta'` for `gemini-3.8-flash-lite-tts`.
 
 ---
@@ -434,9 +442,9 @@ Before starting: take a database backup (`pg_dump` of `mustangmation`) and a fil
 **Rollback.** Stop the service, restore the previous build and environment files (re-add `STUDIO_ADMIN_USERNAME`/`STUDIO_ADMIN_PASSWORD` and `STUDIO_DEV_PROXY_AUTH`, restore the Apache gate and `MCP_API_TOKEN`), remove the `30-settings-key.conf` drop-in, and restart. Migrations 0003 and 0004 are additive and can stay; the accounts data remains for the next attempt. Credentials saved in Admin after the cutover are encrypted with the new key and are not readable by the previous build; re-enter them or keep the new key. If you are locked out of the new build, use the operator CLI (`user:reset <email>`), which needs no sign-in.
 
 
-### Phase 4 additions (not executed)
+### Phase 4 additions (deployed 2026-12-18)
 
-**Status: documentation only. No production command was run in Phase 4.** www.mustangmation.com runs `main` at `e73cc0f` with migrations 0001..0005 applied (Phase 3 accounts and the per-account private workspaces of `0005_account_workspaces` are live); Phase 4 is not deployed. When the operator schedules the Phase 4 rollout, follow these steps:
+**Status: deployed.** Phase 4 merged to `main` as PR #15 (merge commit `81737a8`) and went live on www.mustangmation.com on 2026-12-18 with migrations 0001..0007 applied. The steps below are kept as the record of what was run; the deploy path is: fast-forward `main`, `npm ci`, `npm run build`, `npm run db:migrate` as the owner role, restart the systemd unit on :3100 (behind Apache).
 
 1. **Migrations `0006_jobs_provenance` and `0007_job_recovery_count`.** They apply on top of `0005_account_workspaces` (already in production). Run `npm run db:migrate` as the owner role (same inline `DATABASE_MIGRATION_URL` prefix as step 1; never a force flag). It is forward-only and additive: it creates `studio.jobs`, `studio.artifact_versions` and `studio.approvals`, each keyed by `workspace_id` first (every uniqueness and lookup index leads with it). The column defaults to the original library's zero UUID, so existing rows, the first-start adoption's rows and anything written without a workspace get the legacy workspace id, which is production's existing data. Approvals become append-only for the runtime role (update and delete are revoked, and an owner trigger blocks them). Re-run `deploy/postgres/provision.sql` grants so the runtime role has DML on the new tables, then confirm with `npm run db:migrate -- --status`. The same `db:migrate` run also applies `0007_job_recovery_count`, which adds one column (`studio.jobs.recovery_count`, default 0); it is additive and the existing table grants cover it.
 2. **Environment.** The defaults are suitable; add the Jobs or Retention variables from `.env.example` to the `/etc/mustangmation` environment file only if a default needs changing (for example `JOB_CONCURRENCY_RENDER`).
@@ -447,6 +455,22 @@ Before starting: take a database backup (`pg_dump` of `mustangmation`) and a fil
 
 **Rollback.** Migrations 0006 and 0007 are additive: the Phase 3 build ignores the new tables and can run against the migrated database. Versioned files stay on disk; remove nothing by hand.
 
+
+### Phase 5 rollout (editorial integrity and measured QA)
+
+Phase 5 adds one migration, one system package, one optional env flag, new routes and a one-off no-cost step for existing masters. Run these in order on kylo-ren; none of it has been run yet.
+
+1. **flite CLI.** `sudo apt-get install -y flite` on the host (the Docker image installs it from the Dockerfile). Verify with `flite -voice slt -t check -psdur -o none | head -1`, which must print phone timings. Without flite, burned-in caption timing falls back to `estimated` (proportional) and the flite integration test is skipped; renders still work.
+2. **Code.** Fast-forward `main`, `npm ci`, `npm run build`. Brand fonts are self-hosted in `public/fonts` (OFL files with licences); the CSP no longer allows Google Fonts hosts.
+3. **Migration `0008_claims_approval_stage`.** Run `npm run db:migrate` as the owner role (same inline `DATABASE_MIGRATION_URL` prefix as before; never a force flag), then `npm run db:migrate -- --status`. It only replaces the `studio.approvals` stage CHECK so `claims` is a valid stage; its first line is a `-- destructive-ok:` marker for that constraint replacement, and no rows change.
+4. **Environment (optional).** `STAGE2_GROUNDING_ENABLED` (default `true` in `.env.example`; only `false` disables it). It turns on Google Search grounding for the Stage 2 Gemini call; it applies to the Gemini route only and Google bills grounded queries beyond its free tier. Add it to the `/etc/mustangmation` environment file only to turn grounding off.
+5. **Restart** the systemd unit (a plain restart reloads its `EnvironmentFile`; under Docker use `docker compose up -d`, not `restart`).
+6. **Existing masters.** Every master made before Phase 5 lacks `qaSchema: 'measured-1'`, so publishing it fails closed with `409 MASTER_QA_NOT_MEASURED` (D-18). An editor opens Stage 4 and clicks `Re-run QA` (`POST /api/topics/:topicId/master/requalify`): it re-measures the stored file with no render and no provider cost. Pre-Phase 5 masters have no font record, so font use shows as not assessed.
+7. **Existing topics.** Every topic needs a claims sign-off at the revision of the exact posted copy before publishing (`409 CLAIMS_NOT_APPROVED`, or `CLAIMS_NOT_CURRENT` if the copy changed after sign-off). Editors use the Claims node in the approval chain or the Stage 5 blocker.
+8. **Grounding spike (operator-run, outstanding).** The grounding mapper was built against a synthetic fixture (`server/testSupport/fixtures/grounding/interaction-json.json`) shaped from the SDK typings. Run one live Stage 2 on a scratch topic to confirm Gemini returns `url_citation` annotations in JSON mode, then replace the fixture with the recorded response. Until then a grounded run that returns no annotations records `no_sources` and editors add citations by hand.
+9. **Verify.** Render a scratch topic and confirm the File QA table shows 11 checks (six format, five measured: loudness, first speech, safe zones, caption lines, first proof); open the claims sheet and run the link check; confirm `/fonts/*.woff2` is served and the response CSP names no Google host.
+
+**Rollback.** The 0008 constraint can be restored to the three-stage form only if no `claims` approval rows exist. Otherwise leave it: Phase 4 builds ignore the extra stage value. No data is rewritten by Phase 5, so rolling the code back is safe. Do not delete masters, `_failed` files or approvals by hand.
 
 ### Local Development & Test Verification Suite
 Run all of these before every commit or PR:
@@ -466,4 +490,6 @@ npm run test:render
 # 5. Playwright acceptance (run `npx playwright install chromium` once)
 npm run test:e2e
 ```
+Phase 5 tests: `server/fileQa.test.ts`, `claimSources.test.ts`, `groundingMap.test.ts`, `linkCheck.test.ts`, `captionAlign.test.ts`, `captionTimings.test.ts`, `brandFonts.test.ts`, `mediaQaRoutes.test.ts`, `server/provenance/claimsRoutes.test.ts` and `src/utils/claimLint.test.ts` run in `npm test`. `npm run test:render` additionally needs FFmpeg with libx264 and the `flite` CLI (`server/fileQa.integration.ts` and `server/captionAlign.integration.ts` are in it; the flite-dependent cases skip where flite is absent).
+
 Phase 4 tests: the job store, runtime, recovery, retry policy, routes, views, handlers, provenance and approvals tests live in `server/jobs/*.test.ts` and `server/provenance/*.test.ts` and run in `npm test`; `server/retention.test.ts` is in the `server/*.test.ts` glob. The real-FFmpeg render handler integration test (`server/jobs/handlers/render.integration.ts`) runs in `npm run test:render`, which also carries the job load and restart tests as they are added (needs FFmpeg). Playwright coverage of the Jobs tray and approvals is under `e2e/` in `npm run test:e2e`.

@@ -1,0 +1,61 @@
+{
+  "id": "interaction_fixture_01",
+  "status": "completed",
+  "steps": [
+    {
+      "type": "google_search_call",
+      "arguments": {
+        "queries": [
+          "roth ira contribution limit 2024"
+        ]
+      }
+    },
+    {
+      "type": "google_search_result",
+      "result": [
+        {
+          "search_suggestions": "<div>suggestions</div>"
+        }
+      ]
+    },
+    {
+      "type": "model_output",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"topicKeyword\":\"Roth IRA\",\"payoffStatement\":\"Start early and let compounding work.\",\"sendTriggerLine\":\"Send this to a friend who \\\"needs\\\" it { really }\",\"researchStats\":[{\"value\":\"$7,000\",\"label\":\"IRA limit for 2024 – under age 50\"},{\"value\":\"12%\",\"label\":\"share saving € of income, a {brace} test\"},{\"value\":\"2x\",\"label\":\"doubling every ~10 years at 7%\"}]}",
+          "annotations": [
+            {
+              "type": "url_citation",
+              "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AAA",
+              "title": "irs.gov",
+              "start_index": 199,
+              "end_index": 217
+            },
+            {
+              "type": "url_citation",
+              "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/BBB",
+              "title": "Fidelity",
+              "startIndex": 182,
+              "endIndex": 188
+            },
+            {
+              "type": "url_citation",
+              "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/CCC",
+              "title": "Investopedia",
+              "start_index": 329,
+              "end_index": 343
+            },
+            {
+              "type": "url_citation",
+              "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/DDD",
+              "title": "",
+              "start_index": 66,
+              "end_index": 82
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -126,6 +126,8 @@ export const AUDIT_ACTIONS = [
   'job.new_take',
   'job.retried',
   'approval.granted',
+  'claims.acknowledged',
+  'master.requalified',
   'retention.purged',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -172,6 +174,7 @@ export type AuditGroupId =
   | 'new_take'
   | 'job_retried'
   | 'approval'
+  | 'requalify'
   | 'retention_purge';
 export const AUDIT_ACTION_GROUPS: Record<
   AuditGroupId,
@@ -203,7 +206,8 @@ export const AUDIT_ACTION_GROUPS: Record<
   job_cancelled: { label: 'Job cancelled', actions: ['job.cancelled'] },
   new_take: { label: 'New take', actions: ['job.new_take'] },
   job_retried: { label: 'Paid job retried', actions: ['job.retried'] },
-  approval: { label: 'Approval', actions: ['approval.granted'] },
+  approval: { label: 'Approval', actions: ['approval.granted', 'claims.acknowledged'] },
+  requalify: { label: 'Re-run QA', actions: ['master.requalified'] },
   retention_purge: { label: 'Retention purge', actions: ['retention.purged'] },
 };
 export type AuthErrorCode =

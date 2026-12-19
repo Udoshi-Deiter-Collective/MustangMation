@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import { promisify } from 'util';
-import type { MasterRenderResult, MediaProbeReport } from '../src/types/media';
+import { MEASURED_QA_SCHEMA, type MasterRenderResult, type MediaProbeReport, type QaCheck } from '../src/types/media';
 import type { VideoFormat } from '../src/types/pipeline';
 import {
   assertSafeFilename,
@@ -12,6 +12,8 @@ import {
   resolveConfinedPath,
   getTopicRenderDir,
 } from './storage';
+import { measureMaster, measurementAbortError, type FontStatus, type MasterSource } from './fileQa';
+import type { LayoutSample } from './frameLayout';
 
 const execFileAsync = promisify(execFile);
 
@@ -134,11 +136,13 @@ export function buildBinaryQAReport(params: {
     ? durationSec >= 62.0 && durationSec <= 68.0
     : durationSec >= 27.0 && durationSec <= 32.0;
 
-  const qaChecks = [
+  const qaChecks: QaCheck[] = [
     {
       id: 'bin-duration',
       label: 'Encoded Duration',
       passed: durationPassed,
+      status: (durationPassed) ? 'pass' : 'fail',
+      group: 'format',
       measured: `${durationSec.toFixed(2)}s`,
       requirement: isLongMaster ? '62.0–68.0s (strictly > 60s for TikTok CRP)' : '27.0–32.0s',
     },
@@ -146,6 +150,8 @@ export function buildBinaryQAReport(params: {
       id: 'bin-resolution',
       label: '9:16 Vertical Resolution',
       passed: width === 1080 && height === 1920,
+      status: (width === 1080 && height === 1920) ? 'pass' : 'fail',
+      group: 'format',
       measured: `${width}×${height}`,
       requirement: '1080×1920 full frame',
     },
@@ -153,6 +159,8 @@ export function buildBinaryQAReport(params: {
       id: 'bin-fps',
       label: 'Frame Rate',
       passed: fps >= 29.5 && fps <= 30.5,
+      status: (fps >= 29.5 && fps <= 30.5) ? 'pass' : 'fail',
+      group: 'format',
       measured: `${fps} fps`,
       requirement: '30 fps',
     },
@@ -160,6 +168,8 @@ export function buildBinaryQAReport(params: {
       id: 'bin-codec',
       label: 'H.264 + AAC Master Codecs',
       passed: videoCodec === 'h264' && audioCodec === 'aac',
+      status: (videoCodec === 'h264' && audioCodec === 'aac') ? 'pass' : 'fail',
+      group: 'format',
       measured: `${videoCodec.toUpperCase()} / ${(audioCodec ?? 'NONE').toUpperCase()}`,
       requirement: 'H.264 video + AAC audio',
     },
@@ -167,6 +177,8 @@ export function buildBinaryQAReport(params: {
       id: 'bin-bitrate',
       label: 'Master Bitrate',
       passed: videoBitrateMbps >= 5.0,
+      status: (videoBitrateMbps >= 5.0) ? 'pass' : 'fail',
+      group: 'format',
       measured: `${videoBitrateMbps.toFixed(2)} Mbps`,
       requirement: '≥ 5.0 Mbps',
     },
@@ -174,6 +186,8 @@ export function buildBinaryQAReport(params: {
       id: 'bin-silence',
       label: 'Audio Continuity (silencedetect)',
       passed: Boolean(audioCodec) && params.maxSilenceSec <= 0.5,
+      status: (Boolean(audioCodec) && params.maxSilenceSec <= 0.5) ? 'pass' : 'fail',
+      group: 'format',
       measured: audioCodec ? `Max silence ${params.maxSilenceSec.toFixed(2)}s` : 'No audio track',
       requirement: 'No silent stretch > 0.50s',
     },
@@ -195,10 +209,33 @@ export function buildBinaryQAReport(params: {
   };
 }
 
+export interface MeasureRequest {
+  source: MasterSource;
+  layout?: LayoutSample[] | null;
+  fonts?: FontStatus | 'not_recorded' | null;
+  signal?: AbortSignal;
+}
+
+/** Appends the measured checks to the six format checks; any fail or not_measured fails the master (D-13). */
+export function combineReport(report: MediaProbeReport, measured: QaCheck[]): MediaProbeReport {
+  const qaChecks = [...report.qaChecks, ...measured];
+  return {
+    ...report,
+    qaChecks,
+    qaSchema: MEASURED_QA_SCHEMA,
+    passedAllHardChecks: qaChecks.every((c) => c.status !== 'fail' && c.status !== 'not_measured' && c.passed !== false),
+  };
+}
+
+/**
+ * Without `measure` this is the format-only probe used by POST /api/media/probe and MCP get_qa_report;
+ * with it the final file is also measured (loudness, speech onset, proof, safe zone, fonts).
+ */
 export async function probeMediaFile(params: {
   filePath: string;
   filename: string;
   format: VideoFormat;
+  measure?: MeasureRequest;
 }): Promise<MediaProbeReport> {
   const caps = await detectMediaBinaries();
   if (!caps.ffprobeAvailable) {
@@ -228,13 +265,17 @@ export async function probeMediaFile(params: {
     }
   }
 
-  return buildBinaryQAReport({
+  const formatReport = buildBinaryQAReport({
     filename: params.filename,
     sizeBytes: stat.size,
     probeJson,
     maxSilenceSec,
     format: params.format,
   });
+  if (!params.measure) return formatReport;
+  const { source, layout, fonts, signal } = params.measure;
+  const measured = await measureMaster(params.filePath, { source, layout: layout ?? null, fonts: fonts ?? null, signal });
+  return combineReport(formatReport, measured);
 }
 
 export async function finalizeMasterArtifact(params: {
@@ -245,12 +286,16 @@ export async function finalizeMasterArtifact(params: {
   /** Versioned names (D-16): a passing master is renamed to `filename`, a failing one to `failedFilename`. */
   filename?: string;
   failedFilename?: string;
+  /** Required: a master is never finalized without saying how it was made (T-05-07-01). */
+  measure: MeasureRequest;
 }) {
   const { temporaryMaster, topicCode, format, dataDir } = params;
   const stem = `VID_${topicCode}_1080x1920_30fps_master`;
   const passName = params.filename !== undefined ? assertSafeFilename(params.filename) : `${stem}.mp4`;
   const failName = params.failedFilename !== undefined ? assertSafeFilename(params.failedFilename) : `${stem}_failed_${randomUUID()}.mp4`;
-  const report = await probeMediaFile({ filePath: temporaryMaster, filename: passName, format });
+  const report = await probeMediaFile({ filePath: temporaryMaster, filename: passName, format, measure: params.measure });
+  // Cancelled while measuring: leave the temporary file for the caller's work-dir cleanup instead of keeping a master.
+  if (params.measure.signal?.aborted) throw measurementAbortError();
   const filename = report.passedAllHardChecks ? report.filename : failName;
   fs.renameSync(temporaryMaster, resolveArtifactFilePath(topicCode, filename, dataDir));
   return {
@@ -309,6 +354,7 @@ export async function transcodeMasterMp4(params: {
     return await finalizeMasterArtifact({
       temporaryMaster, topicCode: safeCode, format: params.format, dataDir: params.dataDir,
       filename: params.filename, failedFilename: params.failedFilename,
+      measure: { source: 'browser-transcode' },
     });
   } finally {
     fs.rmSync(workDir, { force: true, recursive: true });
@@ -419,6 +465,7 @@ export async function ingestExternalVideo(params: {
     filePath: readyFilePath,
     filename,
     format: detectedFormat,
+    measure: { source: 'external-upload' },
   });
 
   fs.renameSync(readyFilePath, destinationPath);

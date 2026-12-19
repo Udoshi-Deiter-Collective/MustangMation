@@ -7,7 +7,7 @@ test.describe.configure({ mode: 'serial' });
 const SLOW = 180_000;
 const STALE_MASTER = 'Render a master MP4 from the current storyboard, narration and captions.';
 
-function chainNode(page: Page, label: 'Storyboard' | 'Voiceover' | 'Master') {
+function chainNode(page: Page, label: 'Storyboard' | 'Voiceover' | 'Claims' | 'Master') {
   return page
     .locator('section[aria-labelledby="approval-chain-heading"] li')
     .filter({ has: page.getByText(label, { exact: true }) })
@@ -54,6 +54,14 @@ test.describe('approvals and provenance', () => {
     await expect(approveMaster).toBeEnabled({ timeout: SLOW });
     await approveMaster.click();
     await expect(page.getByText('Master approved.').first()).toBeVisible();
+
+    // The chain reads in dependency order, Claims between Voiceover and Master.
+    const labels = await page
+      .locator('section[aria-labelledby="approval-chain-heading"] ol > li')
+      .evaluateAll((items) =>
+        items.map((li) => /^(Storyboard|Voiceover|Claims|Master)/.exec((li.textContent ?? '').trim())?.[1] ?? ''),
+      );
+    expect(labels).toEqual(['Storyboard', 'Voiceover', 'Claims', 'Master']);
 
     for (const label of ['Storyboard', 'Voiceover', 'Master'] as const) {
       await expect(chainNode(page, label)).toContainText('Approved');

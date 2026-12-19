@@ -4,9 +4,12 @@ import { getCredential, getProductionSettings, resolveGeminiModel } from './admi
 import { synthesizeLocalSpeech } from './headlessAudio';
 import { geminiRequestOptions, geminiRetryAttempts } from './geminiPolicy';
 import { trackProviderCall } from './providerLog';
+import { attachGroundedCitations, parseCriticClaimFlags, parsePackageClaimFlags } from './claimSources';
+import { resolveGroundingRedirect } from './linkCheck';
 import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, isProviderError, paidGeminiError, pcmToWav, providerError, type ProviderFailureCategory } from './providerClient';
 import { cleanGraphicLabels, describeVisualTemplatesForPrompt, GRAPHIC_LABEL_MAX_LENGTH, GRAPHIC_LABEL_SLOTS } from '../src/data/visualTemplates';
 import type {
+  ClaimFlag,
   CriticFlag,
   FeedbackLoopAction,
   PlatformTelemetryRow,
@@ -103,6 +106,42 @@ export function formatApiError(err: unknown): { status: number } & ApiErrorBody 
   };
 }
 
+/** Stage 2 Google Search grounding (Gemini route only). On by default; STAGE2_GROUNDING_ENABLED=false turns it off. */
+export function groundingEnabled(): boolean {
+  return process.env.STAGE2_GROUNDING_ENABLED !== 'false';
+}
+
+const CRITIC_CLAIM_FLAG_SCHEMA = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      sceneNumber: { type: 'integer' },
+      field: { type: 'string' },
+      quote: { type: 'string' },
+      issue: { type: 'string' },
+      suggestion: { type: 'string' },
+    },
+    required: ['sceneNumber', 'field', 'quote', 'issue', 'suggestion'],
+  },
+};
+
+const PACKAGE_CLAIM_FLAG_SCHEMA = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      field: { type: 'string' },
+      quote: { type: 'string' },
+      issue: { type: 'string' },
+      suggestion: { type: 'string' },
+    },
+    required: ['field', 'quote', 'issue'],
+  },
+};
+
+export const CLAIM_FLAG_SCHEMAS = { critic: CRITIC_CLAIM_FLAG_SCHEMA, package: PACKAGE_CLAIM_FLAG_SCHEMA };
+
 export async function runStage2ScriptGeneration(params: {
   references?: import('../src/utils/scriptReferences').ScriptReferences;
   topic: Pick<TopicItem, 'topicCode' | 'title' | 'learningPearl'>;
@@ -146,6 +185,7 @@ ${
    - 20–26s: Actionable learning pearl / catch
    - 26–30s: Curiosity / seamless loop CTA linking back to opening.`
 }
+Use Google Search to verify every statistic. Never write URLs in the output; sources are attached automatically.
 ${learnedHooks.length ? `Winning hook formulas from prior telemetry (adapt where relevant): ${learnedHooks.map((h) => h.formula).join(' | ')}` : ''}`;
 
   const interaction = await createTextInteraction('script', {
@@ -240,14 +280,19 @@ Produce the complete Stage 2 JSON output with 4 fact-checked research stats, 4 r
         ],
       },
     },
-  });
+  }, { grounding: groundingEnabled() });
 
   const parsed = parseJsonSafe<Omit<Stage2ScriptOutput, 'format' | 'selectedHookId' | 'targetWpm' | 'generatedAt'>>(
     interaction.output_text,
     'Stage 2 Script',
   );
+  const grounded = await attachGroundedCitations(parsed, interaction.grounding, {
+    resolveRedirect: resolveGroundingRedirect,
+    today: new Date().toISOString().slice(0, 10),
+    provider: getProductionSettings().routing.script,
+  });
   return {
-    ...parsed,
+    ...grounded,
     format,
     selectedHookId: 'a',
     targetWpm: 165,
@@ -367,7 +412,7 @@ export async function runStage3CriticAudit(params: {
   scenes: StoryboardScene[];
   format: VideoFormat;
   banList?: string[];
-}): Promise<{ criticFlags: CriticFlag[]; refinedScenes: StoryboardScene[] }> {
+}): Promise<{ criticFlags: CriticFlag[]; refinedScenes: StoryboardScene[]; claimFlags: ClaimFlag[] }> {
   const banList = params.banList ?? [];
 
   const interaction = await createTextInteraction('storyboard', {
@@ -381,6 +426,7 @@ Audit a 9:16 vertical storyboard for:
 5. Retention Rules: proof before 5s, seamless loop ending, ${params.format === 'crosspost-65s' ? '62–68s total duration and 13–16 shots' : '29–30s total duration'}.
 6. On-screen figures: each scene's graphicLabels must state this topic's own figures, agree with its voiceover, and fill the chosen template's required slots. Keep correct labels unchanged in refinedScenes; fix wrong ones. Templates:
 ${describeVisualTemplatesForPrompt()}
+7. Claim integrity: quote verbatim any absolute or over-precise wording (always, never, guaranteed, exactly/precisely on an estimate, false precision) in narration, on-screen text or labels. Do not rewrite it in refinedScenes; report it. Report it in claimFlags with the scene number, the field (voiceover, kineticText or labels) and the exact quote.
 
 Return 1–3 crisp, actionable critic flags (even minor polish refinements if already clean) AND return the refined "scenes" array with those fixes applied cleanly.`,
     input: `Audit Topic #${params.topic.topicCode ?? '000'}: "${params.topic.title ?? ''}" (${params.format}).
@@ -409,6 +455,7 @@ ${JSON.stringify(params.scenes, null, 2)}`,
               required: ['id', 'category', 'sceneNumber', 'issue', 'refinement', 'resolved'],
             },
           },
+          claimFlags: CRITIC_CLAIM_FLAG_SCHEMA,
           refinedScenes: {
             type: 'array',
             items: {
@@ -444,16 +491,21 @@ ${JSON.stringify(params.scenes, null, 2)}`,
             },
           },
         },
-        required: ['criticFlags', 'refinedScenes'],
+        required: ['criticFlags', 'refinedScenes', 'claimFlags'],
       },
     },
   });
 
-  const audit = parseJsonSafe<{ criticFlags: CriticFlag[]; refinedScenes: StoryboardScene[] }>(
+  const audit = parseJsonSafe<{ criticFlags: CriticFlag[]; refinedScenes: StoryboardScene[]; claimFlags?: unknown }>(
     interaction.output_text,
     'Stage 3 Critic Gate',
   );
-  return { ...audit, refinedScenes: sanitizeScenes(audit.refinedScenes, params.scenes) };
+  const refinedScenes = sanitizeScenes(audit.refinedScenes, params.scenes);
+  return {
+    criticFlags: audit.criticFlags,
+    refinedScenes,
+    claimFlags: parseCriticClaimFlags(audit.claimFlags, refinedScenes),
+  };
 }
 
 export async function runStage4TtsSynthesis(params: {
@@ -558,7 +610,7 @@ export async function runStage5PackageGeneration(params: {
   topic: Pick<TopicItem, 'topicCode' | 'title'>;
   pillarName: string;
   script: Pick<Stage2ScriptOutput, 'topicKeyword' | 'payoffStatement' | 'sendTriggerLine'>;
-}): Promise<{ generatedAt: string; package: PublishingPackage }> {
+}): Promise<{ generatedAt: string; package: PublishingPackage; claimFlags: ClaimFlag[] }> {
   const interaction = await createTextInteraction('publishing', {
     model: geminiTextModel(),
     system_instruction: `You are Stage 5 (AI Publisher) for MustangMation Studio.
@@ -567,6 +619,7 @@ Tailor metadata cleanly for all 4 short-form monetization platforms:
 - YouTube Shorts: SEO-optimized searchable title, concise description reinforcing the keyword & payoff, and related video/playlist link idea.
 - Instagram Reels: High-forwardability caption triggering sends per reach, plus a 1:1 profile-grid cover frame spec.
 - Facebook Reels: Direct punchy cross-post caption suitable for Meta Creator Fast Track.
+Do not use absolute or over-precise wording (always, never, guaranteed, exactly on an estimate). If you must, report each instance in claimFlags with the exact quote and field (tiktok.caption, tiktok.pinnedComment, youtubeShorts.title, youtubeShorts.description, youtubeShorts.relatedVideoLink, instagramReels.caption or facebookReels.caption).
 Keep tone authentic, educational, zero hard-sell hype.`,
     input: `Topic #${params.topic.topicCode}: "${params.topic.title}" (${params.pillarName})
 Keyword: ${params.script.topicKeyword}
@@ -613,19 +666,21 @@ Send Trigger: ${params.script.sendTriggerLine}`,
             },
             required: ['caption', 'fastTrackSlotDay'],
           },
+          claimFlags: PACKAGE_CLAIM_FLAG_SCHEMA,
         },
         required: ['tiktok', 'youtubeShorts', 'instagramReels', 'facebookReels'],
       },
     },
   });
 
-  const parsed = parseJsonSafe<PublishingPackage>(
+  const { claimFlags: rawClaimFlags, ...pkg } = parseJsonSafe<PublishingPackage & { claimFlags?: unknown }>(
     interaction.output_text,
     'Stage 5 Publishing Package',
   );
   return {
     generatedAt: new Date().toISOString(),
-    package: parsed,
+    package: pkg,
+    claimFlags: parsePackageClaimFlags(rawClaimFlags, pkg),
   };
 }
 

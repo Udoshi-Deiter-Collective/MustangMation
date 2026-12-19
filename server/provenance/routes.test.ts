@@ -56,7 +56,7 @@ test('GET provenance: 200, 404 for unknown topic, 400 for a bad id', async () =>
     assert.equal(ok.status, 200);
     const body = (await ok.json()) as TopicProvenance;
     assert.equal(body.topicCode, '013');
-    assert.equal(body.chain.length, 3);
+    assert.equal(body.chain.length, 4);
     const missing = await fetch(`${base}/api/topics/99999/provenance`);
     assert.equal(missing.status, 404);
     assert.equal(((await missing.json()) as { error: string }).error, 'No production run found for this topic.');

@@ -21,6 +21,61 @@ const timestamp = z.string().max(64);
 const seconds = z.number().finite().min(0).max(3_600);
 const count = z.number().finite().min(0);
 
+const httpUrl = z.string().min(1).max(2_048).refine((raw) => {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}, 'must be an http(s) link');
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export const citationSchema = z.looseObject({
+  url: httpUrl,
+  title: z.string().min(1).max(200),
+  date: isoDate,
+  dateKind: z.enum(['published', 'accessed']),
+  origin: z.enum(['grounding', 'editor']),
+  addedByLabel: z.string().max(120).optional(),
+  resolvedFrom: httpUrl.optional(),
+});
+
+const claimFlag = z.looseObject({
+  key: z.string().regex(/^[a-f0-9]{16}$/),
+  source: z.enum(['lint', 'critic', 'package']),
+  location: z.looseObject({ kind: shortText, ref: shortText }),
+  quote: z.string().min(1).max(200),
+  issue: z.string().max(400),
+  suggestion: z.string().max(400).optional(),
+});
+
+const captionWord = z.looseObject({ text: z.string().max(64), start: seconds, end: seconds });
+const captionTimings = z.looseObject({
+  basis: z.string().regex(/^[a-f0-9]{64}$/),
+  baselineSource: z.enum(['flite', 'provider', 'estimated']),
+  provider: z.enum(['deepgram', 'elevenlabs']).optional(),
+  baseline: z.array(captionWord).max(2_000).optional(),
+  edited: z.looseObject({
+    basis: z.string().regex(/^[a-f0-9]{64}$/),
+    words: z.array(captionWord).max(2_000),
+    by: z.string().max(120),
+    at: timestamp,
+  }).optional(),
+});
+
+/** Schema cap on claimAcknowledgements per run; the server prunes to live flags so it is never reached in practice (WR-06). */
+export const MAX_CLAIM_ACKNOWLEDGEMENTS = 100;
+
+const claimAck = z.looseObject({
+  reason: z.string().min(10).max(300),
+  quote: z.string().max(200),
+  locationLabel: z.string().max(120),
+  byUserId: z.string().max(120),
+  byLabel: z.string().max(120),
+  at: timestamp,
+});
+
 export const topicSchema = z.looseObject({
   id,
   topicCode: z.string().regex(/^\d{3,6}$/, 'topicCode must be at least three digits'),
@@ -67,7 +122,15 @@ const stage2 = z.looseObject({
   hookVariants: z.array(z.looseObject({
     id: z.enum(['a', 'b', 'c']), label: shortText, mechanic: text, line: text, visualCue: text,
   })).max(10),
-  researchStats: z.array(z.looseObject({ value: shortText, label: text })).max(20),
+  grounding: z.looseObject({
+    status: z.enum(['grounded', 'no_sources', 'not_available']),
+    provider: shortText,
+    queriedAt: timestamp,
+    sources: z.array(z.looseObject({ url: httpUrl, title: z.string().max(200) })).max(40),
+  }).optional(),
+  researchStats: z.array(z.looseObject({
+    value: shortText, label: text, citations: z.array(citationSchema).max(10).optional(),
+  })).max(20),
   researchBullets: z.array(text).max(20),
   learningPearls: z.array(z.looseObject({ kind: shortText, text })).max(20),
   beats: z.array(scriptBeat).max(40),
@@ -102,6 +165,7 @@ const stage3 = z.looseObject({
     refinement: text,
     resolved: z.boolean(),
   })).max(50),
+  claimFlags: z.array(claimFlag).max(50).optional(),
 });
 
 const stage4 = z.looseObject({
@@ -116,6 +180,7 @@ const stage4 = z.looseObject({
   youtubeUnlistedVerified: z.boolean(),
   exportedVideoUrl: z.string().max(2_048).optional(),
   masterRender: z.looseObject({ filename: shortText, downloadUrl: z.string().max(2_048) }).optional(),
+  captionTimings: captionTimings.optional(),
   manifest: z.looseObject({}),
 });
 
@@ -153,6 +218,7 @@ const stage5 = z.looseObject({
     message: text.optional(),
     publishedAt: timestamp,
   })).max(100).optional(),
+  claimFlags: z.array(claimFlag).max(50).optional(),
 });
 
 export const runSchema = z.looseObject({
@@ -166,6 +232,8 @@ export const runSchema = z.looseObject({
   stage3: stage3.optional(),
   stage4: stage4.optional(),
   stage5: stage5.optional(),
+  claimAcknowledgements: z.record(z.string().regex(/^[a-f0-9]{16}$/), claimAck)
+    .refine((acks) => Object.keys(acks).length <= MAX_CLAIM_ACKNOWLEDGEMENTS, 'too many acknowledgements').optional(),
 });
 
 export const sectionSchemas = {

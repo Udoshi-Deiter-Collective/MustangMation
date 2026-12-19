@@ -66,7 +66,9 @@ test('listAudit paginates, filters and validates', () =>
     assert.deepEqual(op.events.map((e) => e.action), ['operator.recovery']);
     assert.equal((await listAudit(db.sql, { userId: user.id, limit: 100 })).events.length, 100);
 
-    const today = new Date().toISOString().slice(0, 10);
+    // The from/to filters are cast with ::date in the session time zone, so "today" must come from the
+    // database too; a UTC date from the client is off by one between local midnight and UTC midnight.
+    const [{ today }] = await db.sql<{ today: string }[]>`select current_date::text as today`;
     assert.equal((await listAudit(db.sql, { from: today, to: today, group: 'operator' })).events.length, 1);
     assert.equal((await listAudit(db.sql, { to: '2000-01-01' })).events.length, 0);
     await assert.rejects(listAudit(db.sql, { before: "1; drop" }), (e: { statusCode: number }) => e.statusCode === 400);

@@ -21,7 +21,7 @@ export const STRIPPED_FIELDS: Record<ItemKind, readonly string[]> = {
 
 /** Recorded by the server only; writes naming these fields are rejected. */
 export const SERVER_OWNED_FIELDS: Record<ItemKind, readonly string[]> = {
-  topic: [], pillar: [], run: ['stage5.receipts'], section: [],
+  topic: [], pillar: [], run: ['stage5.receipts', 'claimAcknowledgements'], section: [],
 };
 
 /**
@@ -345,6 +345,7 @@ const FIELD_LABELS: Record<string, string> = {
   'stage4.ttsFilename': 'Voiceover file',
   'stage4.ttsVersionId': 'Voiceover version',
   'stage4.ttsFingerprint': 'Voiceover inputs',
+  'stage4.captionTimings': 'Caption timings',
   [ITEM_FIELD]: 'Whole item',
   [LIST_FIELD]: 'Whole list',
 };

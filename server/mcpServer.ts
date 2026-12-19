@@ -46,6 +46,7 @@ import type { JobKind, JobSubmitResponse, JobView } from '../src/types/jobs';
 import { jobConfig } from './jobs/config';
 import { jobServiceFor, type JobService } from './jobs/service';
 import type { JobPrincipal } from './jobs/types';
+import { normaliseEditorCitations } from './claimSources';
 import { principalToJobPrincipal } from './jobs/views';
 import { grantApprovalIn } from './provenance/approvals';
 import { storyboardApprovalRevision } from './provenance/revisions';
@@ -288,7 +289,7 @@ export const MCP_TOOLS = [
   {
     name: 'save_script',
     description:
-      'Persist an agent-authored Stage 2 script (stats, pearls, 3 hook variants, payoff, send trigger, and timed beats) directly into the workspace without calling any external LLM API. Read mustangmation://playbook/authoring-guide first for constraints.',
+      'Persist an agent-authored Stage 2 script (stats, pearls, 3 hook variants, payoff, send trigger, and timed beats) directly into the workspace without calling any external LLM API. Each research stat may carry optional citations: [{ url, title, date?, dateKind? }]; they are recorded as editor citations attributed to you, and invalid ones are dropped (see droppedCitations in the result). Read mustangmation://playbook/authoring-guide first for constraints.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1258,8 +1259,16 @@ async function executeMcpTool(
           ? rawScript.targetWpm
           : 165;
 
+      // D-01/D-02: MCP authors can attach sources, but they are always editor citations attributed to the caller;
+      // a caller-supplied `grounding` record would pass as search evidence, so it is never stored.
+      const { grounding: _callerGrounding, ...scriptWithoutGrounding } = rawScript;
+      const normalisedCitations = normaliseEditorCitations(scriptWithoutGrounding.researchStats, {
+        byLabel: identity?.displayName ?? 'MCP',
+        today: new Date().toISOString().slice(0, 10),
+      });
       const scriptCandidate = {
-        ...rawScript,
+        ...scriptWithoutGrounding,
+        ...(Array.isArray(normalisedCitations.stats) ? { researchStats: normalisedCitations.stats } : {}),
         format,
         generatedAt:
           typeof rawScript.generatedAt === 'string' && rawScript.generatedAt.trim()
@@ -1311,6 +1320,7 @@ async function executeMcpTool(
       return textResult({
         topicCode: topic.topicCode,
         format,
+        droppedCitations: normalisedCitations.dropped,
         script: savedScript,
         metrics: estimateScriptMetrics(savedScript.beats, savedScript.targetWpm),
         bannedTermHits: findBannedTerms(allCopy, parsed.workspace.banList),
@@ -1364,6 +1374,9 @@ async function executeMcpTool(
         verificationStatus,
         scenes: sanitized,
         criticFlags,
+        // Carry the critic's claim flags forward (WR-05, D-08): dropping them would close flags nobody fixed or
+        // acknowledged. evaluateClaims marks a flag fixed once its quote is gone, so keeping them is always safe.
+        ...(existingRun?.stage3?.claimFlags ? { claimFlags: existingRun.stage3.claimFlags } : {}),
       };
 
       const stage4 = buildStage4FromStoryboard(topic.topicCode, storyboard, existingRun?.stage4);

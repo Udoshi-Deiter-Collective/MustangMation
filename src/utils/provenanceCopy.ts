@@ -31,6 +31,13 @@ export function reapprovalReasonText(reason: ReapprovalReason, ctx: { stage: App
     case 'storyboard_changed': return 'Storyboard was edited after approval; the voiceover and master depend on it.';
     case 'voiceover_replaced': return 'A new voiceover replaced the one the master was approved with.';
     case 'master_replaced': return 'A new master replaced the approved one.';
+    case 'claims_changed': {
+      const noun = { script: 'Script text changed', research: 'Research sources changed', labels: 'On-screen labels changed', package: 'Publish copy changed' } as const;
+      const head = reason.parts.length > 0 ? noun[reason.parts[0]] : 'Claim content changed';
+      if (!ctx.approvedBy) return `${head} after the claims were signed off.`;
+      const when = ctx.approvedAt && !Number.isNaN(Date.parse(ctx.approvedAt)) ? ` on ${DATE_FORMAT.format(new Date(ctx.approvedAt))}` : '';
+      return `${head} after ${ctx.approvedBy} signed off the claims${when}.`;
+    }
   }
 }
 

@@ -2,6 +2,29 @@ import type { CaptionWord } from '../types/media';
 import type { StoryboardScene } from '../types/pipeline';
 import { resolveSceneTemplate } from '../data/visualTemplates';
 
+/** Burned-caption font and chunk size, exported so file QA can recognise caption boxes. */
+export const CAPTION_FONT = '700 48px "DM Sans", "DejaVu Sans", sans-serif';
+export const CAPTION_CHUNK_SIZE = 9;
+
+/**
+ * Semantic role of a text draw. The server's layout recorder reads it at draw time so file QA can tell a proof
+ * figure (a stat value in a figure template) from decorative labels, headlines and burned captions.
+ */
+export type TextRole = 'proof' | 'caption' | 'label';
+export const TEXT_ROLE: unique symbol = Symbol.for('mustangmation.textRole');
+type RoleCarrier = { [TEXT_ROLE]?: TextRole };
+
+function withTextRole(ctx: CanvasRenderingContext2D, role: TextRole, draw: () => void) {
+  const carrier = ctx as unknown as RoleCarrier;
+  const previous = carrier[TEXT_ROLE];
+  carrier[TEXT_ROLE] = role;
+  try {
+    draw();
+  } finally {
+    carrier[TEXT_ROLE] = previous;
+  }
+}
+
 export type OverlayTemplate = 'none' | 'safezone' | 'tiktok' | 'reels' | 'shorts';
 
 export interface RenderFrameOptions {
@@ -31,6 +54,11 @@ function fillFitted(ctx: CanvasRenderingContext2D, text: string, x: number, y: n
   }
   ctx.fillText(text, x, y);
   ctx.restore();
+}
+
+/** A figure value (amount, rate, count): the only text the first-proof-figure check counts. */
+function fillProof(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number) {
+  withTextRole(ctx, 'proof', () => fillFitted(ctx, text, x, y, maxWidth));
 }
 
 function easeOutCubic(t: number): number {
@@ -94,7 +122,7 @@ function drawSceneGraphic(
 
       ctx.fillStyle = '#00F5A0';
       ctx.font = '700 84px "Bricolage Grotesque", "DejaVu Sans", sans-serif';
-      fillFitted(ctx, labels.value ?? '', 540, 480, 640);
+      fillProof(ctx, labels.value ?? '', 540, 480, 640);
 
       // Down arrow
       ctx.strokeStyle = '#00F5A0';
@@ -172,11 +200,11 @@ function drawSceneGraphic(
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '700 48px "JetBrains Mono", "DejaVu Sans Mono", monospace';
       ctx.textAlign = 'center';
-      fillFitted(ctx, labels.value ?? '', 500, 485, 600);
+      fillProof(ctx, labels.value ?? '', 500, 485, 600);
 
       ctx.fillStyle = '#CBD5E1';
       ctx.font = '600 32px "DM Sans", "DejaVu Sans", sans-serif';
-      fillFitted(ctx, labels.note ?? '', 540, 585, 780);
+      fillProof(ctx, labels.note ?? '', 540, 585, 780);
 
       // Bar 2 ($100 with 6% Electric Coral wedge)
       ctx.textAlign = 'left';
@@ -199,11 +227,11 @@ function drawSceneGraphic(
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '700 48px "JetBrains Mono", "DejaVu Sans Mono", monospace';
       ctx.textAlign = 'center';
-      fillFitted(ctx, labels.compareValue ?? '', 475, 780, 560);
+      fillProof(ctx, labels.compareValue ?? '', 475, 780, 560);
 
       ctx.fillStyle = '#FF4D6D';
       ctx.font = '700 36px "DM Sans", "DejaVu Sans", sans-serif';
-      fillFitted(ctx, labels.compareNote ?? '', 540, 886, 780);
+      fillProof(ctx, labels.compareNote ?? '', 540, 886, 780);
       break;
     }
 
@@ -219,7 +247,7 @@ function drawSceneGraphic(
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '700 56px "JetBrains Mono", "DejaVu Sans Mono", monospace';
       ctx.textAlign = 'center';
-      fillFitted(ctx, labels.value ?? '', 540, 410, 440);
+      fillProof(ctx, labels.value ?? '', 540, 410, 440);
 
       // Coral alarm slash fading out as squares appear
       const alarmAlpha = Math.max(0.15, 1 - progress * 1.1);
@@ -244,7 +272,7 @@ function drawSceneGraphic(
 
         ctx.fillStyle = '#0E1117';
         ctx.font = '700 42px "JetBrains Mono", "DejaVu Sans Mono", monospace';
-        fillFitted(ctx, labels.unit ?? '', startX + i * (sqW + gap) + sqW / 2, y + 74, sqW - 16);
+        fillProof(ctx, labels.unit ?? '', startX + i * (sqW + gap) + sqW / 2, y + 74, sqW - 16);
       }
       ctx.globalAlpha = 1;
 
@@ -304,14 +332,14 @@ function drawSceneGraphic(
           ctx.font = '700 38px "Bricolage Grotesque", "DejaVu Sans", sans-serif';
           const [first, ...rest] = (labels.note ?? '').split(/\s+/);
           if (rest.length) {
-            fillFitted(ctx, first, x + 140, y + 66, 250);
-            fillFitted(ctx, rest.join(' '), x + 140, y + 114, 250);
+            fillProof(ctx, first, x + 140, y + 66, 250);
+            fillProof(ctx, rest.join(' '), x + 140, y + 114, 250);
           } else {
-            fillFitted(ctx, first, x + 140, y + 90, 250);
+            fillProof(ctx, first, x + 140, y + 90, 250);
           }
         } else {
           ctx.font = '700 48px "JetBrains Mono", "DejaVu Sans Mono", monospace';
-          fillFitted(ctx, labels.unit ?? '', x + 140, y + 90, 250);
+          fillProof(ctx, labels.unit ?? '', x + 140, y + 90, 250);
         }
       });
 
@@ -353,7 +381,7 @@ function drawSceneGraphic(
       if (labels.label) fillFitted(ctx, labels.label, 235, 410, 380);
       ctx.textAlign = 'right';
       ctx.fillStyle = '#FFFFFF';
-      if (labels.note) fillFitted(ctx, labels.note, 845, 410, 240);
+      if (labels.note) fillProof(ctx, labels.note, 845, 410, 240);
 
       // Pulsing mint 4x PAY button
       const pulse = 1 + Math.sin(timeSec * 6) * 0.025;
@@ -366,7 +394,7 @@ function drawSceneGraphic(
       ctx.fillStyle = '#0E1117';
       ctx.font = '700 54px "Bricolage Grotesque", "DejaVu Sans", sans-serif';
       ctx.textAlign = 'center';
-      fillFitted(ctx, labels.value ?? '', 0, 20, 440);
+      fillProof(ctx, labels.value ?? '', 0, 20, 440);
       ctx.restore();
 
       // Cursor hovering over button
@@ -525,7 +553,7 @@ function drawBurnedCaptions(
   const words = captionWords?.map((word) => word.text) ?? scene.voiceover.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return;
 
-  const chunkSize = 9;
+  const chunkSize = CAPTION_CHUNK_SIZE;
   const totalChunks = Math.ceil(words.length / chunkSize);
   const activeWordInScene = captionWords
     ? captionWords.findIndex((word) => timeSec >= word.start && timeSec < word.end + 0.18)
@@ -553,7 +581,7 @@ function drawBurnedCaptions(
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  ctx.font = '700 48px "DM Sans", "DejaVu Sans", sans-serif';
+  ctx.font = CAPTION_FONT;
   ctx.textBaseline = 'middle';
 
   let globalWordIdx = activeChunkIdx * chunkSize;
@@ -581,7 +609,7 @@ function drawBurnedCaptions(
       }
 
       ctx.textAlign = 'left';
-      ctx.fillText(word, cursorX, 0);
+      withTextRole(ctx, 'caption', () => ctx.fillText(word, cursorX, 0));
       cursorX += measured[wIdx];
       globalWordIdx++;
     });
