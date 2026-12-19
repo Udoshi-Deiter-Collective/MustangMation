@@ -33,7 +33,7 @@ function report(passed: boolean): MediaProbeReport {
   } as unknown as MediaProbeReport;
 }
 
-interface Spies { aligned: number; probes: number; drawn: CaptionWord[][]; passed: boolean; hold: Promise<void> | null; fonts: unknown[]; sources: unknown[]; alignFails: boolean }
+interface Spies { aligned: number; probes: number; drawn: CaptionWord[][]; passed: boolean; hold: Promise<void> | null; fonts: unknown[]; sources: unknown[]; alignFails: boolean; alignDelayMs: number; alignSignals: Array<AbortSignal | undefined> }
 
 async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }) => Promise<void>): Promise<void> {
   const ws = structuredClone(stripView(createSeedWorkspace()));
@@ -41,7 +41,7 @@ async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }
   setSqlForTests(db.sql);
   await db.sql.begin((tx) => replaceWorkspaceData(tx, ws));
   const { user } = await createTestUser(db.sql, { role: 'editor' });
-  const spies: Spies = { aligned: 0, probes: 0, drawn: [], passed: true, hold: null, fonts: [], sources: [], alignFails: false };
+  const spies: Spies = { aligned: 0, probes: 0, drawn: [], passed: true, hold: null, fonts: [], sources: [], alignFails: false, alignDelayMs: 0, alignSignals: [] };
   const app = express();
   app.use(correlationMiddleware);
   app.use(express.json());
@@ -49,8 +49,10 @@ async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }
   registerProvenanceRoutes(app, { sql: db.sql });
   registerMediaQaRoutes(app, {
     sql: db.sql,
-    align: async (text) => {
+    align: async (text, opts) => {
       spies.aligned += 1;
+      spies.alignSignals.push(opts?.signal);
+      if (spies.alignDelayMs) await new Promise((resolve) => setTimeout(resolve, spies.alignDelayMs));
       if (spies.alignFails) return null;
       const tokens = captionTokens(text);
       return { source: 'flite', costRatio: 0, words: tokens.map((t, i) => ({ text: t, start: i * 0.2, end: i * 0.2 + 0.15 })) };
@@ -326,5 +328,37 @@ test('Re-run QA takes the master source from the version row, never from the cli
     await addMaster(db, { passedAllHardChecks: true, qaSchema: 'measured-1', source: 'external-upload' });
     assert.equal((await fetch(`${base}/api/topics/13/master/requalify`, { method: 'POST' })).status, 200);
     assert.deepEqual(spies.sources, ['external-upload']);
+  });
+});
+
+test('concurrent GETs for the same narration share one baseline computation', async () => {
+  let single = 0;
+  await withApp(async ({ base, spies }) => {
+    await getView(base);
+    single = spies.aligned;
+  });
+  await withApp(async ({ base, spies }) => {
+    spies.alignDelayMs = 30;
+    const views = await Promise.all([getView(base), getView(base), getView(base)]);
+    assert.equal(spies.aligned, single, 'aligned once, not once per request');
+    for (const view of views) assert.deepEqual(view.words, views[0].words);
+    assert.ok(spies.alignSignals.every((signal) => signal instanceof AbortSignal), 'the work can be cancelled');
+  });
+});
+
+test('an abandoned GET cancels its baseline work', async () => {
+  await withApp(async ({ base, spies }) => {
+    spies.alignDelayMs = 200;
+    const client = new AbortController();
+    const pending = fetch(`${base}/api/topics/13/caption-timings`, { signal: client.signal }).catch(() => null);
+    while (spies.alignSignals.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    client.abort();
+    await pending;
+    const signal = spies.alignSignals[0]!;
+    for (let i = 0; i < 100 && !signal.aborted; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(signal.aborted, true);
+    // A later request starts a fresh computation instead of joining the cancelled one.
+    spies.alignDelayMs = 0;
+    assert.equal((await getView(base)).available, true);
   });
 });

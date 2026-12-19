@@ -42,6 +42,34 @@ const NO_RUN = 'No production run found for this topic.';
 const HEX64 = /^[a-f0-9]{64}$/;
 const BASELINE_CACHE_SIZE = 50;
 const MAX_CONCURRENT_REQUALIFY = 2;
+/** Baseline computations (FFmpeg decodes plus flite runs) allowed at once across all topics, GET and Re-run QA alike. */
+const MAX_CONCURRENT_BASELINES = 2;
+
+/** A counting semaphore; a released slot is handed straight to the next waiter so the cap is never exceeded. */
+function createLimiter(max: number) {
+  let active = 0;
+  const queue: Array<() => void> = [];
+  return async function run<T>(work: () => Promise<T>): Promise<T> {
+    if (active < max) active += 1;
+    else await new Promise<void>((resolve) => queue.push(resolve));
+    try {
+      return await work();
+    } finally {
+      const next = queue.shift();
+      if (next) next();
+      else active -= 1;
+    }
+  };
+}
+
+/** Aborts when the client goes away before the response is written. */
+function clientGone(res: Response): AbortSignal {
+  const controller = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) controller.abort(); });
+  return controller.signal;
+}
+
+interface InFlight { promise: Promise<CaptionBaseline>; waiters: number; controller: AbortController }
 const TIME_SLACK_SEC = 0.5;
 const FRAME_W = 1080;
 const FRAME_H = 1920;
@@ -158,6 +186,8 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
   const drawFrame = deps.drawFrame ?? renderVideoFrame;
   const alignerAvailable = deps.alignerAvailable ?? fliteAvailable;
   const cache = new Map<string, CaptionBaseline>();
+  const inflight = new Map<string, InFlight>();
+  const limit = createLimiter(MAX_CONCURRENT_BASELINES);
   const running = new Set<string>();
 
   const remember = (key: string, baseline: CaptionBaseline): void => {
@@ -173,7 +203,41 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
    * overruns its slot the unedited words can differ slightly from the render's. Re-run QA does not depend on this: it
    * redraws the words the render recorded.
    */
-  async function timingsFor(topicId: number, loaded: Loaded, captionsRoute?: string) {
+  /**
+   * One computation per key at a time, under the shared cap. Callers join an in-flight computation; it is cancelled
+   * (killing its FFmpeg and flite children) only when every waiting caller has gone.
+   */
+  async function sharedBaseline(key: string, compute: (signal: AbortSignal) => Promise<CaptionBaseline>, signal?: AbortSignal): Promise<CaptionBaseline> {
+    let entry = inflight.get(key);
+    if (!entry) {
+      const controller = new AbortController();
+      const created: InFlight = {
+        controller, waiters: 0,
+        promise: limit(() => (controller.signal.aborted ? Promise.reject(controller.signal.reason) : compute(controller.signal)))
+          .finally(() => { if (inflight.get(key) === created) inflight.delete(key); }),
+      };
+      inflight.set(key, created);
+      entry = created;
+    }
+    const joined = entry;
+    joined.waiters += 1;
+    const leave = () => {
+      joined.waiters -= 1;
+      if (joined.waiters > 0) return;
+      // Nobody is waiting: stop the work, and let a later request start afresh rather than join a cancelled run.
+      if (inflight.get(key) === joined) inflight.delete(key);
+      joined.controller.abort();
+    };
+    if (signal?.aborted) leave();
+    else signal?.addEventListener('abort', leave, { once: true });
+    try {
+      return await joined.promise;
+    } finally {
+      signal?.removeEventListener('abort', leave);
+    }
+  }
+
+  async function timingsFor(topicId: number, loaded: Loaded, captionsRoute?: string, signal?: AbortSignal) {
     const { topicCode, run } = loaded;
     const scenes = sortedScenes(run);
     const voiceover = await activeVersion(sql, topicCode, 'voiceover');
@@ -187,12 +251,12 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
     let baseline = cache.get(key);
     if (baseline) remember(key, baseline);
     else {
-      baseline = await computeCaptionBaseline({
+      baseline = await sharedBaseline(key, (computeSignal) => computeCaptionBaseline({
         scenes, placement: null,
         voiceoverPath: voiceover ? resolveArtifactFilePath(topicCode, voiceover.filename, dataDir) : null,
         voiceoverIsStudio: voiceover?.provider === 'studio',
-        captionsRoute: routing.captions, stored: run.stage4?.captionTimings, basis, align: deps.align,
-      });
+        captionsRoute: routing.captions, stored: run.stage4?.captionTimings, basis, align: deps.align, signal: computeSignal,
+      }), signal);
       const retry = baseline.available && baseline.alignFailed === true && await alignerAvailable();
       if (baseline.available && !retry) remember(key, baseline);
     }
@@ -223,7 +287,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
     try {
       const topicId = topicIdOf(req);
       const loaded = await loadTopic(sql, topicId);
-      const { basis, baseline, scenes, reproducible } = await timingsFor(topicId, loaded);
+      const { basis, baseline, scenes, reproducible } = await timingsFor(topicId, loaded, undefined, clientGone(res));
       res.json(viewOf(topicId, loaded.run, basis, baseline, scenes, reproducible));
     } catch (err) {
       fail(res, err);
