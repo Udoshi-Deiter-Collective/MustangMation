@@ -23,7 +23,7 @@ import type {
   Stage3StoryboardOutput,
   TopicItem,
 } from '../types/pipeline';
-import type { MasterRenderResult, RequalifyResult } from '../types/media';
+import type { MasterRenderResult } from '../types/media';
 import { PROVIDERS, type ProductionRouting } from '../types/admin';
 import {
   canRecordPublication,
@@ -73,12 +73,16 @@ interface Stage4VideoProducerProps {
   approving?: ApprovalStage | null;
   onApprove?: (stage: ApprovalStage) => void;
   onRefreshProvenance?: () => void;
+  /** Set while unsaved edits would make the claims review show an older revision. */
+  claimsReviewWait?: string | null;
   /** Set when this topic's provenance could not be loaded; the chain is then hidden, never another topic's. */
   provenanceError?: unknown | null;
   invalidation?: { reset: ApprovalStage[]; cause: 'narration' | 'captions' | 'visuals' | 'storyboard' } | null;
   onDismissInvalidation?: () => void;
   /** Flushes pending workspace edits so the server renders from the stored run. */
   onFlushWorkspace: () => Promise<void>;
+  /** Pulls server-side run changes (e.g. the report Re-run QA stored) into the local workspace. */
+  onRefreshWorkspace?: () => void;
   onUpdateStage4: (stage4: Stage4ProducerOutput, expectedStoryboard?: Stage3StoryboardOutput) => void;
   onRegenerateFailedRun: () => void;
   onProceedToStage5: () => void;
@@ -105,6 +109,7 @@ export function Stage4VideoProducer({
   error,
   onGenerateVoiceover,
   onFlushWorkspace,
+  onRefreshWorkspace,
   onUpdateStage4,
   onRegenerateFailedRun,
   onProceedToStage5,
@@ -113,6 +118,7 @@ export function Stage4VideoProducer({
   approving = null,
   onApprove,
   onRefreshProvenance,
+  claimsReviewWait = null,
   provenanceError = null,
   invalidation = null,
   onDismissInvalidation,
@@ -201,9 +207,11 @@ export function Stage4VideoProducer({
 
   const masterVersions = (provenance?.versions ?? []).filter((v) => v.kind === 'master');
   const masterVersionLabel = masterVersions.length > 0 ? String(Math.max(...masterVersions.map((v) => v.version))) : null;
-  const handleRequalified = (result: RequalifyResult) => {
-    if (!stage4.masterRender) return;
-    onUpdateStage4({ ...stage4, masterRender: { ...stage4.masterRender, report: result.report } });
+  // The server already stored the new report on the run (only if the run still records this same file), so pull it
+  // rather than writing back a stage4 captured before the await: that copy would revert a render, caption timings or
+  // settings that landed while QA re-ran.
+  const handleRequalified = () => {
+    onRefreshWorkspace?.();
     onRefreshProvenance?.();
   };
 
@@ -779,6 +787,7 @@ export function Stage4VideoProducer({
           approving={approving}
           onApprove={onApprove}
           showStoryboardAction
+          claimsReviewWait={claimsReviewWait}
           invalidation={invalidation}
           onDismissInvalidation={onDismissInvalidation}
         />

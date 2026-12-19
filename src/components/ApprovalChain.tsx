@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, Check, Circle, Clock, ShieldCheck, X } from 'lucide-react';
 import type { ApprovalNode, ApprovalStage, TopicProvenance } from '../types/provenance';
 import { formatChangedScenes, reapprovalReasonText, selectiveInvalidationSummary } from '../utils/provenanceCopy';
@@ -11,6 +11,8 @@ export interface ApprovalChainProps {
   showStoryboardAction?: boolean;
   invalidation?: { reset: ApprovalStage[]; cause: 'narration' | 'captions' | 'visuals' | 'storyboard' } | null;
   onDismissInvalidation?: () => void;
+  /** Set while the claims review must wait (unsaved edits); disables `Review claims` and explains why. */
+  claimsReviewWait?: string | null;
 }
 
 function BadgeIcon({ state }: { state: ApprovalNode['state'] }) {
@@ -44,8 +46,11 @@ function claimsBadge(node: ApprovalNode): { label: string; tone: 'success' | 'wa
   return null;
 }
 
-export function ApprovalChain({ provenance, approving, onApprove, showStoryboardAction = false, invalidation, onDismissInvalidation }: ApprovalChainProps) {
+export function ApprovalChain({
+  provenance, approving, onApprove, showStoryboardAction = false, invalidation, onDismissInvalidation, claimsReviewWait = null,
+}: ApprovalChainProps) {
   const previous = useRef<ApprovalNode[]>(provenance.chain);
+  const claimsWaitId = useId();
   const [live, setLive] = useState('');
 
   useEffect(() => {
@@ -110,12 +115,16 @@ export function ApprovalChain({ provenance, approving, onApprove, showStoryboard
                     <button
                       type="button"
                       className="btn btn-secondary w-fit"
-                      disabled={(node.stage !== 'claims' && !node.canApprove) || approving !== null}
+                      disabled={(node.stage !== 'claims' && !node.canApprove) || (node.stage === 'claims' && claimsReviewWait !== null) || approving !== null}
                       aria-busy={busy}
+                      aria-describedby={node.stage === 'claims' && claimsReviewWait ? claimsWaitId : undefined}
                       onClick={() => onApprove(node.stage)}
                     >
                       {actionLabel(node.stage)}
                     </button>
+                    {node.stage === 'claims' && claimsReviewWait && (
+                      <p id={claimsWaitId} data-testid="claims-review-wait" className="text-xs text-[var(--color-on-surface-variant)]">{claimsReviewWait}</p>
+                    )}
                     {node.stage !== 'claims' && !node.canApprove && node.blockedReason && <p className="text-xs text-[var(--color-on-surface-variant)]">{node.blockedReason}</p>}
                   </div>
                 )}

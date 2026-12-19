@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ensureClaimsSignedOff } from './support/claims';
+import { claimsNode, ensureClaimsSignedOff } from './support/claims';
 import { ensureStoryboardApproved, openStage, selectTopic013, signIn } from './support/studio';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,15 +57,18 @@ test.describe('failure paths', () => {
     const blocked = page.getByTestId('publish-blocked-reason');
     const unlistedBlocker = blocked.getByRole('listitem').filter({ hasText: 'YouTube Unlisted Copyright Pre-Check' });
 
-    const claimsBlocker = blocked.getByRole('listitem').filter({
-      // Never signed off on a clean workspace; "need re-sign-off" when an earlier spec signed off and then edited sources.
-      hasText: /Claims (haven't been signed off|need re-sign-off)/,
-    });
+    const claimsBlocker = blocked.getByRole('listitem').filter({ hasText: /Claims haven't been signed off/ });
+
+    // No other spec signs off Topic 013's claims (claims.spec works on its own topic), so they are unsigned here,
+    // unless this very test signed them off on an earlier attempt (a CI retry): then nothing changed since.
+    await expect(claimsNode(page)).toContainText(/Approved|Not signed off|Needs re-sign-off/);
+    const claimsText = await claimsNode(page).innerText();
+    const signedOffByEarlierAttempt = !/Not signed off|Needs re-sign-off/.test(claimsText);
 
     await checkbox.uncheck();
     await expect(checkbox).not.toBeChecked();
     await expect(proceed).toBeDisabled();
-    await expect(claimsBlocker).toHaveCount(1);
+    await expect(claimsBlocker).toHaveCount(signedOffByEarlierAttempt ? 0 : 1);
 
     await ensureClaimsSignedOff(page);
     await openStage(page, 'Video Producer');

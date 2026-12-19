@@ -90,6 +90,83 @@ export function removeCitation(stats: ResearchStat[], statIndex: number, citatio
   );
 }
 
+/**
+ * A citation's identity is its stored content, not its position, so an edit that was started on one
+ * source can never land on a different one after the list shifts (a remove, or a sync from another editor).
+ */
+export function sameCitation(a: ResearchCitation, b: ResearchCitation): boolean {
+  return (
+    a.url === b.url &&
+    a.title === b.title &&
+    a.date === b.date &&
+    a.dateKind === b.dateKind &&
+    a.origin === b.origin &&
+    (a.addedByLabel ?? '') === (b.addedByLabel ?? '') &&
+    (a.resolvedFrom ?? '') === (b.resolvedFrom ?? '')
+  );
+}
+
+/** Stable, unique React keys for citation rows: the URL plus its occurrence count (legacy data may repeat a URL). */
+export function citationRowKeys(citations: readonly ResearchCitation[]): string[] {
+  const seen = new Map<string, number>();
+  return citations.map((c) => {
+    const n = seen.get(c.url) ?? 0;
+    seen.set(c.url, n + 1);
+    return `${c.url}#${n}`;
+  });
+}
+
+export type CitationEdit =
+  | { kind: 'add'; citation: ResearchCitation }
+  | { kind: 'replace'; target: ResearchCitation; citation: ResearchCitation }
+  | { kind: 'remove'; target: ResearchCitation };
+
+export const SOURCE_GONE = 'That source no longer exists.';
+export const SOURCES_FULL = `A stat can have at most ${MAX_CITATIONS_PER_STAT} sources.`;
+export const SOURCE_DUPLICATE = 'That source is already listed.';
+
+export type CitationEditResult =
+  | { ok: true; citations: ResearchCitation[] }
+  | { ok: false; error: string; field?: 'url' };
+
+/** Applies one add / replace / remove to a stat's citation list, matching the target by identity. Immutable. */
+export function applyCitationEdit(citations: readonly ResearchCitation[], edit: CitationEdit): CitationEditResult {
+  if (edit.kind === 'add') {
+    if (citations.length >= MAX_CITATIONS_PER_STAT) return { ok: false, error: SOURCES_FULL };
+    if (citations.some((c) => c.url === edit.citation.url)) return { ok: false, error: SOURCE_DUPLICATE, field: 'url' };
+    return { ok: true, citations: [...citations, edit.citation] };
+  }
+  const at = citations.findIndex((c) => sameCitation(c, edit.target));
+  if (at < 0) return { ok: false, error: SOURCE_GONE };
+  if (edit.kind === 'remove') return { ok: true, citations: citations.filter((_, i) => i !== at) };
+  if (citations.some((c, i) => i !== at && c.url === edit.citation.url)) {
+    return { ok: false, error: SOURCE_DUPLICATE, field: 'url' };
+  }
+  return { ok: true, citations: citations.map((c, i) => (i === at ? edit.citation : c)) };
+}
+
+export const STAT_CHANGED = 'That stat changed while you were editing. Reopen the source and try again.';
+
+export type StatCitationPatchResult = { ok: true; stats: ResearchStat[] } | { ok: false; error: string };
+
+/**
+ * Applies a citation edit to one stat of the LATEST research stats (not a render-time copy), so a concurrent
+ * change to any other stat, or to another source of this stat, survives. The stat is matched by index and its
+ * value + label: if the stat at that index is no longer the one the editor was looking at, nothing changes.
+ */
+export function patchStatCitations(
+  stats: readonly ResearchStat[],
+  statIndex: number,
+  expected: Pick<ResearchStat, 'value' | 'label'>,
+  edit: CitationEdit,
+): StatCitationPatchResult {
+  const stat = stats[statIndex];
+  if (!stat || stat.value !== expected.value || stat.label !== expected.label) return { ok: false, error: STAT_CHANGED };
+  const result = applyCitationEdit(stat.citations ?? [], edit);
+  if (!result.ok) return { ok: false, error: result.error };
+  return { ok: true, stats: stats.map((s, i) => (i === statIndex ? { ...s, citations: result.citations } : s)) };
+}
+
 export function sourcedSummary(stats: ResearchStat[]): { text: string; tone: 'warning' | 'success' } {
   const n = stats.filter((s) => (s.citations?.length ?? 0) > 0).length;
   return { text: `${n} of ${stats.length} stats have sources.`, tone: n < stats.length ? 'warning' : 'success' };

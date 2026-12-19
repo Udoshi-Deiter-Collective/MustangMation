@@ -29,10 +29,30 @@ export function linkSummary(results: readonly Pick<LinkCheckView, 'verdict'>[], 
   return `${ok} reachable, ${results.length - ok - nc} dead, ${nc} not checked.`;
 }
 
+/**
+ * Number of distinct URLs the link check covers. Link results are keyed by URL, so counting citations would
+ * make "Checking {n} links…" disagree with the final summary whenever a URL is cited more than once.
+ */
+export function uniqueLinkCount(stats: readonly Pick<ClaimsReview['stats'][number], 'citations'>[]): number {
+  return new Set(stats.flatMap((s) => s.citations.map((c) => c.url))).size;
+}
+
 export function flagBadge(flag: Pick<ClaimFlagView, 'state'>): FlagBadge {
   if (flag.state === 'open') return { label: 'Needs decision', tone: 'warning' };
   if (flag.state === 'fixed') return { label: 'Fixed', tone: 'success' };
   return { label: 'Acknowledged', tone: 'neutral' };
+}
+
+/**
+ * Claims are reviewed and signed on the SERVER's copy of the content. While this browser still has edits the server
+ * has not confirmed, the review would show (and the sign-off would record) the previous revision, so it waits.
+ */
+export function claimsReviewWait(sync: { status: string; pendingCount: number }): string | null {
+  if (sync.pendingCount <= 0 && sync.status !== 'saving') return null;
+  if (sync.status === 'offline') {
+    return 'Your latest edits are not saved yet. Claims can be reviewed once they reach the server.';
+  }
+  return 'Saving your latest edits… Claims can be reviewed once they are saved.';
 }
 
 export function signOffHelper(review: Pick<ClaimsReview, 'hasContent' | 'openFlagCount'>): string | null {

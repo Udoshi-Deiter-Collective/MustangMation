@@ -56,6 +56,8 @@ import {
   recordMasterRender,
   recordVoiceoverTake,
 } from './utils/productionRun';
+import { patchStatCitations } from './utils/citations';
+import { claimsReviewWait } from './utils/claimsView';
 import { CREDENTIALS, type CredentialId } from './types/admin';
 import type { SettingsSummary } from './types/auth';
 import { useSessionUser } from './components/SessionUserContext';
@@ -221,7 +223,10 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const [ttsSubmitLock] = useState(() => createInFlightLock<number>());
   const [claimsSheetOpen, setClaimsSheetOpen] = useState(false);
   const claimsReturnFocus = useRef<HTMLElement | null>(null);
+  // The review reads the server's copy, so it waits for this browser's edits to land (WR-05).
+  const claimsWait = claimsReviewWait(syncState);
   const openClaimsSheet = () => {
+    if (claimsWait) return;
     claimsReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setClaimsSheetOpen(true);
   };
@@ -1164,13 +1169,24 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                   updatedAt: new Date().toISOString(),
                 }))
               }
-              onUpdateResearchStats={(stats) => {
+              onEditResearchCitations={(statIndex, expected, edit) => {
                 // Citation edits touch only the research stats: storyboard approval stays, claims need re-sign-off.
+                // Checked against the latest committed state, then re-applied to `prev` inside the updater so a
+                // sync or regeneration that lands in between is merged, never overwritten.
+                const topicId = activeTopic.id;
+                const check = patchStatCitations(workspace.runs[topicId]?.stage2?.researchStats ?? [], statIndex, expected, edit);
+                if (!check.ok) return check.error;
                 const notice = claimsResetNotice(topicProvenance.provenance, 'research');
-                upsertRun(activeTopic.id, (prev) => (prev?.stage2
-                  ? { ...prev, stage2: { ...prev.stage2, researchStats: stats }, updatedAt: new Date().toISOString() }
-                  : prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() }));
+                setWorkspace((prev) => {
+                  const run = prev.runs[topicId];
+                  if (!run?.stage2) return prev;
+                  const patched = patchStatCitations(run.stage2.researchStats, statIndex, expected, edit);
+                  if (!patched.ok) return prev;
+                  const stage2 = { ...run.stage2, researchStats: patched.stats };
+                  return { ...prev, runs: { ...prev.runs, [topicId]: { ...run, stage2, updatedAt: new Date().toISOString() } } };
+                });
                 if (notice) pushToast(notice);
+                return null;
               }}
               onProceedToStage3={() => handleSelectStage(3)}
             />
@@ -1220,6 +1236,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               error={stageError}
               onGenerateVoiceover={(voice, opts) => submitVoiceoverJob(voice, activeTopic, opts)}
               onFlushWorkspace={() => sync.flush()}
+              onRefreshWorkspace={() => void sync.refresh()}
               onUpdateStage4={(stage4, expectedStoryboard) =>
                 upsertRun(activeTopic.id, (prev) => expectedStoryboard && prev && prev.stage3 !== expectedStoryboard ? prev : ({
                   ...(prev ?? {
@@ -1242,6 +1259,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 else void topicProvenance.approve(stage);
               }}
               onRefreshProvenance={topicProvenance.refresh}
+              claimsReviewWait={claimsWait}
               provenanceError={topicProvenance.error}
               invalidation={invalidation}
               onDismissInvalidation={() => setInvalidation(null)}
@@ -1295,6 +1313,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onRecordReceipts={(receipts) => handleRecordTopicReceipts(activeTopic.id, receipts)}
               onOpenPublishingAdmin={isAdmin ? () => openAdmin('publishing') : undefined}
               onReviewClaims={openClaimsSheet}
+              claimsReviewWait={claimsWait}
               canMarkPublished={canRecordPublication(activeRun, workspace.banList, { masterCurrent: masterPublishState(activeRun, activeTopic.id, topicProvenance.provenance).masterCurrent, claimsState: claimsStateOf(topicProvenance.provenance, activeTopic.id) })}
               onMarkPublished={() => {
                 if (!activeRun?.stage5 || !canRecordPublication(activeRun, workspace.banList, { masterCurrent: masterPublishState(activeRun, activeTopic.id, topicProvenance.provenance).masterCurrent, claimsState: claimsStateOf(topicProvenance.provenance, activeTopic.id) })) return;
@@ -1398,6 +1417,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           onClose={() => setClaimsSheetOpen(false)}
           onSignedOff={() => topicProvenance.refresh()}
           returnFocusTo={claimsReturnFocus.current}
+          savingEdits={claimsWait}
         />
       )}
     </div>

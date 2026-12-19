@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import type { ResearchStat } from '../types/pipeline';
 import {
   addCitation,
+  applyCitationEdit,
   citationHref,
+  citationRowKeys,
   citationMeta,
   originBadgeText,
+  patchStatCitations,
   removeCitation,
   replaceCitation,
   sourcedSummary,
@@ -55,6 +58,79 @@ test('replaceCitation turns grounding sources into editor sources', () => {
 
 test('removeCitation leaves an empty list', () => {
   assert.deepEqual(removeCitation(stats(), 1, 0)[1].citations, []);
+});
+
+test('applyCitationEdit replaces by identity, not position, after the list shifts', () => {
+  const a = { ...good, url: 'https://a.org/', origin: 'grounding' as const };
+  const b = { ...good, url: 'https://b.org/', origin: 'grounding' as const };
+  const c = { ...good, url: 'https://c.org/', origin: 'grounding' as const };
+  const replacement = { ...good, url: 'https://new.org/', origin: 'editor' as const, addedByLabel: 'Ana' };
+  // Form opened on b (position 1), then a (position 0) was removed: b is now at position 0.
+  const removed = applyCitationEdit([a, b, c], { kind: 'remove', target: a });
+  assert.ok(removed.ok);
+  const saved = applyCitationEdit(removed.citations, { kind: 'replace', target: b, citation: replacement });
+  assert.ok(saved.ok);
+  assert.deepEqual(saved.citations.map((x) => x.url), ['https://new.org/', 'https://c.org/']);
+});
+
+test('applyCitationEdit refuses to replace or remove a source that is gone', () => {
+  const a = { ...good, origin: 'grounding' as const };
+  const r = applyCitationEdit([], { kind: 'replace', target: a, citation: { ...a, origin: 'editor' } });
+  assert.deepEqual(r, { ok: false, error: 'That source no longer exists.' });
+  assert.equal(applyCitationEdit([], { kind: 'remove', target: a }).ok, false);
+});
+
+test('applyCitationEdit refuses an 11th source and never mutates', () => {
+  const list = Array.from({ length: 10 }, (_, i) => ({ ...good, url: `https://x.org/${i}`, origin: 'editor' as const }));
+  const r = applyCitationEdit(list, { kind: 'add', citation: { ...good, url: 'https://y.org/', origin: 'editor' } });
+  assert.equal(r.ok, false);
+  assert.equal(list.length, 10);
+});
+
+test('applyCitationEdit rejects a URL already listed on the same stat (UI-SPEC copy)', () => {
+  const a = { ...good, url: 'https://a.org/', origin: 'grounding' as const };
+  const b = { ...good, url: 'https://b.org/', origin: 'editor' as const };
+  const dupAdd = applyCitationEdit([a, b], { kind: 'add', citation: { ...b, title: 'Other' } });
+  assert.deepEqual(dupAdd, { ok: false, error: 'That source is already listed.', field: 'url' });
+  const dupReplace = applyCitationEdit([a, b], { kind: 'replace', target: a, citation: { ...a, url: 'https://b.org/', origin: 'editor' } });
+  assert.equal(dupReplace.ok, false);
+  // Replacing a source with its own URL (e.g. fixing the title) is not a duplicate.
+  const sameUrl = applyCitationEdit([a, b], { kind: 'replace', target: a, citation: { ...a, title: 'Fixed', origin: 'editor' } });
+  assert.ok(sameUrl.ok);
+});
+
+test('citationRowKeys are unique even when a URL repeats', () => {
+  const keys = citationRowKeys([
+    { ...good, origin: 'grounding' },
+    { ...good, origin: 'editor' },
+    { ...good, url: 'https://other.org/', origin: 'editor' },
+  ]);
+  assert.equal(new Set(keys).size, 3);
+});
+
+test('patchStatCitations merges onto the latest stats and keeps concurrent changes', () => {
+  const latest: ResearchStat[] = [
+    { value: '1', label: 'a', citations: [{ ...good, url: 'https://synced.org/', origin: 'editor', addedByLabel: 'Bo' }] },
+    { value: '2', label: 'b', citations: [{ ...good, origin: 'grounding' }] },
+    { value: '3', label: 'added by a sync' },
+  ];
+  const r = patchStatCitations(latest, 1, { value: '2', label: 'b' }, {
+    kind: 'add', citation: { ...good, url: 'https://mine.org/', origin: 'editor', addedByLabel: 'Ana' },
+  });
+  assert.ok(r.ok);
+  assert.equal(r.stats.length, 3);
+  assert.equal(r.stats[0].citations?.[0].url, 'https://synced.org/');
+  assert.deepEqual(r.stats[1].citations?.map((c) => c.url), ['https://example.org/a', 'https://mine.org/']);
+  assert.equal(latest[1].citations?.length, 1);
+});
+
+test('patchStatCitations refuses when the stat at that index changed', () => {
+  const latest: ResearchStat[] = [{ value: '9', label: 'regenerated' }];
+  const r = patchStatCitations(latest, 0, { value: '1', label: 'a' }, {
+    kind: 'add', citation: { ...good, origin: 'editor' },
+  });
+  assert.equal(r.ok, false);
+  assert.equal(patchStatCitations([], 0, { value: '1', label: 'a' }, { kind: 'add', citation: { ...good, origin: 'editor' } }).ok, false);
 });
 
 test('sourcedSummary', () => {
