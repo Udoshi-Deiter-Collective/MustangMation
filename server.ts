@@ -17,7 +17,7 @@ import { assertSettingsKeyForStartup, getCredential } from './server/adminSettin
 import { startBackupScheduler, startIdempotencySweep } from './server/backupScheduler';
 import { startRetentionScheduler } from './server/retention';
 import { createStudioApp, installApi } from './server/registerRoutes';
-import { assertDevLoginNotExposed, assertProductionAccountStartup, startupWarnings } from './server/auth/startupGuards';
+import { assertDevLoginNotExposed, assertNoProviderEndpointOverride, assertProductionAccountStartup, startupWarnings } from './server/auth/startupGuards';
 import { devLoginInfo, seedDevAdmin } from './server/auth/devSeed';
 import { oidcEnvState } from './server/auth/oidc';
 import { purgeEndedSessions } from './server/auth/sessions';
@@ -45,6 +45,7 @@ async function createApp() {
   if (remoteOrigin && !process.env.STUDIO_TRUST_PROXY?.trim()) {
     throw new Error('A non-local studio origin requires STUDIO_TRUST_PROXY (usually 1) so sign-in limits apply per client.');
   }
+  assertNoProviderEndpointOverride();
   // Runtime never applies DDL: refuse to serve unless the schema is current, then seed/migrate before listening.
   let sql: ReturnType<typeof getSql>;
   try {

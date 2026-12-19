@@ -1,4 +1,5 @@
 import { StartupRefusal } from '../db/errors';
+import { getLogger } from '../logger';
 import type { Sql } from '../db/pool';
 import { countActiveDevSeeded, hasUsableAdmin } from './users';
 
@@ -71,4 +72,22 @@ export function startupWarnings(opts: { legacyMcpTokenConfigured: boolean }): st
     warnings.push('STUDIO_DEV_PROXY_AUTH is set. Named accounts replace the development proxy gate; remove it with the Basic Auth gate (HANDOFF rollout step 4).');
   }
   return warnings;
+}
+
+/**
+ * The Gemini SDK reads these variables when no explicit base URL is given, so setting one sends requests and the API key
+ * to another host. The provider failure drill uses that to point the studio at a local fault server; production refuses it.
+ */
+export const PROVIDER_ENDPOINT_OVERRIDE_VARS = ['GOOGLE_GEMINI_BASE_URL', 'GOOGLE_VERTEX_BASE_URL'] as const;
+
+export function assertNoProviderEndpointOverride(env: NodeJS.ProcessEnv = process.env): void {
+  for (const name of PROVIDER_ENDPOINT_OVERRIDE_VARS) {
+    if (!env[name]?.trim()) continue;
+    if (env.NODE_ENV === 'production') {
+      throw new StartupRefusal(
+        `${name} is set. It sends Gemini requests and the API key to another host and is only allowed for the provider failure drill outside production. Remove it from the environment.`,
+      );
+    }
+    getLogger().warn({ variable: name }, 'Gemini base URL override active (provider failure drill)');
+  }
 }
