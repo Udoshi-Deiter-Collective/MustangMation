@@ -162,3 +162,36 @@ test('a storyboard whose first proof figure appears after 5 seconds fails the pr
     await rm(dataDir, { force: true, recursive: true });
   }
 });
+
+test('a metric-callout storyboard with no stat fails the proof check: SCENE 01 and digit captions are not proof', async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-render-no-proof-'));
+  const db = await createTestDatabase();
+  setSqlForTests(db.sql);
+  try {
+    await bootstrapStorage(db.sql, { dataDir });
+    const storyboard = (await readSnapshot(db.sql)).workspace.runs[13].stage3!;
+    // Every scene falls back to the default metric-callout card, which draws "SCENE 0n"; the narration keeps a year
+    // and a count so captions carry digits too. Nothing on screen is a figure value.
+    const scenes = storyboard.scenes.map((scene, index) => ({
+      ...scene,
+      visualTemplate: 'metric-callout' as const,
+      graphicLabels: {},
+      kineticText: ['WHY CHECKOUT FEELS FREE', 'IT IS STILL A LOAN', 'SPLIT IT, SPEND MORE', 'MISS ONE, PAY MORE', 'EASIER TO OVERSPEND'][index % 5],
+      voiceover: index === 0 ? 'In 2024 checkout felt free for 3 reasons.' : scene.voiceover.replace(/[0-9]/g, ''),
+      highlightWords: [],
+    }));
+    const { renderHeadlessMaster } = await import('./headlessRenderer');
+    const result = await renderHeadlessMaster({
+      topicCode: '013', title: 'No proof fixture', format: 'rapid-30s', storyboard: { ...storyboard, scenes },
+      includeBrandMark: false, dataDir, voiceoverPath: null, routing: { voiceover: 'studio', captions: 'studio' },
+    });
+    const proof = result.report.qaChecks.find((check) => check.id === 'bin-proof');
+    assert.equal(proof?.status, 'fail', JSON.stringify(proof));
+    assert.equal(proof?.measured, 'None found');
+    assert.match(result.filename, /_failed/);
+  } finally {
+    setSqlForTests(null);
+    await db.drop();
+    await rm(dataDir, { force: true, recursive: true });
+  }
+});

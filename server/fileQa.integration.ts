@@ -191,7 +191,7 @@ test('measureMaster verifies the declared proof box on a studio render', async (
   await withDir(async (dir) => {
     const file = await makeClip(dir, 'studio', { rects: [INSIDE], speechDelaySec: 0.1 });
     const layout: LayoutSample[] = [
-      { timeSec: 1.0, boxes: [{ text: '0% APR', x0: 200, y0: 400, x1: 800, y1: 800, px: 84, font: '700 84px x' }] },
+      { timeSec: 1.0, boxes: [{ text: '0% APR', x0: 200, y0: 400, x1: 800, y1: 800, px: 84, font: '700 84px x', role: 'proof' }] },
     ];
     const checks = await measureMaster(file, { source: 'studio-render', layout, fonts: { loaded: ['DM Sans'], missing: [] } });
     const byId = Object.fromEntries(checks.map((check) => [check.id, check]));
@@ -200,7 +200,7 @@ test('measureMaster verifies the declared proof box on a studio render', async (
     assert.equal(byId['bin-fonts'].status, 'pass');
 
     const blank: LayoutSample[] = [
-      { timeSec: 1.0, boxes: [{ text: '0% APR', x0: 100, y0: 1400, x1: 300, y1: 1500, px: 84, font: '700 84px x' }] },
+      { timeSec: 1.0, boxes: [{ text: '0% APR', x0: 100, y0: 1400, x1: 300, y1: 1500, px: 84, font: '700 84px x', role: 'proof' }] },
     ];
     const lied = await measureMaster(file, { source: 'studio-render', layout: blank, fonts: null });
     assert.equal(lied.find((check) => check.id === 'bin-proof')?.passed, false);
@@ -209,7 +209,7 @@ test('measureMaster verifies the declared proof box on a studio render', async (
 
 test('measureMaster degrades to Not measured for an unreadable file', async () => {
   const layout: LayoutSample[] = [
-    { timeSec: 1.0, boxes: [{ text: '0% APR', x0: 200, y0: 400, x1: 800, y1: 800, px: 84, font: '700 84px x' }] },
+    { timeSec: 1.0, boxes: [{ text: '0% APR', x0: 200, y0: 400, x1: 800, y1: 800, px: 84, font: '700 84px x', role: 'proof' }] },
   ];
   const checks = await measureMaster('/nonexistent/path/master.mp4', { source: 'studio-render', layout, fonts: { loaded: [], missing: [] } });
   assert.equal(checks.length, 5);

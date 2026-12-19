@@ -1,3 +1,5 @@
+import { TEXT_ROLE, type TextRole } from '../src/utils/canvasRenderer';
+
 export interface TextBox {
   text: string;
   x0: number;
@@ -6,6 +8,10 @@ export interface TextBox {
   y1: number;
   px: number;
   font: string;
+  /** Role the renderer declared for this draw; untagged draws are labels. Only 'proof' can be a proof figure. */
+  role?: TextRole;
+  /** globalAlpha at draw time: a figure faded to nothing is drawn but not visible. */
+  alpha?: number;
 }
 
 export interface LayoutSample {
@@ -20,8 +26,11 @@ export interface LayoutSample {
  */
 export function recordTextBoxes(real: CanvasRenderingContext2D): { ctx: CanvasRenderingContext2D; boxes: TextBox[] } {
   const boxes: TextBox[] = [];
+  // The renderer's role tag lives on the proxy only, so the real context is never touched.
+  let role: TextRole | undefined;
   const ctx = new Proxy(real, {
     get(target, prop) {
+      if (prop === TEXT_ROLE) return role;
       const value: unknown = Reflect.get(target, prop, target);
       if (prop === 'fillText') {
         return (text: string, x: number, y: number, maxWidth?: number) => {
@@ -51,6 +60,8 @@ export function recordTextBoxes(real: CanvasRenderingContext2D): { ctx: CanvasRe
             y1: Math.max(...ys),
             px: Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 0),
             font,
+            role: role ?? 'label',
+            alpha: Number(target.globalAlpha),
           });
           if (maxWidth === undefined) target.fillText(text, x, y);
           else target.fillText(text, x, y, maxWidth);
@@ -59,6 +70,10 @@ export function recordTextBoxes(real: CanvasRenderingContext2D): { ctx: CanvasRe
       return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
     set(target, prop, value) {
+      if (prop === TEXT_ROLE) {
+        role = value as TextRole | undefined;
+        return true;
+      }
       return Reflect.set(target, prop, value, target);
     },
   });

@@ -20,6 +20,8 @@ export const OUTSIDE_ZONE_MAX_LUMA = 40;
 /** The encoded proof box must be at least this bright, or the declared proof is not really visible. */
 export const PROOF_MIN_LUMA = 100;
 export const PROOF_MIN_PX = 28;
+/** A proof figure still fading in below this opacity is drawn but not yet readable. */
+export const PROOF_MIN_ALPHA = 0.5;
 export const CAPTION_ROW_LUMA = 180;
 export const CAPTION_ROW_MIN_PIXELS = 3;
 export const CAPTION_LINE_MIN_ROWS = 12;
@@ -173,6 +175,8 @@ export function findFirstProof(layout: LayoutSample[]): ProofFound | null {
   for (const sample of layout) {
     for (const box of sample.boxes) {
       const centre = (box.y0 + box.y1) / 2;
+      // Only figure values the renderer tagged count; scene labels, headlines and captions with digits never do.
+      if (box.role !== 'proof' || (box.alpha ?? 1) < PROOF_MIN_ALPHA) continue;
       if (/\d/.test(box.text) && box.px >= PROOF_MIN_PX && centre >= SAFE_ZONE.y0 && centre <= SAFE_ZONE.y1) {
         return { timeSec: sample.timeSec, box };
       }

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CAPTION_FONT } from '../src/utils/canvasRenderer';
-import type { LayoutSample, TextBox } from './frameLayout';
+import { createCanvas } from '@napi-rs/canvas';
+import type { StoryboardScene } from '../src/types/pipeline';
+import { CAPTION_FONT, renderVideoFrame } from '../src/utils/canvasRenderer';
+import { recordTextBoxes, type LayoutSample, type TextBox } from './frameLayout';
 import {
   captionLineStats,
   countCaptionLines,
@@ -82,15 +84,65 @@ test('caption lines are counted from row runs', () => {
   assert.deepEqual(countCaptionLines(grayWithBands([[40, 20]]), 900, 300).runs, [[40, 59]]);
 });
 
+const proofBox = (text: string, y0: number, y1: number, px: number): TextBox => ({ ...box(text, y0, y1, px), role: 'proof' });
+
 test('first proof ignores digit-free boxes and small kicker digits', () => {
   const layout: LayoutSample[] = [
-    { timeSec: 0, boxes: [box('HOOK', 400, 460, 84), box('26 kicker', 1190, 1210, 26)] },
-    { timeSec: 0.1, boxes: [box('0% APR', 417, 481, 84)] },
+    { timeSec: 0, boxes: [proofBox('HOOK', 400, 460, 84), proofBox('26 kicker', 1190, 1210, 26)] },
+    { timeSec: 0.1, boxes: [proofBox('0% APR', 417, 481, 84)] },
   ];
   const found = findFirstProof(layout);
   assert.equal(found?.timeSec, 0.1);
   assert.equal(found?.box.text, '0% APR');
   assert.equal(findFirstProof([layout[0]]), null);
+});
+
+test('first proof counts only boxes the renderer tagged as a proof figure', () => {
+  const layout: LayoutSample[] = [
+    { timeSec: 0, boxes: [box('SCENE 01', 417, 450, 32), box('2024', 1010, 1050, 48, CAPTION_FONT), { ...box('3 WAYS', 520, 580, 62), role: 'label' }] },
+    { timeSec: 0.1, boxes: [{ ...proofBox('$25', 540, 580, 42), alpha: 0 }] },
+    { timeSec: 0.2, boxes: [proofBox('0% APR', 417, 481, 84)] },
+  ];
+  const found = findFirstProof(layout);
+  assert.equal(found?.timeSec, 0.2, 'untagged, label, caption and invisible boxes are not proof');
+  assert.equal(found?.box.text, '0% APR');
+});
+
+const sceneBase = { visualAction: '', audioSfx: '', hasFace: false, highlightWords: [] as string[], assetPrompt: '' };
+
+/** Draws every third frame of a storyboard through the real renderer and the layout recorder, as a render does. */
+function recordLayout(scenes: StoryboardScene[], durationSec: number): LayoutSample[] {
+  const canvas = createCanvas(1080, 1920);
+  const recorder = recordTextBoxes(canvas.getContext('2d') as unknown as CanvasRenderingContext2D);
+  const layout: LayoutSample[] = [];
+  for (let frame = 0; frame < durationSec * 30; frame += 3) {
+    recorder.boxes.length = 0;
+    renderVideoFrame(recorder.ctx, { scenes, timeSec: frame / 30, topicTitle: 'Proof fixture', overlay: 'none', includeBrandMark: false });
+    layout.push({ timeSec: frame / 30, boxes: recorder.boxes.slice(0, 200) });
+  }
+  return layout;
+}
+
+test('a metric-callout storyboard with no stat has no proof figure, despite SCENE 01 and digit captions', () => {
+  const scenes = [
+    { ...sceneBase, sceneNumber: 1, startSec: 0, endSec: 3, voiceover: 'In 2024 checkout felt free for 3 reasons.', kineticText: 'WHY CHECKOUT FEELS FREE', visualTemplate: 'metric-callout' },
+    { ...sceneBase, sceneNumber: 2, startSec: 3, endSec: 6, voiceover: 'It is a loan.', kineticText: 'IT IS A LOAN', visualTemplate: 'metric-callout' },
+  ] as StoryboardScene[];
+  const layout = recordLayout(scenes, 6);
+  assert.ok(layout[0].boxes.some((b) => b.text === 'SCENE 01'), 'the decorative scene label is drawn');
+  assert.equal(findFirstProof(layout), null);
+  assert.equal(proofCheck('none', 'studio-render').passed, false);
+});
+
+test('a stat value in scene 1 is the first proof figure', () => {
+  const scenes = [
+    { ...sceneBase, sceneNumber: 1, startSec: 0, endSec: 3, voiceover: 'Zero percent sounds free.', kineticText: '0% INTEREST', visualTemplate: 'checkout-vault', graphicLabels: { label: 'CHECKOUT', value: '0% APR' } },
+    { ...sceneBase, sceneNumber: 2, startSec: 3, endSec: 6, voiceover: 'It is a loan.', kineticText: 'IT IS A LOAN', visualTemplate: 'metric-callout' },
+  ] as StoryboardScene[];
+  const found = findFirstProof(recordLayout(scenes, 6));
+  assert.equal(found?.box.text, '0% APR');
+  assert.equal(found?.box.role, 'proof');
+  assert.equal(found?.timeSec, 0);
 });
 
 test('caption stats group boxes into lines and flag boxes outside the band', () => {
