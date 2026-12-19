@@ -1,7 +1,4 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { promisify } from 'node:util';
 import type { CaptionWord } from '../src/types/media';
 
@@ -186,17 +183,22 @@ export function placeOnMaster(words: CaptionWord[], at: { offsetSec: number; spe
 
 export type FliteRunner = (text: string, signal?: AbortSignal) => Promise<string>;
 
-/** Text goes through a file in a private temp dir; arguments are an array and there is no shell. */
+/** Above this the narration is not passed to flite at all and the caller falls back to estimated timings. */
+const FLITE_MAX_TEXT_BYTES = 64 * 1024;
+
+/**
+ * Phone timings for `text` spoken as ONE utterance, which is how the renderer's `flite=textfile=` filter synthesizes
+ * it (flite_text_to_wave). `flite -f` would split the text into utterances at sentence and colon breaks, each with
+ * its own lead and tail pause and its own clock starting at 0, so its timeline would not match the mixed audio.
+ * The text is a single argv element after `-t` (flite consumes it verbatim, even if it starts with "-"); execFile
+ * takes an argument array and there is no shell.
+ */
 export const defaultFliteRunner: FliteRunner = async (text, signal) => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-align-'));
-  try {
-    await writeFile(path.join(cwd, 'text.txt'), text.trim());
-    const { stdout } = await run('flite', ['-voice', 'slt', '-f', 'text.txt', '-psdur', '-o', 'none'],
-      { cwd, timeout: FLITE_TIMEOUT_MS, maxBuffer: FLITE_MAX_BUFFER, signal });
-    return stdout;
-  } finally {
-    await rm(cwd, { recursive: true, force: true });
-  }
+  const trimmed = text.trim();
+  if (Buffer.byteLength(trimmed) > FLITE_MAX_TEXT_BYTES) throw new Error('narration too long to align');
+  const { stdout } = await run('flite', ['-voice', 'slt', '-t', trimmed, '-psdur', '-o', 'none'],
+    { timeout: FLITE_TIMEOUT_MS, maxBuffer: FLITE_MAX_BUFFER, signal });
+  return stdout;
 };
 
 let availability: Promise<boolean> | null = null;

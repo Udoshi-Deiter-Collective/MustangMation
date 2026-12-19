@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -19,20 +19,25 @@ import { resolveArtifactFilePath } from './storage';
 
 const run = promisify(execFile);
 
-test('alignWithFlite times a synthesized narration monotonically and ends at its duration', async (t) => {
+test('alignWithFlite times multi-sentence narration on the same clock as the mixed audio', async (t) => {
   if (!(await fliteAvailable())) return t.skip('flite CLI not installed');
   const dir = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-align-it-'));
   try {
-    const text = 'Save ten dollars every week and watch it grow';
-    const wav = path.join(dir, 'narration.wav');
-    await run('flite', ['-voice', 'slt', '-t', text, '-o', wav]);
-    const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', wav]);
+    // Two sentences and a colon: `flite -f` would split these into three utterances with their own pauses and clocks.
+    const text = 'Simple: the store pays them. Credit cards take about 2.5% per sale.';
+    await writeFile(path.join(dir, 'narration.txt'), text);
+    // The renderer's own synthesis path (headlessAudio synthesizePcm).
+    await run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'flite=textfile=narration.txt:voice=slt', 'narration.wav'], { cwd: dir });
+    const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path.join(dir, 'narration.wav')]);
     const duration = Number(stdout.trim());
     const aligned = await alignWithFlite(text);
     assert.ok(aligned, 'flite alignment returned');
+    assert.equal(aligned.source, 'flite');
     assert.equal(aligned.words.length, text.split(' ').length);
-    for (let i = 1; i < aligned.words.length; i += 1) assert.ok(aligned.words[i].start >= aligned.words[i - 1].start);
-    assert.ok(Math.abs(aligned.words[aligned.words.length - 1].end - duration) <= 0.1, `last end ${aligned.words.at(-1)?.end} vs ${duration}`);
+    for (let i = 1; i < aligned.words.length; i += 1) assert.ok(aligned.words[i].start >= aligned.words[i - 1].start, `word ${i} out of order`);
+    // The last word ends before flite's closing pause (about 0.2-0.3 s), never past the end of the audio.
+    const lastEnd = aligned.words[aligned.words.length - 1].end;
+    assert.ok(lastEnd <= duration && lastEnd >= duration - 0.4, `last end ${lastEnd} vs mixed duration ${duration}`);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
