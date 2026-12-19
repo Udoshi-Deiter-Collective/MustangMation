@@ -5,6 +5,7 @@ import type { ClaimFlagView, ClaimsStatView, LinkCheckView } from '../types/clai
 import type { TopicProvenance } from '../types/provenance';
 import { acknowledgementError, flagBadge, linkStatusText, linkSummary, safeHref, signOffHelper, uniqueLinkCount } from '../utils/claimsView';
 import { announce } from '../utils/announce';
+import { STAGE_HEADING_ID } from '../utils/stageFocus';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { useOptionalSessionUser } from './SessionUserContext';
 
@@ -74,6 +75,19 @@ function FlagRow({ flag, onAcknowledge }: { flag: ClaimFlagView; onAcknowledge: 
   const helperId = useId();
   const badge = flagBadge(flag);
   const problem = acknowledgementError(reason);
+  const rowRef = useRef<HTMLLIElement>(null);
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
+  // Opening the reason field or closing it removes the focused button; hand focus on so keyboard users keep their place.
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (editing) {
+      reasonRef.current?.focus();
+    } else if (wasEditing.current) {
+      const row = rowRef.current;
+      (row?.querySelector<HTMLElement>('[data-flag-action="acknowledge"]') ?? row)?.focus();
+    }
+    wasEditing.current = editing;
+  }, [editing]);
 
   const save = async () => {
     setTouched(true);
@@ -89,7 +103,7 @@ function FlagRow({ flag, onAcknowledge }: { flag: ClaimFlagView; onAcknowledge: 
   };
 
   return (
-    <li data-testid="claims-flag" className="space-y-2 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] p-3">
+    <li ref={rowRef} tabIndex={-1} data-testid="claims-flag" className="space-y-2 outline-none rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] p-3">
       <div className="flex items-start justify-between gap-3">
         <p className="text-sm font-semibold text-[var(--color-on-surface)] break-words">“{flag.quote}”</p>
         <span className={`ember-badge ember-badge-${badge.tone} shrink-0`}>{badge.label}</span>
@@ -109,7 +123,7 @@ function FlagRow({ flag, onAcknowledge }: { flag: ClaimFlagView; onAcknowledge: 
             <button type="button" className="btn-outline btn-sm" disabled aria-describedby={helperId}>
               Mark fixed
             </button>
-            <button type="button" className="btn-outline btn-sm" onClick={() => setEditing(true)}>
+            <button type="button" className="btn-outline btn-sm" data-flag-action="acknowledge" onClick={() => setEditing(true)}>
               Acknowledge flag…
             </button>
           </div>
@@ -121,6 +135,7 @@ function FlagRow({ flag, onAcknowledge }: { flag: ClaimFlagView; onAcknowledge: 
           <label htmlFor={fieldId} className="field-label text-xs">Why is this wording acceptable?</label>
           <textarea
             id={fieldId}
+            ref={reasonRef}
             className="field-input w-full"
             rows={3}
             maxLength={300}
@@ -169,8 +184,18 @@ export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, return
     onEscape: onClose,
     initialFocusRef: titleRef,
     shouldRestoreFocus: () => {
-      returnFocusTo?.focus();
-      return !returnFocusTo;
+      if (returnFocusTo?.isConnected) returnFocusTo.focus();
+      // Signing off removes the Review control, but only once the provenance refresh lands (and that can remount the
+      // stage). Keep re-checking briefly so focus falls back to the stage heading instead of <body>.
+      let ticks = 0;
+      const land = () => {
+        const active = document.activeElement;
+        if (!active || active === document.body) document.getElementById(STAGE_HEADING_ID)?.focus();
+        ticks += 1;
+        if (ticks < 15) window.setTimeout(land, 100);
+      };
+      requestAnimationFrame(land);
+      return false;
     },
   });
 
