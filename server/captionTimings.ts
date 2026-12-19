@@ -110,12 +110,37 @@ export async function computeCaptionBaseline(input: {
   };
 }
 
-/** Editor words win only while their basis is current and they cover exactly the baseline's words. */
-export function effectiveCaptionWords(timings: CaptionTimings | undefined, basis: string, baseline: CaptionBaseline): CaptionWord[] | undefined {
+/**
+ * Whether the narration a render will mix is the same take every time: a saved voiceover version, or the free local
+ * studio voice. A paid voice with no saved voiceover is synthesized fresh on each render, so its words (and therefore
+ * any timing edits made against them) cannot carry over, even though the basis stays the same.
+ */
+export function takeReproducible(input: { hasSavedVoiceover: boolean; voiceRoute: string }): boolean {
+  return input.hasSavedVoiceover || input.voiceRoute === 'studio';
+}
+
+/**
+ * Editor words win only while their basis is current, they cover exactly the baseline's words, and the take is
+ * reproducible (a changed take drops edits).
+ */
+export function effectiveCaptionWords(
+  timings: CaptionTimings | undefined, basis: string, baseline: CaptionBaseline, opts: { reproducible?: boolean } = {},
+): CaptionWord[] | undefined {
   if (!baseline.available) return undefined;
+  if (opts.reproducible === false) return baseline.words;
   const edited = timings?.edited;
   if (edited && edited.basis === basis && edited.words.length === baseline.words.length) return edited.words;
   return baseline.words;
+}
+
+/** Timings a render stores: its own baseline, plus the editor's edits only when they still describe this take. */
+export function carriedCaptionTimings(rendered: CaptionTimings, stored: CaptionTimings | undefined, reproducible: boolean): CaptionTimings {
+  return { ...rendered, ...(reproducible && stored?.edited ? { edited: stored.edited } : {}) };
+}
+
+/** Timing-API cache key: the basis plus the stored transcript, so a re-render's new provider words are never served stale. */
+export function baselineCacheKey(prefix: string, stored: CaptionTimings | undefined): string {
+  return `${prefix}|${sha256Canonical({ basis: stored?.basis ?? null, baseline: stored?.baseline ?? null })}`;
 }
 
 /** The basis a render computes. A generated (paid) voiceover has no version yet, so its provider name stands in. */
@@ -145,7 +170,7 @@ export function providerBaselineReusable(input: {
 }): boolean {
   const { stored } = input;
   if (input.captionsRoute === 'studio') return false;
-  if (!input.hasSavedVoiceover && input.voiceRoute !== 'studio') return false;
+  if (!takeReproducible(input)) return false;
   return stored?.baselineSource === 'provider' && stored.basis === input.basis && Boolean(stored.baseline?.length);
 }
 

@@ -18,7 +18,7 @@ import { providerError, requireCredential, transcribeCaptions } from './provider
 import { wavDurationSec } from './jobs/handlers/tts';
 import { renderMasterAudio } from './headlessAudio';
 import {
-  computeCaptionBaseline, effectiveCaptionWords, providerBaselineReusable, renderCaptionBasis, type CaptionBaseline,
+  computeCaptionBaseline, effectiveCaptionWords, providerBaselineReusable, renderCaptionBasis, takeReproducible, type CaptionBaseline,
 } from './captionTimings';
 import { detectMediaBinaries, finalizeMasterArtifact } from './mediaEngine';
 import { registerBrandFonts } from './brandFonts';
@@ -275,7 +275,9 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     } else {
       baseline = { available: false, reason: 'no_narration' };
     }
-    const captionWords = effectiveCaptionWords(options.captionTimings, basis, baseline);
+    const captionWords = effectiveCaptionWords(options.captionTimings, basis, baseline, {
+      reproducible: takeReproducible({ hasSavedVoiceover: Boolean(savedVoiceover), voiceRoute: routing.voiceover }),
+    });
 
     // Fonts must be registered before the first draw; the load proof goes into the QA report (QA-05).
     const fonts = registerBrandFonts();

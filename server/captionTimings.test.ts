@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { StoryboardScene, CaptionTimings } from '../src/types/pipeline';
 import type { AlignmentResult } from './captionAlign';
-import { captionBasis, computeCaptionBaseline, effectiveCaptionWords } from './captionTimings';
+import {
+  baselineCacheKey, captionBasis, carriedCaptionTimings, computeCaptionBaseline, effectiveCaptionWords, takeReproducible,
+} from './captionTimings';
 import { sceneSpeed } from './headlessAudio';
 
 function scene(n: number, over: Partial<StoryboardScene> = {}): StoryboardScene {
@@ -109,4 +111,30 @@ test('effectiveCaptionWords uses edits only for the current basis and word count
   assert.equal(effectiveCaptionWords(timings('b', edited.slice(0, 1)), 'b', baseline), baseline.words);
   assert.equal(effectiveCaptionWords(undefined, 'b', baseline), baseline.words);
   assert.equal(effectiveCaptionWords(timings('b'), 'b', { available: false, reason: 'provider_pending' }), undefined);
+});
+
+test('timing edits apply only to a reproducible take (saved voiceover or the free studio voice)', () => {
+  assert.equal(takeReproducible({ hasSavedVoiceover: true, voiceRoute: 'elevenlabs' }), true);
+  assert.equal(takeReproducible({ hasSavedVoiceover: false, voiceRoute: 'studio' }), true);
+  assert.equal(takeReproducible({ hasSavedVoiceover: false, voiceRoute: 'elevenlabs' }), false);
+
+  const baseline = { available: true as const, source: 'provider' as const, words: [{ text: 'a', start: 0, end: 1 }] };
+  const edited = [{ text: 'a', start: 0.2, end: 1 }];
+  const timings: CaptionTimings = { basis: 'b', baselineSource: 'provider', edited: { basis: 'b', words: edited, by: 'u', at: 't' } };
+  // Take N+1 of a generated paid voiceover shares the basis of take N, but its words are new: edits are dropped.
+  assert.equal(effectiveCaptionWords(timings, 'b', baseline, { reproducible: false }), baseline.words);
+  assert.equal(effectiveCaptionWords(timings, 'b', baseline, { reproducible: true }), edited);
+
+  const rendered: CaptionTimings = { basis: 'b', baselineSource: 'provider', provider: 'deepgram', baseline: baseline.words };
+  assert.deepEqual(carriedCaptionTimings(rendered, timings, false), rendered);
+  assert.deepEqual(carriedCaptionTimings(rendered, timings, true), { ...rendered, edited: timings.edited });
+});
+
+test('the timing cache key changes when a render stores a new provider transcript', () => {
+  const stored = (words: Array<{ text: string; start: number; end: number }>): CaptionTimings =>
+    ({ basis: 'b', baselineSource: 'provider', provider: 'deepgram', baseline: words });
+  const first = baselineCacheKey('ws|13|b', stored([{ text: 'a', start: 0, end: 1 }]));
+  assert.equal(first, baselineCacheKey('ws|13|b', stored([{ text: 'a', start: 0, end: 1 }])));
+  assert.notEqual(first, baselineCacheKey('ws|13|b', stored([{ text: 'a', start: 0.1, end: 1 }])));
+  assert.notEqual(first, baselineCacheKey('ws|13|b', undefined));
 });

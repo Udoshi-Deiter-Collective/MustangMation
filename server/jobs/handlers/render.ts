@@ -17,7 +17,9 @@ import { getProductionSettings } from '../../adminSettings';
 import { toStorageError } from '../../db/errors';
 import type { Sql } from '../../db/pool';
 import { applyWriteBatch, readItem, recordRenderArtifact } from '../../db/workspaceRepository';
-import { MAX_STORED_CAPTION_WORDS, providerBaselineReusable, renderCaptionBasis } from '../../captionTimings';
+import {
+  carriedCaptionTimings, MAX_STORED_CAPTION_WORDS, providerBaselineReusable, renderCaptionBasis, takeReproducible,
+} from '../../captionTimings';
 import { RENDER_INPUT_FIELDS, RUN_CHANGED_MESSAGE, renderHeadlessMaster, validateStoryboard, type HeadlessRenderResult } from '../../headlessRenderer';
 import { adoptTopicIfNeeded } from '../../provenance/adoption';
 import {
@@ -255,8 +257,10 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
         }
         // Only a paid provider transcript is worth keeping; flite and estimated timings are recomputed for free.
         const recorded = recordMasterRender(stage4, result);
+        // Edits describe one take: a paid voice generated fresh by this render is a new take, so they are not carried.
+        const reproducible = takeReproducible({ hasSavedVoiceover: Boolean(voiceover), voiceRoute: routing.voiceover });
         const withTimings = renderedTimings?.baselineSource === 'provider'
-          ? { ...recorded, captionTimings: { ...renderedTimings, ...(stage4.captionTimings?.edited ? { edited: stage4.captionTimings.edited } : {}) } }
+          ? { ...recorded, captionTimings: carriedCaptionTimings(renderedTimings, stage4.captionTimings, reproducible) }
           : recorded;
         const next: ProductionRun = { ...latestRun, stage4: withTimings, updatedAt: new Date().toISOString() };
         const base = fieldsOf('run', run.topicId, run);

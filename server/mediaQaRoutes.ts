@@ -22,7 +22,8 @@ import { applyWriteBatch, readItem } from './db/workspaceRepository';
 import { workspaceId } from './db/workspaceScope';
 import { registerBrandFonts } from './brandFonts';
 import {
-  computeCaptionBaseline, effectiveCaptionWords, renderCaptionBasis, storedCaptionWords, type CaptionBaseline,
+  baselineCacheKey, computeCaptionBaseline, effectiveCaptionWords, renderCaptionBasis, storedCaptionWords, takeReproducible,
+  type CaptionBaseline,
 } from './captionTimings';
 import { fliteAvailable, type AlignmentResult } from './captionAlign';
 import { LAYOUT_SAMPLE_EVERY_N_FRAMES, type FontStatus, type MasterSource } from './fileQa';
@@ -182,7 +183,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       voiceover: voiceover ? { id: voiceover.id, fingerprint: voiceover.fingerprint, provider: voiceover.provider ?? '' } : null,
       routing: routing as Parameters<typeof renderCaptionBasis>[0]['routing'],
     });
-    const key = `${workspaceId()}|${topicId}|${basis}`;
+    const key = baselineCacheKey(`${workspaceId()}|${topicId}|${basis}`, run.stage4?.captionTimings);
     let baseline = cache.get(key);
     if (baseline) remember(key, baseline);
     else {
@@ -195,10 +196,13 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       const retry = baseline.available && baseline.alignFailed === true && await alignerAvailable();
       if (baseline.available && !retry) remember(key, baseline);
     }
-    return { basis, baseline, scenes, voiceover, routing };
+    const reproducible = takeReproducible({ hasSavedVoiceover: voiceover !== null, voiceRoute: routing.voiceover });
+    return { basis, baseline, scenes, voiceover, routing, reproducible };
   }
 
-  function viewOf(topicId: number, run: ProductionRun, basis: string, baseline: CaptionBaseline, scenes: StoryboardScene[]): CaptionTimingsView {
+  function viewOf(
+    topicId: number, run: ProductionRun, basis: string, baseline: CaptionBaseline, scenes: StoryboardScene[], reproducible: boolean,
+  ): CaptionTimingsView {
     const durationSec = durationOf(scenes);
     if (!baseline.available) {
       return {
@@ -206,7 +210,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
         provider: null, words: [], baseline: [], durationSec,
       };
     }
-    const words = effectiveCaptionWords(run.stage4?.captionTimings, basis, baseline) ?? baseline.words;
+    const words = effectiveCaptionWords(run.stage4?.captionTimings, basis, baseline, { reproducible }) ?? baseline.words;
     const edited = words !== baseline.words;
     return {
       topicId, basis, available: true, unavailableReason: null, source: edited ? 'editor' : baseline.source,
@@ -219,8 +223,8 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
     try {
       const topicId = topicIdOf(req);
       const loaded = await loadTopic(sql, topicId);
-      const { basis, baseline, scenes } = await timingsFor(topicId, loaded);
-      res.json(viewOf(topicId, loaded.run, basis, baseline, scenes));
+      const { basis, baseline, scenes, reproducible } = await timingsFor(topicId, loaded);
+      res.json(viewOf(topicId, loaded.run, basis, baseline, scenes, reproducible));
     } catch (err) {
       fail(res, err);
     }
@@ -234,11 +238,15 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       const body = parsed.data;
       const loaded = await loadTopic(sql, topicId);
       const { run, version, topicCode } = loaded;
-      const { basis, baseline, scenes } = await timingsFor(topicId, loaded);
+      const { basis, baseline, scenes, reproducible } = await timingsFor(topicId, loaded);
       if (body.basis !== basis) {
         throw httpError(409, 'The narration changed since these timings were loaded. Reload and try again.', 'TIMINGS_STALE');
       }
       if (!baseline.available) throw httpError(409, 'Word timings are not available for this topic yet.', 'TIMINGS_UNAVAILABLE');
+      if (!reproducible && !('reset' in body)) {
+        throw httpError(409, 'This voice is generated fresh on every render, so timing edits would not match the next take. '
+          + 'Save a voiceover first, then edit its word timings.', 'TIMINGS_NOT_REPRODUCIBLE');
+      }
 
       const stored = run.stage4?.captionTimings;
       let next: CaptionTimings | undefined;
@@ -274,7 +282,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       if (outcome.status === 'conflict' || outcome.status === 'rejected') {
         throw httpError(409, 'The run changed while you were saving. Reload and try again.', 'RUN_CHANGED');
       }
-      res.json(viewOf(topicId, updated, basis, baseline, scenes));
+      res.json(viewOf(topicId, updated, basis, baseline, scenes, reproducible));
     } catch (err) {
       fail(res, err);
     }
@@ -358,8 +366,8 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       captionWords = recorded ?? undefined;
     } else {
       try {
-        const { basis, baseline } = await timingsFor(topicId, loaded, captionsRoute);
-        captionWords = effectiveCaptionWords(run.stage4?.captionTimings, basis, baseline);
+        const { basis, baseline, reproducible } = await timingsFor(topicId, loaded, captionsRoute);
+        captionWords = effectiveCaptionWords(run.stage4?.captionTimings, basis, baseline, { reproducible });
       } catch (err) {
         // Without words the renderer's own progress captions are drawn, as a render with no baseline does.
         getLogger().warn({ err, topicCode }, 'caption words unavailable for the QA layout redraw');
