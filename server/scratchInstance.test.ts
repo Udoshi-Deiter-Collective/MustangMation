@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { assertGeminiBaseUrlAllowed, assertSafeStopTarget, assertScratchDbName, assertScratchLabel, assertScratchPort, dbAgeHours, readKeyEnvFile } from './scratchInstance';
+import fs from 'node:fs';
+import { assertGeminiBaseUrlAllowed, assertOwnedStateDir, assertSafeStopTarget, assertScratchDbName, assertScratchLabel, assertScratchPort, dbAgeHours, readKeyEnvFile } from './scratchInstance';
 
 const dataDir = path.join(os.tmpdir(), 'mustangmation-scratch-x', 'data');
 
@@ -47,4 +48,23 @@ test('readKeyEnvFile returns only GEMINI_API_KEY', () => {
 test('dbAgeHours reads the epoch embedded in the name', () => {
   const now = 1_734_567_890_000 + 5 * 3_600_000;
   assert.equal(Math.round(dbAgeHours('mustangmation_e2e_1734567890_abcdef12', now)), 5);
+});
+
+test('state directory must be a private directory owned by this user', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-ownchk-'));
+  try {
+    assert.doesNotThrow(() => assertOwnedStateDir(path.join(base, 'missing')));
+    const open = path.join(base, 'open');
+    fs.mkdirSync(open, { mode: 0o755 });
+    fs.chmodSync(open, 0o755);
+    assert.throws(() => assertOwnedStateDir(open), /allows group or other/);
+    const priv = path.join(base, 'priv');
+    fs.mkdirSync(priv, { mode: 0o700 });
+    assert.doesNotThrow(() => assertOwnedStateDir(priv));
+    const link = path.join(base, 'link');
+    fs.symlinkSync(priv, link);
+    assert.throws(() => assertOwnedStateDir(link), /not a plain directory/);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
 });

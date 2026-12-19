@@ -107,7 +107,23 @@ export function dbAgeHours(dbName: string, now: number = Date.now()): number {
 
 const statePath = (label: string) => path.join(scratchStateDir(label), 'state.json');
 
+/** The state directory is predictable under /tmp; trust it only when it is a real directory we own with no group/other access. */
+export function assertOwnedStateDir(dir: string): void {
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(dir);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw err;
+  }
+  const uid = process.getuid?.();
+  if (!st.isDirectory() || st.isSymbolicLink()) throw new Error(`Refusing ${dir}: not a plain directory.`);
+  if (uid !== undefined && st.uid !== uid) throw new Error(`Refusing ${dir}: owned by uid ${st.uid}, not ${uid}.`);
+  if ((st.mode & 0o077) !== 0) throw new Error(`Refusing ${dir}: mode ${(st.mode & 0o777).toString(8)} allows group or other access.`);
+}
+
 export function readScratchState(label: string): ScratchState | null {
+  assertOwnedStateDir(scratchStateDir(label));
   try {
     return JSON.parse(fs.readFileSync(statePath(label), 'utf8')) as ScratchState;
   } catch {
