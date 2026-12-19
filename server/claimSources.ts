@@ -190,6 +190,7 @@ const PACKAGE_READERS: Record<string, (pkg: PublishingPackage) => string | undef
   'tiktok.pinnedComment': (p) => p.tiktok?.pinnedComment,
   'youtubeShorts.title': (p) => p.youtubeShorts?.title,
   'youtubeShorts.description': (p) => p.youtubeShorts?.description,
+  'youtubeShorts.relatedVideoLink': (p) => p.youtubeShorts?.relatedVideoLink,
   'instagramReels.caption': (p) => p.instagramReels?.caption,
   'facebookReels.caption': (p) => p.facebookReels?.caption,
 };

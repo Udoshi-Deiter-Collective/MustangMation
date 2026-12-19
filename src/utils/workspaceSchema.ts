@@ -64,6 +64,9 @@ const captionTimings = z.looseObject({
   }).optional(),
 });
 
+/** Schema cap on claimAcknowledgements per run; the server prunes to live flags so it is never reached in practice (WR-06). */
+export const MAX_CLAIM_ACKNOWLEDGEMENTS = 100;
+
 const claimAck = z.looseObject({
   reason: z.string().min(10).max(300),
   quote: z.string().max(200),
@@ -230,7 +233,7 @@ export const runSchema = z.looseObject({
   stage4: stage4.optional(),
   stage5: stage5.optional(),
   claimAcknowledgements: z.record(z.string().regex(/^[a-f0-9]{16}$/), claimAck)
-    .refine((acks) => Object.keys(acks).length <= 100, 'too many acknowledgements').optional(),
+    .refine((acks) => Object.keys(acks).length <= MAX_CLAIM_ACKNOWLEDGEMENTS, 'too many acknowledgements').optional(),
 });
 
 export const sectionSchemas = {

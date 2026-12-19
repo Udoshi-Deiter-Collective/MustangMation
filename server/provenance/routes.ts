@@ -15,10 +15,10 @@ import { applyWriteBatch, readItem } from '../db/workspaceRepository';
 import { idempotent } from '../idempotency';
 import { formatApiError } from '../pipelineService';
 import { getCorrelationId } from '../requestContext';
-import { grantApprovalIn } from './approvals';
+import { approverOf, grantApprovalIn } from './approvals';
 import { activeVersion } from './artifacts';
 import { computeProvenance, masterApprovalRevision, voiceoverApprovalRevision } from './chain';
-import { acknowledgementRecords, citationUrls, evaluateClaims } from './claims';
+import { acknowledgementRecords, citationUrls, evaluateClaims, type ClaimsEvaluation } from './claims';
 import { linkChecker, type LinkChecker } from '../linkCheck';
 import { getLogger } from '../logger';
 import { REVISION_RE, sceneNarrationHashes, storyboardApprovalRevision } from './revisions';
@@ -50,6 +50,13 @@ export function topicIdOf(req: Request): number {
 }
 
 const NO_RUN = 'No production run found for this topic.';
+
+function throwIfFlagsOpen(evaluation: ClaimsEvaluation): void {
+  const open = evaluation.flags.filter((f) => f.state === 'open');
+  if (open.length > 0) {
+    throw Object.assign(httpError(409, `Resolve ${open.length} claim flag(s) before signing off.`, 'CLAIM_FLAGS_OPEN'), { details: { keys: open.map((f) => f.key) } });
+  }
+}
 
 export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir?: string; checker?: LinkChecker }): void {
   const { sql, dataDir } = deps;
@@ -90,9 +97,13 @@ export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir
         principal: getPrincipal(res), source: 'user' as const, correlationId: getCorrelationId() ?? null,
       });
       if (stage === 'claims') {
+        // Every refusal that needs no I/O comes before the outbound link checks (WR-04): the legacy token (D-05) and a
+        // sign-off with open flags must never trigger fetches. The locked recompute below still decides the race.
+        approverOf(getPrincipal(res));
         const evaluation = evaluateClaims(run);
         if (!evaluation.hasContent) throw httpError(409, 'Write the script and run research first.', 'APPROVAL_BLOCKED');
         if (revision !== evaluation.revision) throw httpError(409, STALE_MESSAGE, 'APPROVAL_STALE');
+        throwIfFlagsOpen(evaluation);
         // Link checks inform the sign-off but never block it (D-04); run them outside any transaction.
         let linkChecks: LinkCheckView[] = [];
         const urls = citationUrls(run);
@@ -107,10 +118,7 @@ export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir
           if (!locked || !lockedRun) throw httpError(404, NO_RUN);
           const fresh = evaluateClaims(lockedRun);
           if (fresh.revision !== revision) throw httpError(409, STALE_MESSAGE, 'APPROVAL_STALE');
-          const open = fresh.flags.filter((f) => f.state === 'open');
-          if (open.length > 0) {
-            throw Object.assign(httpError(409, `Resolve ${open.length} claim flag(s) before signing off.`, 'CLAIM_FLAGS_OPEN'), { details: { keys: open.map((f) => f.key) } });
-          }
+          throwIfFlagsOpen(fresh);
           const details: ClaimsSignOffDetails = {
             parts: fresh.parts,
             unsourcedStats: fresh.stats.filter((s) => s.unsourced).map((s) => ({ index: s.index, value: s.value, label: s.label })),

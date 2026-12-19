@@ -10,7 +10,9 @@ import type { ClaimAcknowledgementRecord, ClaimFlagView, ClaimPart, ClaimsStatVi
 import { claimLocationLabel, lintRun, quotePresent, segmentText } from '../../src/utils/claimLint';
 import { normaliseNarration, sha256Canonical } from './revisions';
 
-export const CLAIMS_REVISION_TAG = 'claims-1';
+// claims-2 (WR-02): the YouTube related-video line joined the publish copy. Bumping the tag makes every claims-1
+// sign-off stale once, on purpose, so no approval silently covers copy it never hashed.
+export const CLAIMS_REVISION_TAG = 'claims-2';
 
 const byNumber = (scenes: readonly StoryboardScene[]): StoryboardScene[] => [...scenes].sort((a, b) => a.sceneNumber - b.sceneNumber);
 
@@ -36,6 +38,8 @@ export function claimParts(run: ProductionRun, opts?: { postedPackage?: Publishi
       copy: [
         pkg?.tiktok?.caption ?? '', pkg?.tiktok?.pinnedComment ?? '', pkg?.youtubeShorts?.title ?? '',
         pkg?.youtubeShorts?.description ?? '', pkg?.instagramReels?.caption ?? '', pkg?.facebookReels?.caption ?? '',
+        // Posted as "Related: <link>" in the YouTube description (publishers/youtube.ts).
+        pkg?.youtubeShorts?.relatedVideoLink ?? '',
       ],
     }),
   };
@@ -97,6 +101,29 @@ export function evaluateClaims(run: ProductionRun): ClaimsEvaluation {
     openFlagCount: flags.filter((f) => f.state === 'open').length,
     unsourcedCount: stats.filter((s) => s.unsourced).length,
   };
+}
+
+/**
+ * Whether a claims approval still stands (WR-03, D-08). The revision hashes content, not flags, so it is not enough on
+ * its own: a critic re-run over unchanged text or a wider lint list can open new flags after sign-off. The approval is
+ * current only while no flag is open and every acknowledged flag is in the approval's own record, so an
+ * acknowledgement made after sign-off needs a fresh sign-off that records it.
+ */
+export function claimsApprovalCurrent(
+  evaluation: Pick<ClaimsEvaluation, 'revision' | 'flags' | 'openFlagCount'>,
+  approval: { revision: string; details: Record<string, unknown> } | null | undefined,
+): boolean {
+  if (!approval || evaluation.revision === null || approval.revision !== evaluation.revision) return false;
+  if (evaluation.openFlagCount > 0) return false;
+  const recorded = new Set<string>();
+  const acks = approval.details.acknowledgements;
+  if (Array.isArray(acks)) {
+    for (const a of acks) {
+      const key = (a as { key?: unknown } | null)?.key;
+      if (typeof key === 'string') recorded.add(key);
+    }
+  }
+  return evaluation.flags.every((f) => f.state !== 'acknowledged' || recorded.has(f.key));
 }
 
 /** Distinct citation URLs of the run, in first-seen order. */

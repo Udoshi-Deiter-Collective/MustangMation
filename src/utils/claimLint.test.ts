@@ -52,6 +52,15 @@ test('lintRun flags are lint-sourced with stable keys', () => {
   assert.equal(claimFlagKey('lint', loc, ' Exactly '), claimFlagKey('lint', loc, 'exactly'));
 });
 
+test('the related-video line posted in the YouTube description is linted (WR-02)', () => {
+  const run = structuredClone(SAMPLE_RUN_TOPIC_13);
+  assert.ok(run.stage5);
+  run.stage5.package.youtubeShorts.relatedVideoLink = 'Guaranteed returns explained';
+  const flags = lintRun(run).filter((f) => f.location.kind === 'package' && f.location.ref === 'youtubeShorts.relatedVideoLink');
+  assert.equal(flags.length, 1);
+  assert.equal(claimLocationLabel(flags[0].location), 'Related video link');
+});
+
 test('location labels', () => {
   assert.equal(claimLocationLabel({ kind: 'scene', ref: 'scene:3:voiceover' }), 'Scene 3 narration');
   assert.equal(claimLocationLabel({ kind: 'label', ref: 'scene:2:labels' }), 'On-screen label, scene 2');

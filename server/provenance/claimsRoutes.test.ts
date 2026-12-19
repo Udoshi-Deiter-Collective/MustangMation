@@ -10,7 +10,8 @@ import { SERVICE_PRINCIPAL } from '../auth/context';
 import { principalFor, createTestUser, withPrincipal } from '../testSupport/authHarness';
 import { setSqlForTests } from '../db/pool';
 import { replaceWorkspaceData } from '../db/replaceWorkspace';
-import { readItem } from '../db/workspaceRepository';
+import { readItem, recordClaimAcknowledgement } from '../db/workspaceRepository';
+import { parseItemValue } from '../../src/utils/workspaceSchema';
 import { createTestDatabase } from '../db/testDb';
 import { apiErrorHandler } from '../errorHandler';
 import type { LinkChecker } from '../linkCheck';
@@ -131,6 +132,42 @@ test('acknowledgements: validation, attribution, audit, strict body, server-owne
   });
 });
 
+// WR-06: each edit-and-acknowledge cycle mints a new key; without pruning a run passes the schema's 100-key cap and
+// every whole-workspace validation (MCP saves, export/import) fails for every topic.
+test('acknowledging prunes acknowledgements of flags that no longer exist, so the workspace stays valid (WR-06)', async () => {
+  await withApp(async ({ base, db }) => {
+    const stale = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [i.toString(16).padStart(16, 'e'), {
+      reason: REASON, quote: 'gone', locationLabel: 'x', byUserId: 'u', byLabel: 'U', at: '2026-12-18T00:00:00Z',
+    }]));
+    await db.sql`update studio.runs set value = jsonb_set(value, '{claimAcknowledgements}', ${db.sql.json(stale)}) where topic_id = 13`;
+    const review = await getReview(base);
+    const key = review.flags[0].key;
+    const ok = await ack(base, { key, reason: REASON });
+    assert.equal(ok.status, 200);
+    const run = (await readItem(db.sql, 'run', 13))!.value as ProductionRun;
+    assert.deepEqual(Object.keys(run.claimAcknowledgements ?? {}), [key]);
+    const parsed = parseItemValue('run', 13, run);
+    assert.equal(parsed.ok, true, JSON.stringify(parsed).slice(0, 600));
+  });
+});
+
+test('the acknowledgement cap refuses with 409 instead of writing an invalid run (WR-06)', async () => {
+  await withApp(async ({ db }) => {
+    const keys = Array.from({ length: 101 }, (_, i) => i.toString(16).padStart(16, 'd'));
+    const live = Object.fromEntries(keys.slice(0, 100).map((k) => [k, {
+      reason: REASON, quote: 'q', locationLabel: 'x', byUserId: 'u', byLabel: 'U', at: '2026-12-18T00:00:00Z',
+    }]));
+    await db.sql`update studio.runs set value = jsonb_set(value, '{claimAcknowledgements}', ${db.sql.json(live)}) where topic_id = 13`;
+    const ack101 = { reason: REASON, quote: 'q', locationLabel: 'x', byUserId: 'u', byLabel: 'U', at: '2026-12-18T00:00:00Z' };
+    await assert.rejects(recordClaimAcknowledgement(db.sql, 13, keys[100], ack101, () => keys),
+      (err: Error & { statusCode?: number; code?: string }) => err.statusCode === 409 && err.code === 'TOO_MANY_ACKNOWLEDGEMENTS');
+    await assert.rejects(recordClaimAcknowledgement(db.sql, 13, 'f'.repeat(16), ack101, () => keys),
+      (err: Error & { statusCode?: number; code?: string }) => err.statusCode === 409 && err.code === 'FLAG_NOT_FOUND');
+    const run = (await readItem(db.sql, 'run', 13))!.value as ProductionRun;
+    assert.equal(Object.keys(run.claimAcknowledgements ?? {}).length, 100);
+  });
+});
+
 test('sign-off: open flag 409, then acknowledged flag signs with a recorded details payload', async () => {
   await withApp(async ({ base, db }) => {
     const review = await getReview(base);
@@ -209,6 +246,38 @@ test('sign-off: the legacy service principal is refused with APPROVER_REQUIRED',
     assert.equal(res.status, 403);
     assert.equal(((await res.json()) as { code: string }).code, 'APPROVER_REQUIRED');
   }, { service: true });
+});
+
+// WR-04: refusals that need no I/O come before any outbound link fetch.
+const citeStat = (db: { sql: Awaited<ReturnType<typeof createTestDatabase>>['sql'] }) => db.sql`update studio.runs
+  set value = jsonb_set(value, '{stage2,researchStats,0,citations}', ${db.sql.json([{ url: CITED, title: 'T', date: '2026-01-01', dateKind: 'published' }])})
+  where topic_id = 13`;
+
+test('sign-off: the legacy service principal is refused before any link is fetched (WR-04)', async () => {
+  await withApp(async ({ base, db, calls }) => {
+    await citeStat(db);
+    const res = await sign(base, { stage: 'claims', revision: (await getReview(base)).revision });
+    assert.equal(res.status, 403);
+    assert.equal(((await res.json()) as { code: string }).code, 'APPROVER_REQUIRED');
+    assert.deepEqual(calls, []);
+  }, { service: true });
+});
+
+test('sign-off: open flags and a stale revision are refused before any link is fetched (WR-04)', async () => {
+  await withApp(async ({ base, db, calls }) => {
+    await citeStat(db);
+    const review = await getReview(base);
+    const open = await sign(base, { stage: 'claims', revision: review.revision });
+    assert.equal(open.status, 409);
+    assert.equal(((await open.json()) as { code: string }).code, 'CLAIM_FLAGS_OPEN');
+    await ack(base, { key: review.flags[0].key, reason: REASON });
+    const stale = await sign(base, { stage: 'claims', revision: 'c'.repeat(64) });
+    assert.equal(stale.status, 409);
+    assert.equal(((await stale.json()) as { code: string }).code, 'APPROVAL_STALE');
+    assert.deepEqual(calls, []);
+    assert.equal((await sign(base, { stage: 'claims', revision: review.revision })).status, 201);
+    assert.deepEqual(calls, [[CITED]]);
+  });
 });
 
 test('a checker failure never blocks the sign-off', async () => {

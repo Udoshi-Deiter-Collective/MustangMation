@@ -1374,6 +1374,9 @@ async function executeMcpTool(
         verificationStatus,
         scenes: sanitized,
         criticFlags,
+        // Carry the critic's claim flags forward (WR-05, D-08): dropping them would close flags nobody fixed or
+        // acknowledged. evaluateClaims marks a flag fixed once its quote is gone, so keeping them is always safe.
+        ...(existingRun?.stage3?.claimFlags ? { claimFlags: existingRun.stage3.claimFlags } : {}),
       };
 
       const stage4 = buildStage4FromStoryboard(topic.topicCode, storyboard, existingRun?.stage4);

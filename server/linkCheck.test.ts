@@ -20,6 +20,44 @@ test('DEFAULT_BLOCK_LIST blocks internal ranges and allows public addresses', ()
   assert.equal(blocked('2606:4700::1111'), false);
 });
 
+// WR-07: one address per range that is special-purpose or can embed an internal IPv4 address.
+const EXTRA_BLOCKED: Array<[string, string]> = [
+  ['NAT64 64:ff9b::/96 (embeds 169.254.169.254)', '64:ff9b::a9fe:a9fe'],
+  ['local-use NAT64 64:ff9b:1::/48', '64:ff9b:1::a00:1'],
+  ['6to4 2002::/16 (embeds 127.0.0.1)', '2002:7f00:1::1'],
+  ['Teredo 2001::/32', '2001:0:4136:e378:8000:63bf:3fff:fdd2'],
+  ['IPv4-compatible ::/96 (127.0.0.1)', '::7f00:1'],
+  ['site-local fec0::/10', 'fec0::1'],
+  ['discard-only 100::/64', '100::1'],
+  ['IPv6 documentation 2001:db8::/32', '2001:db8::1'],
+  ['IPv6 documentation 3fff::/20', '3fff::1'],
+  ['TEST-NET-1 192.0.2.0/24', '192.0.2.10'],
+  ['TEST-NET-2 198.51.100.0/24', '198.51.100.10'],
+  ['TEST-NET-3 203.0.113.0/24', '203.0.113.10'],
+  ['6to4 relay anycast 192.88.99.0/24', '192.88.99.1'],
+  ['shared address space 100.64.0.0/10', '100.127.255.254'],
+  ['benchmarking 198.18.0.0/15', '198.19.0.1'],
+  ['IETF protocol assignments 192.0.0.0/24', '192.0.0.8'],
+  ['reserved 240.0.0.0/4', '240.0.0.1'],
+];
+
+test('DEFAULT_BLOCK_LIST blocks special-purpose and IPv4-embedding ranges (WR-07)', () => {
+  for (const [name, ip] of EXTRA_BLOCKED) assert.equal(blocked(ip), true, `${name}: ${ip}`);
+  // Neighbours just outside the new ranges stay reachable.
+  for (const ip of ['::ffff:93.184.216.34', '2001:4860:4860::8888', '2003::1', '64:ff9c::1', '192.0.3.1', '203.0.114.1', '3fff:1000::1']) {
+    assert.equal(blocked(ip), false, ip);
+  }
+});
+
+test('a host resolving into any WR-07 range is blocked before a socket opens (lookup seam)', async () => {
+  for (const [name, address] of EXTRA_BLOCKED) {
+    const family = net.isIP(address) as 4 | 6;
+    const checker = createLinkChecker({ lookup: async () => [{ address, family }] });
+    const [out] = await checker.check(`w-${address}`, ['https://hostile-citation.test/']);
+    assert.equal(out.verdict, 'blocked', name);
+  }
+});
+
 test('isPublicHttpUrl enforces scheme, userinfo, port and length', () => {
   assert.equal(isPublicHttpUrl('ftp://x'), false);
   assert.equal(isPublicHttpUrl('http://user:pw@example.org'), false);
