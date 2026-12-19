@@ -1,6 +1,6 @@
 // Read-only: prints one participant's audit/job/run timeline for a short session window.
 // USABILITY_DATABASE_URL=postgres://... npx tsx scripts/usability-timeline.ts --email <participant> --from <ISO> --to <ISO> [--out <md path>]
-import { writeFile } from 'node:fs/promises';
+import { chmod, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import postgres from 'postgres';
 import { buildTimeline, renderTimelineMarkdown, type AuditRow, type JobRow, type RunRow } from '../server/usabilityTimeline';
@@ -83,7 +83,11 @@ async function main(): Promise<number> {
     }));
     const events = buildTimeline({ audit: auditRows, jobs: jobRows, runs: runRows, window: { from: from.toISOString(), to: to.toISOString() } });
     const markdown = renderTimelineMarkdown(events);
-    if (values.out) await writeFile(values.out, markdown, 'utf8');
+    if (values.out) {
+      // Per-participant activity: owner-only, including when the file already existed with a looser mode.
+      await writeFile(values.out, markdown, { encoding: 'utf8', mode: 0o600 });
+      await chmod(values.out, 0o600);
+    }
     else process.stdout.write(markdown);
     console.error(`${events.length} event(s)`);
     return 0;
