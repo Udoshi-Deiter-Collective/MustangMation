@@ -92,7 +92,7 @@ export function CitationEditor({ stat, index, groundingStatus, onEdit, byLabel }
     const found = validateCitationInput(form);
     if (Object.keys(found).length > 0) {
       setErrors(found);
-      announce(Object.values(found)[0] ?? 'Check the highlighted fields.', 'assertive');
+      announce(Object.values(found)[0] ?? 'Check the highlighted fields.', 'assertive', Date.now(), { allowRepeat: true });
       return;
     }
     const next: ResearchCitation = {
@@ -111,7 +111,7 @@ export function CitationEditor({ stat, index, groundingStatus, onEdit, byLabel }
     const error = local.ok ? onEdit(edit, 'Source saved.') : local.error;
     if (error) {
       setErrors({ url: error });
-      announce(error, 'assertive');
+      announce(error, 'assertive', Date.now(), { allowRepeat: true });
       return;
     }
     close(openerIndex());

@@ -68,3 +68,10 @@ test('unsubscribe stops delivery and reset clears state', () => {
   announce('B', 'polite', 5001);
   assert.equal(seen.length, 2);
 });
+
+test('allowRepeat speaks an identical message again inside the window', () => {
+  const seen = collect();
+  announce('Same', 'assertive', 1000, { allowRepeat: true });
+  announce('Same', 'assertive', 1001, { allowRepeat: true });
+  assert.equal(seen.length, 2);
+});
