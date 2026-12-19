@@ -84,8 +84,11 @@ export async function expectNoSeriousViolations(
     });
     // Also written to a stable path so the backlog can be built from test-results.
     appendFileSync(testInfo.outputPath('axe-findings.json'), `${JSON.stringify(findings)}\n`);
+    // Passing tests lose their output directory, so a backlog run can also name a file that survives.
+    if (process.env.AXE_FINDINGS_FILE) appendFileSync(process.env.AXE_FINDINGS_FILE, `${JSON.stringify({ project: testInfo.title, findings })}\n`);
   }
-  if (mode === 'report') return;
+  // AXE_COLLECT=1 turns gates into reports so one local run lists every finding instead of stopping at the first.
+  if (mode === 'report' || process.env.AXE_COLLECT === '1') return;
   const blocking = findings.filter((finding) => finding.impact === 'serious' || finding.impact === 'critical');
   const message = blocking
     .map((finding) => `${finding.label}: [${finding.impact}] ${finding.ruleId} - ${finding.help}\n    ${finding.targets.join('\n    ')}`)
