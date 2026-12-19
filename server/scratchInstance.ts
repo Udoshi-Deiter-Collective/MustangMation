@@ -237,6 +237,15 @@ export async function startScratch(opts: StartScratchOptions): Promise<ScratchSt
       writeSecret(keyFile, `${randomBytes(32).toString('hex')}\n`);
       await seedScratch(dbName, adminEmail, passwordFile, opts.routing);
     }
+    if (previous && mode === 'production') {
+      // A development run seeded admin@localhost; production refuses to start while any dev-seeded account is active.
+      const sql = postgres(databaseUrlFor(dbName), { max: 1, onnotice: () => {} });
+      try {
+        await sql`update studio.users set status = 'disabled', disabled_at = now() where dev_seeded and status = 'active'`;
+      } finally {
+        await sql.end({ timeout: 5 });
+      }
+    }
     const settingsKey = fs.readFileSync(keyFile, 'utf8').trim();
     const geminiKey = opts.keyEnvFile
       ? readKeyEnvFile(fs.readFileSync(opts.keyEnvFile, 'utf8'))
