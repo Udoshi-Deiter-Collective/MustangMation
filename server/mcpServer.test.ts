@@ -1085,3 +1085,17 @@ test('save_script without citations reports zero dropped citations', () => withM
   assert.equal(saved.isError, false, JSON.stringify(saved.body));
   assert.equal(saved.body.droppedCitations, 0);
 }));
+
+test('save_storyboard keeps the critic claim flags already on the run (WR-05, D-08)', () => withMcpDb(async ({ db, tempDir }) => {
+  const seed = (await readSnapshot(db.sql)).workspace.runs[13];
+  const scene = [...seed.stage3!.scenes].sort((a, b) => a.sceneNumber - b.sceneNumber)[0];
+  const quote = scene.voiceover.trim().split(/\s+/).slice(0, 3).join(' ');
+  const location = { kind: 'scene' as const, ref: `scene:${scene.sceneNumber}:voiceover` };
+  const { claimFlagKey } = await import('../src/utils/claimLint');
+  const flags = [{ key: claimFlagKey('critic', location, quote), source: 'critic', location, quote, issue: 'Over-precise.' }];
+  await editorWrite(db, 'run', 13, (r) => ({ ...r, stage3: { ...r.stage3, claimFlags: flags } }));
+  const saved = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes: seed.stage3!.scenes, verificationStatus: 'draft' });
+  assert.equal(saved.isError, false, JSON.stringify(saved.body));
+  const after = (await readSnapshot(db.sql)).workspace.runs[13];
+  assert.deepEqual(after.stage3!.claimFlags, flags);
+}));
