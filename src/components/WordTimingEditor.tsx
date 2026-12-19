@@ -333,12 +333,19 @@ export function WordTimingEditor({ topicId, scenes, topicTitle, masterAudioUrl, 
                     <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-on-surface-variant)]">
                       Caption {group.caption}
                     </p>
-                    <table className="w-full border-collapse">
+                    {/* Focusable, labelled scroll region: at phone width the controls column scrolls instead of being squeezed. */}
+                    <div
+                      role="region"
+                      tabIndex={0}
+                      aria-label={`Word timings for caption ${group.caption}, scrollable`}
+                      className="overflow-x-auto"
+                    >
+                    <table className="w-full min-w-[34rem] border-collapse">
                       <caption className="sr-only">Word timings for caption {group.caption}</caption>
-                      <thead className="sr-only">
-                        <tr>
-                          <th scope="col">Word</th>
-                          <th scope="col">Timing controls</th>
+                      <thead>
+                        <tr className="text-left text-[11px] uppercase tracking-wide text-[var(--color-on-surface-variant)]">
+                          <th scope="col" className="py-1 pr-2 font-semibold w-40 md:w-48">Word</th>
+                          <th scope="col" className="py-1 font-semibold">Timing controls</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--color-outline-variant)]">
@@ -352,7 +359,7 @@ export function WordTimingEditor({ topicId, scenes, topicTitle, masterAudioUrl, 
                             data-testid="word-row"
                             className="min-h-[44px] md:min-h-[40px] align-middle"
                           >
-                            <th scope="row" className="py-3 pr-2 text-left font-normal md:w-48 min-w-0">
+                            <th scope="row" className="py-3 pr-2 text-left font-normal w-40 md:w-48 min-w-0">
                             <div className="flex items-center gap-3 min-w-0">
                               <span className="text-xs ember-data w-8 shrink-0 text-[var(--color-on-surface-variant)]">
                                 {index + 1}
@@ -430,6 +437,7 @@ export function WordTimingEditor({ topicId, scenes, topicTitle, masterAudioUrl, 
                       })}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 ))}
               </div>

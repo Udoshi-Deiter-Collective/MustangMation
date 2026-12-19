@@ -175,6 +175,10 @@ for (const theme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Caption word timings' }).click();
       await expect(page.getByTestId('word-row').first()).toBeVisible({ timeout: 60_000 });
       await gate(page, testInfo, theme, 'stage 4 word-timing editor');
+      // The expanded editor at phone width: the timing table scrolls inside a labelled region (B-WR-05).
+      await page.setViewportSize(PHONE);
+      await gate(page, testInfo, theme, 'stage 4 word-timing editor at 390px');
+      await page.setViewportSize(DESKTOP);
 
       // 10-11. Master render in progress, and the Jobs tray.
       const render = page.getByTestId('render-master-button');
