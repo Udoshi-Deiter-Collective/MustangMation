@@ -22,7 +22,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends ca-certificates git curl openssl xz-utils docker.io docker-compose-v2 >/dev/null
 # HARNESS: start the container's own Docker daemon (no host socket is mounted).
-dockerd >/var/log/dockerd.log 2>&1 &
+env -u GH_TOKEN dockerd >/var/log/dockerd.log 2>&1 &
 for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
 docker info >/dev/null
 docker --version
@@ -34,6 +34,7 @@ if [ "$FRESH_SOURCE" = bundle ]; then
   # HARNESS: clone from a git bundle of the committed branch HEAD (same objects as a GitHub clone, no push needed).
   git clone /out/repo.bundle /work/MustangMation
 else
+  GH_TOKEN="$(cat /run/gh-token)"; export GH_TOKEN
   # HARNESS: the repository is private; the token goes through an inline credential helper and is unset afterwards.
   git -c credential.helper='!f() { printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f' \
     clone --branch "$FRESH_REF" https://github.com/Udoshi-Deiter-Collective/MustangMation.git /work/MustangMation
