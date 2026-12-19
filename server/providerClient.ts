@@ -594,13 +594,16 @@ export function geminiError(error: unknown, model?: string): ProviderError {
  * record the spend and refuse automatic retry; a person retries after checking. Failures that came back with an answer
  * (quota, rejection, 5xx) keep their normal classification.
  */
-export function paidGeminiError(error: unknown, model?: string, signal?: AbortSignal): Error {
+export function paidGeminiError(error: unknown, model?: string, signal?: AbortSignal, timedOut = false): Error {
   if (signal?.aborted) {
     markIdempotencySpent();
     return Object.assign(new Error('The job was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
   }
-  const failure = geminiError(error, model);
-  if (failure.category !== 'timed_out') return failure;
+  // When the caller's own deadline fired, the SDK reports the abort as a generic user abort, so trust timedOut.
+  if (!timedOut) {
+    const failure = geminiError(error, model);
+    if (failure.category !== 'timed_out') return failure;
+  }
   markIdempotencySpent();
   const subject = model ? `Google Gemini (${model})` : 'Google Gemini';
   return providerError(
