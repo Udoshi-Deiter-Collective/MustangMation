@@ -69,7 +69,7 @@ test('a voiceover too long to fit naturally fails with an actionable error', asy
 });
 
 async function integratedLufs(file: string): Promise<number> {
-  const { stderr } = await run('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-']);
+  const { stderr } = await run('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'ebur128=peak=true:framelog=-8', '-f', 'null', '-']);
   const match = /I:\s+(-?[\d.]+) LUFS/.exec(stderr.slice(stderr.lastIndexOf('Summary:')));
   assert.ok(match, 'ebur128 summary present');
   return Number(match[1]);
