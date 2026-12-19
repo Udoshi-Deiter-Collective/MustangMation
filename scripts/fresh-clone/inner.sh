@@ -106,6 +106,7 @@ unset ADMIN_PASSWORD
 if [ "$ACCEPT_OK" != 1 ]; then
   # HARNESS: failure evidence for the run record (studio logs hold no secrets; Playwright context shows the UI error).
   docker compose logs --no-color studio 2>&1 | tail -120 > /out/studio-logs.txt || true
+  docker compose exec -T studio sh -c 'ffmpeg -version | head -1; f=$(ls /app/data/renders/*/*.mp4 | head -1); echo "$f"; ffmpeg -nostats -hide_banner -i "$f" -vn -af ebur128=peak=true:framelog=quiet -f null - 2>&1 | tail -25' > /out/ffmpeg-diag.txt 2>&1 || true
   cp -r test-results /out/test-results 2>/dev/null || true
   grep -h -A12 -i "export-notice" test-results/*/error-context.md 2>/dev/null | head -40 || true
 fi
