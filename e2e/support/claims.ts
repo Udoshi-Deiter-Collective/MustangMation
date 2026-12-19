@@ -93,7 +93,7 @@ export async function removeSampleCopyTopic(browser: Browser, topicCode: string)
 
 export async function selectTopic(page: Page, topicCode: string): Promise<void> {
   await openStage(page, 'The List');
-  await page.getByRole('button', { name: new RegExp(`^Topic ${topicCode}:`) }).click();
+  await page.getByRole('button', { name: new RegExp(`^Pillar \\d+ topic ${topicCode}:`) }).click();
 }
 
 /** The Claims node of the Stage 4 approval chain. */
