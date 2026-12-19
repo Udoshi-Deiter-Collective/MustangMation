@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  ALIGN_MAX_COST_RATIO, alignTokensToPhones, alignWithFlite, alignWithPhones, captionTokens, estimateWordTimings,
+  ALIGN_MAX_COST_RATIO, MAX_ALIGN_PHONES, MAX_ALIGN_TOKENS, alignTokensToPhones, alignWithFlite, alignWithPhones, captionTokens, estimateWordTimings,
   parsePsdur, placeOnMaster, type FliteRunner,
 } from './captionAlign';
 
@@ -106,4 +106,31 @@ test('alignWithFlite returns null when flite is missing and skips flite for empt
   assert.equal(await alignWithFlite(SENTENCE_TEXT, { runFlite: missing }), null);
   const never: FliteRunner = async () => { throw new Error('must not run'); };
   assert.deepEqual(await alignWithFlite('   ', { runFlite: never }), { words: [], source: 'flite', costRatio: 0 });
+});
+
+test('an alignment too large for the bounded DP is estimated instead of allocating phones squared', () => {
+  const count = MAX_ALIGN_PHONES + 1;
+  const tokens = Array.from({ length: count }, (_, i) => `w${i}`);
+  const sentence: Array<{ phone: string; end: number }> = [{ phone: 'pau', end: 0.2 }];
+  for (let i = 0; i < count; i++) sentence.push({ phone: 'aa', end: 0.2 + (i + 1) * 0.05 });
+  const started = Date.now();
+  const result = alignWithPhones(tokens, tokens.map(() => ['aa']), sentence);
+  assert.ok(Date.now() - started < 2000, 'no quadratic table was built');
+  assert.equal(result.source, 'estimated');
+  assert.equal(result.costRatio, null);
+  assert.equal(result.words.length, count);
+  assert.equal(result.words[0].start, 0.2);
+  assert.equal(result.words[count - 1].end, Math.round((0.2 + count * 0.05) * 1000) / 1000);
+});
+
+test('a narration with too many words skips the per-token flite runs', async () => {
+  const tokens = Array.from({ length: MAX_ALIGN_TOKENS + 1 }, (_, i) => `w${i}`);
+  let calls = 0;
+  const runFlite = async () => { calls += 1; return 'pau:0.2 aa:0.5 aa:9.0 pau:9.2'; };
+  const result = await alignWithFlite(tokens.join(' '), { runFlite });
+  assert.equal(calls, 1, 'only the sentence timeline is read');
+  assert.equal(result?.source, 'estimated');
+  assert.equal(result?.words.length, tokens.length);
+  assert.equal(result?.words[0].start, 0.2);
+  assert.equal(result?.words[tokens.length - 1].end, 9);
 });

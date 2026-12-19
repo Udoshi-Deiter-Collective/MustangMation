@@ -12,6 +12,13 @@ export interface AlignmentResult { words: CaptionWord[]; source: 'flite' | 'esti
 
 /** Above this edit-cost / phone-count ratio the phone alignment is not trusted and timings are estimated. */
 export const ALIGN_MAX_COST_RATIO = 0.15;
+/**
+ * Bounds on the alignment work. The edit-distance table is (phones + 1)^2 cells, so above MAX_ALIGN_PHONES (about
+ * 36 MB of Int32 rows) the words are estimated over the voiced span instead. A 68 s narration is about 700 phones.
+ * Above MAX_ALIGN_TOKENS words only the sentence is synthesized; the per-token flite runs are skipped.
+ */
+export const MAX_ALIGN_PHONES = 3000;
+export const MAX_ALIGN_TOKENS = 750;
 const TOKEN_CONCURRENCY = 4;
 const FLITE_TIMEOUT_MS = 15000;
 const FLITE_MAX_BUFFER = 2 * 1024 * 1024;
@@ -49,7 +56,7 @@ function voicedPhones(phones: Phone[]): TimedPhone[] {
 function editAlign(tokenSeq: string[], sentenceSeq: string[]): { mapping: number[]; cost: number } {
   const n = tokenSeq.length;
   const m = sentenceSeq.length;
-  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  const dp: Int32Array[] = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
   for (let i = 0; i <= n; i += 1) dp[i][0] = i;
   for (let j = 0; j <= m; j += 1) dp[0][j] = j;
   for (let i = 1; i <= n; i += 1) {
@@ -146,16 +153,25 @@ export function estimateWordTimings(tokens: string[], spanStart: number, spanEnd
   return words;
 }
 
-/** Phone alignment with an honest estimated fallback when the edit cost is too high. */
+/** Words spread over the sentence's voiced span, labelled estimated. */
+function estimateOverVoiced(tokens: string[], sentence: Phone[], costRatio: number | null): AlignmentResult {
+  const voiced = voicedPhones(sentence);
+  const start = voiced[0]?.start ?? 0;
+  const end = voiced[voiced.length - 1]?.end ?? 0;
+  return { words: estimateWordTimings(tokens, start, end), source: 'estimated', costRatio };
+}
+
+/** Phone alignment with an honest estimated fallback when the edit cost is too high or the work is too large. */
 export function alignWithPhones(tokens: string[], tokenPhones: string[][], sentence: Phone[]): AlignmentResult {
+  const tokenPhoneCount = tokenPhones.reduce((sum, phones) => sum + phones.filter((p) => p !== 'pau').length, 0);
+  if (tokenPhoneCount > MAX_ALIGN_PHONES || voicedPhones(sentence).length > MAX_ALIGN_PHONES) {
+    return estimateOverVoiced(tokens, sentence, null);
+  }
   const aligned = alignTokensToPhones(tokens, tokenPhones, sentence);
   if (aligned.costRatio <= ALIGN_MAX_COST_RATIO) {
     return { words: aligned.words, source: 'flite', costRatio: aligned.costRatio };
   }
-  const voiced = voicedPhones(sentence);
-  const start = voiced[0]?.start ?? 0;
-  const end = voiced[voiced.length - 1]?.end ?? 0;
-  return { words: estimateWordTimings(tokens, start, end), source: 'estimated', costRatio: aligned.costRatio };
+  return estimateOverVoiced(tokens, sentence, aligned.costRatio);
 }
 
 /**
@@ -218,6 +234,7 @@ export async function alignWithFlite(text: string, opts: { runFlite?: FliteRunne
   const runFlite = opts.runFlite ?? defaultFliteRunner;
   try {
     const sentence = parsePsdur(await runFlite(tokens.join(' '), opts.signal));
+    if (tokens.length > MAX_ALIGN_TOKENS) return estimateOverVoiced(tokens, sentence, null);
     const distinct = [...new Set(tokens)];
     const phonesByToken = new Map<string, string[]>();
     await mapPool(distinct, TOKEN_CONCURRENCY, async (token) => {
