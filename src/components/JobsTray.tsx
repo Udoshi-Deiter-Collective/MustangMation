@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import type { JobView } from '../types/jobs';
 import { StudioApiError, toErrorNotice } from '../utils/apiError';
@@ -37,6 +37,7 @@ function JobRow({ job, now, onCancel, onRetry, onOpenTopic }: RowProps) {
   const badge = jobBadge(job);
   const canRetry = job.state === 'interrupted' || (job.state === 'failed' && job.error?.retryable === true);
   const active = job.state === 'queued' || job.state === 'running';
+  const opLabel = `Topic ${job.topicCode}, ${kindLabel(job.kind, job.sceneNumber)}`;
   return (
     <li
       data-job-id={job.id}
@@ -51,16 +52,16 @@ function JobRow({ job, now, onCancel, onRetry, onOpenTopic }: RowProps) {
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         {active && job.canCancel && !job.cancelRequested && (
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => onCancel(job)}>
+          <button type="button" className="btn btn-outline btn-sm" aria-label={`Cancel job: ${opLabel}`} onClick={() => onCancel(job)}>
             Cancel job
           </button>
         )}
         {canRetry && (
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => onRetry(job)}>
+          <button type="button" className="btn btn-outline btn-sm" aria-label={`Retry job: ${opLabel}`} onClick={() => onRetry(job)}>
             Retry
           </button>
         )}
-        <button type="button" className="btn btn-ghost btn-sm" data-row-action="open-topic" onClick={() => onOpenTopic(job)}>
+        <button type="button" className="btn btn-ghost btn-sm" data-row-action="open-topic" aria-label={`Open topic ${job.topicCode}`} onClick={() => onOpenTopic(job)}>
           Open topic
         </button>
       </div>
@@ -72,6 +73,7 @@ export function JobsTray({ open, onClose, anchorRef, onOpenTopic }: JobsTrayProp
   const state = useJobs();
   useJobsTrayPolling(open);
 
+  const titleId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -221,7 +223,7 @@ export function JobsTray({ open, onClose, anchorRef, onOpenTopic }: JobsTrayProp
       <div
         ref={containerRef}
         role="dialog"
-        aria-label="Jobs"
+        aria-labelledby={titleId}
         onFocusCapture={(event) => {
           const row = (event.target as HTMLElement).closest<HTMLElement>('[data-job-id]');
           lastFocusedId.current = row?.dataset.jobId ?? null;
@@ -230,7 +232,7 @@ export function JobsTray({ open, onClose, anchorRef, onOpenTopic }: JobsTrayProp
       >
         <div className="flex items-start justify-between gap-3 p-6 pb-3">
           <div className="min-w-0">
-            <h2 ref={titleRef} tabIndex={-1} className="text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)] outline-none">
+            <h2 id={titleId} ref={titleRef} tabIndex={-1} className="text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)] outline-none">
               Jobs
             </h2>
             <p className="text-sm text-[var(--color-on-surface-variant)]">Renders, voiceovers and scene clips running across all topics.</p>

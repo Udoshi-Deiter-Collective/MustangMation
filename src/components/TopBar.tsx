@@ -56,11 +56,18 @@ export function TopBar({
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const logoutDialogRef = useRef<HTMLDivElement>(null);
   const cancelLogoutRef = useRef<HTMLButtonElement>(null);
+  const signOutButtonRef = useRef<HTMLButtonElement>(null);
+
+  // The dialog can open from the account menu item, which unmounts, so the trap's own restore has no live opener.
+  const closeLogoutDialog = () => {
+    setConfirmLogoutOpen(false);
+    requestAnimationFrame(() => signOutButtonRef.current?.focus());
+  };
 
   useFocusTrap({
     active: confirmLogoutOpen,
     containerRef: logoutDialogRef,
-    onEscape: () => setConfirmLogoutOpen(false),
+    onEscape: closeLogoutDialog,
     initialFocusRef: cancelLogoutRef,
   });
 
@@ -71,7 +78,7 @@ export function TopBar({
       await onSignOut();
     } finally {
       setSigningOut(false);
-      setConfirmLogoutOpen(false);
+      closeLogoutDialog();
     }
   };
 
@@ -98,6 +105,11 @@ export function TopBar({
         event.preventDefault();
         setMenuOpen(false);
         menuTriggerRef.current?.focus();
+        return;
+      }
+      if (event.key === 'Tab') {
+        // Leaving the menu with Tab closes it; focus continues naturally from where Tab lands.
+        setMenuOpen(false);
         return;
       }
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -297,6 +309,7 @@ export function TopBar({
 
         <button
           type="button"
+          ref={signOutButtonRef}
           onClick={handleSignOutClick}
           disabled={signingOut}
           aria-label="Sign out"
@@ -336,7 +349,7 @@ export function TopBar({
               </div>
               <button
                 type="button"
-                onClick={() => setConfirmLogoutOpen(false)}
+                onClick={closeLogoutDialog}
                 aria-label="Close confirmation"
                 className="btn-icon btn-icon-sm shrink-0"
               >
@@ -350,7 +363,7 @@ export function TopBar({
               <button
                 ref={cancelLogoutRef}
                 type="button"
-                onClick={() => setConfirmLogoutOpen(false)}
+                onClick={closeLogoutDialog}
                 className="btn btn-outline"
               >
                 Stay signed in

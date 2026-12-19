@@ -69,9 +69,13 @@ export function Stage1TopicList({
   const addModalRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+
   const closeModal = () => {
     setShowAddModal(false);
     setFormError('');
+    // Explicit restore: the opener can re-render after a successful add, so the trap's own restore may miss it.
+    requestAnimationFrame(() => addButtonRef.current?.focus());
   };
 
   useFocusTrap({
@@ -165,6 +169,7 @@ export function Stage1TopicList({
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
+            ref={addButtonRef}
             onClick={() => setShowAddModal(true)}
             className="btn btn-outline"
           >
@@ -225,19 +230,19 @@ export function Stage1TopicList({
             </div>
             <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--color-on-surface-variant)]">
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-[var(--radius-sm)] bg-[var(--color-primary)]" />
+                <span aria-hidden="true" className="w-3 h-3 rounded-[var(--radius-sm)] bg-[var(--color-primary)]" />
                 Active
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-[var(--radius-sm)] bg-[var(--color-success)]" />
+                <span aria-hidden="true" className="w-3 h-3 rounded-[var(--radius-sm)] bg-[var(--color-success)]" />
                 Published
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-[var(--radius-sm)] bg-[var(--color-tertiary)]" />
+                <span aria-hidden="true" className="w-3 h-3 rounded-[var(--radius-sm)] bg-[var(--color-tertiary)]" />
                 In progress
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-[var(--radius-sm)] bg-[var(--color-surface-container-high)] border border-[var(--color-outline-variant)]" />
+                <span aria-hidden="true" className="w-3 h-3 rounded-[var(--radius-sm)] bg-[var(--color-surface-container-high)] border border-[var(--color-outline-variant)]" />
                 Queued
               </span>
             </div>
@@ -298,7 +303,7 @@ export function Stage1TopicList({
                             key={topic.id}
                             type="button"
                             onClick={() => onSelectTopic(topic.id, false)}
-                            aria-label={`Topic ${topic.topicCode}: ${topic.title}`}
+                            aria-label={`Pillar ${pillar.code} topic ${topic.topicCode}: ${topic.title}, ${STATUS_META[topic.status].text}`}
                             title={`#${topic.topicCode} · ${topic.title} (${STATUS_META[topic.status].text})`}
                             className={`h-5 rounded-[var(--radius-sm)] border transition-transform hover:scale-105 cursor-pointer ${cellColor}`}
                           />
@@ -592,7 +597,7 @@ export function Stage1TopicList({
               <button
                 type="button"
                 onClick={closeModal}
-                aria-label="Close modal"
+                aria-label="Close Add topic"
                 title="Close modal"
                 className="btn-icon btn-icon-sm"
               >
