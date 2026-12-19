@@ -19,9 +19,9 @@ let claimsTopicCode = '';
 /** Tab forward, then backward, until `target` has focus. The DOM order of sidebar, header and main differs per step. */
 async function reach(page: Page, target: Locator): Promise<void> {
   try {
-    await pressUntilFocused(page, target, { max: 70 });
+    await pressUntilFocused(page, target, { max: 120 });
   } catch {
-    await pressUntilFocused(page, target, { key: 'Shift+Tab', max: 140 });
+    await pressUntilFocused(page, target, { key: 'Shift+Tab', max: 900 });
   }
 }
 

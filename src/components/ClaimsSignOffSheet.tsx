@@ -184,12 +184,17 @@ export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, return
     onEscape: onClose,
     initialFocusRef: titleRef,
     shouldRestoreFocus: () => {
-      if (returnFocusTo?.isConnected) {
-        returnFocusTo.focus();
-        return false;
-      }
-      // The opener is gone (signing off removes the Review control): land on the stage heading, never on <body>.
-      requestAnimationFrame(() => document.getElementById(STAGE_HEADING_ID)?.focus());
+      if (returnFocusTo?.isConnected) returnFocusTo.focus();
+      // Signing off removes the Review control, but only once the provenance refresh lands (and that can remount the
+      // stage). Keep re-checking briefly so focus falls back to the stage heading instead of <body>.
+      let ticks = 0;
+      const land = () => {
+        const active = document.activeElement;
+        if (!active || active === document.body) document.getElementById(STAGE_HEADING_ID)?.focus();
+        ticks += 1;
+        if (ticks < 15) window.setTimeout(land, 100);
+      };
+      requestAnimationFrame(land);
       return false;
     },
   });
