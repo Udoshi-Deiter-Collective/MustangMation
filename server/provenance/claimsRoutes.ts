@@ -116,7 +116,8 @@ export function registerClaimsRoutes(app: Express, deps: { sql: Sql; checker?: L
         reason, quote: flag.quote, locationLabel: flag.locationLabel, byUserId: principal.userId,
         byLabel: (principal.displayName || principal.email || 'Editor').slice(0, 120), at: new Date(now()).toISOString(),
       };
-      await recordClaimAcknowledgement(sql, topicId, key, ack);
+      // Only acknowledgements of flags that still exist are kept, recomputed under the run lock (WR-06).
+      await recordClaimAcknowledgement(sql, topicId, key, ack, (locked) => evaluateClaims(locked).flags.map((f) => f.key));
       await recordAudit(sql, {
         action: 'claims.acknowledged', outcome: 'success', actor: principalToActor(principal),
         target: { type: 'topic', id: String(topicId), label: topicCode }, method: principal.method,
