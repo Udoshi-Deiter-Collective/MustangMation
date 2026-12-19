@@ -211,6 +211,38 @@ test('sign-off: the legacy service principal is refused with APPROVER_REQUIRED',
   }, { service: true });
 });
 
+// WR-04: refusals that need no I/O come before any outbound link fetch.
+const citeStat = (db: { sql: Awaited<ReturnType<typeof createTestDatabase>>['sql'] }) => db.sql`update studio.runs
+  set value = jsonb_set(value, '{stage2,researchStats,0,citations}', ${db.sql.json([{ url: CITED, title: 'T', date: '2026-01-01', dateKind: 'published' }])})
+  where topic_id = 13`;
+
+test('sign-off: the legacy service principal is refused before any link is fetched (WR-04)', async () => {
+  await withApp(async ({ base, db, calls }) => {
+    await citeStat(db);
+    const res = await sign(base, { stage: 'claims', revision: (await getReview(base)).revision });
+    assert.equal(res.status, 403);
+    assert.equal(((await res.json()) as { code: string }).code, 'APPROVER_REQUIRED');
+    assert.deepEqual(calls, []);
+  }, { service: true });
+});
+
+test('sign-off: open flags and a stale revision are refused before any link is fetched (WR-04)', async () => {
+  await withApp(async ({ base, db, calls }) => {
+    await citeStat(db);
+    const review = await getReview(base);
+    const open = await sign(base, { stage: 'claims', revision: review.revision });
+    assert.equal(open.status, 409);
+    assert.equal(((await open.json()) as { code: string }).code, 'CLAIM_FLAGS_OPEN');
+    await ack(base, { key: review.flags[0].key, reason: REASON });
+    const stale = await sign(base, { stage: 'claims', revision: 'c'.repeat(64) });
+    assert.equal(stale.status, 409);
+    assert.equal(((await stale.json()) as { code: string }).code, 'APPROVAL_STALE');
+    assert.deepEqual(calls, []);
+    assert.equal((await sign(base, { stage: 'claims', revision: review.revision })).status, 201);
+    assert.deepEqual(calls, [[CITED]]);
+  });
+});
+
 test('a checker failure never blocks the sign-off', async () => {
   await withApp(async ({ base, db }) => {
     const review = await getReview(base);

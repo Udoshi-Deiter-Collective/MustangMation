@@ -66,7 +66,7 @@ export interface GrantApprovalInput {
  * legacy MCP token) cannot approve, because the gate only honours attributed rows (P2 CR-01) and a row it would ignore
  * must not be written.
  */
-function approverOf(principal: Principal | null): { userId: string; label: string } {
+export function approverOf(principal: Principal | null): { userId: string; label: string } {
   if (principal?.kind !== 'user' || !principal.userId) {
     throw Object.assign(new Error('Approvals must be recorded by a signed-in person or a personal MCP token.'), {
       statusCode: 403, code: 'APPROVER_REQUIRED',
