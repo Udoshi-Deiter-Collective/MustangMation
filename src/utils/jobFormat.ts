@@ -1,4 +1,5 @@
 import { JOB_STEPS } from '../types/jobs';
+import type { Politeness } from './announce';
 import type { JobKind, JobStepId, JobView } from '../types/jobs';
 
 export interface JobStepItem {
@@ -141,9 +142,20 @@ export function failureText(job: JobView): string {
 }
 
 export function announcementText(job: JobView): string {
-  const subject = `${kindLabel(job.kind, job.sceneNumber)} for ${job.topicCode}`;
-  if (job.state === 'succeeded') return `${subject} is done.`;
-  if (job.state === 'cancelled') return `${subject} was cancelled.`;
-  if (job.state === 'interrupted') return `${subject} was interrupted.`;
-  return `${subject} failed. ${job.error?.message ?? ''}`.trim();
+  const operation = kindLabel(job.kind, job.sceneNumber);
+  if (job.state === 'succeeded') return `${operation} finished for topic ${job.topicCode}.`;
+  if (job.state === 'cancelled') return `${operation} cancelled.`;
+  if (job.state === 'interrupted') return `${operation} was interrupted. You can retry it.`;
+  const cause = job.error?.message.trim().replace(/\.$/, '') ?? '';
+  const reference = job.error?.correlationId ? ` Reference ${job.error.correlationId}.` : '';
+  return `${operation} failed for topic ${job.topicCode}.${cause === '' ? '' : ` ${cause}.`}${reference}`;
+}
+
+export function jobStartedText(job: JobView): string {
+  return `${kindLabel(job.kind, job.sceneNumber)} started for topic ${job.topicCode}.`;
+}
+
+/** Failures interrupt; everything else waits its turn. */
+export function announcementPoliteness(job: JobView): Politeness {
+  return job.state === 'failed' ? 'assertive' : 'polite';
 }

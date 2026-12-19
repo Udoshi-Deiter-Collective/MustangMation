@@ -11,16 +11,16 @@ test('step change is announced by name', () => {
 
 test('milestones are announced, ticks between them are not', () => {
   const at = (pct: number) => makeJob({ state: 'running', step: 'encoding', progressPct: pct });
-  assert.equal(progressAnnouncement(at(10), at(30)), 'Encoding 25%');
+  assert.equal(progressAnnouncement(at(10), at(30)), 'Master render: encoding, 25 percent.');
   assert.equal(progressAnnouncement(at(30), at(40)), null);
-  assert.equal(progressAnnouncement(at(74), at(100)), 'Encoding 100%');
-  assert.equal(progressAnnouncement(at(10), at(80)), 'Encoding 75%');
+  assert.equal(progressAnnouncement(at(74), at(100)), 'Master render: encoding, 100 percent.');
+  assert.equal(progressAnnouncement(at(10), at(80)), 'Master render: encoding, 75 percent.');
 });
 
 test('terminal transitions use the shared announcement text', () => {
   const prev = makeJob({ state: 'running', step: 'encoding' });
   const next = makeJob({ state: 'succeeded', step: 'qa_checks' });
-  assert.equal(progressAnnouncement(prev, next), 'Master render for 013 is done.');
+  assert.equal(progressAnnouncement(prev, next), 'Master render finished for topic 013.');
 });
 
 test('no change and first sight announce nothing', () => {

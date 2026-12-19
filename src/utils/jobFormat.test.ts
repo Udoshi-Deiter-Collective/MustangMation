@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  announcementPoliteness,
   announcementText,
+  jobStartedText,
   failureText,
   formatElapsed,
   jobBadge,
@@ -96,8 +98,24 @@ test('failureText', () => {
 });
 
 test('announcementText', () => {
-  assert.equal(announcementText(makeJob({ state: 'succeeded' })), 'Master render for 013 is done.');
+  assert.equal(announcementText(makeJob({ state: 'succeeded' })), 'Master render finished for topic 013.');
   const failed = makeJob({ kind: 'tts', state: 'failed', error: { code: 'X', message: 'Out of quota.', status: null, retryable: false, correlationId: null, attempts: 1 } });
-  assert.equal(announcementText(failed), 'Voiceover for 013 failed. Out of quota.');
-  assert.equal(announcementText(makeJob({ kind: 'scene_clip', sceneNumber: 2, state: 'cancelled' })), 'Scene clip 2 for 013 was cancelled.');
+  assert.equal(announcementText(failed), 'Voiceover failed for topic 013. Out of quota.');
+  assert.equal(announcementText(makeJob({ kind: 'scene_clip', sceneNumber: 2, state: 'cancelled' })), 'Scene clip 2 cancelled.');
+  assert.equal(announcementText(makeJob({ kind: 'tts', state: 'interrupted' })), 'Voiceover was interrupted. You can retry it.');
+});
+
+test('announcementText failed edge cases', () => {
+  const err = (message: string, correlationId: string | null) => ({ code: 'X', message, status: null, retryable: false, correlationId, attempts: 1 });
+  assert.equal(announcementText(makeJob({ state: 'failed', error: err('Google Gemini timed out', null) })), 'Master render failed for topic 013. Google Gemini timed out.');
+  assert.equal(announcementText(makeJob({ state: 'failed', error: null })), 'Master render failed for topic 013.');
+  assert.equal(announcementText(makeJob({ state: 'failed', error: err('Boom.', 'abc123') })), 'Master render failed for topic 013. Boom. Reference abc123.');
+});
+
+test('jobStartedText and announcementPoliteness', () => {
+  assert.equal(jobStartedText(makeJob({ state: 'running' })), 'Master render started for topic 013.');
+  assert.equal(announcementPoliteness(makeJob({ state: 'failed' })), 'assertive');
+  for (const state of ['succeeded', 'cancelled', 'interrupted', 'running', 'queued'] as const) {
+    assert.equal(announcementPoliteness(makeJob({ state })), 'polite');
+  }
 });
