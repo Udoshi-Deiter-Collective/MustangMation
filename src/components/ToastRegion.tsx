@@ -23,11 +23,11 @@ function ToastCard({ item }: { item: ToastItem }) {
       className="ember-toast pointer-events-auto flex items-start gap-3 max-w-[380px] w-full"
     >
       {item.tone === 'success' ? (
-        <CheckCircle2 className="size-4 shrink-0 mt-0.5 text-[var(--color-inverse-primary)]" />
+        <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 mt-0.5 text-[var(--color-inverse-primary)]" />
       ) : item.tone === 'error' ? (
-        <AlertTriangle className="size-4 shrink-0 mt-0.5 text-[var(--color-inverse-primary)]" />
+        <AlertTriangle aria-hidden="true" className="size-4 shrink-0 mt-0.5 text-[var(--color-inverse-primary)]" />
       ) : (
-        <Info className="size-4 shrink-0 mt-0.5 text-[var(--color-inverse-primary)]" />
+        <Info aria-hidden="true" className="size-4 shrink-0 mt-0.5 text-[var(--color-inverse-primary)]" />
       )}
       <div className="flex-1 min-w-0">
         <p className="text-sm leading-5 break-words">{item.message}</p>
@@ -40,7 +40,7 @@ function ToastCard({ item }: { item: ToastItem }) {
         title="Dismiss notification"
         className="shrink-0 p-1 rounded-[var(--radius-sm)] opacity-80 hover:opacity-100 cursor-pointer"
       >
-        <X className="size-4" />
+        <X className="size-4" aria-hidden="true" />
       </button>
     </div>
   );
@@ -48,11 +48,9 @@ function ToastCard({ item }: { item: ToastItem }) {
 
 export function ToastRegion() {
   const items = useToasts();
-  if (items.length === 0) return null;
-
   return (
     <div
-      aria-live="polite"
+      role="region"
       aria-label="Notifications"
       className="pointer-events-none fixed bottom-6 right-6 z-[60] flex flex-col items-end gap-2 max-w-[calc(100vw-32px)]"
     >

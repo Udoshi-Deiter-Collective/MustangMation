@@ -1,6 +1,6 @@
 import type { JobView } from '../types/jobs';
 import { TERMINAL_JOB_STATES } from '../types/jobs';
-import { announcementText, stepLabel } from './jobFormat';
+import { announcementText, kindLabel, stepLabel } from './jobFormat';
 
 const MILESTONES = [25, 50, 75, 100] as const;
 
@@ -18,7 +18,7 @@ export function progressAnnouncement(prev: JobView | null, next: JobView): strin
     const before = prev.progressPct ?? 0;
     const crossed = MILESTONES.filter((m) => before < m && next.progressPct !== null && next.progressPct >= m);
     const top = crossed[crossed.length - 1];
-    if (top !== undefined) return `Encoding ${top}%`;
+    if (top !== undefined) return `${kindLabel(next.kind, next.sceneNumber)}: encoding, ${top} percent.`;
   }
   return null;
 }

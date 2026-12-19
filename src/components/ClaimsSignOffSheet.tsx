@@ -4,6 +4,7 @@ import { useClaimsReview } from '../hooks/useClaimsReview';
 import type { ClaimFlagView, ClaimsStatView, LinkCheckView } from '../types/claims';
 import type { TopicProvenance } from '../types/provenance';
 import { acknowledgementError, flagBadge, linkStatusText, linkSummary, safeHref, signOffHelper, uniqueLinkCount } from '../utils/claimsView';
+import { announce } from '../utils/announce';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { useOptionalSessionUser } from './SessionUserContext';
 
@@ -180,6 +181,31 @@ export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, return
     }
   }, [open]);
 
+  const openFlagCount = review?.openFlagCount;
+  const lastFlagCount = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!open || openFlagCount === undefined) {
+      lastFlagCount.current = undefined;
+      return;
+    }
+    // First value after opening is the baseline; only later changes are news.
+    if (lastFlagCount.current !== undefined && lastFlagCount.current !== openFlagCount) {
+      announce(`${openFlagCount} claim flags open.`, 'polite');
+    }
+    lastFlagCount.current = openFlagCount;
+  }, [open, openFlagCount]);
+
+  const previousLinksState = useRef(linksState);
+  useEffect(() => {
+    if (previousLinksState.current !== 'done' && linksState === 'done' && links) {
+      const all = Array.from(links.values());
+      const ok = all.filter((l) => l.verdict === 'ok').length;
+      const dead = all.filter((l) => l.verdict !== 'ok' && l.verdict !== 'not_checked').length;
+      announce(`Link check finished: ${ok} reachable, ${dead} dead.`, 'polite');
+    }
+    previousLinksState.current = linksState;
+  }, [linksState, links]);
+
   useEffect(() => {
     if (signedProvenance) {
       onSignedOffRef.current(signedProvenance);
@@ -280,7 +306,7 @@ export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, return
             <>
               <section className="space-y-3" aria-labelledby={`${titleId}-stats`}>
                 <h3 id={`${titleId}-stats`} className="ember-overline">Stats and sources</h3>
-                <div role="status" aria-live="polite" className="space-y-1">
+                <div className="space-y-1">
                   <p className="text-sm text-[var(--color-on-surface)]">
                     {checking ? linkSummary([], true, totalLinks) : linksState === 'done' ? linkSummary(results, false) : ''}
                   </p>
@@ -325,9 +351,6 @@ export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, return
 
               <section className="space-y-3" aria-labelledby={`${titleId}-flags`}>
                 <h3 id={`${titleId}-flags`} className="ember-overline">Claim flags</h3>
-                <div role="status" aria-live="polite" className="sr-only">
-                  {review.openFlagCount > 0 ? `${review.openFlagCount} flags need a decision.` : 'All claim flags resolved.'}
-                </div>
                 {review.flags.length === 0 ? (
                   <p className="text-sm text-[var(--color-on-surface-variant)]">No wording flags. The critic found no absolute or over-precise claims.</p>
                 ) : (
