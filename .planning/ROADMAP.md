@@ -199,7 +199,7 @@ Plans:
 | 2. Transactional Storage | 15/15 | Complete    | 2026-12-17 |
 | 3. Identity, Secrets & Access Control | 20/20 | Complete    | 2026-12-17 |
 | 4. Durable Jobs & Artifact Provenance | 22/22 | Complete    | 2026-12-18 |
-| 5. Editorial Integrity & Measured File QA | 20/20 | Complete   | 2026-12-19 |
+| 5. Editorial Integrity & Measured File QA | 20/20 | Complete    | 2026-12-19 |
 | 6. Shared Beta Exit - Live Episodes & Accessibility | 0/TBD | Not started | - |
 | 7. Live Publishing | 0/TBD | Not started | - |
 | 8. Analytics, Feedback Loop & Production Runtime | 0/TBD | Not started | - |
