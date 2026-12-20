@@ -41,7 +41,30 @@ export async function signIn(
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   // The workspace restores the last-open stage, so the landing heading is not always Stage 1.
-  await expect(page.locator('header button[aria-label="Sign out"]')).toBeVisible();
+  await expect(page.locator('header button[aria-label^="Account: "]')).toBeVisible();
+}
+
+export async function openAccountMenu(page: Page): Promise<void> {
+  const menu = page.getByRole('menu', { name: 'Account menu' });
+  if (!(await menu.isVisible())) {
+    await page.locator('header button[aria-label^="Account: "]').click();
+    await expect(menu).toBeVisible();
+  }
+}
+
+export async function openAdminFromMenu(page: Page): Promise<void> {
+  await openAccountMenu(page);
+  await page.getByRole('menu', { name: 'Account menu' }).getByRole('menuitem', { name: /^Admin$/ }).click();
+}
+
+export async function openJobsTrayFromMenu(page: Page): Promise<void> {
+  await openAccountMenu(page);
+  await page.getByTestId('menu-jobs-item').click();
+}
+
+export async function signOutFromMenu(page: Page): Promise<void> {
+  await openAccountMenu(page);
+  await page.getByRole('menu', { name: 'Account menu' }).getByRole('menuitem', { name: /^Sign out$/ }).click();
 }
 
 /** A new isolated browser context signed in as `role`; caller closes the context. */
@@ -54,10 +77,16 @@ export async function signInFresh(browser: Browser, role: E2eRole = 'admin'): Pr
 
 export async function openStage(page: Page, name: StageName): Promise<void> {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  await page
-    .getByRole('navigation', { name: 'Pipeline stages' })
-    .getByRole('button', { name: new RegExp(escaped) })
-    .click();
+  const nav = page.getByRole('navigation', { name: 'Pipeline stages' });
+  await nav.waitFor({ state: 'visible' });
+  const target = nav.getByRole('button', { name: new RegExp(escaped) });
+  if (!(await target.isVisible())) {
+    const toggle = nav.getByTestId('sidebar-active-production-toggle');
+    if ((await toggle.isVisible()) && (await toggle.getAttribute('aria-expanded')) === 'false') {
+      await toggle.click();
+    }
+  }
+  await target.click();
 }
 
 export async function selectTopic013(page: Page): Promise<void> {

@@ -172,16 +172,6 @@ export function Stage1TopicList({
             <Plus className="size-4" />
             Add topic
           </button>
-          {nextQueued && (
-            <button
-              type="button"
-              onClick={onPullNextQueued}
-              className="btn btn-primary"
-            >
-              Pull next seed (<span className="ember-data">#{nextQueued.topicCode}</span>)
-              <ArrowRight className="size-4" />
-            </button>
-          )}
         </div>
       </div>
 
@@ -379,14 +369,6 @@ export function Stage1TopicList({
                         ? active.bumpedReason
                         : 'Ready for Stage 2 AI Script Writer'}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onSelectTopic(active.id, true)}
-                    className="btn btn-secondary shrink-0"
-                  >
-                    Open in Stage 2
-                    <ArrowRight className="size-4" />
-                  </button>
                 </div>
               </>
             );
@@ -618,6 +600,57 @@ export function Stage1TopicList({
           );
         })()}
       </div>
+
+      {/* Stage 1 Bottom Next-Action Footer */}
+      {(() => {
+        const active = activeTopics.find((t) => t.id === activeTopicId) ?? activeTopics[0];
+        if (!active && !nextQueued) return null;
+        return (
+          <footer
+            data-testid="stage1-next-bar"
+            className="pt-6 border-t border-[var(--color-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="min-w-0">
+              <p className="ember-overline text-[var(--color-on-surface-variant)]">Next step · Stage 2</p>
+              <p className="mt-0.5 text-sm text-[var(--color-on-surface)] truncate">
+                {active ? (
+                  <>
+                    Selected:{' '}
+                    <span className="ember-data font-semibold text-[var(--color-primary-strong)] mr-1">
+                      #{active.topicCode}
+                    </span>
+                    {active.title}
+                  </>
+                ) : (
+                  'Select a topic from the queue to start Stage 2.'
+                )}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {active && (
+                <button
+                  type="button"
+                  onClick={() => onSelectTopic(active.id, true)}
+                  className={nextQueued ? 'btn btn-secondary' : 'btn btn-primary'}
+                >
+                  Open <span className="ember-data">#{active.topicCode}</span> in Stage 2
+                  <ArrowRight className="size-4" />
+                </button>
+              )}
+              {nextQueued && (
+                <button
+                  type="button"
+                  onClick={onPullNextQueued}
+                  className="btn btn-primary"
+                >
+                  Pull next seed (<span className="ember-data">#{nextQueued.topicCode}</span>)
+                  <ArrowRight className="size-4" />
+                </button>
+              )}
+            </div>
+          </footer>
+        );
+      })()}
 
       {/* Add Custom Topic Modal */}
       {showAddModal && (

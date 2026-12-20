@@ -185,7 +185,7 @@ export function Stage2ScriptWriter({
 
       {!script && !isGenerating && (
         <section className="space-y-4">
-          <div className="ember-card p-12 text-center">
+          <div className="ember-card p-10 text-center">
             <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
               No script compiled for Topic <span className="ember-data">#{topic.topicCode}</span>
             </h2>
@@ -195,13 +195,6 @@ export function Stage2ScriptWriter({
                 ? 'a 62–68s monetizable cross-post master (>1:00 TikTok CRP gate).'
                 : 'a tight 30-second four-beat educational animation (~75–85 words).'}
             </p>
-            <button
-              type="button"
-              onClick={onGenerateScript}
-              className="btn btn-primary mt-6"
-            >
-              Generate research & script
-            </button>
           </div>
 
           <ScriptTuningPanel
@@ -211,6 +204,23 @@ export function Stage2ScriptWriter({
             disabled={isGenerating}
             hasScript={false}
           />
+
+          <footer
+            data-testid="stage2-next-bar"
+            className="pt-6 border-t border-[var(--color-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <p className="text-sm text-[var(--color-on-surface-variant)]">
+              Configure optional references above, then generate the research brief and timed beats.
+            </p>
+            <button
+              type="button"
+              onClick={onGenerateScript}
+              className="btn btn-primary shrink-0"
+            >
+              Generate research &amp; script
+              <ArrowRight className="size-4" />
+            </button>
+          </footer>
         </section>
       )}
 
@@ -397,21 +407,11 @@ export function Stage2ScriptWriter({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                {bannedHits.length > 0 && (
-                  <span className="ember-badge ember-badge-error">
-                    Ban-list hit: {bannedHits.join(', ')}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={onProceedToStage3}
-                  className="btn btn-primary"
-                >
-                  Handoff to Stage 3 Animator
-                  <ArrowRight className="size-4" />
-                </button>
-              </div>
+              {bannedHits.length > 0 && (
+                <span className="ember-badge ember-badge-error">
+                  Ban-list hit: {bannedHits.join(', ')}
+                </span>
+              )}
             </div>
 
             {/* Proportional Timeline Bar */}
@@ -499,6 +499,36 @@ export function Stage2ScriptWriter({
               </div>
             </section>
           )}
+
+          {/* Stage 2 Bottom Next-Action Footer */}
+          <footer
+            data-testid="stage2-next-bar"
+            className="pt-6 border-t border-[var(--color-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+              <div>
+                <p className="ember-overline text-[var(--color-on-surface-variant)]">Next step · Stage 3</p>
+                {metrics && (
+                  <p className="mt-0.5 text-sm text-[var(--color-on-surface)] ember-data">
+                    {metrics.totalWords} words · ~{metrics.spokenDurationSec}s spoken · Timeline {metrics.timelineDurationSec}s
+                  </p>
+                )}
+              </div>
+              {bannedHits.length > 0 && (
+                <span className="ember-badge ember-badge-error">
+                  Ban-list hit: {bannedHits.join(', ')}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onProceedToStage3}
+              className="btn btn-primary shrink-0"
+            >
+              Handoff to Stage 3 Animator
+              <ArrowRight className="size-4" />
+            </button>
+          </footer>
         </>
       )}
     </div>

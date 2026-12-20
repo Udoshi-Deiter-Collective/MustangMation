@@ -1,13 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { signIn } from './support/studio';
+import { openAdminFromMenu, signIn } from './support/studio';
 
 test('invite, accept once, reuse refused, disable ends the session', async ({ page, browser }) => {
   const email = `e2e-invitee-${randomBytes(4).toString('hex')}@example.test`;
   const password = `pw-${randomBytes(12).toString('hex')}`;
 
   await signIn(page, 'admin');
-  await page.locator('header button[aria-label="Admin"]').click();
+  await openAdminFromMenu(page);
   const nav = page.locator('aside[aria-label="Admin categories"]');
   await nav.getByRole('button', { name: 'Users & access' }).click();
   await page.getByRole('button', { name: 'Create invite' }).first().click();
@@ -27,7 +27,7 @@ test('invite, accept once, reuse refused, disable ends the session', async ({ pa
   await invitee.locator('input[name="new-password"]').fill(password);
   await invitee.locator('input[name="confirm-password"]').fill(password);
   await invitee.getByRole('button', { name: 'Set password and sign in' }).click();
-  await expect(invitee.locator('header button[aria-label="Sign out"]')).toBeVisible();
+  await expect(invitee.locator('header button[aria-label^="Account: "]')).toBeVisible();
   expect(invitee.url()).not.toMatch(/invite|token/i);
 
   // The link is single use.

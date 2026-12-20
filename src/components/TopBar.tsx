@@ -1,10 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, HelpCircle, Menu, Play, Loader2, LogOut, Moon, Settings2, Sun, UserRound, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ChevronDown,
+  HelpCircle,
+  ListChecks,
+  Loader2,
+  LogOut,
+  Menu,
+  Moon,
+  Settings2,
+  Sun,
+  UserRound,
+  X,
+} from 'lucide-react';
 import type { PipelineStage, TopicItem } from '../types/pipeline';
+import { TERMINAL_JOB_STATES } from '../types/jobs';
+import { useJobs, useJobTransitions } from '../hooks/useJobs';
+import { announcementText } from '../utils/jobFormat';
+import { jobsStore } from '../utils/jobsStore';
 import { useTheme } from '../utils/theme';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { useOptionalSessionUser } from './SessionUserContext';
-import { JobsIndicator } from './JobsIndicator';
+import { JobsTray } from './JobsTray';
 
 interface TopBarProps {
   activeStage: PipelineStage;
@@ -12,7 +29,6 @@ interface TopBarProps {
   isAutopilotRunning: boolean;
   hasActiveWork?: boolean;
   autopilotLabel: string;
-  onRunAutopilot: () => void;
   onOpenMobileMenu: () => void;
   onOpenAdmin: () => void;
   onOpenAccount?: () => void;
@@ -32,13 +48,19 @@ const STAGE_TITLES: Record<PipelineStage, string> = {
   playbook: 'Retention Playbook & QA Rules',
 };
 
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export function TopBar({
   activeStage,
   activeTopic,
   isAutopilotRunning,
   hasActiveWork = false,
   autopilotLabel,
-  onRunAutopilot,
   onOpenMobileMenu,
   onOpenAdmin,
   onOpenAccount,
@@ -48,8 +70,28 @@ export function TopBar({
 }: TopBarProps) {
   const user = useOptionalSessionUser();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [jobsOpen, setJobsOpen] = useState(false);
+  const [jobAnnouncement, setJobAnnouncement] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const jobsState = useJobs();
+  useJobTransitions((transition) => {
+    if (user === null || transition.job.createdBy.userId !== user.id) return;
+    if (!TERMINAL_JOB_STATES.includes(transition.to)) return;
+    setJobAnnouncement(announcementText(transition.job));
+  });
+
+  const activeJobs = jobsState.active.length;
+  const attentionJobs = jobsState.unseenAttention;
+  const jobsLabel =
+    attentionJobs > 0
+      ? `Jobs: ${attentionJobs} need attention`
+      : activeJobs > 0
+        ? `Jobs: ${activeJobs} active`
+        : 'Jobs: none active';
+  const jobsShown = attentionJobs > 0 ? attentionJobs : activeJobs;
+  const jobsDisplay = jobsShown > 99 ? '99+' : String(jobsShown);
 
   const { theme, toggleTheme } = useTheme();
   const [scrolled, setScrolled] = useState(false);
@@ -83,6 +125,12 @@ export function TopBar({
       return;
     }
     void performSignOut();
+  };
+
+  const openJobsTray = () => {
+    setMenuOpen(false);
+    jobsStore.markAttentionSeen();
+    setJobsOpen(true);
   };
 
   useEffect(() => {
@@ -168,7 +216,7 @@ export function TopBar({
         </nav>
       </div>
 
-      {/* Studio toolbar actions */}
+      {/* Studio toolbar: Help, Theme toggle, and consolidated User dropdown */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         {isAutopilotRunning && autopilotLabel && (
           <span className="hidden sm:inline-flex ember-badge ember-badge-brand ember-data">
@@ -199,46 +247,6 @@ export function TopBar({
           {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
         </button>
 
-        {/* Deny by default: no known user means no Admin button (IN-C02). */}
-        {user?.role === 'admin' && (
-          <button
-            type="button"
-            onClick={onOpenAdmin}
-            aria-label="Admin"
-            className="btn btn-outline px-3"
-          >
-            <Settings2 className="size-4" />
-            <span className="hidden sm:inline">Admin</span>
-          </button>
-        )}
-
-        {/* Secondary charcoal fill so the active stage owns the single Ember Orange primary CTA */}
-        <button
-          type="button"
-          aria-label="Prepare episode"
-          aria-busy={isAutopilotRunning}
-          title="Generate script, storyboard, narration and metadata. Render the MP4 in Stage 4."
-          onClick={onRunAutopilot}
-          disabled={isAutopilotRunning}
-          className="btn btn-secondary px-3 sm:px-4"
-        >
-          {isAutopilotRunning ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <Play className="size-4 fill-current" />
-          )}
-          <span className="hidden sm:inline">
-            {isAutopilotRunning ? 'Running pipeline…' : 'Prepare episode'}
-          </span>
-        </button>
-
-        <span
-          aria-hidden="true"
-          className="hidden sm:inline-block h-5 w-px bg-[var(--color-outline-variant)] mx-0.5"
-        />
-
-        {user && <JobsIndicator onOpenTopic={onOpenTopic} />}
-
         {user && (
           <div className="relative">
             <button
@@ -247,73 +255,166 @@ export function TopBar({
               aria-label={`Account: ${user.displayName}`}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
-              onClick={() => setMenuOpen((open) => !open)}
-              className="btn btn-outline px-3"
+              onClick={() => {
+                setJobsOpen(false);
+                setMenuOpen((open) => !open);
+              }}
+              className="btn btn-outline pl-2 pr-2.5 sm:pr-3 gap-2"
             >
-              <UserRound className="size-4" />
-              <span className="hidden sm:inline">
-                {user.displayName.length > 20 ? `${user.displayName.slice(0, 20)}…` : user.displayName}
+              <span
+                aria-hidden="true"
+                className="w-6 h-6 rounded-full bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)] text-[11px] font-bold flex items-center justify-center shrink-0"
+              >
+                {initialsOf(user.displayName)}
               </span>
+              <span className="hidden sm:inline max-w-[160px] truncate">
+                {user.displayName}
+              </span>
+              {jobsShown > 0 && (
+                <span
+                  data-testid="user-menu-jobs-badge"
+                  aria-label={jobsLabel}
+                  title={jobsLabel}
+                  className={`ember-badge min-h-[18px] px-1.5 text-[11px] tabular-nums ${
+                    attentionJobs > 0 ? 'ember-badge-warning' : 'ember-badge-info'
+                  }`}
+                >
+                  {jobsDisplay}
+                </span>
+              )}
+              <ChevronDown
+                aria-hidden="true"
+                className={`size-3.5 text-[var(--color-on-surface-variant)] transition-transform ${
+                  menuOpen ? 'rotate-180' : ''
+                }`}
+              />
             </button>
+
             {menuOpen && (
               <div
                 ref={menuRef}
                 role="menu"
                 aria-label="Account menu"
-                className="absolute right-0 top-full mt-2 w-56 z-40 rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[var(--color-surface)] shadow-[var(--shadow-2)] p-1.5"
+                className="absolute right-0 top-full mt-2 w-64 z-40 rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[var(--color-surface)] shadow-[var(--shadow-3)] p-1.5"
               >
-                <div className="px-3 py-2">
-                  <span className={`ember-badge ${user.role === 'admin' ? 'ember-badge-brand' : 'ember-badge-neutral'}`}>
-                    {user.role === 'admin' ? 'Admin' : 'Editor'}
+                {/* Profile header */}
+                <div className="px-3 py-2.5 mb-1 border-b border-[var(--color-outline-variant)] flex items-center gap-2.5">
+                  <span
+                    aria-hidden="true"
+                    className="w-8 h-8 rounded-full bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)] text-xs font-bold flex items-center justify-center shrink-0"
+                  >
+                    {initialsOf(user.displayName)}
                   </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-[var(--color-on-surface)] truncate">
+                        {user.displayName}
+                      </p>
+                      <span
+                        className={`ember-badge min-h-[18px] px-1.5 text-[10px] shrink-0 ${
+                          user.role === 'admin' ? 'ember-badge-brand' : 'ember-badge-neutral'
+                        }`}
+                      >
+                        {user.role === 'admin' ? 'Admin' : 'Editor'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--color-on-surface-variant)] truncate mt-0.5">
+                      {user.email}
+                    </p>
+                  </div>
                 </div>
+
+                {/* Jobs */}
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-jobs-item"
+                  aria-label={jobsLabel}
+                  className="w-full flex items-center justify-between gap-2 text-left text-sm px-3 py-2 rounded-[var(--radius-lg)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] focus-visible:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
+                  onClick={openJobsTray}
+                >
+                  <span className="inline-flex items-center gap-2.5 min-w-0">
+                    <ListChecks className="size-4 text-[var(--color-on-surface-variant)] shrink-0" aria-hidden="true" />
+                    <span className="truncate">Background jobs</span>
+                  </span>
+                  {jobsShown > 0 ? (
+                    <span
+                      className={`ember-badge min-h-[18px] px-1.5 text-[11px] tabular-nums shrink-0 ${
+                        attentionJobs > 0 ? 'ember-badge-warning' : 'ember-badge-info'
+                      }`}
+                    >
+                      {jobsDisplay}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-[var(--color-on-surface-variant)] shrink-0">Idle</span>
+                  )}
+                </button>
+
+                {/* Deny by default: no known user or non-admin means no Admin item (IN-C02). */}
+                {user.role === 'admin' && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="w-full flex items-center gap-2.5 text-left text-sm px-3 py-2 rounded-[var(--radius-lg)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] focus-visible:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenAdmin();
+                    }}
+                  >
+                    <Settings2 className="size-4 text-[var(--color-on-surface-variant)] shrink-0" aria-hidden="true" />
+                    <span>Admin</span>
+                  </button>
+                )}
+
                 {onOpenAccount && (
                   <button
                     type="button"
                     role="menuitem"
-                    className="w-full text-left text-sm px-3 py-2 rounded-[var(--radius-lg)] hover:bg-[var(--color-surface-container-low)] focus-visible:bg-[var(--color-surface-container-low)] cursor-pointer"
+                    className="w-full flex items-center gap-2.5 text-left text-sm px-3 py-2 rounded-[var(--radius-lg)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] focus-visible:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
                     onClick={() => {
                       setMenuOpen(false);
                       onOpenAccount();
                     }}
                   >
-                    Account settings
+                    <UserRound className="size-4 text-[var(--color-on-surface-variant)] shrink-0" aria-hidden="true" />
+                    <span>Account settings</span>
                   </button>
                 )}
+
+                <div role="separator" className="my-1.5 border-t border-[var(--color-outline-variant)]" />
+
                 <button
                   type="button"
                   role="menuitem"
-                  className="w-full text-left text-sm px-3 py-2 rounded-[var(--radius-lg)] hover:bg-[var(--color-surface-container-low)] focus-visible:bg-[var(--color-surface-container-low)] cursor-pointer"
+                  disabled={signingOut}
+                  aria-busy={signingOut}
+                  className="w-full flex items-center gap-2.5 text-left text-sm px-3 py-2 rounded-[var(--radius-lg)] text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35 focus-visible:bg-[var(--color-error-container)]/35 transition-colors cursor-pointer disabled:opacity-50"
                   onClick={() => {
                     setMenuOpen(false);
                     handleSignOutClick();
                   }}
                 >
-                  Sign out
+                  {signingOut ? (
+                    <Loader2 className="size-4 animate-spin shrink-0" aria-hidden="true" />
+                  ) : (
+                    <LogOut className="size-4 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{signingOut ? 'Signing out…' : 'Sign out'}</span>
                 </button>
               </div>
             )}
+
+            <JobsTray
+              open={jobsOpen}
+              onClose={() => setJobsOpen(false)}
+              anchorRef={menuTriggerRef}
+              onOpenTopic={onOpenTopic}
+            />
+            <div aria-live="polite" className="sr-only">
+              {jobAnnouncement}
+            </div>
           </div>
         )}
-
-        <button
-          type="button"
-          onClick={handleSignOutClick}
-          disabled={signingOut}
-          aria-label="Sign out"
-          aria-busy={signingOut}
-          title="Sign out"
-          className="btn btn-outline px-3"
-        >
-          {signingOut ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <LogOut className="size-4" />
-          )}
-          <span className="hidden sm:inline">
-            {signingOut ? 'Signing out…' : 'Sign out'}
-          </span>
-        </button>
       </div>
 
       {confirmLogoutOpen && (

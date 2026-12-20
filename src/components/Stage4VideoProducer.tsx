@@ -593,14 +593,6 @@ export function Stage4VideoProducer({
                 <Upload className="size-4" />
                 Replace video
               </button>
-              <button
-                type="button"
-                onClick={onProceedToStage5}
-                className="btn btn-primary"
-              >
-                Open Stage 5 Publish
-                <ArrowRight className="size-4" />
-              </button>
             </div>
           </div>
 
@@ -689,6 +681,26 @@ export function Stage4VideoProducer({
               </section>
             </div>
           </div>
+
+          <footer
+            data-testid="stage4-next-bar"
+            className="pt-6 border-t border-[var(--color-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div>
+              <p className="ember-overline text-[var(--color-on-surface-variant)]">Next step · Stage 5</p>
+              <p className="mt-0.5 text-sm text-[var(--color-on-surface)]">
+                External master loaded ({extMaster.report.width}×{extMaster.report.height} · {extMaster.report.durationSec}s).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onProceedToStage5}
+              className="btn btn-primary shrink-0"
+            >
+              Open Stage 5 Publish
+              <ArrowRight className="size-4" />
+            </button>
+          </footer>
         </div>
       );
     }
@@ -1131,43 +1143,19 @@ export function Stage4VideoProducer({
           {/* Automated QA Gate */}
           {qaResult && (
             <section className="ember-card p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1.5">
-                  <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                    Automated QA Gate (Fail = Regenerate)
-                  </h2>
-                  <span
-                    className={`ember-badge ember-data ${
-                      qaResult.readyToPublish ? 'ember-badge-success' : 'ember-badge-error'
-                    }`}
-                  >
-                    {qaResult.readyToPublish
-                      ? `Pass · ${qaResult.passedCount}/${qaResult.checks.length} checks verified`
-                      : `Blocked · ${qaResult.hardFailedCount} hard check(s) failed`}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {!qaResult.readyToPublish && (
-                    <UndoDeleteButton
-                      label="Auto-regenerate failed run"
-                      countingLabel="Undo regenerate"
-                      doneLabel="Regenerating"
-                      onConfirm={onRegenerateFailedRun}
-                    />
-                  )}
-                  <button
-                    type="button"
-                    onClick={onProceedToStage5}
-                    disabled={!readyToPublish}
-                    aria-describedby={blockers.length > 0 ? 'publish-blocked-reason' : undefined}
-                    data-testid="proceed-to-publish-button"
-                    className={readyToPublish ? 'btn btn-primary' : 'btn btn-secondary'}
-                  >
-                    Proceed to Stage 5 Publish
-                    <ArrowRight className="size-4" />
-                  </button>
-                </div>
+              <div className="space-y-1.5">
+                <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+                  Automated QA Gate (Fail = Regenerate)
+                </h2>
+                <span
+                  className={`ember-badge ember-data ${
+                    qaResult.readyToPublish ? 'ember-badge-success' : 'ember-badge-error'
+                  }`}
+                >
+                  {qaResult.readyToPublish
+                    ? `Pass · ${qaResult.passedCount}/${qaResult.checks.length} checks verified`
+                    : `Blocked · ${qaResult.hardFailedCount} hard check(s) failed`}
+                </span>
               </div>
 
               {blockers.length > 0 && (
@@ -1299,6 +1287,51 @@ export function Stage4VideoProducer({
           </section>
         </div>
       </div>
+
+      {/* Stage 4 Bottom Next-Action Footer */}
+      {qaResult && (
+        <footer
+          data-testid="stage4-next-bar"
+          className="pt-6 border-t border-[var(--color-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="space-y-1">
+            <p className="ember-overline text-[var(--color-on-surface-variant)]">Next step · Stage 5</p>
+            <span
+              className={`ember-badge ember-data ${
+                readyToPublish ? 'ember-badge-success' : 'ember-badge-warning'
+              }`}
+            >
+              {readyToPublish
+                ? `Ready to publish · ${qaResult.passedCount}/${qaResult.checks.length} QA checks verified`
+                : blockers.length > 0
+                  ? `${blockers.length} publish blocker${blockers.length === 1 ? '' : 's'} remaining`
+                  : `Blocked · ${qaResult.hardFailedCount} hard check(s) failed`}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!qaResult.readyToPublish && (
+              <UndoDeleteButton
+                label="Auto-regenerate failed run"
+                countingLabel="Undo regenerate"
+                doneLabel="Regenerating"
+                onConfirm={onRegenerateFailedRun}
+              />
+            )}
+            <button
+              type="button"
+              onClick={onProceedToStage5}
+              disabled={!readyToPublish}
+              aria-describedby={blockers.length > 0 ? 'publish-blocked-reason' : undefined}
+              data-testid="proceed-to-publish-button"
+              className={readyToPublish ? 'btn btn-primary' : 'btn btn-secondary'}
+            >
+              Proceed to Stage 5 Publish
+              <ArrowRight className="size-4" />
+            </button>
+          </div>
+        </footer>
+      )}
     </div>
   );
 }

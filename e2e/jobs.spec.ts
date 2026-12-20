@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ensureStoryboardApproved, openStage, selectTopic013, signIn, signInFresh } from './support/studio';
+import { ensureStoryboardApproved, openJobsTrayFromMenu, openStage, selectTopic013, signIn, signInFresh } from './support/studio';
 
 // Real server, local FFmpeg/flite only; no paid provider is ever called. Specs share one workspace.
 test.describe.configure({ mode: 'serial' });
@@ -48,18 +48,14 @@ async function cancelIfRunning(page: Page): Promise<void> {
   }
 }
 
-function trayButton(page: Page) {
-  return page.locator('header').getByRole('button', { name: /^Jobs:/ });
-}
-
 test.describe('jobs UI', () => {
   test('jobs indicator and tray follow a render', async ({ page }) => {
     test.setTimeout(300_000);
     await openProducer(page);
     await startRender(page);
 
-    await expect(trayButton(page)).toHaveAttribute('aria-label', 'Jobs: 1 active', { timeout: 30_000 });
-    await trayButton(page).click();
+    await expect(page.getByTestId('user-menu-jobs-badge')).toHaveAttribute('aria-label', 'Jobs: 1 active', { timeout: 30_000 });
+    await openJobsTrayFromMenu(page);
     const tray = page.getByRole('dialog', { name: 'Jobs' });
     await expect(tray.getByRole('list', { name: 'Active jobs' }).getByText('Master render · 013')).toBeVisible();
     const panel = page.getByTestId('render-job-panel');
@@ -109,7 +105,7 @@ test.describe('jobs UI', () => {
     await openProducer(page);
 
     // A click outside closes the tray and leaves focus on what was clicked.
-    await trayButton(page).click();
+    await openJobsTrayFromMenu(page);
     const tray = page.getByRole('dialog', { name: 'Jobs' });
     await expect(tray).toBeVisible();
     const outside = page.getByRole('button', { name: 'Safe Zone', exact: true });
@@ -125,7 +121,7 @@ test.describe('jobs UI', () => {
     });
     expect(started.status()).toBe(202);
     const id = ((await started.json()) as { job: { id: string } }).job.id;
-    await trayButton(page).click();
+    await openJobsTrayFromMenu(page);
     const row = tray.locator(`[data-job-id="${id}"]`);
     await row.getByRole('button', { name: 'Cancel job' }).click({ timeout: 30_000 });
     const dialog = page.getByRole('alertdialog');
@@ -171,7 +167,7 @@ test.describe('jobs UI', () => {
       expect((await page.request.get(`/api/jobs/${id}`)).status()).toBe(200);
 
       // The editor's tray never shows the other account's job.
-      await trayButton(editor).click();
+      await openJobsTrayFromMenu(editor);
       const dialog = editor.getByRole('dialog', { name: 'Jobs' });
       await expect(dialog).toBeVisible({ timeout: 30_000 });
       await expect(dialog.locator(`[data-job-id="${id}"]`)).toHaveCount(0);

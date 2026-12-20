@@ -317,105 +317,6 @@ export function Stage3Animator({
             />
           )}
 
-          {/* 3C. Verification and Refinement Gate */}
-          <section className="ember-card p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1.5">
-                <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                  3C. Verification & Refinement Gate
-                </h2>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-[var(--color-on-surface-variant)]">Status:</span>
-                  <span
-                    className={`ember-badge ${
-                      isApproved
-                        ? 'ember-badge-success'
-                        : storyboard.verificationStatus === 'revision_requested'
-                          ? 'ember-badge-error'
-                          : 'ember-badge-warning'
-                    }`}
-                  >
-                    {isApproved
-                      ? 'Approved for Stage 4 production'
-                      : storyboard.verificationStatus === 'revision_requested'
-                        ? 'Revision requested'
-                        : 'Draft — pending critic audit'}
-                  </span>
-                </div>
-                {provenance && <ApprovalChainSummary provenance={provenance} />}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {!isApproved && (
-                  <button
-                    type="button"
-                    onClick={onApproveStoryboard}
-                    disabled={approving}
-                    aria-busy={approving}
-                    className="btn btn-primary"
-                  >
-                    <CheckCircle2 className="size-4" />
-                    Approve storyboard
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onProceedToStage4}
-                  className={isApproved ? 'btn btn-primary' : 'btn btn-secondary'}
-                >
-                  Open Stage 4 Producer
-                  <ArrowRight className="size-4" />
-                </button>
-              </div>
-            </div>
-
-            {storyboard.criticFlags.length > 0 && (
-              <div className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)]">
-                {storyboard.criticFlags.map((flag) => (
-                  <div
-                    key={flag.id}
-                    className="py-4 first:pt-4 last:pb-0 flex flex-col md:flex-row md:items-start justify-between gap-4"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span
-                          className={`ember-badge ${
-                            flag.resolved ? 'ember-badge-success' : 'ember-badge-error'
-                          }`}
-                        >
-                          {flag.resolved ? 'Resolved' : 'Flag'}
-                        </span>
-                        <span className="font-semibold text-[var(--color-on-surface)]">
-                          {flag.category}
-                        </span>
-                        <span className="text-[var(--color-outline)]" aria-hidden="true">
-                          ·
-                        </span>
-                        <span className="ember-data text-[var(--color-on-surface-variant)]">
-                          Scene {flag.sceneNumber}
-                        </span>
-                      </div>
-                      <p className="text-sm text-[var(--color-on-surface)]">{flag.issue}</p>
-                      <p className="text-xs text-[var(--color-on-surface-variant)]">
-                        <strong className="text-[var(--color-on-surface)] font-semibold">
-                          Refinement:
-                        </strong>{' '}
-                        {flag.refinement}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleFlag(flag.id)}
-                      className="btn btn-outline btn-sm shrink-0"
-                    >
-                      {flag.resolved ? 'Re-open flag' : 'Mark resolved'}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
           {/* 3B. Scene-by-Scene Storyboard */}
           <section className="space-y-4">
             <div className="flex items-center justify-between gap-2">
@@ -592,6 +493,80 @@ export function Stage3Animator({
             </div>
           </section>
 
+          {/* 3C. Verification and Refinement Gate */}
+          <section className="ember-card p-6 space-y-4">
+            <div className="space-y-1.5">
+              <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+                3C. Verification &amp; Refinement Gate
+              </h2>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-[var(--color-on-surface-variant)]">Status:</span>
+                <span
+                  className={`ember-badge ${
+                    isApproved
+                      ? 'ember-badge-success'
+                      : storyboard.verificationStatus === 'revision_requested'
+                        ? 'ember-badge-error'
+                        : 'ember-badge-warning'
+                  }`}
+                >
+                  {isApproved
+                    ? 'Approved for Stage 4 production'
+                    : storyboard.verificationStatus === 'revision_requested'
+                      ? 'Revision requested'
+                      : 'Draft — pending critic audit'}
+                </span>
+              </div>
+              {provenance && <ApprovalChainSummary provenance={provenance} />}
+            </div>
+
+            {storyboard.criticFlags.length > 0 && (
+              <div className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)]">
+                {storyboard.criticFlags.map((flag) => (
+                  <div
+                    key={flag.id}
+                    className="py-4 first:pt-4 last:pb-0 flex flex-col md:flex-row md:items-start justify-between gap-4"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span
+                          className={`ember-badge ${
+                            flag.resolved ? 'ember-badge-success' : 'ember-badge-error'
+                          }`}
+                        >
+                          {flag.resolved ? 'Resolved' : 'Flag'}
+                        </span>
+                        <span className="font-semibold text-[var(--color-on-surface)]">
+                          {flag.category}
+                        </span>
+                        <span className="text-[var(--color-outline)]" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="ember-data text-[var(--color-on-surface-variant)]">
+                          Scene {flag.sceneNumber}
+                        </span>
+                      </div>
+                      <p className="text-sm text-[var(--color-on-surface)]">{flag.issue}</p>
+                      <p className="text-xs text-[var(--color-on-surface-variant)]">
+                        <strong className="text-[var(--color-on-surface)] font-semibold">
+                          Refinement:
+                        </strong>{' '}
+                        {flag.refinement}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleFlag(flag.id)}
+                      className="btn btn-outline btn-sm shrink-0"
+                    >
+                      {flag.resolved ? 'Re-open flag' : 'Mark resolved'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
           {/* Learned Visual Templates from Stage 5 */}
           {learnedTemplates.length > 0 && (
             <section className="ember-card p-6">
@@ -615,6 +590,57 @@ export function Stage3Animator({
               </div>
             </section>
           )}
+
+          {/* Stage 3 Bottom Next-Action Footer */}
+          <footer
+            data-testid="stage3-next-bar"
+            className="pt-6 border-t border-[var(--color-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="space-y-1">
+              <p className="ember-overline text-[var(--color-on-surface-variant)]">Next step · Stage 4</p>
+              <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-on-surface)]">
+                <span className="ember-data font-medium">{storyboard.scenes.length} scenes ready</span>
+                <span className="text-[var(--color-outline)]" aria-hidden="true">·</span>
+                <span
+                  className={`ember-badge ${
+                    isApproved
+                      ? 'ember-badge-success'
+                      : storyboard.verificationStatus === 'revision_requested'
+                        ? 'ember-badge-error'
+                        : 'ember-badge-warning'
+                  }`}
+                >
+                  {isApproved
+                    ? 'Approved for Stage 4 production'
+                    : storyboard.verificationStatus === 'revision_requested'
+                      ? 'Revision requested'
+                      : 'Draft — pending approval'}
+                </span>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!isApproved && (
+                <button
+                  type="button"
+                  onClick={onApproveStoryboard}
+                  disabled={approving}
+                  aria-busy={approving}
+                  className="btn btn-primary"
+                >
+                  <CheckCircle2 className="size-4" />
+                  Approve storyboard
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onProceedToStage4}
+                className={isApproved ? 'btn btn-primary' : 'btn btn-secondary'}
+              >
+                Open Stage 4 Producer
+                <ArrowRight className="size-4" />
+              </button>
+            </div>
+          </footer>
         </>
       )}
     </div>

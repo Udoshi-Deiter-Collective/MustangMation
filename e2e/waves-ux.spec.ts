@@ -1,14 +1,33 @@
 import { expect, test } from '@playwright/test';
-import { openStage, selectTopic013, signIn } from './support/studio';
+import { openAdminFromMenu, openStage, selectTopic013, signIn } from './support/studio';
 
 test.describe('Emberline UX upgrades (Waves 1–4)', () => {
-  test('Studio Home landing page, Stage 1 DataTable keyboard selection, Stage 2 hook rubric swap/undo, and Stage 3 Critic diff review', async ({ page }) => {
+  test('Studio Home landing page, collapsible sidebar pipeline, consolidated user menu, and bottom next bars', async ({ page }) => {
     await signIn(page);
 
-    // Studio Home: top sidebar link + live KPI & To-Do summary
+    // Top nav: no Prepare episode button, no standalone Admin/Sign out buttons — only Help, theme toggle, and User menu
+    await expect(page.locator('header button[aria-label="Prepare episode"]')).toHaveCount(0);
+    await expect(page.locator('header button[aria-label="Admin"]')).toHaveCount(0);
+    await expect(page.locator('header button[aria-label="Sign out"]')).toHaveCount(0);
+    await expect(page.locator('header button[aria-label="Open onboarding guide"]')).toBeVisible();
+    await expect(page.locator('header button[aria-label^="Switch to "]')).toBeVisible();
+    await expect(page.locator('header button[aria-label^="Account: "]')).toBeVisible();
+
+    // Studio Home: top sidebar link + pipeline collapsed under Active production until user picks an action
     await openStage(page, 'Studio Home');
     await expect(page.getByTestId('studio-home')).toBeVisible();
     await expect(page.getByTestId('home-todos')).toBeVisible();
+    const nav = page.getByRole('navigation', { name: 'Pipeline stages' });
+    await expect(nav.getByRole('button').first()).toContainText('Studio Home');
+    await expect(nav.getByTestId('sidebar-active-production-toggle')).toHaveAttribute('aria-expanded', 'false');
+    await expect(nav.getByTestId('sidebar-pipeline-stages')).toHaveCount(0);
+
+    // Selecting a stage action from the landing page expands the pipeline under Active production
+    await page.getByTestId('studio-home').getByRole('button', { name: /Topic queue/i }).click();
+    await expect(page.locator('h1', { hasText: 'Topic Production Queue' })).toBeVisible();
+    await expect(nav.getByTestId('sidebar-active-production-toggle')).toHaveAttribute('aria-expanded', 'true');
+    await expect(nav.getByTestId('sidebar-pipeline-stages')).toBeVisible();
+    await expect(page.getByTestId('stage1-next-bar')).toBeVisible();
 
     await selectTopic013(page);
 
@@ -24,8 +43,9 @@ test.describe('Emberline UX upgrades (Waves 1–4)', () => {
     // Return to Topic 013 for Stage 2 & Stage 3 interactive checks
     await selectTopic013(page);
 
-    // Stage 2: Hook Rubric Comparison swap & undo
+    // Stage 2: Hook Rubric Comparison swap & undo + bottom next bar
     await openStage(page, 'AI Script Writer');
+    await expect(page.getByTestId('stage2-next-bar')).toBeVisible();
     const hookComp = page.getByTestId('hook-comparison');
     await expect(hookComp).toBeVisible();
     const usePickBtn = hookComp.getByRole('button', { name: /^Use Hook [ABC]$/ });
@@ -37,9 +57,10 @@ test.describe('Emberline UX upgrades (Waves 1–4)', () => {
       await expect(undoSwapBtn).toBeHidden();
     }
 
-    // Stage 3: Scene-by-scene AI Critic diff review (Keep/Discard + Apply + Undo)
+    // Stage 3: Scene-by-scene AI Critic diff review (Keep/Discard + Apply + Undo) + bottom next bar
     await openStage(page, 'AI Animator');
     await expect(page.locator('h1', { hasText: 'Storyboard & Critic Gate' })).toBeVisible();
+    await expect(page.getByTestId('stage3-next-bar')).toBeVisible();
     await page.route('**/api/pipeline/critic', async (route) => {
       const body = route.request().postDataJSON() as { scenes: Array<Record<string, unknown>> };
       const refined = body.scenes.map((scene, idx) =>
@@ -87,9 +108,13 @@ test.describe('Emberline UX upgrades (Waves 1–4)', () => {
     await signIn(page);
     await selectTopic013(page);
 
-    // Stage 5: Platform Scope Cards, Telemetry Chart toggle, and Reviewable Feedback Diff
+    // Stage 4 & Stage 5 bottom next bars + Stage 5 telemetry chart + scope cards + feedback diff
+    await openStage(page, 'Video Producer');
+    await expect(page.getByTestId('stage4-next-bar')).toBeVisible();
+
     await openStage(page, 'Publisher & Monitor');
     await expect(page.getByTestId('platform-scope-cards')).toBeVisible();
+    await expect(page.getByTestId('stage5-next-bar')).toBeVisible();
 
     const chart = page.getByTestId('stage5-telemetry-chart');
     await expect(chart).toBeVisible();
@@ -118,8 +143,8 @@ test.describe('Emberline UX upgrades (Waves 1–4)', () => {
       await expect(memory.getByTestId('memory-undo-banner')).toBeHidden();
     }
 
-    // Admin: Provider Routing Meta + Audit Trail Timeline/Table toggle
-    await page.locator('header').getByRole('button', { name: /^Admin$/ }).click();
+    // Admin: Provider Routing Meta + Audit Trail Timeline/Table toggle (opened via User dropdown)
+    await openAdminFromMenu(page);
     await expect(page.getByTestId('route-meta-script')).toBeVisible();
     await page.locator('aside[aria-label="Admin categories"]').getByRole('button', { name: /Users & access/i }).click();
     await page.getByRole('tab', { name: 'Audit trail' }).click();

@@ -1,5 +1,7 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
+  ChevronRight,
   Home,
   ListOrdered,
   FileText,
@@ -62,6 +64,17 @@ export function Sidebar({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const closeDrawerRef = useRef<HTMLButtonElement>(null);
+  const [pipelineExpanded, setPipelineExpanded] = useState<boolean>(
+    () => typeof activeStage === 'number',
+  );
+
+  useEffect(() => {
+    if (typeof activeStage === 'number') {
+      setPipelineExpanded(true);
+    } else if (activeStage === 'home') {
+      setPipelineExpanded(false);
+    }
+  }, [activeStage]);
 
   useFocusTrap({
     active: mobileOpen,
@@ -77,6 +90,7 @@ export function Sidebar({
     4: Boolean(activeRun?.stage4),
     5: Boolean(activeRun?.stage5),
   };
+  const completedStagesCount = Object.values(stageCompletion).filter(Boolean).length;
 
   const content = (
     <div className="flex h-full flex-col bg-[var(--color-nav-sidebar)] border-r border-[var(--color-outline-variant)] w-[256px]">
@@ -114,23 +128,9 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* Active Production Seed Summary */}
-      <div className="px-4 py-4 border-b border-[var(--color-outline-variant)]">
-        <p className="ember-overline text-[var(--color-on-surface-variant)]">Active production</p>
-        <p className="mt-1.5 text-sm font-semibold text-[var(--color-on-surface)] leading-5 line-clamp-2">
-          <span className="ember-data text-[var(--color-primary-strong)] mr-1.5">
-            #{activeTopic.topicCode}
-          </span>
-          {activeTopic.title}
-        </p>
-        <p className="mt-1.5 text-xs text-[var(--color-on-surface-variant)] ember-data">
-          {publishedCount}/{totalTopics} published · {activeRun?.format === 'rapid-30s' ? '30s Rapid' : '62–68s Master'}
-        </p>
-      </div>
-
       {/* Pipeline Navigation */}
       <nav aria-label="Pipeline stages" className="flex-1 overflow-y-auto p-3 space-y-1">
-        {/* Top Landing Page Link */}
+        {/* Studio Home — pinned to the very top of the side nav */}
         <div className="pb-3 mb-3 border-b border-[var(--color-outline-variant)]">
           <button
             type="button"
@@ -161,54 +161,96 @@ export function Sidebar({
           </button>
         </div>
 
-        <p className="px-3 pb-1.5 ember-overline text-[var(--color-on-surface-variant)]">
-          Five-stage pipeline
-        </p>
-        {STAGE_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeStage === item.id;
-          const isReady = typeof item.id === 'number' && stageCompletion[item.id];
-          return (
-            <button
-              key={String(item.id)}
-              type="button"
-              onClick={() => {
-                onSelectStage(item.id);
-                onCloseMobile();
-              }}
-              aria-current={isActive ? 'page' : undefined}
-              className={`w-full flex items-center gap-3 px-3 py-2 rounded-[var(--radius-md)] text-left transition-colors cursor-pointer ${
-                isActive
-                  ? 'bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)]'
-                  : 'text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container)]'
-              }`}
+        {/* Collapsible Active Production + 5-Stage Pipeline */}
+        <div>
+          <button
+            type="button"
+            data-testid="sidebar-active-production-toggle"
+            aria-expanded={pipelineExpanded}
+            aria-controls="sidebar-pipeline-stages"
+            onClick={() => setPipelineExpanded((expanded) => !expanded)}
+            className="w-full rounded-[var(--radius-lg)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)]/75 hover:bg-[var(--color-surface-container)] px-3 py-2.5 text-left transition-colors cursor-pointer"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="ember-overline text-[var(--color-on-surface-variant)]">
+                Active production
+              </span>
+              <span className="inline-flex items-center gap-1 text-[var(--color-on-surface-variant)] shrink-0">
+                <span className="ember-data text-[11px] font-semibold">
+                  {completedStagesCount}/5
+                </span>
+                {pipelineExpanded ? (
+                  <ChevronDown className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="size-3.5" aria-hidden="true" />
+                )}
+              </span>
+            </div>
+            <p className="mt-1 text-sm font-semibold text-[var(--color-on-surface)] leading-5 line-clamp-2">
+              <span className="ember-data text-[var(--color-primary-strong)] mr-1.5">
+                #{activeTopic.topicCode}
+              </span>
+              {activeTopic.title}
+            </p>
+            <p className="mt-1 text-xs text-[var(--color-on-surface-variant)] ember-data">
+              {publishedCount}/{totalTopics} published · {activeRun?.format === 'rapid-30s' ? '30s Rapid' : '62–68s Master'}
+            </p>
+          </button>
+
+          {pipelineExpanded && (
+            <div
+              id="sidebar-pipeline-stages"
+              data-testid="sidebar-pipeline-stages"
+              className="mt-2 ml-1.5 pl-1.5 border-l border-[var(--color-outline-variant)] space-y-1"
             >
-              <Icon className="w-[18px] h-[18px] shrink-0" />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold leading-5 whitespace-nowrap truncate">
-                    <span className="ember-data text-xs opacity-75 mr-1.5">
-                      {item.indexLabel}
-                    </span>
-                    {item.label}
-                  </span>
-                  {isReady && item.id !== 1 && (
-                    <span className="ember-badge ember-badge-success min-h-[20px] px-1.5 text-[11px] shrink-0">
-                      Ready
-                    </span>
-                  )}
-                </div>
-                <p
-                  className={`text-xs leading-4 truncate ${
-                    isActive ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
-                  }`}
-                >
-                  {item.subtitle}
-                </p>
-              </div>
-            </button>
-          );
-        })}
+              {STAGE_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeStage === item.id;
+                const isReady = typeof item.id === 'number' && stageCompletion[item.id];
+                return (
+                  <button
+                    key={String(item.id)}
+                    type="button"
+                    onClick={() => {
+                      onSelectStage(item.id);
+                      onCloseMobile();
+                    }}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`w-full flex items-center gap-2 px-2 py-2 rounded-[var(--radius-md)] text-left transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)]'
+                        : 'text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container)]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-[13px] font-semibold leading-5 whitespace-nowrap truncate">
+                          <span className="ember-data text-[11px] opacity-75 mr-1">
+                            {item.indexLabel}
+                          </span>
+                          {item.label}
+                        </span>
+                        {isReady && item.id !== 1 && (
+                          <span className="ember-badge ember-badge-success min-h-[18px] px-1.5 text-[10px] shrink-0">
+                            Ready
+                          </span>
+                        )}
+                      </div>
+                      <p
+                        className={`text-xs leading-4 truncate ${
+                          isActive ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                        }`}
+                      >
+                        {item.subtitle}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
         <div className="pt-4 mt-4 border-t border-[var(--color-outline-variant)]">
           <p className="px-3 pb-1.5 ember-overline text-[var(--color-on-surface-variant)]">

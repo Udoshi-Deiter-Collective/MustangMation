@@ -310,19 +310,6 @@ export function Stage5PublisherMonitor({
               Regenerate metadata
             </button>
           )}
-
-          {stage5 && topic.status !== 'published' && (
-            <button
-              type="button"
-              onClick={onMarkPublished}
-              disabled={!canMarkPublished}
-              title="Requires publishing metadata, passed QA, and an unlisted claim check"
-              aria-describedby={showBlockers && !masterIsCurrent ? 'publish-blocked-help' : undefined}
-              className={claimsBlocked ? 'btn btn-outline' : 'btn btn-primary'}
-            >
-              Mark published
-            </button>
-          )}
         </div>
       </div>
 
@@ -1154,6 +1141,42 @@ export function Stage5PublisherMonitor({
             onApplyAction={onApplyFeedbackAction}
             onApplyAll={onApplyAllFeedback}
           />
+
+          {/* Stage 5 Bottom Completion Footer */}
+          <footer
+            data-testid="stage5-next-bar"
+            className="pt-6 border-t border-[var(--color-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="space-y-1">
+              <p className="ember-overline text-[var(--color-on-surface-variant)]">Pipeline completion</p>
+              <p className="text-sm text-[var(--color-on-surface)]">
+                {topic.status === 'published'
+                  ? `Topic #${topic.topicCode} is marked published.`
+                  : canMarkPublished
+                    ? `All checks passed — ready to mark Topic #${topic.topicCode} as published.`
+                    : 'Complete claims sign-off, measured QA, and unlisted check before marking published.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {topic.status === 'published' ? (
+                <span className="ember-badge ember-badge-success">
+                  <CheckCircle2 className="size-3.5" />
+                  Published
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onMarkPublished}
+                  disabled={!canMarkPublished}
+                  title="Requires publishing metadata, passed QA, and an unlisted claim check"
+                  aria-describedby={showBlockers && !masterIsCurrent ? 'publish-blocked-help' : undefined}
+                  className={claimsBlocked ? 'btn btn-outline' : 'btn btn-primary'}
+                >
+                  Mark published
+                </button>
+              )}
+            </div>
+          </footer>
         </>
       )}
 

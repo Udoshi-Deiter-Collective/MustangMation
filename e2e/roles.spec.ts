@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openStage, selectTopic013, signIn } from './support/studio';
+import { openAdminFromMenu, openStage, selectTopic013, signIn } from './support/studio';
 
 const STUDIO = { 'X-Studio-Request': '1' };
 
@@ -11,7 +11,9 @@ test.describe('roles', () => {
     await expect(page.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
 
     await page.getByRole('button', { name: /^Account: / }).click();
-    await expect(page.getByRole('menu', { name: 'Account menu' }).getByText('Editor', { exact: true })).toBeVisible();
+    const accountMenu = page.getByRole('menu', { name: 'Account menu' });
+    await expect(accountMenu.getByText('Editor', { exact: true })).toBeVisible();
+    await expect(accountMenu.getByRole('menuitem', { name: /^Admin$/ })).toHaveCount(0);
 
     const exported = await page.request.get('/api/workspace/export');
     expect(exported.status()).toBe(403);
@@ -38,7 +40,7 @@ test.describe('roles', () => {
   test('an admin sees the admin surfaces and both seeded accounts', async ({ page }) => {
     await signIn(page, 'admin');
     await expect(page.getByRole('button', { name: 'Export JSON' })).toBeVisible();
-    await page.locator('header button[aria-label="Admin"]').click();
+    await openAdminFromMenu(page);
     await page.locator('aside[aria-label="Admin categories"]').getByRole('button', { name: 'Users & access' }).click();
     await expect(page.getByText('E2E Admin').first()).toBeVisible();
     await expect(page.getByText('E2E Editor').first()).toBeVisible();

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openStage, selectTopic013, signIn } from './support/studio';
+import { openAdminFromMenu, openStage, selectTopic013, signIn, signOutFromMenu } from './support/studio';
 
 async function assertNoHorizontalOverflow(page: Page, label: string): Promise<void> {
   const overflow = await page.evaluate(
@@ -93,7 +93,7 @@ test.describe('visual and accessibility regression', () => {
       }, mode);
 
       for (const step of navSteps) {
-        await stageNav(page).getByRole('button', { name: new RegExp(step.click.replace(/[&]/g, '\\&')) }).click();
+        await openStage(page, step.click);
         await expect(page.locator('h1', { hasText: step.heading })).toBeVisible();
         await assertNoHorizontalOverflow(page, `${step.label} (${mode}, desktop)`);
         await assertAtMostOnePrimaryButton(page, `${step.label} (${mode})`);
@@ -134,7 +134,7 @@ test.describe('visual and accessibility regression', () => {
 
   test('admin sections render and the user can sign out', async ({ page }) => {
     await signIn(page);
-    await page.locator('header button[aria-label="Admin"]').click();
+    await openAdminFromMenu(page);
     for (const sec of adminSections) {
       await page
         .locator('aside[aria-label="Admin categories"]')
@@ -145,9 +145,7 @@ test.describe('visual and accessibility regression', () => {
       await assertAtMostOnePrimaryButton(page, `Admin - ${sec.label}`);
     }
     await page.getByRole('button', { name: /Back to studio/ }).click();
-    const signOut = page.locator('header button[aria-label="Sign out"]');
-    await expect(signOut).toBeVisible();
-    await signOut.click();
+    await signOutFromMenu(page);
     await expect(page.locator('input[name="email"]')).toBeVisible();
   });
 });

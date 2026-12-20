@@ -1232,7 +1232,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           isAutopilotRunning={isAutopilotRunning}
           hasActiveWork={hasActiveWork}
           autopilotLabel={autopilotLabel}
-          onRunAutopilot={() => void handleRunFullPipeline()}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onOpenAdmin={() => openAdmin('overview')}
           onOpenAccount={() => setAccountOpen(true)}
