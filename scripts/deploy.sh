@@ -176,7 +176,7 @@ PREV="$(current_sha)"
 # 3. Migrations (forward-only; run BEFORE the switch)
 new_migrations=""
 if [ -n "$PREV" ] && [ -d "$RELEASES/$PREV/server/db/migrations" ] && [ -d "$RELEASES/$SHA/server/db/migrations" ]; then
-  new_migrations="$(comm -13 <(ls -1 "$RELEASES/$PREV/server/db/migrations" | sort) <(ls -1 "$RELEASES/$SHA/server/db/migrations" | sort) || true)"
+  new_migrations="$(LC_ALL=C comm -13 <(ls -1 "$RELEASES/$PREV/server/db/migrations" | LC_ALL=C sort) <(ls -1 "$RELEASES/$SHA/server/db/migrations" | LC_ALL=C sort) || true)"
 fi
 if [ "$MIGRATE" = "1" ]; then
   if [ "$DRY_RUN" = "1" ]; then
