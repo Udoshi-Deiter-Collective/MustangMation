@@ -56,6 +56,7 @@ export type ServiceCheckId =
   | 'tiktok'
   | 'instagram'
   | 'facebook'
+  | 'zernio'
   | 'mcp';
 
 export type PublishPlatformId = 'youtube' | 'tiktok' | 'instagram' | 'facebook';

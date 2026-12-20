@@ -5,6 +5,7 @@ import { LLM_API_CONFIG } from './providerClient';
 import { resolveTikTokAccessToken } from './publishers/tiktok';
 import { safeJson, type FetchLike } from './publishers/types';
 import { exchangeYouTubeAccessToken } from './publishers/youtube';
+import { ZERNIO_API_BASE } from './publishers/zernioClient';
 
 export const SERVICE_CHECK_IDS: readonly ServiceCheckId[] = [
   'gemini',
@@ -24,6 +25,7 @@ export const SERVICE_CHECK_IDS: readonly ServiceCheckId[] = [
   'tiktok',
   'instagram',
   'facebook',
+  'zernio',
   'mcp',
 ];
 
@@ -616,6 +618,48 @@ export async function checkServiceConnectivity(
         status: 'connected',
         accountLabel: pageName,
         message: `Connected to Facebook Page "${pageName}".`,
+      });
+    }
+
+    case 'zernio': {
+      const key = getCredential('zernio');
+      if (!key) {
+        return buildResult(service, startedAt, {
+          ok: false,
+          status: 'missing_credentials',
+          message: 'Add a Zernio API key to test connectivity.',
+        });
+      }
+      const attempt = await probeFetch(fetchFn, `${ZERNIO_API_BASE}/accounts`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
+      });
+      if ('unreachable' in attempt) {
+        return buildResult(service, startedAt, {
+          ok: false,
+          status: 'unreachable',
+          message: 'Could not reach Zernio API within 10s.',
+        });
+      }
+      if (!attempt.response.ok) return mapHttpFailure(service, 'Zernio', startedAt, attempt.response.status);
+      const data = await safeJson<{ accounts?: Array<{ platform?: unknown; isActive?: unknown }> }>(attempt.response);
+      const active = (Array.isArray(data?.accounts) ? data.accounts : []).filter((a) => a && a.isActive !== false);
+      const platforms = Array.from(new Set(active.map((a) => a.platform).filter((p): p is string => typeof p === 'string')));
+      if (active.length === 0) {
+        return buildResult(service, startedAt, {
+          ok: true,
+          status: 'connected',
+          accountLabel: 'No accounts connected',
+          message:
+            'Zernio API key is valid. Connect YouTube, TikTok, Instagram or Facebook accounts in the Zernio dashboard before publishing.',
+        });
+      }
+      const label = platforms.join(', ');
+      return buildResult(service, startedAt, {
+        ok: true,
+        status: 'connected',
+        accountLabel: label,
+        message: `Connected to Zernio (${active.length} account${active.length === 1 ? '' : 's'}: ${label}).`,
       });
     }
 

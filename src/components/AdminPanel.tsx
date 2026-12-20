@@ -61,6 +61,7 @@ import { pushErrorToast, pushToast } from '../utils/toast';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
 import { AdminCredentialRow } from './AdminCredentialRow';
+import { AdminZernioTransportCard } from './AdminZernioTransportCard';
 import { AdminPillarsTopicsPanel } from './AdminPillarsTopicsPanel';
 import { AdminUsersSection } from './AdminUsersSection';
 import { AdminAuditSection } from './AdminAuditSection';
@@ -187,6 +188,7 @@ const ALL_CONNECTIVITY_SERVICES: ServiceCheckId[] = [
   'tiktok',
   'instagram',
   'facebook',
+  'zernio',
   'mcp',
 ];
 
@@ -208,6 +210,7 @@ const SERVICE_DISPLAY_NAMES: Record<ServiceCheckId, string> = {
   tiktok: 'TikTok',
   instagram: 'Instagram Reels',
   facebook: 'Facebook Reels',
+  zernio: 'Zernio',
   mcp: 'MCP Server',
 };
 
@@ -1956,7 +1959,7 @@ export function AdminPanel({
                           One-click official social accounts
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
-                          Configure official API credentials for YouTube Shorts, TikTok, Instagram Reels, and Facebook Reels. Once verified, upload to any or all connected platforms in one click from Stage 5 or the Video Catalogue.
+                          Configure official API credentials for YouTube Shorts, TikTok, Instagram Reels, and Facebook Reels, or one Zernio API key. Once verified, upload to any or all connected platforms in one click from Stage 5 or the Video Catalogue.
                         </p>
                       </div>
                       <button
@@ -1965,7 +1968,7 @@ export function AdminPanel({
                         aria-busy={batchTesting}
                         onClick={() =>
                           void runBatchConnectivityTest(
-                            ['youtube', 'tiktok', 'instagram', 'facebook'],
+                            ['youtube', 'tiktok', 'instagram', 'facebook', 'zernio'],
                             'publishing platforms',
                           )
                         }
@@ -1992,6 +1995,24 @@ export function AdminPanel({
                         </div>
                       </div>
                     )}
+
+                    <AdminZernioTransportCard
+                      draft={publishingDraft}
+                      onDraftChange={setPublishingDraft}
+                      onSave={handleSavePublishingConfig}
+                      busy={busy}
+                      credentialRow={{
+                        state: settings.credentials.zernio,
+                        busy,
+                        onSave: handleSaveCredential,
+                        onReveal: handleRevealCredential,
+                        ...revealProps('zernio'),
+                      }}
+                      probe={connectivity.zernio}
+                      testing={Boolean(testingServices.zernio)}
+                      testDisabled={batchTesting}
+                      onTest={() => void runSingleConnectivityTest('zernio')}
+                    />
 
                     <div className="grid grid-cols-1 2xl:grid-cols-2 gap-5 items-start">
                       {PUBLISHING_PLATFORMS.map((platform) => {

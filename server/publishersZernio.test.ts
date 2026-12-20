@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { PublishingPackage } from '../src/types/pipeline';
 import { getAdminSettings, updateCredential, updatePublishingSettings } from './adminSettings';
+import { checkServiceConnectivity, isServiceCheckId, SERVICE_CHECK_IDS } from './connectivityChecker';
 import { setLogDestination } from './logger';
 import { publishEpisodeToAll, publishEpisodeToPlatform, type FetchLike } from './publishers';
 import { mutateAdminSettings } from './adminSettingsStore';
@@ -402,5 +403,42 @@ test('P8 provider logs carry provider zernio and never the key', async (context)
     const all = lines.join('');
     assert.match(all, /"provider":"zernio"/);
     assert.ok(!all.includes(ZN_KEY), 'api key leaked into logs');
+  });
+});
+
+test('C1-C5 zernio connectivity check', async () => {
+  await withIsolatedAdminEnv(async () => {
+    const noNet: FetchLike = async () => { throw new Error('no network expected'); };
+    const missing = await checkServiceConnectivity('zernio', noNet);
+    assert.equal(missing.status, 'missing_credentials');
+
+    await updateCredential('zernio', ZN_KEY);
+    const seen: Recorded[] = [];
+    const respond = (response: () => Response): FetchLike => async (input, init) => {
+      seen.push({ url: String(input), method: init?.method ?? 'GET', headers: init?.headers as Record<string, string>, body: undefined });
+      return response();
+    };
+    const ok = await checkServiceConnectivity('zernio', respond(() => Response.json({ accounts: [
+      { _id: 'a'.repeat(24), platform: 'youtube', isActive: true },
+      { _id: 'b'.repeat(24), platform: 'tiktok', isActive: true },
+      { _id: 'c'.repeat(24), platform: 'tiktok', isActive: true },
+    ] })));
+    assert.equal(ok.ok, true);
+    assert.equal(ok.status, 'connected');
+    assert.equal(ok.accountLabel, 'youtube, tiktok');
+    assert.equal(seen[0].url, `${API}/accounts`);
+    assert.equal(seen[0].headers.Authorization, `Bearer ${ZN_KEY}`);
+
+    const empty = await checkServiceConnectivity('zernio', respond(() => Response.json({ accounts: [] })));
+    assert.equal(empty.ok, true);
+    assert.match(empty.message, /Connect .*accounts in the Zernio dashboard/);
+
+    const denied = await checkServiceConnectivity('zernio', respond(() => Response.json({ error: 'x' }, { status: 401 })));
+    assert.equal(denied.ok, false);
+    assert.equal(denied.status, 'auth_failed');
+    assert.equal((await checkServiceConnectivity('zernio', noNet)).status, 'unreachable');
+
+    assert.equal(isServiceCheckId('zernio'), true);
+    assert.ok(SERVICE_CHECK_IDS.includes('zernio'));
   });
 });

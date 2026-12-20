@@ -205,6 +205,18 @@ Implement 3 concrete adapters:
 4. Add routes `POST /api/publish/:platform` and `POST /api/publish/all`, plus MCP tool `publish_episode` (`mode: "unlisted_check" | "draft" | "publish"`).
 5. Wire Stage 5 UI (`Stage5PublisherMonitor.tsx`) with per-platform "Publish / Upload Unlisted" actions showing live `PublishReceipt` links and claim-check status.
 
+#### Zernio transport (alternative, 2026-12-20)
+
+Zernio (zernio.com) can publish to all four platforms through one API key; the direct adapters above are unchanged and remain available.
+
+- **Credential**: `ZERNIO_API_KEY` or Admin → Publishing Platforms (encrypted at rest, server-side only).
+- **Default transport**: `zernio` when `ZERNIO_API_KEY` is in the environment and no transport was saved; otherwise `direct`. A transport saved in Admin always wins. Under `zernio`, every platform is "ready" when the key exists.
+- **Accounts**: connected in the Zernio dashboard. Per-platform account ids (24 lowercase hex) are optional in Admin; otherwise the single active account for that platform from `GET /v1/accounts` is used (none or several is a clear error).
+- **Flow**: `POST /v1/media/presign` then an unauthenticated `PUT` of the master (once per publish call, hosts pinned to `*.r2.cloudflarestorage.com` / `*.zernio.com`), then one `POST /v1/posts` per platform (with an `Idempotency-Key`) and a bounded poll of `GET /v1/posts/{id}` (5 s interval, 60 s timeout). Provider logs show `zernio`.
+- **Modes**: YouTube visibility matches the direct adapter (unlisted stays `unlisted_checking`). TikTok `inbox_draft` and `direct_private` both go to drafts (TikTok-for-Business connections can only post publicly through Zernio); `direct_public` publishes. Instagram has no draft mode via Zernio and rejects `draft` rather than publishing live. Facebook `draft` uses `facebookSettings.draft`.
+- **Connectivity check**: `zernio` service (`GET /v1/accounts`) lists connected platforms.
+- **Not live-verified**: the key is valid but no social accounts are connected yet, so no live publish has been run. Tests use a fake fetch only.
+
 ---
 
 ### Task P2.3 — Automated 48-Hour Telemetry Ingestion & Autonomous Scheduler
