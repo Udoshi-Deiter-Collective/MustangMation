@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Ban, Check, CircleCheck, CircleX, Clock, Copy, Loader2, RotateCcw, Sparkles, TriangleAlert } from 'lucide-react';
+import { Ban, Check, ChevronDown, ChevronRight, CircleCheck, CircleX, Clock, Copy, Loader2, RotateCcw, Sparkles, Terminal, TriangleAlert } from 'lucide-react';
 import type { JobState, JobView } from '../types/jobs';
 import { indeterminateValueText, progressAnnouncement } from '../utils/jobAnnounce';
-import { failureText, formatElapsed, jobBadge, kindLabel, stepLabel, stepList } from '../utils/jobFormat';
+import { failureText, formatElapsed, jobBadge, kindLabel, providerLabel, stepLabel, stepList } from '../utils/jobFormat';
 import { pushToast } from '../utils/toast';
 import { ErrorReference } from './ErrorReference';
 import { JobProgressBar } from './JobProgressBar';
@@ -63,6 +63,7 @@ export function JobStatusPanel({
   const active = ACTIVE.includes(job.state);
   const [now, setNow] = useState(() => Date.now());
   const [announcement, setAnnouncement] = useState('');
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const prevRef = useRef<JobView | null>(null);
 
   // One timer per mounted panel, only while the job is still moving.
@@ -185,17 +186,96 @@ export function JobStatusPanel({
       )}
 
       {job.state === 'failed' && (
-        <div role="alert" className="ember-alert ember-alert-error">
-          <div className="min-w-0">
-            <p className="break-words">{failureText(job)}</p>
-            <ErrorReference correlationId={job.error?.correlationId ?? undefined} className="mt-1" />
+        <div role="alert" data-testid="job-error-recovery" className="ember-alert ember-alert-error flex-col items-stretch gap-2.5">
+          <div className="min-w-0 space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {job.error?.code && (
+                <span className="ember-badge ember-badge-error ember-data min-h-[20px] px-1.5 text-[11px]">
+                  {job.error.code}
+                </span>
+              )}
+              {job.error?.status != null && (
+                <span className="ember-badge ember-badge-neutral ember-data min-h-[20px] px-1.5 text-[11px]">
+                  HTTP {job.error.status}
+                </span>
+              )}
+              <span className="ember-badge ember-badge-neutral ember-data min-h-[20px] px-1.5 text-[11px]">
+                Attempt {job.attempt} of {job.maxAttempts}
+              </span>
+              {job.provider && (
+                <span className="ember-badge ember-badge-neutral min-h-[20px] px-1.5 text-[11px]">
+                  {providerLabel(job.provider)}
+                </span>
+              )}
+            </div>
+
+            <p className="text-sm font-medium break-words">{failureText(job)}</p>
+
+            <p className="text-xs opacity-90">
+              <span className="font-semibold">Next step:</span>{' '}
+              {canRetry
+                ? job.paid && job.providerAccepted
+                  ? 'Provider accepted the prior call — confirm before retrying to avoid duplicate spend.'
+                  : 'Transient or recoverable failure — retry from the failed step below.'
+                : 'Check Admin credentials, quota, or scene inputs before starting a fresh run.'}
+            </p>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <ErrorReference correlationId={job.error?.correlationId ?? undefined} />
+              <button
+                type="button"
+                aria-expanded={showDiagnostics}
+                onClick={() => setShowDiagnostics((v) => !v)}
+                className="inline-flex items-center gap-1 text-xs font-semibold underline underline-offset-2 cursor-pointer"
+              >
+                <Terminal className="size-3.5" aria-hidden="true" />
+                {showDiagnostics ? 'Hide diagnostics' : 'Diagnostic details'}
+                {showDiagnostics ? (
+                  <ChevronDown className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="size-3.5" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+
+            {showDiagnostics && (
+              <pre className="ember-code text-[11px] whitespace-pre-wrap break-all mt-1">
+{JSON.stringify(
+  {
+    jobId: job.id,
+    kind: job.kind,
+    failedStep: job.step,
+    provider: job.provider ?? 'studio',
+    attempt: `${job.attempt}/${job.maxAttempts}`,
+    code: job.error?.code ?? 'UNKNOWN',
+    httpStatus: job.error?.status ?? null,
+    retryable: job.error?.retryable ?? false,
+    correlationId: job.error?.correlationId ?? null,
+    message: job.error?.message ?? null,
+  },
+  null,
+  2,
+)}
+              </pre>
+            )}
           </div>
         </div>
       )}
 
       {job.state === 'interrupted' && (
-        <div role="alert" className="ember-alert ember-alert-warning">
-          <p className="break-words">{failureText(job)}</p>
+        <div role="alert" data-testid="job-error-recovery" className="ember-alert ember-alert-warning flex-col items-stretch gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="ember-badge ember-badge-warning ember-data min-h-[20px] px-1.5 text-[11px]">
+              Interrupted at {stepLabel(job.step, job)}
+            </span>
+            <span className="ember-badge ember-badge-neutral ember-data min-h-[20px] px-1.5 text-[11px]">
+              Attempt {job.attempt} of {job.maxAttempts}
+            </span>
+          </div>
+          <p className="text-sm break-words">{failureText(job)}</p>
+          <p className="text-xs opacity-90">
+            <span className="font-semibold">Next step:</span> Retry to restart from a clean worker, or dismiss if the output is already usable.
+          </p>
         </div>
       )}
 

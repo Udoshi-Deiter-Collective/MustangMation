@@ -294,11 +294,9 @@ export const DataTable = forwardRef<HTMLDivElement, DataTableProps>(function Dat
         </thead>
 
         <motion.tbody
-          variants={reducedMotion ? STILL_CONTAINER : rowContainer}
-          initial="hidden"
-          whileInView="visible"
-          // amount 0: a tall table may never show 20% of itself at once, leaving its rows hidden.
-          viewport={{ once: true, amount: 0 }}
+          variants={reducedMotion || rows.length > 24 ? STILL_CONTAINER : rowContainer}
+          initial={reducedMotion || rows.length > 24 ? false : 'hidden'}
+          animate="visible"
         >
           <AnimatePresence>
           {rows.map((row) => {
@@ -393,11 +391,14 @@ export const DataTable = forwardRef<HTMLDivElement, DataTableProps>(function Dat
                         style={{
                           marginTop: tokens.spacing[1],
                           fontFamily: tokens.typography.fontMono,
-                          fontSize: tokens.typography.size.sm,
+                          fontSize: tokens.typography.size.xs,
                           color: `var(--andromeda-text-muted, ${tokens.color.text.muted})`,
                           textTransform: 'uppercase',
-                          letterSpacing: tokens.typography.tracking.widest,
+                          letterSpacing: tokens.typography.tracking.wider,
                           lineHeight: 'var(--andromeda-leading-none, 1)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
                         }}
                       >
                         {metaColumns.map((c) => foldText(c, row)).join(' · ')}

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { ExternalLink, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { ChevronDown, ChevronRight, ExternalLink, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { ResearchCitation, ResearchStat } from '../types/pipeline';
 import {
   applyCitationEdit,
@@ -40,6 +40,7 @@ export function CitationEditor({ stat, index, groundingStatus, onEdit, byLabel }
   const citations = stat.citations ?? [];
   const rowKeys = citationRowKeys(citations);
   const [editing, setEditing] = useState<EditTarget | null>(null);
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [form, setForm] = useState<CitationInput>(EMPTY);
   const [errors, setErrors] = useState<CitationErrors>({});
   const readOnly = !onEdit;
@@ -94,45 +95,101 @@ export function CitationEditor({ stat, index, groundingStatus, onEdit, byLabel }
     <div className="mt-3 space-y-2">
       {citations.map((c, i) => {
         const href = citationHref(c.url);
+        const key = rowKeys[i];
+        const isExpanded = expandedKey === key;
         return (
-          <div key={rowKeys[i]} data-testid="citation-row" className="text-sm">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                {href ? (
-                  <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 underline break-words">
-                    {c.title}
-                    <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
-                  </a>
+          <div
+            key={key}
+            data-testid="citation-row"
+            className="rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)]/70 p-2.5 text-sm space-y-1.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                aria-expanded={isExpanded}
+                aria-label={`Inspect citation ${i + 1} for ${stat.label}`}
+                onClick={() => setExpandedKey(isExpanded ? null : key)}
+                className="inline-flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-[var(--color-outline-variant)] bg-[var(--color-surface)] px-1.5 py-0.5 ember-data text-[11px] font-semibold text-[var(--color-primary-strong)] hover:border-[var(--color-primary-strong)] transition-colors shrink-0 cursor-pointer"
+              >
+                [{i + 1}]
+                {isExpanded ? (
+                  <ChevronDown className="size-3" aria-hidden="true" />
                 ) : (
-                  <span className="break-words">{c.title}</span>
+                  <ChevronRight className="size-3" aria-hidden="true" />
                 )}
-                <p className="text-xs text-[var(--color-on-surface-variant)]">
-                  {citationMeta(c)} · <span className="ember-badge ember-badge-neutral">{originBadgeText(c)}</span>
-                </p>
-              </div>
+              </button>
               {!readOnly && (
-                <div className="flex shrink-0">
+                <div className="flex items-center shrink-0">
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm"
+                    className="btn btn-ghost btn-icon-sm"
                     aria-label={`Replace source for ${stat.label}`}
                     disabled={editing !== null}
                     onClick={() => open({ kind: 'replace', target: c })}
                   >
-                    <Pencil className="size-4" aria-hidden="true" />
+                    <Pencil className="size-3.5" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm"
+                    className="btn btn-ghost btn-icon-sm"
                     aria-label={`Remove source for ${stat.label}`}
                     disabled={editing !== null}
                     onClick={() => remove(c)}
                   >
-                    <Trash2 className="size-4" aria-hidden="true" />
+                    <Trash2 className="size-3.5" aria-hidden="true" />
                   </button>
                 </div>
               )}
             </div>
+
+            <div className="min-w-0">
+              {href ? (
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-baseline gap-1 text-xs font-semibold leading-snug text-[var(--color-on-surface)] underline decoration-[var(--color-outline)] hover:decoration-[var(--color-primary-strong)] underline-offset-2 break-words"
+                >
+                  <span>{c.title}</span>
+                  <ExternalLink className="size-3 shrink-0 self-center" aria-hidden="true" />
+                </a>
+              ) : (
+                <span className="text-xs font-semibold leading-snug text-[var(--color-on-surface)] break-words">{c.title}</span>
+              )}
+              <p className="mt-1 text-[11px] leading-4 text-[var(--color-on-surface-variant)] break-words">
+                {citationMeta(c)}
+              </p>
+              <div className="mt-1">
+                <span className="ember-badge ember-badge-neutral min-h-[18px] px-1.5 text-[10px]">
+                  {originBadgeText(c)}
+                </span>
+              </div>
+            </div>
+
+            {isExpanded && (
+              <div className="pt-2 border-t border-[var(--color-outline-variant)] space-y-1.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--color-on-surface)]">Source provenance</span>
+                  <span className="ember-data text-[11px] text-[var(--color-on-surface-variant)]">
+                    {c.dateKind === 'published' ? 'Published' : 'Accessed'} {c.date}
+                  </span>
+                </div>
+                <p className="font-mono text-[11px] text-[var(--color-on-surface-variant)] break-all">
+                  {c.url}
+                </p>
+                {href && (
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ember-link inline-flex items-center gap-1 font-semibold"
+                  >
+                    Verify passage in source
+                    <ExternalLink className="size-3" aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+            )}
           </div>
         );
       })}

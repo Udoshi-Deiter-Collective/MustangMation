@@ -3,6 +3,7 @@ import { AlertTriangle, Archive, ArrowUp, Plus, Search, ArrowRight, X } from 'lu
 import type { ContentPillar, ProductionRun, TopicItem, TopicStatus } from '../types/pipeline';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { pushToast } from '../utils/toast';
+import { DataTable } from './aicanvas/andromeda/components/DataTable';
 
 interface Stage1TopicListProps {
   topics: TopicItem[];
@@ -431,7 +432,7 @@ export function Stage1TopicList({
         <div
           role="group"
           aria-label="Filter by topic status"
-          className="ember-segmented self-start"
+          className="ember-segmented self-start max-w-full overflow-x-auto"
         >
           {(['all', 'queued', 'scripting', 'storyboard', 'producing', 'published'] as const).map(
             (st) => (
@@ -451,61 +452,76 @@ export function Stage1TopicList({
         </div>
       </div>
 
-      {/* High-Density Queue Table */}
+      {/* High-Density Responsive Queue Table (MIT Andromeda DataTable bridged to Emberline) */}
       <div className="ember-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="ember-table-head h-10">
-                <th className="py-2 pl-6 pr-3 w-16 text-right">Queue</th>
-                <th className="py-2 px-3 w-16">ID</th>
-                <th className="py-2 px-3">Topic & Learning Pearl</th>
-                <th className="py-2 px-3 hidden lg:table-cell w-56">Pillar</th>
-                <th className="py-2 px-3 w-32">Status</th>
-                <th className="py-2 pl-3 pr-6 text-right w-40">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="text-sm">
-              {filteredTopics.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-sm text-[var(--color-on-surface-variant)]">
-                    No topics match the current search or filter criteria.
-                  </td>
-                </tr>
-              ) : (
-                filteredTopics.map((topic) => {
-                  const pillar = pillarMap.get(topic.pillarId);
-                  const isActive = topic.id === activeTopicId;
-                  const statusMeta = STATUS_META[topic.status];
-                  return (
-                    <tr
-                      key={topic.id}
-                      className={isActive ? 'ember-table-row-selected' : 'ember-table-row'}
-                    >
-                      <td className="py-3 pl-6 pr-3 ember-data text-sm text-right opacity-80">
-                        {topic.priority}
-                      </td>
-                      <td
-                        className={`py-3 px-3 ember-data text-sm font-semibold ${
-                          isActive
-                            ? 'text-[var(--color-on-primary-container)]'
-                            : 'text-[var(--color-primary-strong)]'
-                        }`}
-                      >
-                        {topic.topicCode}
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="flex flex-wrap items-center gap-2">
+        {filteredTopics.length === 0 ? (
+          <div className="py-12 px-6 text-center text-sm text-[var(--color-on-surface-variant)]">
+            No topics match the current search or filter criteria.
+          </div>
+        ) : (() => {
+          const topicById = new Map(filteredTopics.map((t) => [t.id, t]));
+          return (
+            <DataTable
+              rows={filteredTopics.map((topic) => {
+                const pillar = pillarMap.get(topic.pillarId);
+                return {
+                  id: topic.id,
+                  priority: String(topic.priority),
+                  topicCode: topic.topicCode,
+                  title: topic.title,
+                  pillar: pillar ? `P${pillar.code} · ${pillar.name}` : '—',
+                  status: STATUS_META[topic.status].text,
+                };
+              })}
+              getRowKey={(row) => Number(row.id)}
+              selectedRowKey={activeTopicId}
+              onRowClick={(row) => {
+                const id = Number(row.id);
+                if (topicById.has(id)) onSelectTopic(id, false);
+              }}
+              columns={[
+                {
+                  key: 'priority',
+                  header: 'Queue',
+                  width: 60,
+                  align: 'right',
+                  hideBelow: 'md',
+                  fold: 'meta',
+                  infoValue: (row) => `#${row.priority}`,
+                },
+                {
+                  key: 'topicCode',
+                  header: 'ID',
+                  width: 64,
+                  color: 'var(--color-primary-strong)',
+                  hideBelow: 'md',
+                  fold: 'meta',
+                },
+                {
+                  key: 'title',
+                  header: 'Topic & Learning Pearl',
+                  primary: true,
+                  color: 'var(--color-on-surface)',
+                  render: (row) => {
+                    const topic = topicById.get(Number(row.id));
+                    if (!topic) return row.title;
+                    const isActive = topic.id === activeTopicId;
+                    return (
+                      <div className="min-w-0 pr-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => onSelectTopic(topic.id, false)}
-                            className="font-semibold text-left hover:underline underline-offset-2 cursor-pointer"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectTopic(topic.id, false);
+                            }}
+                            className="font-semibold text-left text-[var(--color-on-surface)] hover:underline underline-offset-2 cursor-pointer"
                           >
                             {topic.title}
                           </button>
                           {topic.isSampleRun && (
                             <span
-                              className={`ember-badge ${
+                              className={`ember-badge min-h-[20px] px-1.5 text-[11px] ${
                                 isActive
                                   ? 'bg-[var(--color-surface)] text-[var(--color-primary-strong)] border border-[var(--color-outline-variant)]'
                                   : 'ember-badge-brand'
@@ -515,59 +531,92 @@ export function Stage1TopicList({
                             </span>
                           )}
                           {topic.bumpedReason && (
-                            <span className="ember-badge ember-badge-warning">Telemetry bumped</span>
+                            <span className="ember-badge ember-badge-warning min-h-[20px] px-1.5 text-[11px]">
+                              Telemetry bumped
+                            </span>
                           )}
                         </div>
-                        <p
-                          className={`text-xs mt-0.5 line-clamp-1 ${
-                            isActive ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
-                          }`}
-                        >
+                        <p className="text-xs mt-0.5 truncate text-[var(--color-on-surface-variant)]">
                           {topic.learningPearl}
                         </p>
-                      </td>
-                      <td
-                        className={`py-3 px-3 hidden lg:table-cell text-xs ${
-                          isActive ? 'opacity-90' : 'text-[var(--color-on-surface-variant)]'
-                        }`}
+                      </div>
+                    );
+                  },
+                },
+                {
+                  key: 'pillar',
+                  header: 'Pillar',
+                  width: 204,
+                  hideBelow: 'md',
+                  fold: 'meta',
+                  infoValue: (row) => {
+                    const topic = topicById.get(Number(row.id));
+                    const pillar = topic ? pillarMap.get(topic.pillarId) : undefined;
+                    return pillar ? `P${pillar.code}` : '—';
+                  },
+                  render: (row) => {
+                    const topic = topicById.get(Number(row.id));
+                    const pillar = topic ? pillarMap.get(topic.pillarId) : undefined;
+                    if (!pillar) return '—';
+                    return (
+                      <div className="min-w-0 text-xs text-[var(--color-on-surface-variant)] truncate">
+                        <span className="ember-data font-semibold mr-1.5">P{pillar.code}</span>
+                        <span>{pillar.name}</span>
+                      </div>
+                    );
+                  },
+                },
+                {
+                  key: 'status',
+                  header: 'Status',
+                  width: 112,
+                  hideBelow: 'md',
+                  fold: 'meta',
+                  render: (row) => {
+                    const topic = topicById.get(Number(row.id));
+                    const meta = topic ? STATUS_META[topic.status] : STATUS_META.queued;
+                    return <span className={`ember-badge ${meta.badgeClass}`}>{meta.text}</span>;
+                  },
+                },
+                {
+                  key: 'actions',
+                  header: 'Actions',
+                  width: 124,
+                  align: 'right',
+                  render: (row) => {
+                    const topic = topicById.get(Number(row.id));
+                    if (!topic) return null;
+                    return (
+                      <div
+                        className="inline-flex items-center justify-end gap-1.5"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <span className="ember-data font-semibold mr-1.5">P{pillar?.code}</span>
-                        <span className="line-clamp-1">{pillar?.name}</span>
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <span className={`ember-badge ${statusMeta.badgeClass}`}>
-                          {statusMeta.text}
-                        </span>
-                      </td>
-                      <td className="py-3 pl-3 pr-6 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
-                          {topic.priority > 1 && topic.status === 'queued' && (
-                            <button
-                              type="button"
-                              onClick={() => onPromoteTopic(topic.id)}
-                              aria-label={`Promote Topic ${topic.topicCode} to top of queue`}
-                              title="Bump to top of queue"
-                              className="btn-icon btn-icon-sm"
-                            >
-                              <ArrowUp className="size-4" />
-                            </button>
-                          )}
+                        {topic.priority > 1 && topic.status === 'queued' && (
                           <button
                             type="button"
-                            onClick={() => onSelectTopic(topic.id, true)}
-                            className="btn btn-outline btn-sm"
+                            onClick={() => onPromoteTopic(topic.id)}
+                            aria-label={`Promote Topic ${topic.topicCode} to top of queue`}
+                            title="Bump to top of queue"
+                            className="btn-icon btn-icon-sm"
                           >
-                            Produce
+                            <ArrowUp className="size-4" />
                           </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onSelectTopic(topic.id, true)}
+                          className="btn btn-outline btn-sm px-2.5"
+                        >
+                          Produce
+                        </button>
+                      </div>
+                    );
+                  },
+                },
+              ]}
+            />
+          );
+        })()}
       </div>
 
       {/* Add Custom Topic Modal */}

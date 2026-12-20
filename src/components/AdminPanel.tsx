@@ -61,6 +61,7 @@ import { pushErrorToast, pushToast } from '../utils/toast';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
 import { AdminCredentialRow } from './AdminCredentialRow';
+import { AdminRouteMetaStrip } from './AdminRouteMetaStrip';
 import { AdminZernioTransportCard } from './AdminZernioTransportCard';
 import { AdminPillarsTopicsPanel } from './AdminPillarsTopicsPanel';
 import { AdminUsersSection } from './AdminUsersSection';
@@ -1203,34 +1204,14 @@ export function AdminPanel({
                                     ))
                                   )}
                                 </select>
-                                <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                                  {activeModelLabel && (
-                                    <span className="field-helper">
-                                      Model:{' '}
-                                      <code className="font-mono text-[var(--color-on-surface)]">
-                                        {activeModelLabel}
-                                      </code>
-                                    </span>
-                                  )}
-                                  {selected === 'claude-cli' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setSection('ai-media')}
-                                      className="ember-badge ember-badge-info cursor-pointer"
-                                    >
-                                      Local Pro CLI · No API key
-                                    </button>
-                                  )}
-                                  {credential && settings.credentials[credential] === 'missing' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setSection('ai-media')}
-                                      className="ember-badge ember-badge-warning cursor-pointer"
-                                    >
-                                      API key needed · Configure
-                                    </button>
-                                  )}
-                                </div>
+                                <AdminRouteMetaStrip
+                                  task={task}
+                                  selected={selected}
+                                  activeModelLabel={activeModelLabel}
+                                  credential={credential ?? null}
+                                  credentialState={credential ? settings.credentials[credential] : null}
+                                  onConfigureKey={() => setSection('ai-media')}
+                                />
                               </div>
                             </div>
                           );
