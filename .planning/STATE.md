@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 Phase: 6
 Plan: Not started
 Status: Phase 5 complete on branch feature/phase-05-editorial-integrity (unpushed); Phase 6 not planned
-Last activity: 2026-12-19 -- Phase 5 review (2 critical + 20 warning) fixed, re-verified
+Last activity: 2026-12-20 - Completed quick task 261220-i8z: Integrate Zernio as a publishing transport
 
 Progress: 5/8 phases (Phases 3+4 merged and deployed to prod at 81737a8; Phase 5 on branch feature/phase-05-editorial-integrity, not yet merged or deployed)
 
@@ -69,6 +69,12 @@ Progress: 5/8 phases (Phases 3+4 merged and deployed to prod at 81737a8; Phase 5
 - Runway API credit balance is 0 (affects EPIS-05 adapter exercise for clips)
 - Publishing platform credentials not yet live-tested (Phase 7)
 - Account limiter can lock the real admin for 15 min; revisit with named accounts (Phase 3)
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 261220-i8z | Integrate Zernio as a publishing transport | 2026-12-20 | 486d200 | [261220-i8z-integrate-zernio-as-a-publishing-transpo](./quick/261220-i8z-integrate-zernio-as-a-publishing-transpo/) |
 
 ## Session Continuity
 
