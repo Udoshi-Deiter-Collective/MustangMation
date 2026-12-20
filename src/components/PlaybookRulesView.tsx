@@ -1,14 +1,19 @@
 import React, { useState } from 'react';
 import { Copy, Check, Plus, X } from 'lucide-react';
-import type { ABHypothesis } from '../types/pipeline';
+import type { ABHypothesis, LearnedHookFormula, LearnedVisualTemplate } from '../types/pipeline';
 import { SYSTEM_PROMPT_BLOCK } from '../data/sampleRun';
 import { pushToast } from '../utils/toast';
+import { PlaybookMemoryPanel } from './PlaybookMemoryPanel';
 
 interface PlaybookRulesViewProps {
   banList: string[];
   onUpdateBanList: (next: string[]) => void;
   hypotheses: ABHypothesis[];
   onUpdateHypotheses: (next: ABHypothesis[]) => void;
+  learnedHooks?: LearnedHookFormula[];
+  onUpdateLearnedHooks?: (next: LearnedHookFormula[]) => void;
+  learnedTemplates?: LearnedVisualTemplate[];
+  onUpdateLearnedTemplates?: (next: LearnedVisualTemplate[]) => void;
 }
 
 export function PlaybookRulesView({
@@ -16,6 +21,10 @@ export function PlaybookRulesView({
   onUpdateBanList,
   hypotheses,
   onUpdateHypotheses,
+  learnedHooks = [],
+  onUpdateLearnedHooks,
+  learnedTemplates = [],
+  onUpdateLearnedTemplates,
 }: PlaybookRulesViewProps) {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [newBanTerm, setNewBanTerm] = useState('');
@@ -137,6 +146,14 @@ export function PlaybookRulesView({
           </ul>
         </section>
       </div>
+
+      {/* Learned Hooks & Visual Templates Memory Manager */}
+      <PlaybookMemoryPanel
+        learnedHooks={learnedHooks}
+        learnedTemplates={learnedTemplates}
+        onUpdateLearnedHooks={onUpdateLearnedHooks}
+        onUpdateLearnedTemplates={onUpdateLearnedTemplates}
+      />
 
       {/* [TEST] A/B Hypothesis Tracker */}
       <section className="ember-card overflow-hidden">

@@ -11,7 +11,6 @@ import {
   SlidersHorizontal,
   Zap,
   AlertTriangle,
-  ArrowUpRight,
 } from 'lucide-react';
 import type { PublishPlatformId } from '../types/admin';
 import type {
@@ -46,6 +45,8 @@ import type { TopicProvenance } from '../types/provenance';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
 import { PlatformScopeCards } from './PlatformScopeCards';
 import { PublishCheckpointDialog } from './PublishCheckpointDialog';
+import { Stage5FeedbackDiff } from './Stage5FeedbackDiff';
+import { Stage5TelemetryChart } from './Stage5TelemetryChart';
 import { Gauge } from './aicanvas/andromeda/components/Gauge';
 
 const RECEIPT_STATUS_META: Record<PublishReceipt['status'], { label: string; cls: string }> = {
@@ -274,9 +275,6 @@ export function Stage5PublisherMonitor({
     );
     onUpdateTelemetry(nextRows);
   };
-
-  const unappliedCount =
-    stage5?.feedbackActions.filter((a) => !a.applied).length ?? 0;
 
   return (
     <div className="space-y-8">
@@ -1069,6 +1067,8 @@ export function Stage5PublisherMonitor({
               </button>
             </div>
 
+            <Stage5TelemetryChart telemetry={stage5.telemetry} />
+
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
@@ -1089,7 +1089,16 @@ export function Stage5PublisherMonitor({
                     return (
                       <tr key={row.platform} className="ember-table-row">
                         <td className="py-3 pl-6 pr-3 font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
-                          {row.platform}
+                          <div className="inline-flex items-center gap-2">
+                            <span>{row.platform}</span>
+                            <span
+                              className={`ember-badge min-h-[18px] px-1.5 text-[10px] ${
+                                row.simulated ? 'ember-badge-warning' : 'ember-badge-success'
+                              }`}
+                            >
+                              {row.simulated ? 'Sim' : 'Live'}
+                            </span>
+                          </div>
                         </td>
                         <td className="py-3 px-3 text-right">
                           <input
@@ -1138,77 +1147,13 @@ export function Stage5PublisherMonitor({
             </div>
           </section>
 
-          {/* 5C. Automated Feedback Loop */}
-          <section className="ember-card p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                  5C. Automated Feedback Loop (Routes to Stages 1, 2 & 3)
-                </h2>
-                <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
-                  Applying these actions automatically reorders the Stage 1 Topic Queue, appends winning hook formulas to Stage 2, and logs high-retention visual templates in Stage 3.
-                </p>
-              </div>
-              {unappliedCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onApplyAllFeedback}
-                  className={
-                    topic.status === 'published'
-                      ? 'btn btn-primary shrink-0'
-                      : 'btn btn-secondary shrink-0'
-                  }
-                >
-                  Apply all {unappliedCount} feedback actions
-                </button>
-              )}
-            </div>
-
-            <div className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)]">
-              {stage5.feedbackActions.map((action) => (
-                <div
-                  key={action.id}
-                  className="py-4 last:pb-0 flex flex-col md:flex-row md:items-center justify-between gap-4"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="font-semibold text-[var(--color-on-surface)]">
-                        {action.title}
-                      </span>
-                      <span className="ember-badge ember-badge-info">
-                        Routed to {action.routedTo}
-                      </span>
-                    </div>
-                    <p className="text-sm text-[var(--color-on-surface-variant)] leading-5 max-w-[72ch]">
-                      {action.signalAndResponse}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={action.applied}
-                    onClick={() => onApplyFeedbackAction(action.id)}
-                    className={
-                      action.applied
-                        ? 'ember-badge ember-badge-success min-h-[32px] px-3 shrink-0 cursor-default'
-                        : 'btn btn-outline btn-sm shrink-0'
-                    }
-                  >
-                    {action.applied ? (
-                      <>
-                        <Check className="size-3.5" />
-                        Applied to {action.routedTo}
-                      </>
-                    ) : (
-                      <>
-                        Apply to {action.routedTo}
-                        <ArrowUpRight className="size-3.5" />
-                      </>
-                    )}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
+          {/* 5C. Automated Feedback Loop (Reviewable Workspace Diff) */}
+          <Stage5FeedbackDiff
+            actions={stage5.feedbackActions}
+            isPublished={topic.status === 'published'}
+            onApplyAction={onApplyFeedbackAction}
+            onApplyAll={onApplyAllFeedback}
+          />
         </>
       )}
 

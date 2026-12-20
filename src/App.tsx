@@ -1542,6 +1542,14 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onUpdateHypotheses={(abHypotheses) =>
                 setWorkspace((prev) => ({ ...prev, abHypotheses }))
               }
+              learnedHooks={workspace.learnedHooks}
+              onUpdateLearnedHooks={(learnedHooks) =>
+                setWorkspace((prev) => ({ ...prev, learnedHooks }))
+              }
+              learnedTemplates={workspace.learnedTemplates}
+              onUpdateLearnedTemplates={(learnedTemplates) =>
+                setWorkspace((prev) => ({ ...prev, learnedTemplates }))
+              }
             />
           )}
         </main>
