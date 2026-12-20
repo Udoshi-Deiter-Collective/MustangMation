@@ -18,6 +18,8 @@ import { estimateScriptMetrics, findBannedTerms } from '../utils/qaValidator';
 import type { ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
 import { ScriptTuningPanel } from './ScriptTuningPanel';
+import { Stage2CompileProgress } from './Stage2CompileProgress';
+import { Stage2HookComparison } from './Stage2HookComparison';
 
 interface Stage2ScriptWriterProps {
   topic: TopicItem;
@@ -213,15 +215,11 @@ export function Stage2ScriptWriter({
       )}
 
       {isGenerating && (
-        <div className="ember-card p-12 text-center space-y-3" role="status">
-          <Loader2 className="size-6 text-[var(--color-primary-strong)] animate-spin mx-auto" />
-          <p className="text-base font-semibold text-[var(--color-on-surface)]">
-            Synthesizing research brief, payoff-first hooks, and timed beats…
-          </p>
-          <p className="text-sm text-[var(--color-on-surface-variant)]">
-            Applying Gen Z Retention Playbook constraints and {learnedHooks.length} learned hook formula(s).
-          </p>
-        </div>
+        <Stage2CompileProgress
+          topicCode={topic.topicCode}
+          format={format}
+          learnedHookCount={learnedHooks.length}
+        />
       )}
 
       {script && !isGenerating && (
@@ -374,6 +372,14 @@ export function Stage2ScriptWriter({
                 );
               })}
             </div>
+
+            <Stage2HookComparison
+              variants={script.hookVariants}
+              selectedHookId={script.selectedHookId}
+              targetWpm={script.targetWpm}
+              banList={banList}
+              onSelectHook={handleSelectHook}
+            />
           </section>
 
           {/* 2D. Editable Timed Voiceover Script */}

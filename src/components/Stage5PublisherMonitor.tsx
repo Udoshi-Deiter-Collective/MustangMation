@@ -44,6 +44,7 @@ import {
 import { reapprovalReasonText } from '../utils/provenanceCopy';
 import type { TopicProvenance } from '../types/provenance';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
+import { Gauge } from './aicanvas/andromeda/components/Gauge';
 
 const RECEIPT_STATUS_META: Record<PublishReceipt['status'], { label: string; cls: string }> = {
   unlisted_checking: { label: 'Unlisted · Checking', cls: 'ember-badge-info' },
@@ -395,8 +396,8 @@ export function Stage5PublisherMonitor({
           </button>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="ember-card p-6 flex flex-col justify-between gap-3">
-          <div className="space-y-2">
+        <div className="ember-card p-5 flex flex-col justify-between gap-3">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
                 TikTok CRP
@@ -409,17 +410,37 @@ export function Stage5PublisherMonitor({
                 {readiness.tiktokEligible ? 'Eligible' : 'Below gate'}
               </span>
             </div>
-            <p className="text-xs text-[var(--color-on-surface-variant)] leading-4">
-              Revenue KPI: % viewers past 5s on &gt;1:00 videos · Personal account
-            </p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-[var(--color-on-surface-variant)] leading-4 min-w-0">
+                Revenue KPI: % viewers past 5s on &gt;1:00 videos · Personal account
+              </p>
+              <Gauge
+                value={Math.min(
+                  100,
+                  Math.round(
+                    Math.min(
+                      monetization.tiktokFollowers / 10_000,
+                      monetization.tiktokViews30d / 100_000,
+                    ) * 100,
+                  ),
+                )}
+                max={100}
+                size="sm"
+                variant={readiness.tiktokEligible ? 'accent' : 'warning'}
+                style={readiness.tiktokEligible ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
+                unit="%"
+                label="CRP"
+                ariaLabel={`TikTok CRP readiness ${Math.min(100, Math.round(Math.min(monetization.tiktokFollowers / 10_000, monetization.tiktokViews30d / 100_000) * 100))}%`}
+              />
+            </div>
           </div>
           <p className="ember-data text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
             {(monetization.tiktokFollowers / 1000).toFixed(1)}K/10K · {(monetization.tiktokViews30d / 1000).toFixed(0)}K/100K
           </p>
         </div>
 
-        <div className="ember-card p-6 flex flex-col justify-between gap-3">
-          <div className="space-y-2">
+        <div className="ember-card p-5 flex flex-col justify-between gap-3">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
                 YT Shorts · Feb 2027
@@ -432,9 +453,21 @@ export function Stage5PublisherMonitor({
                 {readiness.ytCliffReady ? 'Cleared' : 'Below 10M'}
               </span>
             </div>
-            <p className="text-xs text-[var(--color-on-surface-variant)] leading-4">
-              10M engaged views / 90d (~111K/day) · Accept YPP terms by Jan 31
-            </p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-[var(--color-on-surface-variant)] leading-4 min-w-0">
+                10M engaged views / 90d (~111K/day) · Accept YPP terms by Jan 31
+              </p>
+              <Gauge
+                value={Math.min(100, Math.round((monetization.youtubeShortsViews90d / 10_000_000) * 100))}
+                max={100}
+                size="sm"
+                variant={readiness.ytCliffReady ? 'accent' : 'fault'}
+                style={readiness.ytCliffReady ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
+                unit="%"
+                label="YPP"
+                ariaLabel={`YouTube Shorts 10M view gate ${Math.min(100, Math.round((monetization.youtubeShortsViews90d / 10_000_000) * 100))}%`}
+              />
+            </div>
           </div>
           <div className="flex items-center justify-between gap-2 text-sm ember-data text-[var(--color-on-surface)]">
             <span className="font-semibold whitespace-nowrap">
@@ -457,8 +490,8 @@ export function Stage5PublisherMonitor({
           </div>
         </div>
 
-        <div className="ember-card p-6 flex flex-col justify-between gap-3">
-          <div className="space-y-2">
+        <div className="ember-card p-5 flex flex-col justify-between gap-3">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
                 Instagram Reels
@@ -467,17 +500,29 @@ export function Stage5PublisherMonitor({
                 Originality OK
               </span>
             </div>
-            <p className="text-xs text-[var(--color-on-surface-variant)] leading-4">
-              Optimize Sends ÷ Reach & Likes ÷ Reach · Monthly Account Status check
-            </p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-[var(--color-on-surface-variant)] leading-4 min-w-0">
+                Optimize Sends ÷ Reach & Likes ÷ Reach · Monthly Account Status check
+              </p>
+              <Gauge
+                value={100}
+                max={100}
+                size="sm"
+                variant="accent"
+                style={{ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties}
+                unit="%"
+                label="IG"
+                ariaLabel="Instagram Reels originality status 100%"
+              />
+            </div>
           </div>
           <p className="ember-data text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
             Checked: {monetization.igAccountStatusChecked}
           </p>
         </div>
 
-        <div className="ember-card p-6 flex flex-col justify-between gap-3">
-          <div className="space-y-2">
+        <div className="ember-card p-5 flex flex-col justify-between gap-3">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
                 FB Fast Track
@@ -490,9 +535,29 @@ export function Stage5PublisherMonitor({
                 {readiness.fbFastTrackEligible ? '$1K–$3K Ready' : 'In progress'}
               </span>
             </div>
-            <p className="text-xs text-[var(--color-on-surface-variant)] leading-4">
-              Cross-post clean master: ≥15 Reels across ≥10 distinct days / 30d
-            </p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-[var(--color-on-surface-variant)] leading-4 min-w-0">
+                Cross-post clean master: ≥15 Reels across ≥10 distinct days / 30d
+              </p>
+              <Gauge
+                value={Math.min(
+                  100,
+                  Math.round(
+                    Math.min(
+                      monetization.fbReelsPosted30d / 15,
+                      monetization.fbDistinctDays30d / 10,
+                    ) * 100,
+                  ),
+                )}
+                max={100}
+                size="sm"
+                variant={readiness.fbFastTrackEligible ? 'accent' : 'warning'}
+                style={readiness.fbFastTrackEligible ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
+                unit="%"
+                label="FB"
+                ariaLabel={`Facebook Fast Track cadence ${Math.min(100, Math.round(Math.min(monetization.fbReelsPosted30d / 15, monetization.fbDistinctDays30d / 10) * 100))}%`}
+              />
+            </div>
           </div>
           <div className="flex items-center justify-between gap-2 text-sm ember-data text-[var(--color-on-surface)]">
             <span className="font-semibold whitespace-nowrap">

@@ -52,6 +52,7 @@ import { CatalogueCharts } from './CatalogueCharts';
 import { CatalogueQuickPublishButton } from './CatalogueQuickPublishButton';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
 import { UploadVideoModal, type ExternalUploadCompletion } from './UploadVideoModal';
+import { DataTable } from './aicanvas/andromeda/components/DataTable';
 
 interface VideoCatalogueProps {
   topics: TopicItem[];
@@ -1257,77 +1258,150 @@ export function VideoCatalogue({
           })}
         </div>
       ) : (
-        /* High-Density Table View */
-        <div className="ember-card overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="ember-table-head h-10">
-                  <th className="py-2 pl-6 pr-3 w-16">ID</th>
-                  <th className="py-2 px-3">Episode & Pillar</th>
-                  <th className="py-2 px-3">Format</th>
-                  <th className="py-2 px-3">Status</th>
-                  <th className="py-2 px-3 text-right">48h Views</th>
-                  <th className="py-2 px-3 text-right">3s Hold</th>
-                  <th className="py-2 px-3 text-right">Avg Viewed</th>
-                  <th className="py-2 px-3 text-right">Shares/1K</th>
-                  <th className="py-2 px-3 text-right">Est. Revenue</th>
-                  <th className="py-2 pl-3 pr-6 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredEntries.map((entry) => {
-                  const playable = resolvePlayableMp4(entry);
+        /* High-Density Responsive Table View (AI Canvas Andromeda DataTable bridged to Emberline) */
+        (() => {
+          const entryById = new Map(filteredEntries.map((e) => [e.topic.id, e]));
+          return (
+            <div className="ember-card overflow-hidden">
+              <DataTable
+                rows={filteredEntries.map((entry) => {
                   const statusBadge = STATUS_BADGE[entry.topic.status];
-                  return (
-                    <tr key={entry.topic.id} className="ember-table-row">
-                      <td className="py-3 pl-6 pr-3 ember-data font-semibold text-[var(--color-primary-strong)]">
-                        {entry.topic.topicCode}
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="font-semibold text-[var(--color-on-surface)]">
-                            {entry.topic.title}
-                          </p>
-                          {entry.isExternal && (
-                            <span className="ember-badge ember-badge-info min-h-[20px] px-1.5 text-[11px]">
-                              External
+                  return {
+                    id: entry.topic.id,
+                    topicCode: `#${entry.topic.topicCode}`,
+                    episode: entry.topic.title,
+                    format: `${entry.run.format === 'rapid-30s' ? '30s Rapid' : '62–68s Master'}${entry.durationSec > 0 ? ` (${entry.durationSec.toFixed(1)}s)` : ''}`,
+                    status: statusBadge.text,
+                    views: formatCompactNumber(entry.totalViews48h),
+                    hold3s: `${entry.avgHold3sPct}%`,
+                    avgViewed: `${entry.avgViewedPct}%`,
+                    shares1k: entry.sharesPer1k.toFixed(1),
+                    revenue: formatCurrencyRange(entry.estRevenueLow, entry.estRevenueHigh),
+                  };
+                })}
+                getRowKey={(row) => Number(row.id)}
+                selectedRowKey=""
+                onRowClick={(row) => {
+                  const id = Number(row.id);
+                  if (entryById.has(id)) onOpenTopicInStage(id, 5);
+                }}
+                columns={[
+                  {
+                    key: 'topicCode',
+                    header: 'ID',
+                    width: 64,
+                    color: 'var(--color-primary-strong)',
+                    hideBelow: 'md',
+                    fold: 'meta',
+                  },
+                  {
+                    key: 'episode',
+                    header: 'Episode & Pillar',
+                    primary: true,
+                    color: 'var(--color-on-surface)',
+                    render: (row) => {
+                      const entry = entryById.get(Number(row.id));
+                      if (!entry) return row.episode;
+                      return (
+                        <div className="min-w-0 pr-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-semibold text-[var(--color-on-surface)] truncate">
+                              {entry.topic.title}
                             </span>
-                          )}
+                            {entry.isExternal && (
+                              <span className="ember-badge ember-badge-info min-h-[20px] px-1.5 text-[11px] shrink-0">
+                                External
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[var(--color-on-surface-variant)] truncate">
+                            {entry.pillar ? `P${entry.pillar.code} · ${entry.pillar.name}` : '—'}
+                          </p>
                         </div>
-                        <p className="text-xs text-[var(--color-on-surface-variant)]">
-                          {entry.pillar ? `P${entry.pillar.code} · ${entry.pillar.name}` : '—'}
-                        </p>
-                      </td>
-                      <td className="py-3 px-3 ember-data text-xs whitespace-nowrap text-[var(--color-on-surface-variant)]">
-                        {entry.run.format === 'rapid-30s' ? '30s Rapid' : '62–68s Master'}
-                        {entry.durationSec > 0 ? ` (${entry.durationSec.toFixed(1)}s)` : ''}
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <span className={`ember-badge ${statusBadge.cls}`}>
-                          {statusBadge.text}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-right ember-data font-semibold">
-                        {formatCompactNumber(entry.totalViews48h)}
-                      </td>
-                      <td className="py-3 px-3 text-right ember-data font-semibold text-[var(--color-success)]">
-                        {entry.avgHold3sPct}%
-                      </td>
-                      <td className="py-3 px-3 text-right ember-data">
-                        {entry.avgViewedPct}%
-                      </td>
-                      <td className="py-3 px-3 text-right ember-data font-semibold text-[var(--color-primary-strong)]">
-                        {entry.sharesPer1k.toFixed(1)}
-                      </td>
-                      <td className="py-3 px-3 text-right ember-data font-semibold whitespace-nowrap">
-                        {formatCurrencyRange(entry.estRevenueLow, entry.estRevenueHigh)}
-                      </td>
-                      <td className="py-3 pl-3 pr-6 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
+                      );
+                    },
+                  },
+                  {
+                    key: 'format',
+                    header: 'Format',
+                    width: 152,
+                    hideBelow: 'md',
+                    fold: 'meta',
+                  },
+                  {
+                    key: 'status',
+                    header: 'Status',
+                    width: 108,
+                    hideBelow: 'md',
+                    fold: 'meta',
+                    render: (row) => {
+                      const entry = entryById.get(Number(row.id));
+                      const cls = entry ? STATUS_BADGE[entry.topic.status].cls : 'ember-badge-neutral';
+                      return <span className={`ember-badge ${cls}`}>{row.status}</span>;
+                    },
+                  },
+                  {
+                    key: 'views',
+                    header: '48h Views',
+                    width: 88,
+                    align: 'right',
+                    color: 'var(--color-on-surface)',
+                    hideBelow: 'md',
+                    fold: 'info',
+                  },
+                  {
+                    key: 'hold3s',
+                    header: '3s Hold',
+                    width: 76,
+                    align: 'right',
+                    color: 'var(--color-success)',
+                    hideBelow: 'md',
+                    fold: 'info',
+                  },
+                  {
+                    key: 'avgViewed',
+                    header: 'Avg Viewed',
+                    width: 92,
+                    align: 'right',
+                    hideBelow: 'md',
+                    fold: 'info',
+                  },
+                  {
+                    key: 'shares1k',
+                    header: 'Shares/1K',
+                    width: 86,
+                    align: 'right',
+                    color: 'var(--color-primary-strong)',
+                    hideBelow: 'md',
+                    fold: 'info',
+                  },
+                  {
+                    key: 'revenue',
+                    header: 'Est. Rev',
+                    width: 92,
+                    align: 'right',
+                    color: 'var(--color-on-surface)',
+                    hideBelow: 'md',
+                    fold: 'info',
+                  },
+                  {
+                    key: 'actions',
+                    header: 'Actions',
+                    width: 148,
+                    align: 'right',
+                    render: (row) => {
+                      const entry = entryById.get(Number(row.id));
+                      if (!entry) return null;
+                      const playable = resolvePlayableMp4(entry);
+                      return (
+                        <div
+                          className="inline-flex items-center justify-end gap-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           {playable && (
                             <button
                               type="button"
+                              aria-label={`Watch #${entry.topic.topicCode}`}
                               onClick={() =>
                                 setPreviewModal({
                                   entry,
@@ -1335,28 +1409,29 @@ export function VideoCatalogue({
                                   filename: playable.filename,
                                 })
                               }
-                              className="btn btn-secondary btn-sm"
+                              className="btn btn-secondary btn-sm px-2 sm:px-2.5"
                             >
                               <Play className="size-3.5 fill-current" />
-                              Watch
+                              <span className="hidden sm:inline">Watch</span>
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={() => onOpenTopicInStage(entry.topic.id, 5)}
-                            className="btn btn-outline btn-sm"
+                            className="btn btn-outline btn-sm px-2 sm:px-2.5"
                           >
-                            Analytics
+                            <span className="sm:hidden">Open</span>
+                            <span className="hidden sm:inline">Analytics</span>
                           </button>
                         </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                      );
+                    },
+                  },
+                ]}
+              />
+            </div>
+          );
+        })()
       )}
 
       {/* Editable Account Monetization Thresholds Modal */}

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Eye, EyeOff, KeyRound, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, KeyRound } from 'lucide-react';
 import { CREDENTIALS, type CredentialId } from '../types/admin';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { oidcStartUrl } from '../utils/authApi';
 import { ErrorReference } from './ErrorReference';
+import { UndoDeleteButton } from './aicanvas/delete-button';
 
 export type RevealProof = { password: string } | { reauth: true };
 
@@ -188,16 +189,16 @@ export function AdminCredentialRow({
           </button>
         )}
         {state === 'saved' && (
-          <button
-            type="button"
+          <UndoDeleteButton
+            label="Remove"
+            countingLabel="Undo remove"
+            doneLabel="Removed"
+            size="sm"
             disabled={disabled}
-            onClick={() => void handleRemove()}
-            className="btn btn-destructive btn-sm shrink-0"
-            aria-label={`Remove saved ${meta.label}`}
-          >
-            <Trash2 className="size-3.5" />
-            Remove
-          </button>
+            onConfirm={handleRemove}
+            ariaLabel={`Remove saved ${meta.label}`}
+            className="shrink-0"
+          />
         )}
       </form>
 

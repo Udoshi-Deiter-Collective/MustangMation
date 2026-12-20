@@ -4,6 +4,7 @@ import type { MediaProbeReport, QaCheck, RequalifyResult } from '../types/media'
 import { requalifyMaster } from '../utils/mediaQaApi';
 import { pushErrorToast } from '../utils/toast';
 import { checkFailed, checkResult, groupChecks, needsRequalify, qaAnnouncement, qaSummary, resultLabel } from '../utils/fileQaView';
+import { Gauge } from './aicanvas/andromeda/components/Gauge';
 
 interface FileQaReportProps {
   topicId: number;
@@ -100,6 +101,11 @@ export function FileQaReport({ topicId, report, versionLabel, onRequalified }: F
   const { measured, format } = groupChecks(report);
   const summary = qaSummary(report);
   const requalify = needsRequalify(report);
+  const measuredPassed = measured.filter((c) => !checkFailed(c)).length;
+  const formatPassed = format.filter((c) => !checkFailed(c)).length;
+  const overallPct = summary.total > 0 ? Math.round((summary.passed / summary.total) * 100) : 0;
+  const measuredPct = measured.length > 0 ? Math.round((measuredPassed / measured.length) * 100) : 100;
+  const formatPct = format.length > 0 ? Math.round((formatPassed / format.length) * 100) : 100;
 
   return (
     <section className="ember-card p-6 space-y-4">
@@ -111,6 +117,66 @@ export function FileQaReport({ topicId, report, versionLabel, onRequalified }: F
         <span className={`ember-badge ${summary.allPassed ? 'ember-badge-success' : 'ember-badge-error'}`}>
           {summary.passed} of {summary.total} checks passed
         </span>
+      </div>
+
+      {/* Radial File QA summary gauges (AI Canvas Andromeda Legacy bridged to Emberline) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-3">
+        <div className="flex items-center gap-3">
+          <Gauge
+            value={overallPct}
+            max={100}
+            size="sm"
+            variant={summary.allPassed ? 'accent' : 'fault'}
+            style={summary.allPassed ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
+            unit="%"
+            label="ALL"
+            ariaLabel={`Overall file QA ${summary.passed} of ${summary.total} checks passed (${overallPct}%)`}
+          />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-[var(--color-on-surface)]">Overall QA</p>
+            <p className="text-xs ember-data text-[var(--color-on-surface-variant)]">
+              {summary.passed}/{summary.total} passed
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <Gauge
+            value={measuredPct}
+            max={100}
+            size="sm"
+            variant={measuredPassed === measured.length ? 'accent' : 'warning'}
+            style={measuredPassed === measured.length ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
+            unit="%"
+            label="MEAS"
+            ariaLabel={`Measured QA ${measuredPassed} of ${measured.length} checks passed (${measuredPct}%)`}
+          />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-[var(--color-on-surface)]">Measured</p>
+            <p className="text-xs ember-data text-[var(--color-on-surface-variant)]">
+              {measuredPassed}/{measured.length} audio & zones
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <Gauge
+            value={formatPct}
+            max={100}
+            size="sm"
+            variant={formatPassed === format.length ? 'accent' : 'fault'}
+            style={formatPassed === format.length ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
+            unit="%"
+            label="FMT"
+            ariaLabel={`Format QA ${formatPassed} of ${format.length} checks passed (${formatPct}%)`}
+          />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-[var(--color-on-surface)]">Format</p>
+            <p className="text-xs ember-data text-[var(--color-on-surface-variant)]">
+              {formatPassed}/{format.length} container specs
+            </p>
+          </div>
+        </div>
       </div>
 
       <div className="overflow-x-auto">

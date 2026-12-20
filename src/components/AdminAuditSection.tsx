@@ -12,6 +12,21 @@ import {
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { pushToast } from '../utils/toast';
 import { ErrorReference } from './ErrorReference';
+import { DateRangePicker } from './aicanvas/andromeda/components/DateRangePicker';
+
+function toIsoDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseIsoDate(iso: string): Date | null {
+  if (!iso) return null;
+  const parts = iso.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+  return new Date(parts[0], parts[1] - 1, parts[2]);
+}
 
 const PAGE_SIZE = 50;
 const GROUP_IDS = Object.keys(AUDIT_ACTION_GROUPS) as AuditGroupId[];
@@ -173,30 +188,21 @@ export function AdminAuditSection() {
         </select>
       </div>
       <div>
-        <label htmlFor="audit-from" className="field-label text-xs">From</label>
-        <input
-          id="audit-from"
-          type="date"
-          className="field-input mt-1"
-          value={from}
-          onChange={(e) => {
-            setFrom(e.target.value);
-            resetPaging();
-          }}
-        />
-      </div>
-      <div>
-        <label htmlFor="audit-to" className="field-label text-xs">To</label>
-        <input
-          id="audit-to"
-          type="date"
-          className="field-input mt-1"
-          value={to}
-          onChange={(e) => {
-            setTo(e.target.value);
-            resetPaging();
-          }}
-        />
+        <span className="field-label text-xs block">Date range</span>
+        <div className="mt-1">
+          <DateRangePicker
+            value={
+              from && to && parseIsoDate(from) && parseIsoDate(to)
+                ? { start: parseIsoDate(from)!, end: parseIsoDate(to)! }
+                : undefined
+            }
+            onChange={(range) => {
+              setFrom(toIsoDate(range.start));
+              setTo(toIsoDate(range.end));
+              resetPaging();
+            }}
+          />
+        </div>
       </div>
       <div>
         <p id="audit-outcome-label" className="field-label text-xs">Outcome</p>
@@ -249,7 +255,7 @@ export function AdminAuditSection() {
         </div>
       )}
 
-      <div className="ember-card overflow-hidden">
+      <div className="ember-card">
         <div className="md:hidden p-4 border-b border-[var(--color-outline-variant)]">
           <button
             type="button"

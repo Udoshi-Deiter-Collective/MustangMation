@@ -80,6 +80,16 @@ import { VideoCatalogue } from './components/VideoCatalogue';
 import { UploadVideoModal, type ExternalUploadCompletion } from './components/UploadVideoModal';
 import { PlaybookRulesView } from './components/PlaybookRulesView';
 import { ConflictDraftsPanel } from './components/ConflictDraftsPanel';
+import {
+  AutopilotPlanPanel,
+  type AutopilotRunState,
+  type AutopilotStepStatus,
+} from './components/AutopilotPlanPanel';
+import {
+  computeCriticSceneDiffs,
+  type AppliedCriticReceipt,
+  type PendingCriticProposal,
+} from './components/CriticDiffReview';
 import { ImportConfirmDialog } from './components/ImportConfirmDialog';
 import { OnboardingModal } from './components/OnboardingModal';
 import { hasSeenOnboarding, markOnboardingSeen } from './utils/onboarding';
@@ -172,6 +182,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
   const [isAutopilotRunning, setIsAutopilotRunning] = useState(false);
   const [autopilotLabel, setAutopilotLabel] = useState('');
+  const [autopilotRun, setAutopilotRun] = useState<AutopilotRunState | null>(null);
+  const [pendingCriticProposal, setPendingCriticProposal] = useState<PendingCriticProposal | null>(null);
+  const [criticReceipt, setCriticReceipt] = useState<AppliedCriticReceipt | null>(null);
   const [stageError, setStageError] = useState<ErrorNotice | null>(null);
   const [selectedFormat, setSelectedFormat] = useState<VideoFormat>('crosspost-65s');
 
@@ -420,6 +433,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const runStage3Critic = async (
     targetTopic = activeTopic,
     storyboardOverride?: Stage3StoryboardOutput,
+    opts: { autoApply?: boolean } = {},
   ) => {
     const currentRun = workspace.runs[targetTopic.id];
     const sb = storyboardOverride ?? currentRun?.stage3;
@@ -434,6 +448,18 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         format: currentRun?.format ?? effectiveFormat,
         banList: workspace.banList,
       });
+      const sceneDiffs = computeCriticSceneDiffs(sb.scenes, res.refinedScenes, res.criticFlags);
+      if (!opts.autoApply && sceneDiffs.length > 0) {
+        setPendingCriticProposal({
+          topicId: targetTopic.id,
+          originalScenes: sb.scenes,
+          refinedScenes: res.refinedScenes,
+          criticFlags: res.criticFlags,
+          claimFlags: res.claimFlags ?? [],
+        });
+        setCriticReceipt(null);
+        return sb;
+      }
       const updatedStoryboard: Stage3StoryboardOutput = {
         ...sb,
         scenes: res.refinedScenes,
@@ -452,6 +478,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         stage4: buildStage4FromStoryboard(targetTopic.topicCode, updatedStoryboard, prev?.stage4),
         updatedAt: new Date().toISOString(),
       }));
+      if (!opts.autoApply) {
+        pushToast('AI Critic Gate completed — no scene text changes needed.', 'success');
+      }
       return updatedStoryboard;
     } catch (err) {
       setStageError(toErrorNotice(err, 'Critic Gate failed.'));
@@ -459,6 +488,83 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     } finally {
       setIsRunningCritic(false);
     }
+  };
+
+  const applyCriticProposal = (keptSceneNumbers: number[]) => {
+    if (!pendingCriticProposal) return;
+    const { topicId, originalScenes, refinedScenes, criticFlags, claimFlags } = pendingCriticProposal;
+    const topic = workspace.topics.find((t) => t.id === topicId);
+    const currentSb = workspace.runs[topicId]?.stage3;
+    if (!topic || !currentSb) {
+      setPendingCriticProposal(null);
+      return;
+    }
+    const keptSet = new Set(keptSceneNumbers);
+    const refinedByNum = new Map(refinedScenes.map((s) => [s.sceneNumber, s]));
+    const mergedScenes = originalScenes.map((orig) =>
+      keptSet.has(orig.sceneNumber) ? (refinedByNum.get(orig.sceneNumber) ?? orig) : orig,
+    );
+    const updatedStoryboard: Stage3StoryboardOutput = {
+      ...currentSb,
+      scenes: mergedScenes,
+      criticFlags: criticFlags.map((f) => ({
+        ...f,
+        resolved: keptSet.has(f.sceneNumber),
+      })),
+      claimFlags,
+      verificationStatus: 'draft',
+    };
+    setInvalidation(describeInvalidation(currentSb, updatedStoryboard, topicProvenance.provenance));
+    upsertRun(topicId, (prev) => ({
+      ...(prev ?? {
+        topicId,
+        format: effectiveFormat,
+        updatedAt: new Date().toISOString(),
+      }),
+      stage3: updatedStoryboard,
+      stage4: buildStage4FromStoryboard(topic.topicCode, updatedStoryboard, prev?.stage4),
+      updatedAt: new Date().toISOString(),
+    }));
+    const totalDiffs = computeCriticSceneDiffs(originalScenes, refinedScenes, criticFlags).length;
+    setPendingCriticProposal(null);
+    if (keptSceneNumbers.length > 0) {
+      setCriticReceipt({
+        topicId,
+        appliedCount: keptSceneNumbers.length,
+        totalCount: totalDiffs,
+        previousScenes: originalScenes,
+      });
+    } else {
+      pushToast('Kept original scenes; recorded Critic flags.', 'default');
+    }
+  };
+
+  const undoCriticReceipt = () => {
+    if (!criticReceipt) return;
+    const { topicId, previousScenes } = criticReceipt;
+    const topic = workspace.topics.find((t) => t.id === topicId);
+    const currentSb = workspace.runs[topicId]?.stage3;
+    if (!topic || !currentSb) {
+      setCriticReceipt(null);
+      return;
+    }
+    const restoredStoryboard: Stage3StoryboardOutput = {
+      ...currentSb,
+      scenes: previousScenes,
+      verificationStatus: 'draft',
+    };
+    upsertRun(topicId, (prev) => ({
+      ...(prev ?? {
+        topicId,
+        format: effectiveFormat,
+        updatedAt: new Date().toISOString(),
+      }),
+      stage3: restoredStoryboard,
+      stage4: buildStage4FromStoryboard(topic.topicCode, restoredStoryboard, prev?.stage4),
+      updatedAt: new Date().toISOString(),
+    }));
+    setCriticReceipt(null);
+    pushToast('Restored scenes from before Critic refinements.', 'success');
   };
 
   // STAGE 4: voiceover runs as a durable job; the server works from the stored run, so flush first.
@@ -717,30 +823,88 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       activeStage: 2,
     }));
 
+    const updateStep = (
+      stepId: string,
+      status: AutopilotStepStatus,
+      outcome?: string,
+      durationMs?: number,
+    ) => {
+      setAutopilotRun((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: status === 'failed' ? 'failed' : prev.status,
+              steps: prev.steps.map((s) =>
+                s.id === stepId ? { ...s, status, outcome: outcome ?? s.outcome, durationMs: durationMs ?? s.durationMs } : s,
+              ),
+            }
+          : prev,
+      );
+    };
+
+    setAutopilotRun({
+      topicId: targetTopic.id,
+      topicCode: targetTopic.topicCode,
+      topicTitle: targetTopic.title,
+      status: 'running',
+      steps: [
+        { id: 'script', stage: 2, label: 'Stage 2 · Research & script', status: 'running' },
+        { id: 'storyboard', stage: 3, label: 'Stage 3 · 2.5D storyboard', status: 'upcoming' },
+        { id: 'critic', stage: 3, label: 'Stage 3 · AI Critic gate', status: 'upcoming' },
+        { id: 'voiceover', stage: 4, label: 'Stage 4 · Voiceover job', status: 'upcoming' },
+        { id: 'package', stage: 5, label: 'Stage 5 · Cross-platform package', status: 'upcoming' },
+      ],
+    });
+
     setIsAutopilotRunning(true);
     setStageError(null);
+    let currentStep = 'script';
+    let stepStartedAt = Date.now();
     try {
       setAutopilotLabel(`Stage 2/5 · Scripting #${targetTopic.topicCode}`);
       const script = await runStage2(targetTopic, targetFormat);
+      updateStep('script', 'done', `${script.beats.length} beats`, Date.now() - stepStartedAt);
 
+      currentStep = 'storyboard';
+      stepStartedAt = Date.now();
+      updateStep('storyboard', 'running');
       setWorkspace((prev) => ({ ...prev, activeStage: 3 }));
       setAutopilotLabel(`Stage 3/5 · Storyboarding #${targetTopic.topicCode}`);
       const storyboard = await runStage3Storyboard(targetTopic, script);
-      if (!storyboard) return;
+      if (!storyboard) {
+        updateStep('storyboard', 'failed', 'Storyboard unavailable', Date.now() - stepStartedAt);
+        return;
+      }
+      updateStep('storyboard', 'done', `${storyboard.scenes.length} scenes`, Date.now() - stepStartedAt);
 
+      currentStep = 'critic';
+      stepStartedAt = Date.now();
+      updateStep('critic', 'running');
       setAutopilotLabel(`Stage 3/5 · Critic Verification Gate`);
-      const refined = await runStage3Critic(targetTopic, storyboard);
+      const refined = await runStage3Critic(targetTopic, storyboard, { autoApply: true });
+      updateStep('critic', 'done', `${(refined?.criticFlags ?? []).length} flags reviewed`, Date.now() - stepStartedAt);
 
+      currentStep = 'voiceover';
+      stepStartedAt = Date.now();
+      updateStep('voiceover', 'running');
       setWorkspace((prev) => ({ ...prev, activeStage: 4 }));
       setAutopilotLabel(`Stage 4/5 · Synthesizing Voiceover`);
       await submitVoiceoverJob('Kore', targetTopic, { scenes: (refined ?? storyboard).scenes });
+      updateStep('voiceover', 'done', 'Queued narration take', Date.now() - stepStartedAt);
 
+      currentStep = 'package';
+      stepStartedAt = Date.now();
+      updateStep('package', 'running');
       setWorkspace((prev) => ({ ...prev, activeStage: 5 }));
       setAutopilotLabel(`Stage 5/5 · Compiling Cross-Platform Package`);
       await runStage5Package(targetTopic, script);
+      updateStep('package', 'done', '4 platforms compiled', Date.now() - stepStartedAt);
 
+      setAutopilotRun((prev) => (prev ? { ...prev, status: 'done' } : prev));
       setAutopilotLabel('');
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Step failed';
+      updateStep(currentStep, 'failed', msg, Date.now() - stepStartedAt);
       setAutopilotLabel('');
     } finally {
       setIsAutopilotRunning(false);
@@ -1106,6 +1270,14 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               </button>
             </div>
           ))}
+          <AutopilotPlanPanel
+            run={autopilotRun}
+            onJumpToStage={(stage) => {
+              if (autopilotRun) handleOpenTopicInStage(autopilotRun.topicId, stage);
+              else handleSelectStage(stage);
+            }}
+            onDismiss={() => setAutopilotRun(null)}
+          />
           <ConflictDraftsPanel
             drafts={syncState.drafts}
             onReapply={(id) => sync.reapplyDraft(id)}
@@ -1203,6 +1375,17 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               error={stageError}
               onGenerateStoryboard={() => void runStage3Storyboard().catch(() => {})}
               onRunCriticGate={() => void runStage3Critic().catch(() => {})}
+              pendingCriticProposal={
+                pendingCriticProposal?.topicId === activeTopic.id ? pendingCriticProposal : null
+              }
+              criticReceipt={criticReceipt?.topicId === activeTopic.id ? criticReceipt : null}
+              onApplyCriticProposal={applyCriticProposal}
+              onDiscardCriticProposal={() => {
+                setPendingCriticProposal(null);
+                pushToast('Discarded Critic refinements.', 'default');
+              }}
+              onUndoCriticReceipt={undoCriticReceipt}
+              onDismissCriticReceipt={() => setCriticReceipt(null)}
               provenance={topicProvenance.provenance}
               approving={storyboardApproving}
               onApproveStoryboard={approveStoryboard}
