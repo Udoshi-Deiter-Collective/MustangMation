@@ -162,6 +162,7 @@ Plans:
   3. A second machine passes the acceptance run from a fresh clone using only the README/runbook, and a custom host bind mount works with the target UID
   4. Every enabled provider adapter has been exercised through one failure and a successful retry
   5. Sign-in through publish is completable by keyboard alone and passes a screen-reader review, and a 3-5 editor usability run is recorded with completion rate and time per task
+**Early UI groundwork (quick 261220-emb, 2026-12-20)**: keyboard-navigable Stage 1 DataTable, MotionConfig reduced-motion root, upload progress, waveform scrubbing and QA gauges. These help with A11Y-01..03, but the keyboard and screen-reader pass and the usability run are still required.
 **Plans**: TBD
 **UI hint**: yes
 
@@ -175,6 +176,7 @@ Plans:
   3. No platform publish occurs without an explicit per-operation approval, recorded with the receipt
   4. TikTok supports draft/inbox and audited direct publish and enforces >60.0 s for Creator Rewards posts; Instagram and Facebook Reels show processing status until finished or failed
   5. Each publishing adapter is live-verified on an authorized test account with draft and publication receipts captured
+**Early UI groundwork (quick 261220-emb, 2026-12-20)**: `PublishCheckpointDialog` (per-operation approval UI) and `PlatformScopeCards` (scope and connection status UI). OAuth flows, the claim check and live adapter verification are still open. The Zernio transport (quick 261220-i8z) is an alternative path to PUB-05 and also needs live verification.
 **Plans**: TBD
 **UI hint**: yes
 
@@ -188,6 +190,7 @@ Plans:
   3. Feedback analysis is reviewable before applying, keeps history and applies idempotently; automatic application is off by default (`AUTO_APPLY_FEEDBACK=false`)
   4. The UI clearly distinguishes real telemetry from example/seeded telemetry
   5. The runtime image runs a compiled server bundle on plain `node` with production dependencies only, and the served logo is downscaled with source-resolution media out of regular git history
+**Early UI groundwork (quick 261220-emb, 2026-12-20)**: `Stage5TelemetryChart` (48 h trend), `Stage5FeedbackDiff` (review before apply) and `PlaybookMemoryPanel` (learned hooks and templates, with undo). The collectors, the T+48h scheduler, real-vs-seeded labelling and the runtime image are still open. The deploy separation (quick 261220-jdm) is groundwork for OPS-01.
 **Plans**: TBD
 **UI hint**: yes
 

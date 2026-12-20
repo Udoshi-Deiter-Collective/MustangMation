@@ -58,6 +58,25 @@
 - `src/utils/audioEngine.ts` — Claim-free 112 BPM lo-fi synth pluck Web Audio engine + WAV voiceover ducking mixer.
 - `src/utils/apiClient.ts` — Typed frontend REST client for `/api/workspace`, `/api/pipeline/*`, and `/api/media/*`.
 - `src/components/*` — `Sidebar.tsx`, `TopBar.tsx`, `Stage1TopicList.tsx`, `Stage2ScriptWriter.tsx`, `Stage3Animator.tsx`, `Stage4VideoProducer.tsx`, `Stage5PublisherMonitor.tsx`, `PlaybookRulesView.tsx`.
+- Emberline UX upgrades (quick 261220-emb, 2026-12-20), UI only:
+  - `CriticDiffReview.tsx`: Stage 3 per-scene critic diffs; pure logic in `src/utils/criticDiff.ts`.
+  - `Stage2HookComparison.tsx` and `Stage2CompileProgress.tsx`: hook rubric logic in `src/utils/hookRubric.ts`.
+  - `AutopilotPlanPanel.tsx`.
+  - `PublishCheckpointDialog.tsx`: per-operation publish approval.
+  - `PlatformScopeCards.tsx`.
+  - `Stage5TelemetryChart.tsx`.
+  - `Stage5FeedbackDiff.tsx`.
+  - `PlaybookMemoryPanel.tsx`.
+  - `AdminRouteMetaStrip.tsx`: model and provider routing.
+  - Upgraded CitationEditor, ClaimsSignOffSheet, ConflictDraftsPanel, JobStatusPanel, JobsTray, CatalogueCharts, FileQaReport, UploadVideoModal, AdminAuditSection and AdminCredentialRow.
+  - E2E coverage is in `e2e/waves-ux.spec.ts`.
+- `src/components/aicanvas/`: AI Canvas MIT components vendored into the repo; nothing fetches them at runtime.
+  - Andromeda widgets in `andromeda/components/`: TrendChart, Gauge, Waveform, DataTable, DateRangePicker, SegmentedControl, Tooltip, IconButton, CornerMarkers.
+  - Standalone: `upload-progress`, `delete-button`, `expanding-tabs`.
+  - They are styled through the `--andromeda-*` → Emberline token bridge in `src/index.css` (see DESIGN.md, "Vendored widgets").
+  - Icons for these widgets are in `src/components/icons/`. App chrome stays on `lucide-react`.
+  - Runtime deps: `framer-motion`, `recharts`, `clsx`, `tailwind-merge`, `class-variance-authority`.
+  - `components.json` configures the shadcn CLI and the `@aicanvas` registry. Adding a component needs `AICANVAS_TOKEN` in your shell; neither the server nor the build reads it.
 - `public/assets/aistudio/` — Original reference attachments including `mustangmation_0fe0acca.png` (brand emblem), topic list PDF, prompt checklist PDF, and Gen Z retention playbook markdown.
 
 ---
