@@ -44,6 +44,8 @@ import {
 import { reapprovalReasonText } from '../utils/provenanceCopy';
 import type { TopicProvenance } from '../types/provenance';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
+import { PlatformScopeCards } from './PlatformScopeCards';
+import { PublishCheckpointDialog } from './PublishCheckpointDialog';
 import { Gauge } from './aicanvas/andromeda/components/Gauge';
 
 const RECEIPT_STATUS_META: Record<PublishReceipt['status'], { label: string; cls: string }> = {
@@ -114,6 +116,7 @@ export function Stage5PublisherMonitor({
   const [monetizationModalOpen, setMonetizationModalOpen] = useState(false);
   const [diskArtifacts, setDiskArtifacts] = useState<RenderArtifactInfo[]>([]);
   const [publishingPlatform, setPublishingPlatform] = useState<PublishPlatformId | 'all' | null>(null);
+  const [checkpointTarget, setCheckpointTarget] = useState<PublishPlatformId | 'all' | null>(null);
   const [publishFeedback, setPublishFeedback] = useState<{ message: string; error: boolean; correlationId?: string } | null>(null);
 
   useEffect(() => {
@@ -641,68 +644,63 @@ export function Stage5PublisherMonitor({
               )}
             </div>
 
-            {/* One-Click Multi-Platform Distribution Bar */}
-            <div className="ember-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="space-y-2 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-[var(--color-on-surface)]">
-                    Direct Official API Distribution
-                  </span>
-                  {masterMp4Filename ? (
-                    <span className="ember-badge ember-badge-success font-mono text-[11px]">
-                      MP4: {masterMp4Filename}
+            {/* One-Click Multi-Platform Distribution Bar + Platform Scope Cards */}
+            <div className="ember-card p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-[var(--color-on-surface)]">
+                      Direct Official API Distribution
                     </span>
-                  ) : (
-                    <span className="ember-badge ember-badge-warning">
-                      Render or upload an MP4 in Stage 4 first
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(['youtube', 'tiktok', 'instagram', 'facebook'] as PublishPlatformId[]).map((pid) => {
-                    const isReady = Boolean(platformReadiness?.[pid]);
-                    return (
-                      <span
-                        key={pid}
-                        className={`ember-badge text-[11px] ${
-                          isReady ? 'ember-badge-success' : 'ember-badge-neutral'
-                        }`}
-                      >
-                        {isReady && <CheckCircle2 className="size-3" />}
-                        {PLATFORM_LABELS[pid]}: {isReady ? 'Ready' : 'Not configured'}
+                    {masterMp4Filename ? (
+                      <span className="ember-badge ember-badge-success font-mono text-[11px]">
+                        MP4: {masterMp4Filename}
                       </span>
-                    );
-                  })}
+                    ) : (
+                      <span className="ember-badge ember-badge-warning">
+                        Render or upload an MP4 in Stage 4 first
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--color-on-surface-variant)]">
+                    Every external upload opens a per-operation approval checkpoint with exact API scopes and records a receipt.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={!masterMp4Filename || !masterIsCurrent || readyPlatforms.length === 0 || publishingPlatform !== null}
+                    aria-busy={publishingPlatform === 'all'}
+                    onClick={() => setCheckpointTarget('all')}
+                    title={
+                      !masterMp4Filename
+                        ? 'Render or upload a master MP4 first'
+                        : !masterIsCurrent
+                          ? masterBlockedTitle
+                          : readyPlatforms.length === 0
+                          ? 'Configure at least one platform in Admin → Publishing Platforms'
+                          : `Review & upload ${masterMp4Filename} to all ${readyPlatforms.length} connected platforms`
+                    }
+                    className="btn btn-secondary"
+                  >
+                    {publishingPlatform === 'all' ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Send className="size-4" />
+                    )}
+                    {publishingPlatform === 'all'
+                      ? 'Uploading to platforms…'
+                      : `Publish to all connected (${readyPlatforms.length})`}
+                  </button>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={!masterMp4Filename || !masterIsCurrent || readyPlatforms.length === 0 || publishingPlatform !== null}
-                  aria-busy={publishingPlatform === 'all'}
-                  onClick={() => void handlePublishAll()}
-                  title={
-                    !masterMp4Filename
-                      ? 'Render or upload a master MP4 first'
-                      : !masterIsCurrent
-                        ? masterBlockedTitle
-                        : readyPlatforms.length === 0
-                        ? 'Configure at least one platform in Admin → Publishing Platforms'
-                        : `Upload ${masterMp4Filename} to all ${readyPlatforms.length} connected platforms`
-                  }
-                  className="btn btn-secondary"
-                >
-                  {publishingPlatform === 'all' ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <Send className="size-4" />
-                  )}
-                  {publishingPlatform === 'all'
-                    ? 'Uploading to platforms…'
-                    : `Publish to all connected (${readyPlatforms.length})`}
-                </button>
-              </div>
+              <PlatformScopeCards
+                platformReadiness={platformReadiness}
+                receipts={stage5.receipts}
+                onOpenPublishingAdmin={onOpenPublishingAdmin}
+              />
             </div>
 
             {publishFeedback && (
@@ -734,7 +732,7 @@ export function Stage5PublisherMonitor({
                       type="button"
                       disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.tiktok || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'tiktok'}
-                      onClick={() => void handlePublishSingle('tiktok')}
+                      onClick={() => setCheckpointTarget('tiktok')}
                       title={
                         !platformReadiness?.tiktok
                           ? 'Add TikTok credentials in Admin → Publishing Platforms'
@@ -802,7 +800,7 @@ export function Stage5PublisherMonitor({
                       type="button"
                       disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.youtube || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'youtube'}
-                      onClick={() => void handlePublishSingle('youtube')}
+                      onClick={() => setCheckpointTarget('youtube')}
                       title={
                         !platformReadiness?.youtube
                           ? 'Add YouTube OAuth credentials in Admin → Publishing Platforms'
@@ -871,7 +869,7 @@ export function Stage5PublisherMonitor({
                       type="button"
                       disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.instagram || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'instagram'}
-                      onClick={() => void handlePublishSingle('instagram')}
+                      onClick={() => setCheckpointTarget('instagram')}
                       title={
                         !platformReadiness?.instagram
                           ? 'Add Instagram Account ID & token in Admin → Publishing Platforms'
@@ -931,7 +929,7 @@ export function Stage5PublisherMonitor({
                       type="button"
                       disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.facebook || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'facebook'}
-                      onClick={() => void handlePublishSingle('facebook')}
+                      onClick={() => setCheckpointTarget('facebook')}
                       title={
                         !platformReadiness?.facebook
                           ? 'Add Facebook Page ID & token in Admin → Publishing Platforms'
@@ -1219,6 +1217,29 @@ export function Stage5PublisherMonitor({
         profile={monetization}
         onSave={onUpdateMonetization}
         onClose={() => setMonetizationModalOpen(false)}
+      />
+
+      <PublishCheckpointDialog
+        open={checkpointTarget !== null}
+        topicCode={topic.topicCode}
+        topicTitle={topic.title}
+        masterFilename={masterMp4Filename ?? ''}
+        durationSec={run?.stage4?.manifest.duration_sec}
+        platforms={
+          checkpointTarget === 'all'
+            ? readyPlatforms
+            : checkpointTarget
+              ? [checkpointTarget]
+              : []
+        }
+        busy={publishingPlatform !== null}
+        onConfirm={() => {
+          const target = checkpointTarget;
+          if (!target) return;
+          const runPublish = target === 'all' ? handlePublishAll() : handlePublishSingle(target);
+          void runPublish.finally(() => setCheckpointTarget(null));
+        }}
+        onClose={() => setCheckpointTarget(null)}
       />
     </div>
   );
