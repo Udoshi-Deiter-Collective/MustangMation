@@ -57,6 +57,7 @@ const ENV_KEYS = [
   'FB_PAGE_ACCESS_TOKEN',
   'FB_PAGE_ID',
   'META_PAGE_ACCESS_TOKEN',
+  'ZERNIO_API_KEY',
   'MCP_API_TOKEN',
 ] as const;
 

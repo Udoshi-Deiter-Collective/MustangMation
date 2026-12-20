@@ -26,6 +26,7 @@ export const CREDENTIALS = {
   tiktokRefreshToken: { label: 'TikTok Refresh Token', env: 'TIKTOK_REFRESH_TOKEN', category: 'publishing' },
   instagramAccessToken: { label: 'Instagram Graph Access Token', env: 'IG_ACCESS_TOKEN', category: 'publishing' },
   facebookPageAccessToken: { label: 'Facebook Page Access Token', env: 'FB_PAGE_ACCESS_TOKEN', category: 'publishing' },
+  zernio: { label: 'Zernio API Key', env: 'ZERNIO_API_KEY', category: 'publishing' },
   // ── Studio & Automation ──────────────────────────────
   mcp: { label: 'MCP access token', env: 'MCP_API_TOKEN', category: 'studio' },
 } as const satisfies Record<string, { label: string; env: string; category: CredentialCategory }>;
@@ -59,7 +60,12 @@ export type ServiceCheckId =
 
 export type PublishPlatformId = 'youtube' | 'tiktok' | 'instagram' | 'facebook';
 
+export type PublishTransport = 'direct' | 'zernio';
+
 export interface PublishingAccountConfig {
+  transport: PublishTransport;
+  /** Optional Zernio account ids (24 lowercase hex). The server always fills this with an object. */
+  zernioAccountIds?: Partial<Record<PublishPlatformId, string>>;
   youtubeDefaultPrivacy: 'unlisted' | 'private';
   tiktokDefaultMode: 'inbox_draft' | 'direct_private' | 'direct_public';
   instagramUserId: string;

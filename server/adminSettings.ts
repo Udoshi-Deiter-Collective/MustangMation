@@ -19,6 +19,8 @@ const DEFAULT_ROUTING: ProductionRouting = {
 const DEFAULT_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
 
 const DEFAULT_PUBLISHING: PublishingAccountConfig = {
+  transport: 'direct',
+  zernioAccountIds: {},
   youtubeDefaultPrivacy: 'unlisted',
   tiktokDefaultMode: 'inbox_draft',
   instagramUserId: '',
@@ -28,6 +30,23 @@ const DEFAULT_PUBLISHING: PublishingAccountConfig = {
 
 const NUMERIC_ID_RE = /^\d{5,32}$/;
 const GRAPH_VERSION_RE = /^v\d{2}\.\d$/;
+const ZERNIO_ACCOUNT_ID_RE = /^[0-9a-f]{24}$/;
+// Local copy: server/publishers imports this module, so importing its list here would create a cycle.
+const PUBLISH_PLATFORMS: readonly PublishPlatformId[] = ['youtube', 'tiktok', 'instagram', 'facebook'];
+
+function isPublishPlatform(value: string): value is PublishPlatformId {
+  return (PUBLISH_PLATFORMS as readonly string[]).includes(value);
+}
+
+/** Drops anything that is not a known platform mapped to a well-formed Zernio account id. */
+function sanitizeZernioAccountIds(raw: unknown): Partial<Record<PublishPlatformId, string>> {
+  const result: Partial<Record<PublishPlatformId, string>> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return result;
+  for (const [key, value] of Object.entries(raw)) {
+    if (isPublishPlatform(key) && typeof value === 'string' && ZERNIO_ACCOUNT_ID_RE.test(value)) result[key] = value;
+  }
+  return result;
+}
 
 interface StoredSettings {
   routing: ProductionRouting;
@@ -51,6 +70,8 @@ function readSettingsFrom(savedRaw: Record<string, unknown>, credentials: Record
     providerModels: {},
     publishing: {
       ...DEFAULT_PUBLISHING,
+      transport: environmentCredential('zernio') ? 'zernio' : 'direct',
+      zernioAccountIds: {},
       instagramUserId: process.env.IG_BUSINESS_ACCOUNT_ID?.trim() || '',
       facebookPageId: process.env.FB_PAGE_ID?.trim() || '',
     },
@@ -66,6 +87,11 @@ function readSettingsFrom(savedRaw: Record<string, unknown>, credentials: Record
     publishing: {
       ...defaults.publishing,
       ...saved.publishing,
+      transport:
+        saved.publishing?.transport === 'direct' || saved.publishing?.transport === 'zernio'
+          ? saved.publishing.transport
+          : defaults.publishing.transport,
+      zernioAccountIds: sanitizeZernioAccountIds(saved.publishing?.zernioAccountIds),
       instagramUserId: saved.publishing?.instagramUserId?.trim() || defaults.publishing.instagramUserId,
       facebookPageId: saved.publishing?.facebookPageId?.trim() || defaults.publishing.facebookPageId,
     },
@@ -253,6 +279,10 @@ function computePlatformReadiness(
   publishing: PublishingAccountConfig,
 ): Record<PublishPlatformId, boolean> {
   const has = (id: CredentialId) => credentials[id] !== 'missing';
+  if (publishing.transport === 'zernio') {
+    const ready = has('zernio');
+    return { youtube: ready, tiktok: ready, instagram: ready, facebook: ready };
+  }
   return {
     youtube: has('youtubeClientId') && has('youtubeClientSecret') && has('youtubeRefreshToken'),
     tiktok:
@@ -322,9 +352,30 @@ function parseProviderModels(
   return result;
 }
 
+function parseZernioAccountIds(
+  input: unknown, current: Partial<Record<PublishPlatformId, string>> | undefined,
+): Partial<Record<PublishPlatformId, string>> | null {
+  const merged: Partial<Record<PublishPlatformId, string>> = { ...current };
+  if (input === undefined) return merged;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  for (const [key, value] of Object.entries(input)) {
+    if (!isPublishPlatform(key) || typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (trimmed === '') delete merged[key];
+    else if (ZERNIO_ACCOUNT_ID_RE.test(trimmed)) merged[key] = trimmed;
+    else return null;
+  }
+  return merged;
+}
+
 function parsePublishingConfig(input: unknown, current: PublishingAccountConfig): PublishingAccountConfig | null {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const raw = input as Record<string, unknown>;
+  const transport = raw.transport === undefined ? current.transport : raw.transport;
+  if (transport !== 'direct' && transport !== 'zernio') return null;
+  const zernioAccountIds = parseZernioAccountIds(raw.zernioAccountIds, current.zernioAccountIds);
+  if (zernioAccountIds === null) return null;
+
   const youtubeDefaultPrivacy =
     raw.youtubeDefaultPrivacy === undefined ? current.youtubeDefaultPrivacy : raw.youtubeDefaultPrivacy;
   if (youtubeDefaultPrivacy !== 'unlisted' && youtubeDefaultPrivacy !== 'private') return null;
@@ -368,6 +419,8 @@ function parsePublishingConfig(input: unknown, current: PublishingAccountConfig)
   if (!metaGraphVersion || !GRAPH_VERSION_RE.test(metaGraphVersion)) return null;
 
   return {
+    transport,
+    zernioAccountIds,
     youtubeDefaultPrivacy,
     tiktokDefaultMode,
     instagramUserId,
