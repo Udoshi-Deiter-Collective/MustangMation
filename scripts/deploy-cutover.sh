@@ -249,7 +249,8 @@ step4() {
   [ -d "$DATA_SRC" ] || die "data source $DATA_SRC missing"
   [ ! -e "$DATA_SRC/admin-settings.key" ] || die "$DATA_SRC/admin-settings.key exists; the server would refuse to start. Resolve first (HANDOFF.md)"
   local extra
-  extra="$(comm -13 <(cd "$DATA_SRC" && find . -type f | sort) <(cd "$DATA_DEST" && find . -type f | sort) || true)"
+  # Byte-order collation on both sides: sort and comm (uutils vs GNU) disagree under a UTF-8 locale.
+  extra="$(LC_ALL=C comm -13 <(cd "$DATA_SRC" && find . -type f | LC_ALL=C sort) <(cd "$DATA_DEST" && find . -type f | LC_ALL=C sort) || true)"
   [ -z "$extra" ] || die "$DATA_DEST already holds files that are not in $DATA_SRC (data written after an earlier cutover?); refusing to merge"
   sudo -A systemctl stop mustangmation
   rsync -a -- "$DATA_SRC/" "$DATA_DEST/"
