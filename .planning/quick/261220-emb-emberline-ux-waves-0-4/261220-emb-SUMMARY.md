@@ -58,11 +58,9 @@ These are recorded in DESIGN.md under "Vendored widgets (AI Canvas Andromeda bri
 2. **The work was live before review.** The agent ran `npm install` and `npm run build` in the production checkout at 14:09 and 14:27. `mustangmation.service` serves `dist/` from that checkout, so production served this UI before merge. Its server process still ran `main` code. Quick task 261220-jdm (separating the production deploy from the dev checkout) removes this hazard.
 3. **Two agents shared one working tree.** Claude Code and Antigravity committed to the same branch in the same checkout, so branch switches and builds by either one affected the other. Until 261220-jdm lands, give each agent its own clone or worktree.
 
-## Still in progress (uncommitted at 16:48)
+## Follow-up: Studio Home (5f74276)
 
-The agent was still working when this record was written:
-- **A new `'home'` pipeline stage.** It is added to `PipelineStage`, to the workspace and preferences Zod schemas, to `parseStage` and `VALID_STAGES` in export, and to the view-state whitelist.
-- **An `ApprovalChain` rework.**
-- **Small edits** to `AdminAuditSection`, `AdminCredentialRow` and `AdminPanel`.
-
-These will need their own commit, and a follow-up PR if PR #17 has merged by then. The `'home'` stage changes persisted workspace and preference schemas. Older exports must still import, because CLAUDE.md requires that compatibility.
+At 16:48 the following were still uncommitted. The agent committed them at 16:56 as 5f74276, they passed all four CI checks, and they merged with PR #17 at fb4c832:
+- **A new `'home'` pipeline stage, `StudioHomeView`.** `'home'` is added to `PipelineStage`, to the workspace and preferences Zod schemas, to `parseStage` and `VALID_STAGES` in export, and to the view-state whitelist. The change is additive, so older exports with stages 1–5, catalogue or playbook still pass the schemas.
+- **A redesigned `ApprovalChain`.**
+- **Small fixes** to `AdminAuditSection`, `AdminCredentialRow` (a guard on the badge lookup), `Sidebar` and `TopBar`.
