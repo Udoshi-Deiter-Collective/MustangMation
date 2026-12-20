@@ -35,7 +35,7 @@ const adminSections = [
   { label: 'Pillars and Topics', heading: 'Pillars and Topics' },
   { label: 'AI & Media Services', heading: 'Generation, voice & caption keys' },
   { label: 'Publishing Platforms', heading: 'One-click official social accounts' },
-  { label: 'Studio & Automation', heading: 'MCP access & local media engine' },
+  { label: 'Studio & Automation', heading: 'MCP access, Zernio & local media engine' },
   { label: 'Users & access', heading: 'People who can use this studio' },
 ] as const;
 
