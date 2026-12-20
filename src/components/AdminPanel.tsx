@@ -2283,7 +2283,7 @@ export function AdminPanel({
                       onSave={handleSavePublishingConfig}
                       busy={busy}
                       credentialRow={{
-                        state: settings.credentials.zernio,
+                        state: settings.credentials.zernio ?? 'missing',
                         busy,
                         onSave: handleSaveCredential,
                         onReveal: handleRevealCredential,

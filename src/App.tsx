@@ -79,6 +79,7 @@ import { Stage5PublisherMonitor } from './components/Stage5PublisherMonitor';
 import { VideoCatalogue } from './components/VideoCatalogue';
 import { UploadVideoModal, type ExternalUploadCompletion } from './components/UploadVideoModal';
 import { PlaybookRulesView } from './components/PlaybookRulesView';
+import { StudioHomeView } from './components/StudioHomeView';
 import { ConflictDraftsPanel } from './components/ConflictDraftsPanel';
 import {
   AutopilotPlanPanel,
@@ -1301,6 +1302,25 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               </button>
             </div>
           )}
+          {workspace.activeStage === 'home' && (
+            <StudioHomeView
+              topics={workspace.topics}
+              pillars={workspace.pillars}
+              runs={workspace.runs}
+              activeTopic={activeTopic}
+              activeRun={activeRun}
+              provenance={topicProvenance.provenance}
+              monetization={workspace.monetization}
+              platformReadiness={settings?.platformReadiness}
+              isAdmin={isAdmin}
+              onSelectStage={handleSelectStage}
+              onOpenTopicInStage={handleOpenTopicInStage}
+              onPullNextQueued={handlePullNextQueued}
+              onOpenAdminPublishing={isAdmin ? () => openAdmin('publishing') : undefined}
+              onReviewClaims={openClaimsSheet}
+            />
+          )}
+
           {workspace.activeStage === 1 && (
             <Stage1TopicList
               topics={workspace.topics}

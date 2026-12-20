@@ -21,6 +21,7 @@ async function assertAtMostOnePrimaryButton(page: Page, label: string): Promise<
 }
 
 const navSteps = [
+  { label: 'Studio Home', click: 'Studio Home', heading: 'Welcome back' },
   { label: 'Stage 1', click: 'The List', heading: 'Topic Production Queue' },
   { label: 'Stage 2', click: 'AI Script Writer', heading: '#013' },
   { label: 'Stage 3', click: 'AI Animator', heading: 'Storyboard & Critic Gate' },

@@ -1,6 +1,7 @@
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
 export type StageName =
+  | 'Studio Home'
   | 'The List'
   | 'AI Script Writer'
   | 'AI Animator'

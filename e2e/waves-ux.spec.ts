@@ -2,8 +2,14 @@ import { expect, test } from '@playwright/test';
 import { openStage, selectTopic013, signIn } from './support/studio';
 
 test.describe('Emberline UX upgrades (Waves 1–4)', () => {
-  test('Stage 1 DataTable keyboard selection, Stage 2 hook rubric swap/undo, and Stage 3 Critic diff review', async ({ page }) => {
+  test('Studio Home landing page, Stage 1 DataTable keyboard selection, Stage 2 hook rubric swap/undo, and Stage 3 Critic diff review', async ({ page }) => {
     await signIn(page);
+
+    // Studio Home: top sidebar link + live KPI & To-Do summary
+    await openStage(page, 'Studio Home');
+    await expect(page.getByTestId('studio-home')).toBeVisible();
+    await expect(page.getByTestId('home-todos')).toBeVisible();
+
     await selectTopic013(page);
 
     // Stage 1: Responsive DataTable keyboard row selection

@@ -44,7 +44,7 @@ describe('combineWorkspace', () => {
   it('defaults the view and keeps data references', () => {
     const data = fixture();
     const combined = combineWorkspace(data, { activeTopicId: null, activeStage: null });
-    assert.equal(combined.activeStage, 1);
+    assert.equal(combined.activeStage, 'home');
     assert.equal(combined.activeTopicId, data.topics.find((t) => !t.archived)?.id);
     assert.equal(combined.topics, data.topics);
     assert.equal(combined.pillars, data.pillars);

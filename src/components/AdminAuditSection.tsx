@@ -370,7 +370,10 @@ export function AdminAuditSection() {
               <ol className="relative space-y-2.5 before:content-[''] before:absolute before:left-[13px] before:top-4 before:bottom-4 before:w-px before:bg-[var(--color-outline-variant)]">
                 {events.map((event) => {
                   const open = expanded === event.id;
-                  const outcomeMeta = AUDIT_OUTCOME_META[event.outcome];
+                  const outcomeMeta = AUDIT_OUTCOME_META[event.outcome] ?? {
+                  label: String(event.outcome ?? 'Unknown'),
+                  badge: 'ember-badge-neutral',
+                };
                   return (
                     <li key={event.id} className="relative flex items-start gap-3">
                       <div className="relative z-10 mt-1 bg-[var(--color-surface)] rounded-full">
@@ -460,7 +463,10 @@ export function AdminAuditSection() {
                 ))}
               {events.map((event) => {
                 const open = expanded === event.id;
-                const outcomeMeta = AUDIT_OUTCOME_META[event.outcome];
+                const outcomeMeta = AUDIT_OUTCOME_META[event.outcome] ?? {
+                  label: String(event.outcome ?? 'Unknown'),
+                  badge: 'ember-badge-neutral',
+                };
                 return (
                   <Fragment key={event.id}>
                     <tr

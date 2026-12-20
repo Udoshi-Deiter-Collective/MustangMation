@@ -14,7 +14,7 @@ const TOP_LEVEL_ORDER = [
   'topics', 'pillars', 'runs', 'activeTopicId', 'activeStage', 'learnedHooks', 'learnedTemplates', 'banList',
   'abHypotheses', 'monetization',
 ] as const;
-const VALID_STAGES: readonly PipelineStage[] = [1, 2, 3, 4, 5, 'catalogue', 'playbook'];
+const VALID_STAGES: readonly PipelineStage[] = ['home', 1, 2, 3, 4, 5, 'catalogue', 'playbook'];
 
 export type ExportDocument = PipelineWorkspaceState & Record<string, unknown>;
 

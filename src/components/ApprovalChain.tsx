@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { AlertTriangle, Check, Circle, Clock, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, Check, Circle, Clock, Loader2, ShieldCheck, X } from 'lucide-react';
 import type { ApprovalNode, ApprovalStage, TopicProvenance } from '../types/provenance';
 import { formatChangedScenes, reapprovalReasonText, selectiveInvalidationSummary } from '../utils/provenanceCopy';
 import { nodeBadge, nodeMeta, stageLabel } from '../utils/provenanceView';
@@ -46,6 +46,22 @@ function claimsBadge(node: ApprovalNode): { label: string; tone: 'success' | 'wa
   return null;
 }
 
+function cardSurfaceClass(state: ApprovalNode['state']): string {
+  if (state === 'approved') {
+    return 'border-[var(--color-success)]/35 bg-[var(--color-success-container)]/20';
+  }
+  if (state === 'needs_reapproval') {
+    return 'border-[var(--color-on-warning-container)]/35 bg-[var(--color-warning-container)]/25';
+  }
+  return 'border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)]/65';
+}
+
+function progressBarColor(state: ApprovalNode['state']): string {
+  if (state === 'approved') return 'bg-[var(--color-success)]';
+  if (state === 'needs_reapproval') return 'bg-[var(--color-on-warning-container)]';
+  return 'bg-[var(--color-outline-variant)]';
+}
+
 export function ApprovalChain({
   provenance, approving, onApprove, showStoryboardAction = false, invalidation, onDismissInvalidation, claimsReviewWait = null,
 }: ApprovalChainProps) {
@@ -59,76 +75,144 @@ export function ApprovalChain({
     if (message) setLive(message);
   }, [provenance.chain]);
 
+  const approvedCount = provenance.chain.filter((n) => n.state === 'approved').length;
+  const totalCount = provenance.chain.length;
+  const allApproved = totalCount > 0 && approvedCount === totalCount;
+  const hasReapproval = provenance.chain.some((n) => n.state === 'needs_reapproval');
+
   return (
-    <section className="ember-card p-6" aria-labelledby="approval-chain-heading">
-      <h3 id="approval-chain-heading" className="text-base font-semibold">Approvals</h3>
-      <p className="mt-1 text-sm text-[var(--color-on-surface-variant)]">
-        Each approval is tied to the exact version it was given for. Changing something resets only the approvals that depend on it. Claims sign-off covers research, script, on-screen labels and caption text.
-      </p>
+    <section className="ember-card p-5 sm:p-6 space-y-4" aria-labelledby="approval-chain-heading">
+      {/* Header + Progress Summary */}
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 id="approval-chain-heading" className="text-base font-semibold text-[var(--color-on-surface)]">
+              Approvals
+            </h3>
+            <span
+              className={`ember-badge ember-data min-h-[20px] px-2 text-[11px] ${
+                allApproved
+                  ? 'ember-badge-success'
+                  : hasReapproval
+                    ? 'ember-badge-warning'
+                    : 'ember-badge-neutral'
+              }`}
+            >
+              {approvedCount}/{totalCount} approved
+            </span>
+          </div>
+          <p className="mt-1 text-xs sm:text-sm text-[var(--color-on-surface-variant)] max-w-[78ch]">
+            Each approval is tied to the exact version it was given for. Changing something resets only the approvals that depend on it. Claims sign-off covers research, script, on-screen labels and caption text.
+          </p>
+        </div>
+      </div>
+
+      {/* 4-Step Segmented Gate Track */}
+      <div className="grid grid-cols-4 gap-1.5" aria-hidden="true">
+        {provenance.chain.map((node) => (
+          <span
+            key={node.stage}
+            className={`h-1.5 rounded-full transition-colors ${progressBarColor(node.state)}`}
+          />
+        ))}
+      </div>
+
       {invalidation && (
-        <div className="ember-alert ember-alert-warning mt-4 flex items-start justify-between gap-3">
+        <div className="ember-alert ember-alert-warning flex items-start justify-between gap-3">
           <p className="text-sm">{selectiveInvalidationSummary(invalidation.reset, invalidation.cause)}</p>
           {onDismissInvalidation && (
-            <button type="button" className="btn btn-ghost btn-icon shrink-0" onClick={onDismissInvalidation} aria-label="Dismiss" title="Dismiss">
+            <button type="button" className="btn-icon btn-icon-sm shrink-0" onClick={onDismissInvalidation} aria-label="Dismiss" title="Dismiss">
               <X size={14} aria-hidden="true" />
             </button>
           )}
         </div>
       )}
-      <ol className="mt-4 flex flex-col lg:flex-row lg:items-stretch">
+
+      {/* Equal-Height Approval Gate Cards */}
+      <ol className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
         {provenance.chain.map((node, index) => {
           const badge = (node.stage === 'claims' ? claimsBadge(node) : null) ?? nodeBadge(node);
           const meta = nodeMeta(node);
-          const upstream = index > 0 ? provenance.chain[index - 1] : null;
-          const linked = upstream?.state === 'approved';
           const showAction = node.state !== 'approved' && (node.stage !== 'storyboard' || showStoryboardAction);
           const busy = approving === node.stage;
+          const actionDisabled =
+            (node.stage !== 'claims' && !node.canApprove) ||
+            (node.stage === 'claims' && claimsReviewWait !== null) ||
+            approving !== null;
+
           return (
-            <li key={node.stage} className="flex flex-col lg:flex-1 lg:flex-row lg:items-stretch">
-              {upstream && (
-                <span
-                  aria-hidden="true"
-                  className={`mx-4 my-1 h-6 w-0 self-start border-l-2 lg:mx-0 lg:my-auto lg:h-0 lg:w-8 lg:self-center lg:border-l-0 lg:border-t-2 ${linked ? 'border-solid' : 'border-dashed'}`}
-                />
-              )}
-              <div className="flex min-w-0 flex-1 flex-col gap-2">
-                <p className="flex items-center gap-1 text-sm font-semibold">
-                  {node.stage === 'claims' && <ShieldCheck size={14} aria-hidden="true" />}
-                  {stageLabel(node.stage)}
-                </p>
-                <span className={`ember-badge ember-badge-${badge.tone} inline-flex w-fit items-center gap-1`}>
-                  <BadgeIcon state={node.state} />
-                  {badge.label}
-                </span>
-                {meta && <p className="text-xs text-[var(--color-on-surface-variant)]">{meta}</p>}
-                {node.state === 'needs_reapproval' && node.reasons.map((reason) => (
-                  <p
-                    key={reason.kind}
-                    role="status"
-                    className="text-sm"
-                  >
-                    {reapprovalReasonText(reason, { stage: node.stage, approvedBy: node.approvedBy?.label ?? null, approvedAt: node.approvedAt })}
+            <li
+              key={node.stage}
+              className={`rounded-[var(--radius-lg)] border p-4 flex flex-col justify-between gap-3 transition-colors ${cardSurfaceClass(node.state)}`}
+            >
+              {/* Top: Stage Title (must remain first text node for E2E regex) + Step Indicator + Status Badge */}
+              <div className="space-y-2.5 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-sm font-semibold text-[var(--color-on-surface)] min-w-0">
+                    {node.stage === 'claims' && <ShieldCheck size={14} className="text-[var(--color-primary-strong)] shrink-0" aria-hidden="true" />}
+                    <span className="truncate">{stageLabel(node.stage)}</span>
                   </p>
-                ))}
-                {showAction && (
-                  <div className="flex flex-col gap-1">
-                    <button
-                      type="button"
-                      className="btn btn-secondary w-fit"
-                      disabled={(node.stage !== 'claims' && !node.canApprove) || (node.stage === 'claims' && claimsReviewWait !== null) || approving !== null}
-                      aria-busy={busy}
-                      aria-describedby={node.stage === 'claims' && claimsReviewWait ? claimsWaitId : undefined}
-                      onClick={() => onApprove(node.stage)}
-                    >
-                      {actionLabel(node.stage)}
-                    </button>
-                    {node.stage === 'claims' && claimsReviewWait && (
-                      <p id={claimsWaitId} data-testid="claims-review-wait" className="text-xs text-[var(--color-on-surface-variant)]">{claimsReviewWait}</p>
-                    )}
-                    {node.stage !== 'claims' && !node.canApprove && node.blockedReason && <p className="text-xs text-[var(--color-on-surface-variant)]">{node.blockedReason}</p>}
+                  <span className="ember-data text-[11px] text-[var(--color-on-surface-variant)] shrink-0">
+                    {index + 1}/{totalCount}
+                  </span>
+                </div>
+
+                <div>
+                  <span className={`ember-badge ember-badge-${badge.tone} inline-flex items-center gap-1`}>
+                    <BadgeIcon state={node.state} />
+                    {badge.label}
+                  </span>
+                </div>
+
+                {meta && (
+                  <p className="text-xs leading-4 text-[var(--color-on-surface-variant)] break-words">
+                    {meta}
+                  </p>
+                )}
+
+                {node.state === 'needs_reapproval' && node.reasons.length > 0 && (
+                  <div className="space-y-1 rounded-[var(--radius-sm)] border border-[var(--color-on-warning-container)]/25 bg-[var(--color-surface)]/80 px-2.5 py-2">
+                    {node.reasons.map((reason) => (
+                      <p key={reason.kind} role="status" className="text-xs leading-4 text-[var(--color-on-surface)]">
+                        {reapprovalReasonText(reason, {
+                          stage: node.stage,
+                          approvedBy: node.approvedBy?.label ?? null,
+                          approvedAt: node.approvedAt,
+                        })}
+                      </p>
+                    ))}
                   </div>
                 )}
               </div>
+
+              {/* Footer: Aligned Action Button + Blocked Helper */}
+              {showAction && (
+                <div className="pt-2 border-t border-[var(--color-outline-variant)]/70 flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    className={`btn btn-sm w-full justify-center ${
+                      actionDisabled ? 'btn-outline opacity-65' : 'btn-secondary'
+                    }`}
+                    disabled={actionDisabled}
+                    aria-busy={busy}
+                    aria-describedby={node.stage === 'claims' && claimsReviewWait ? claimsWaitId : undefined}
+                    onClick={() => onApprove(node.stage)}
+                  >
+                    {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+                    {actionLabel(node.stage)}
+                  </button>
+                  {node.stage === 'claims' && claimsReviewWait && (
+                    <p id={claimsWaitId} data-testid="claims-review-wait" className="text-[11px] leading-4 text-[var(--color-on-surface-variant)]">
+                      {claimsReviewWait}
+                    </p>
+                  )}
+                  {node.stage !== 'claims' && !node.canApprove && node.blockedReason && (
+                    <p className="text-[11px] leading-4 text-[var(--color-on-surface-variant)]">
+                      {node.blockedReason}
+                    </p>
+                  )}
+                </div>
+              )}
             </li>
           );
         })}

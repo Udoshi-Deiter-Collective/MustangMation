@@ -22,6 +22,7 @@ interface TopBarProps {
 }
 
 const STAGE_TITLES: Record<PipelineStage, string> = {
+  home: 'Studio Home',
   1: 'Stage 1 · The List',
   2: 'Stage 2 · AI Script Writer',
   3: 'Stage 3 · AI Animator',

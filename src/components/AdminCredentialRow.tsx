@@ -41,8 +41,10 @@ export function AdminCredentialRow({
   autoReveal = false,
   onAutoRevealStarted,
 }: AdminCredentialRowProps) {
-  const meta = CREDENTIALS[credentialId];
-  const badgeMeta = STATUS_META[state];
+  const meta = CREDENTIALS[credentialId] ?? { label: credentialId, env: '' };
+  const resolvedState: 'saved' | 'environment' | 'missing' =
+    state && Object.prototype.hasOwnProperty.call(STATUS_META, state) ? state : 'missing';
+  const badgeMeta = STATUS_META[resolvedState];
 
   const [draft, setDraft] = useState('');
   const [revealing, setRevealing] = useState(false);
@@ -162,13 +164,13 @@ export function AdminCredentialRow({
           disabled={disabled}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder={state === 'missing' ? `Paste ${meta.label}` : 'Paste replacement value'}
+          placeholder={resolvedState === 'missing' ? `Paste ${meta.label}` : 'Paste replacement value'}
           className="field-input flex-1 min-w-[200px] font-mono text-xs"
         />
         <button type="submit" disabled={disabled || !draft.trim()} className="btn btn-secondary btn-sm shrink-0">
           Save
         </button>
-        {state !== 'missing' && (
+        {resolvedState !== 'missing' && (
           <button
             type="button"
             disabled={disabled}
@@ -188,7 +190,7 @@ export function AdminCredentialRow({
             {visibleValue || revealing ? 'Hide' : 'Reveal'}
           </button>
         )}
-        {state === 'saved' && (
+        {resolvedState === 'saved' && (
           <UndoDeleteButton
             label="Remove"
             countingLabel="Undo remove"
