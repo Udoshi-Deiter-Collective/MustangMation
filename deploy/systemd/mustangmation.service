@@ -1,0 +1,40 @@
+# Production unit for the release-directory layout (scripts/deploy.sh). Installed by scripts/deploy-cutover.sh;
+# nothing else installs it. Never build, `npm ci` or restart production from the dev checkout: deploy with
+# `scripts/deploy.sh` (see HANDOFF.md, "Production deploy (release directories)").
+#
+# Drop-ins that stay as installed under /etc/systemd/system/mustangmation.service.d/ (root-only, not in git):
+#   20-database.conf      EnvironmentFile=/etc/mustangmation/database.env   (DATABASE_URL)
+#   30-settings-key.conf  EnvironmentFile=/etc/mustangmation/settings.env   (STUDIO_SETTINGS_KEY) + STUDIO_TRUST_PROXY=1
+# Secrets never go in Environment= lines (visible via `systemctl show`); they live in the root-only EnvironmentFiles.
+[Unit]
+Description=Mustangmation Studio (Express) — www.mustangmation.com backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=smudoshi
+Group=smudoshi
+# `current` is an atomic symlink to /srv/mustangmation/releases/<sha> (read-only, built from git archive).
+WorkingDirectory=/srv/mustangmation/current
+# Provider keys, MCP_API_TOKEN and the studio settings (STUDIO_ORIGIN, STUDIO_SECURE_COOKIES, dev-gate vars).
+EnvironmentFile=/etc/mustangmation/app.env
+Environment=NODE_ENV=production
+Environment=PORT=3100
+Environment=STUDIO_BIND_HOST=127.0.0.1
+# Outside any checkout or release: renders, backups and workspace files survive deploys.
+Environment=DATA_DIR=/var/lib/mustangmation
+ExecStart=/usr/bin/node --import tsx server.ts
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+# ProtectSystem=strict is intentionally NOT enabled yet: the claude-cli provider (server/claudeCli.ts) spawns the
+# `claude` CLI, which writes under /home/smudoshi/.claude, and strict would make /home read-only. Revisit together with
+# the dedicated service-user follow-up; then enable both lines below.
+#ProtectSystem=strict
+#ReadWritePaths=/var/lib/mustangmation
+
+[Install]
+WantedBy=multi-user.target
