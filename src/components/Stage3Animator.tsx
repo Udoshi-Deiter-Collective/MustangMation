@@ -23,6 +23,11 @@ import { SceneLabelFields } from './SceneLabelFields';
 import type { ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
 import { ApprovalChainSummary } from './ApprovalChain';
+import {
+  CriticDiffReview,
+  type AppliedCriticReceipt,
+  type PendingCriticProposal,
+} from './CriticDiffReview';
 import type { TopicProvenance } from '../types/provenance';
 
 interface Stage3AnimatorProps {
@@ -40,6 +45,12 @@ interface Stage3AnimatorProps {
   approving?: boolean;
   onUpdateStoryboard: (storyboard: Stage3StoryboardOutput) => void;
   onProceedToStage4: () => void;
+  pendingCriticProposal?: PendingCriticProposal | null;
+  criticReceipt?: AppliedCriticReceipt | null;
+  onApplyCriticProposal?: (keptSceneNumbers: number[]) => void;
+  onDiscardCriticProposal?: () => void;
+  onUndoCriticReceipt?: () => void;
+  onDismissCriticReceipt?: () => void;
 }
 
 const TEMPLATE_OPTIONS: { value: SceneVisualTemplate; label: string }[] = [
@@ -110,6 +121,12 @@ export function Stage3Animator({
   approving = false,
   onUpdateStoryboard,
   onProceedToStage4,
+  pendingCriticProposal = null,
+  criticReceipt = null,
+  onApplyCriticProposal,
+  onDiscardCriticProposal,
+  onUndoCriticReceipt,
+  onDismissCriticReceipt,
 }: Stage3AnimatorProps) {
   const storyboard = run?.stage3;
   const hasScript = Boolean(run?.stage2?.beats?.length);
@@ -289,6 +306,17 @@ export function Stage3Animator({
 
       {storyboard && !isGeneratingStoryboard && !isRunningCritic && (
         <>
+          {(pendingCriticProposal || criticReceipt) && onApplyCriticProposal && onDiscardCriticProposal && onUndoCriticReceipt && onDismissCriticReceipt && (
+            <CriticDiffReview
+              proposal={pendingCriticProposal}
+              receipt={criticReceipt}
+              onApply={onApplyCriticProposal}
+              onDiscardAll={onDiscardCriticProposal}
+              onUndoApplied={onUndoCriticReceipt}
+              onDismissReceipt={onDismissCriticReceipt}
+            />
+          )}
+
           {/* 3C. Verification and Refinement Gate */}
           <section className="ember-card p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

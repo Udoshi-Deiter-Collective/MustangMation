@@ -61,6 +61,8 @@ import { pushErrorToast, pushToast } from '../utils/toast';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
 import { AdminCredentialRow } from './AdminCredentialRow';
+import { AdminRouteMetaStrip } from './AdminRouteMetaStrip';
+import { AdminZernioTransportCard } from './AdminZernioTransportCard';
 import { AdminPillarsTopicsPanel } from './AdminPillarsTopicsPanel';
 import { AdminUsersSection } from './AdminUsersSection';
 import { AdminAuditSection } from './AdminAuditSection';
@@ -187,6 +189,7 @@ const ALL_CONNECTIVITY_SERVICES: ServiceCheckId[] = [
   'tiktok',
   'instagram',
   'facebook',
+  'zernio',
   'mcp',
 ];
 
@@ -208,6 +211,7 @@ const SERVICE_DISPLAY_NAMES: Record<ServiceCheckId, string> = {
   tiktok: 'TikTok',
   instagram: 'Instagram Reels',
   facebook: 'Facebook Reels',
+  zernio: 'Zernio',
   mcp: 'MCP Server',
 };
 
@@ -780,7 +784,7 @@ export function AdminPanel({
     {
       id: 'studio',
       label: 'Studio & Automation',
-      subtitle: 'MCP token & FFmpeg health',
+      subtitle: 'MCP token, Zernio & FFmpeg health',
       icon: Server,
       badge: mcpConfigured ? 'Deprecated' : 'Unset',
       badgeTone: mcpConfigured ? 'ember-badge-warning' : 'ember-badge-neutral',
@@ -1200,34 +1204,14 @@ export function AdminPanel({
                                     ))
                                   )}
                                 </select>
-                                <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                                  {activeModelLabel && (
-                                    <span className="field-helper">
-                                      Model:{' '}
-                                      <code className="font-mono text-[var(--color-on-surface)]">
-                                        {activeModelLabel}
-                                      </code>
-                                    </span>
-                                  )}
-                                  {selected === 'claude-cli' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setSection('ai-media')}
-                                      className="ember-badge ember-badge-info cursor-pointer"
-                                    >
-                                      Local Pro CLI · No API key
-                                    </button>
-                                  )}
-                                  {credential && settings.credentials[credential] === 'missing' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setSection('ai-media')}
-                                      className="ember-badge ember-badge-warning cursor-pointer"
-                                    >
-                                      API key needed · Configure
-                                    </button>
-                                  )}
-                                </div>
+                                <AdminRouteMetaStrip
+                                  task={task}
+                                  selected={selected}
+                                  activeModelLabel={activeModelLabel}
+                                  credential={credential ?? null}
+                                  credentialState={credential ? settings.credentials[credential] : null}
+                                  onConfigureKey={() => setSection('ai-media')}
+                                />
                               </div>
                             </div>
                           );
@@ -1956,7 +1940,7 @@ export function AdminPanel({
                           One-click official social accounts
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
-                          Configure official API credentials for YouTube Shorts, TikTok, Instagram Reels, and Facebook Reels. Once verified, upload to any or all connected platforms in one click from Stage 5 or the Video Catalogue.
+                          Configure official API credentials for YouTube Shorts, TikTok, Instagram Reels, and Facebook Reels (or use Zernio, set up in Studio &amp; Automation). Once verified, upload to any or all connected platforms in one click from Stage 5 or the Video Catalogue.
                         </p>
                       </div>
                       <button
@@ -1992,6 +1976,20 @@ export function AdminPanel({
                         </div>
                       </div>
                     )}
+
+                    <div role="note" className="ember-alert ember-alert-info">
+                      <Send className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <p className="text-sm">
+                          {publishingDraft.transport === 'zernio'
+                            ? 'Publishing goes through Zernio, so the platform credentials below are not used.'
+                            : 'Publishing uses the platform credentials below. Zernio is an alternative transport.'}
+                        </p>
+                        <button type="button" className="btn btn-outline btn-sm" onClick={() => setSection('studio')}>
+                          Zernio settings
+                        </button>
+                      </div>
+                    </div>
 
                     <div className="grid grid-cols-1 2xl:grid-cols-2 gap-5 items-start">
                       {PUBLISHING_PLATFORMS.map((platform) => {
@@ -2212,10 +2210,10 @@ export function AdminPanel({
                       <div>
                         <p className="ember-overline text-[var(--color-primary-strong)]">Studio &amp; Automation</p>
                         <h1 className="mt-1 text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
-                          MCP access &amp; local media engine
+                          MCP access, Zernio &amp; local media engine
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
-                          MCP agents connect with personal tokens that each person creates in Account settings. This section holds the legacy shared MCP token and the local FFmpeg/FFprobe media binaries.
+                          MCP agents connect with personal tokens that each person creates in Account settings. This section holds the legacy shared MCP token, the Zernio publishing transport, and the local FFmpeg/FFprobe media binaries.
                         </p>
                       </div>
                       <button
@@ -2277,6 +2275,27 @@ export function AdminPanel({
                         {...revealProps('mcp')}
                       />
                     </section>
+
+                    {publishingDraft && (
+                    <AdminZernioTransportCard
+                      draft={publishingDraft}
+                      onDraftChange={setPublishingDraft}
+                      onSave={handleSavePublishingConfig}
+                      busy={busy}
+                      credentialRow={{
+                        state: settings.credentials.zernio ?? 'missing',
+                        busy,
+                        onSave: handleSaveCredential,
+                        onReveal: handleRevealCredential,
+                        ...revealProps('zernio'),
+                      }}
+                      probe={connectivity.zernio}
+                      testing={Boolean(testingServices.zernio)}
+                      testDisabled={batchTesting}
+                      onTest={() => void runSingleConnectivityTest('zernio')}
+                      status={publishingStatus}
+                    />
+                    )}
 
                     <section className="ember-card p-5">
                       <div className="flex items-center justify-between gap-3">

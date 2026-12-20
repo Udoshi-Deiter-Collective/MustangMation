@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 /* Self-hosted brand and UI faces (public/fonts, OFL). */
 @font-face {
@@ -188,6 +189,76 @@
   --motion-fast: 120ms;
   --motion-medium: 200ms;
   --motion-slow: 240ms;
+
+  /* ── AI Canvas Andromeda Legacy → Emberline Bridge ── */
+  --andromeda-font-sans: var(--font-sans);
+  --andromeda-font-mono: var(--font-mono);
+  --andromeda-radius-sm: var(--radius-sm);
+  --andromeda-radius-md: var(--radius-md);
+  --andromeda-radius-frame: var(--radius-lg);
+
+  --andromeda-theme-text-primary: var(--color-on-surface);
+  --andromeda-theme-text-secondary: var(--color-on-surface-variant);
+  --andromeda-theme-text-muted: var(--color-on-surface-variant);
+  --andromeda-theme-text-faint: var(--color-on-surface-disabled);
+
+  --andromeda-theme-surface-base: var(--color-background);
+  --andromeda-theme-surface-raised: var(--color-surface);
+  --andromeda-theme-surface-overlay: var(--color-modal-bg);
+  --andromeda-theme-surface-hover: var(--color-surface-container-low);
+  --andromeda-theme-surface-active: var(--color-surface-container-high);
+  --andromeda-theme-surface-alpha: var(--color-scrim);
+
+  --andromeda-theme-border-subtle: var(--color-outline-variant);
+  --andromeda-theme-border-base: var(--color-outline-variant);
+  --andromeda-theme-border-bright: var(--color-outline);
+  --andromeda-theme-border-strong: var(--color-outline);
+  --andromeda-theme-border-alpha: var(--color-outline-variant);
+
+  --andromeda-theme-accent-100: var(--color-primary-container);
+  --andromeda-theme-accent-200: var(--color-primary-container);
+  --andromeda-theme-accent-300: var(--color-primary);
+  --andromeda-theme-accent-400: var(--color-primary);
+  --andromeda-theme-accent-500: var(--color-primary-strong);
+  --andromeda-theme-accent-alpha: var(--color-primary-container);
+  --andromeda-theme-accent-on: var(--color-on-primary);
+
+  --andromeda-theme-orange-100: var(--color-warning-container);
+  --andromeda-theme-orange-200: var(--color-warning-container);
+  --andromeda-theme-orange-300: var(--color-on-warning-container);
+  --andromeda-theme-orange-400: var(--color-on-warning-container);
+  --andromeda-theme-orange-500: var(--color-on-warning-container);
+  --andromeda-theme-orange-alpha: var(--color-warning-container);
+  --andromeda-theme-orange-on: var(--color-surface);
+
+  --andromeda-theme-red-100: var(--color-error-container);
+  --andromeda-theme-red-200: var(--color-error-container);
+  --andromeda-theme-red-300: var(--color-error);
+  --andromeda-theme-red-400: var(--color-error);
+  --andromeda-theme-red-500: var(--color-error-hover);
+  --andromeda-theme-red-alpha: var(--color-error-container);
+  --andromeda-theme-red-on: var(--color-on-error);
+
+  --andromeda-text-primary: var(--color-on-surface);
+  --andromeda-text-secondary: var(--color-on-surface-variant);
+  --andromeda-text-muted: var(--color-on-surface-variant);
+  --andromeda-text-faint: var(--color-on-surface-disabled);
+  --andromeda-surface-base: var(--color-background);
+  --andromeda-surface-raised: var(--color-surface);
+  --andromeda-surface-overlay: var(--color-modal-bg);
+  --andromeda-surface-hover: var(--color-surface-container-low);
+  --andromeda-surface-active: var(--color-surface-container-high);
+  --andromeda-border-subtle: var(--color-outline-variant);
+  --andromeda-border-base: var(--color-outline-variant);
+  --andromeda-border-bright: var(--color-outline);
+  --andromeda-border-strong: var(--color-outline);
+  --andromeda-accent-300: var(--color-primary);
+  --andromeda-accent-400: var(--color-primary);
+  --andromeda-accent-500: var(--color-primary-strong);
+  --andromeda-red-300: var(--color-error);
+  --andromeda-red-400: var(--color-error);
+  --andromeda-orange-300: var(--color-on-warning-container);
+  --andromeda-orange-400: var(--color-on-warning-container);
 
   color-scheme: light;
 }

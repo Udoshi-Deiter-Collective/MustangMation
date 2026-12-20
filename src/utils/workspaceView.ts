@@ -15,7 +15,7 @@ export function combineWorkspace(data: WorkspaceData, view: ViewState): Pipeline
   return {
     ...data,
     activeTopicId: resolveActiveTopicId(data, view.activeTopicId),
-    activeStage: view.activeStage ?? 1,
+    activeStage: view.activeStage ?? 'home',
   };
 }
 

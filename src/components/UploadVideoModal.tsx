@@ -7,6 +7,7 @@ import { formatTopicCode, getNextTopicId } from '../utils/taxonomy';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
+import { StudioUploadProgress } from './aicanvas/upload-progress';
 
 export interface ExternalUploadCompletion {
   mode: 'new' | 'existing';
@@ -560,26 +561,14 @@ export function UploadVideoModal({
             </label>
           </div>
 
-          {uploading && (
-            <div role="status" className="space-y-2 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-4">
-              <div className="flex items-center justify-between text-xs font-semibold text-[var(--color-on-surface)]">
-                <span className="inline-flex items-center gap-2">
-                  <Loader2 className="size-3.5 animate-spin text-[var(--color-primary-strong)]" />
-                  {uploadPct < 100
-                    ? 'Uploading video to studio…'
-                    : normalize
-                      ? 'Normalizing with FFmpeg & auditing with FFprobe…'
-                      : 'Running FFprobe binary QA audit…'}
-                </span>
-                <span className="ember-data">{uploadPct}%</span>
-              </div>
-              <div className="h-2 w-full rounded-[var(--radius-xs)] bg-[var(--color-surface-container-high)] overflow-hidden">
-                <div
-                  style={{ width: `${uploadPct}%` }}
-                  className="h-full rounded-[var(--radius-xs)] bg-[var(--color-primary)] transition-all"
-                />
-              </div>
-            </div>
+          {uploading && file && (
+            <StudioUploadProgress
+              filename={file.name}
+              fileSizeLabel={formatBytes(file.size)}
+              percent={uploadPct}
+              normalize={normalize}
+              onCancel={handleClose}
+            />
           )}
 
           {error && (

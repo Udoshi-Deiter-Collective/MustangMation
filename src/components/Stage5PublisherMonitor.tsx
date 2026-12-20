@@ -11,7 +11,6 @@ import {
   SlidersHorizontal,
   Zap,
   AlertTriangle,
-  ArrowUpRight,
 } from 'lucide-react';
 import type { PublishPlatformId } from '../types/admin';
 import type {
@@ -44,6 +43,11 @@ import {
 import { reapprovalReasonText } from '../utils/provenanceCopy';
 import type { TopicProvenance } from '../types/provenance';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
+import { PlatformScopeCards } from './PlatformScopeCards';
+import { PublishCheckpointDialog } from './PublishCheckpointDialog';
+import { Stage5FeedbackDiff } from './Stage5FeedbackDiff';
+import { Stage5TelemetryChart } from './Stage5TelemetryChart';
+import { Gauge } from './aicanvas/andromeda/components/Gauge';
 
 const RECEIPT_STATUS_META: Record<PublishReceipt['status'], { label: string; cls: string }> = {
   unlisted_checking: { label: 'Unlisted · Checking', cls: 'ember-badge-info' },
@@ -113,6 +117,7 @@ export function Stage5PublisherMonitor({
   const [monetizationModalOpen, setMonetizationModalOpen] = useState(false);
   const [diskArtifacts, setDiskArtifacts] = useState<RenderArtifactInfo[]>([]);
   const [publishingPlatform, setPublishingPlatform] = useState<PublishPlatformId | 'all' | null>(null);
+  const [checkpointTarget, setCheckpointTarget] = useState<PublishPlatformId | 'all' | null>(null);
   const [publishFeedback, setPublishFeedback] = useState<{ message: string; error: boolean; correlationId?: string } | null>(null);
 
   useEffect(() => {
@@ -271,9 +276,6 @@ export function Stage5PublisherMonitor({
     onUpdateTelemetry(nextRows);
   };
 
-  const unappliedCount =
-    stage5?.feedbackActions.filter((a) => !a.applied).length ?? 0;
-
   return (
     <div className="space-y-8">
       {/* Header */}
@@ -395,8 +397,8 @@ export function Stage5PublisherMonitor({
           </button>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="ember-card p-6 flex flex-col justify-between gap-3">
-          <div className="space-y-2">
+        <div className="ember-card p-5 flex flex-col justify-between gap-3">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
                 TikTok CRP
@@ -409,17 +411,37 @@ export function Stage5PublisherMonitor({
                 {readiness.tiktokEligible ? 'Eligible' : 'Below gate'}
               </span>
             </div>
-            <p className="text-xs text-[var(--color-on-surface-variant)] leading-4">
-              Revenue KPI: % viewers past 5s on &gt;1:00 videos · Personal account
-            </p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-[var(--color-on-surface-variant)] leading-4 min-w-0">
+                Revenue KPI: % viewers past 5s on &gt;1:00 videos · Personal account
+              </p>
+              <Gauge
+                value={Math.min(
+                  100,
+                  Math.round(
+                    Math.min(
+                      monetization.tiktokFollowers / 10_000,
+                      monetization.tiktokViews30d / 100_000,
+                    ) * 100,
+                  ),
+                )}
+                max={100}
+                size="sm"
+                variant={readiness.tiktokEligible ? 'accent' : 'warning'}
+                style={readiness.tiktokEligible ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
+                unit="%"
+                label="CRP"
+                ariaLabel={`TikTok CRP readiness ${Math.min(100, Math.round(Math.min(monetization.tiktokFollowers / 10_000, monetization.tiktokViews30d / 100_000) * 100))}%`}
+              />
+            </div>
           </div>
           <p className="ember-data text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
             {(monetization.tiktokFollowers / 1000).toFixed(1)}K/10K · {(monetization.tiktokViews30d / 1000).toFixed(0)}K/100K
           </p>
         </div>
 
-        <div className="ember-card p-6 flex flex-col justify-between gap-3">
-          <div className="space-y-2">
+        <div className="ember-card p-5 flex flex-col justify-between gap-3">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
                 YT Shorts · Feb 2027
@@ -432,9 +454,21 @@ export function Stage5PublisherMonitor({
                 {readiness.ytCliffReady ? 'Cleared' : 'Below 10M'}
               </span>
             </div>
-            <p className="text-xs text-[var(--color-on-surface-variant)] leading-4">
-              10M engaged views / 90d (~111K/day) · Accept YPP terms by Jan 31
-            </p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-[var(--color-on-surface-variant)] leading-4 min-w-0">
+                10M engaged views / 90d (~111K/day) · Accept YPP terms by Jan 31
+              </p>
+              <Gauge
+                value={Math.min(100, Math.round((monetization.youtubeShortsViews90d / 10_000_000) * 100))}
+                max={100}
+                size="sm"
+                variant={readiness.ytCliffReady ? 'accent' : 'fault'}
+                style={readiness.ytCliffReady ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
+                unit="%"
+                label="YPP"
+                ariaLabel={`YouTube Shorts 10M view gate ${Math.min(100, Math.round((monetization.youtubeShortsViews90d / 10_000_000) * 100))}%`}
+              />
+            </div>
           </div>
           <div className="flex items-center justify-between gap-2 text-sm ember-data text-[var(--color-on-surface)]">
             <span className="font-semibold whitespace-nowrap">
@@ -457,8 +491,8 @@ export function Stage5PublisherMonitor({
           </div>
         </div>
 
-        <div className="ember-card p-6 flex flex-col justify-between gap-3">
-          <div className="space-y-2">
+        <div className="ember-card p-5 flex flex-col justify-between gap-3">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
                 Instagram Reels
@@ -467,17 +501,29 @@ export function Stage5PublisherMonitor({
                 Originality OK
               </span>
             </div>
-            <p className="text-xs text-[var(--color-on-surface-variant)] leading-4">
-              Optimize Sends ÷ Reach & Likes ÷ Reach · Monthly Account Status check
-            </p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-[var(--color-on-surface-variant)] leading-4 min-w-0">
+                Optimize Sends ÷ Reach & Likes ÷ Reach · Monthly Account Status check
+              </p>
+              <Gauge
+                value={100}
+                max={100}
+                size="sm"
+                variant="accent"
+                style={{ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties}
+                unit="%"
+                label="IG"
+                ariaLabel="Instagram Reels originality status 100%"
+              />
+            </div>
           </div>
           <p className="ember-data text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
             Checked: {monetization.igAccountStatusChecked}
           </p>
         </div>
 
-        <div className="ember-card p-6 flex flex-col justify-between gap-3">
-          <div className="space-y-2">
+        <div className="ember-card p-5 flex flex-col justify-between gap-3">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
                 FB Fast Track
@@ -490,9 +536,29 @@ export function Stage5PublisherMonitor({
                 {readiness.fbFastTrackEligible ? '$1K–$3K Ready' : 'In progress'}
               </span>
             </div>
-            <p className="text-xs text-[var(--color-on-surface-variant)] leading-4">
-              Cross-post clean master: ≥15 Reels across ≥10 distinct days / 30d
-            </p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-[var(--color-on-surface-variant)] leading-4 min-w-0">
+                Cross-post clean master: ≥15 Reels across ≥10 distinct days / 30d
+              </p>
+              <Gauge
+                value={Math.min(
+                  100,
+                  Math.round(
+                    Math.min(
+                      monetization.fbReelsPosted30d / 15,
+                      monetization.fbDistinctDays30d / 10,
+                    ) * 100,
+                  ),
+                )}
+                max={100}
+                size="sm"
+                variant={readiness.fbFastTrackEligible ? 'accent' : 'warning'}
+                style={readiness.fbFastTrackEligible ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
+                unit="%"
+                label="FB"
+                ariaLabel={`Facebook Fast Track cadence ${Math.min(100, Math.round(Math.min(monetization.fbReelsPosted30d / 15, monetization.fbDistinctDays30d / 10) * 100))}%`}
+              />
+            </div>
           </div>
           <div className="flex items-center justify-between gap-2 text-sm ember-data text-[var(--color-on-surface)]">
             <span className="font-semibold whitespace-nowrap">
@@ -576,68 +642,63 @@ export function Stage5PublisherMonitor({
               )}
             </div>
 
-            {/* One-Click Multi-Platform Distribution Bar */}
-            <div className="ember-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="space-y-2 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-[var(--color-on-surface)]">
-                    Direct Official API Distribution
-                  </span>
-                  {masterMp4Filename ? (
-                    <span className="ember-badge ember-badge-success font-mono text-[11px]">
-                      MP4: {masterMp4Filename}
+            {/* One-Click Multi-Platform Distribution Bar + Platform Scope Cards */}
+            <div className="ember-card p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-[var(--color-on-surface)]">
+                      Direct Official API Distribution
                     </span>
-                  ) : (
-                    <span className="ember-badge ember-badge-warning">
-                      Render or upload an MP4 in Stage 4 first
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(['youtube', 'tiktok', 'instagram', 'facebook'] as PublishPlatformId[]).map((pid) => {
-                    const isReady = Boolean(platformReadiness?.[pid]);
-                    return (
-                      <span
-                        key={pid}
-                        className={`ember-badge text-[11px] ${
-                          isReady ? 'ember-badge-success' : 'ember-badge-neutral'
-                        }`}
-                      >
-                        {isReady && <CheckCircle2 className="size-3" />}
-                        {PLATFORM_LABELS[pid]}: {isReady ? 'Ready' : 'Not configured'}
+                    {masterMp4Filename ? (
+                      <span className="ember-badge ember-badge-success font-mono text-[11px]">
+                        MP4: {masterMp4Filename}
                       </span>
-                    );
-                  })}
+                    ) : (
+                      <span className="ember-badge ember-badge-warning">
+                        Render or upload an MP4 in Stage 4 first
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--color-on-surface-variant)]">
+                    Every external upload opens a per-operation approval checkpoint with exact API scopes and records a receipt.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={!masterMp4Filename || !masterIsCurrent || readyPlatforms.length === 0 || publishingPlatform !== null}
+                    aria-busy={publishingPlatform === 'all'}
+                    onClick={() => setCheckpointTarget('all')}
+                    title={
+                      !masterMp4Filename
+                        ? 'Render or upload a master MP4 first'
+                        : !masterIsCurrent
+                          ? masterBlockedTitle
+                          : readyPlatforms.length === 0
+                          ? 'Configure at least one platform in Admin → Publishing Platforms'
+                          : `Review & upload ${masterMp4Filename} to all ${readyPlatforms.length} connected platforms`
+                    }
+                    className="btn btn-secondary"
+                  >
+                    {publishingPlatform === 'all' ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Send className="size-4" />
+                    )}
+                    {publishingPlatform === 'all'
+                      ? 'Uploading to platforms…'
+                      : `Publish to all connected (${readyPlatforms.length})`}
+                  </button>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={!masterMp4Filename || !masterIsCurrent || readyPlatforms.length === 0 || publishingPlatform !== null}
-                  aria-busy={publishingPlatform === 'all'}
-                  onClick={() => void handlePublishAll()}
-                  title={
-                    !masterMp4Filename
-                      ? 'Render or upload a master MP4 first'
-                      : !masterIsCurrent
-                        ? masterBlockedTitle
-                        : readyPlatforms.length === 0
-                        ? 'Configure at least one platform in Admin → Publishing Platforms'
-                        : `Upload ${masterMp4Filename} to all ${readyPlatforms.length} connected platforms`
-                  }
-                  className="btn btn-secondary"
-                >
-                  {publishingPlatform === 'all' ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <Send className="size-4" />
-                  )}
-                  {publishingPlatform === 'all'
-                    ? 'Uploading to platforms…'
-                    : `Publish to all connected (${readyPlatforms.length})`}
-                </button>
-              </div>
+              <PlatformScopeCards
+                platformReadiness={platformReadiness}
+                receipts={stage5.receipts}
+                onOpenPublishingAdmin={onOpenPublishingAdmin}
+              />
             </div>
 
             {publishFeedback && (
@@ -669,7 +730,7 @@ export function Stage5PublisherMonitor({
                       type="button"
                       disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.tiktok || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'tiktok'}
-                      onClick={() => void handlePublishSingle('tiktok')}
+                      onClick={() => setCheckpointTarget('tiktok')}
                       title={
                         !platformReadiness?.tiktok
                           ? 'Add TikTok credentials in Admin → Publishing Platforms'
@@ -737,7 +798,7 @@ export function Stage5PublisherMonitor({
                       type="button"
                       disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.youtube || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'youtube'}
-                      onClick={() => void handlePublishSingle('youtube')}
+                      onClick={() => setCheckpointTarget('youtube')}
                       title={
                         !platformReadiness?.youtube
                           ? 'Add YouTube OAuth credentials in Admin → Publishing Platforms'
@@ -806,7 +867,7 @@ export function Stage5PublisherMonitor({
                       type="button"
                       disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.instagram || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'instagram'}
-                      onClick={() => void handlePublishSingle('instagram')}
+                      onClick={() => setCheckpointTarget('instagram')}
                       title={
                         !platformReadiness?.instagram
                           ? 'Add Instagram Account ID & token in Admin → Publishing Platforms'
@@ -866,7 +927,7 @@ export function Stage5PublisherMonitor({
                       type="button"
                       disabled={!masterMp4Filename || !masterIsCurrent || !platformReadiness?.facebook || publishingPlatform !== null}
                       aria-busy={publishingPlatform === 'facebook'}
-                      onClick={() => void handlePublishSingle('facebook')}
+                      onClick={() => setCheckpointTarget('facebook')}
                       title={
                         !platformReadiness?.facebook
                           ? 'Add Facebook Page ID & token in Admin → Publishing Platforms'
@@ -1006,6 +1067,8 @@ export function Stage5PublisherMonitor({
               </button>
             </div>
 
+            <Stage5TelemetryChart telemetry={stage5.telemetry} />
+
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
@@ -1026,7 +1089,16 @@ export function Stage5PublisherMonitor({
                     return (
                       <tr key={row.platform} className="ember-table-row">
                         <td className="py-3 pl-6 pr-3 font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
-                          {row.platform}
+                          <div className="inline-flex items-center gap-2">
+                            <span>{row.platform}</span>
+                            <span
+                              className={`ember-badge min-h-[18px] px-1.5 text-[10px] ${
+                                row.simulated ? 'ember-badge-warning' : 'ember-badge-success'
+                              }`}
+                            >
+                              {row.simulated ? 'Sim' : 'Live'}
+                            </span>
+                          </div>
                         </td>
                         <td className="py-3 px-3 text-right">
                           <input
@@ -1075,77 +1147,13 @@ export function Stage5PublisherMonitor({
             </div>
           </section>
 
-          {/* 5C. Automated Feedback Loop */}
-          <section className="ember-card p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                  5C. Automated Feedback Loop (Routes to Stages 1, 2 & 3)
-                </h2>
-                <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
-                  Applying these actions automatically reorders the Stage 1 Topic Queue, appends winning hook formulas to Stage 2, and logs high-retention visual templates in Stage 3.
-                </p>
-              </div>
-              {unappliedCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onApplyAllFeedback}
-                  className={
-                    topic.status === 'published'
-                      ? 'btn btn-primary shrink-0'
-                      : 'btn btn-secondary shrink-0'
-                  }
-                >
-                  Apply all {unappliedCount} feedback actions
-                </button>
-              )}
-            </div>
-
-            <div className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)]">
-              {stage5.feedbackActions.map((action) => (
-                <div
-                  key={action.id}
-                  className="py-4 last:pb-0 flex flex-col md:flex-row md:items-center justify-between gap-4"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="font-semibold text-[var(--color-on-surface)]">
-                        {action.title}
-                      </span>
-                      <span className="ember-badge ember-badge-info">
-                        Routed to {action.routedTo}
-                      </span>
-                    </div>
-                    <p className="text-sm text-[var(--color-on-surface-variant)] leading-5 max-w-[72ch]">
-                      {action.signalAndResponse}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={action.applied}
-                    onClick={() => onApplyFeedbackAction(action.id)}
-                    className={
-                      action.applied
-                        ? 'ember-badge ember-badge-success min-h-[32px] px-3 shrink-0 cursor-default'
-                        : 'btn btn-outline btn-sm shrink-0'
-                    }
-                  >
-                    {action.applied ? (
-                      <>
-                        <Check className="size-3.5" />
-                        Applied to {action.routedTo}
-                      </>
-                    ) : (
-                      <>
-                        Apply to {action.routedTo}
-                        <ArrowUpRight className="size-3.5" />
-                      </>
-                    )}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
+          {/* 5C. Automated Feedback Loop (Reviewable Workspace Diff) */}
+          <Stage5FeedbackDiff
+            actions={stage5.feedbackActions}
+            isPublished={topic.status === 'published'}
+            onApplyAction={onApplyFeedbackAction}
+            onApplyAll={onApplyAllFeedback}
+          />
         </>
       )}
 
@@ -1154,6 +1162,29 @@ export function Stage5PublisherMonitor({
         profile={monetization}
         onSave={onUpdateMonetization}
         onClose={() => setMonetizationModalOpen(false)}
+      />
+
+      <PublishCheckpointDialog
+        open={checkpointTarget !== null}
+        topicCode={topic.topicCode}
+        topicTitle={topic.title}
+        masterFilename={masterMp4Filename ?? ''}
+        durationSec={run?.stage4?.manifest.duration_sec}
+        platforms={
+          checkpointTarget === 'all'
+            ? readyPlatforms
+            : checkpointTarget
+              ? [checkpointTarget]
+              : []
+        }
+        busy={publishingPlatform !== null}
+        onConfirm={() => {
+          const target = checkpointTarget;
+          if (!target) return;
+          const runPublish = target === 'all' ? handlePublishAll() : handlePublishSingle(target);
+          void runPublish.finally(() => setCheckpointTarget(null));
+        }}
+        onClose={() => setCheckpointTarget(null)}
       />
     </div>
   );

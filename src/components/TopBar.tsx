@@ -22,6 +22,7 @@ interface TopBarProps {
 }
 
 const STAGE_TITLES: Record<PipelineStage, string> = {
+  home: 'Studio Home',
   1: 'Stage 1 · The List',
   2: 'Stage 2 · AI Script Writer',
   3: 'Stage 3 · AI Animator',
@@ -125,7 +126,7 @@ export function TopBar({
 
   return (
     <header
-      className={`sticky top-0 z-30 h-16 bg-[var(--color-surface)] border-b border-[var(--color-outline-variant)] px-4 lg:px-8 flex items-center justify-between gap-3 transition-shadow ${
+      className={`sticky top-0 z-30 h-16 bg-[var(--color-surface)] border-b border-[var(--color-outline-variant)] px-3 sm:px-4 lg:px-8 flex items-center justify-between gap-3 transition-shadow ${
         scrolled ? 'shadow-[var(--shadow-2)]' : ''
       }`}
     >
@@ -168,7 +169,7 @@ export function TopBar({
       </div>
 
       {/* Studio toolbar actions */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         {isAutopilotRunning && autopilotLabel && (
           <span className="hidden sm:inline-flex ember-badge ember-badge-brand ember-data">
             <Loader2 className="size-3 animate-spin" />

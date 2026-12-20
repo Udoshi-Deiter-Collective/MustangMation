@@ -15,7 +15,15 @@ import {
   Film,
   Info,
   Upload,
+  Eye,
+  Frame,
+  Smartphone,
+  Clapperboard,
+  Tv,
 } from 'lucide-react';
+import { Waveform } from './aicanvas/andromeda/components/Waveform';
+import { ExpandingTabs, type ExpandingTabItem } from './aicanvas/expanding-tabs';
+import { UndoDeleteButton } from './aicanvas/delete-button';
 import type {
   AudioDirection,
   ProductionRun,
@@ -91,12 +99,12 @@ interface Stage4VideoProducerProps {
 
 const VOICES: AudioDirection['voiceName'][] = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr'];
 
-const OVERLAY_OPTIONS: { id: OverlayTemplate; label: string }[] = [
-  { id: 'none', label: 'Clean Master' },
-  { id: 'safezone', label: 'Safe Zone' },
-  { id: 'tiktok', label: 'TikTok' },
-  { id: 'reels', label: 'IG Reels' },
-  { id: 'shorts', label: 'YT Shorts' },
+const OVERLAY_OPTIONS: ExpandingTabItem<OverlayTemplate>[] = [
+  { id: 'none', label: 'Clean Master', icon: Eye },
+  { id: 'safezone', label: 'Safe Zone', icon: Frame },
+  { id: 'tiktok', label: 'TikTok', icon: Smartphone },
+  { id: 'reels', label: 'IG Reels', icon: Clapperboard },
+  { id: 'shorts', label: 'YT Shorts', icon: Tv },
 ];
 
 export function Stage4VideoProducer({
@@ -159,6 +167,7 @@ export function Stage4VideoProducer({
   };
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [voiceoverPlaying, setVoiceoverPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [overlay, setOverlay] = useState<OverlayTemplate>('safezone');
   const [enableMusicBed, setEnableMusicBed] = useState(true);
@@ -878,25 +887,13 @@ export function Stage4VideoProducer({
           className="xl:col-span-5 ember-card p-6 flex flex-col items-center gap-4"
         >
           {/* Platform Overlay Template Switcher */}
-          <div
-            role="group"
-            aria-label="Platform safe-zone overlay template"
-            className="ember-segmented w-full justify-center"
-          >
-            {OVERLAY_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={overlay === opt.id}
-                onClick={() => setOverlay(opt.id)}
-                className={`ember-segmented-btn ${
-                  overlay === opt.id ? 'ember-segmented-btn-active' : ''
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <ExpandingTabs
+            items={OVERLAY_OPTIONS}
+            value={overlay}
+            onChange={setOverlay}
+            ariaLabel="Platform safe-zone overlay template"
+            className="w-full justify-center"
+          />
 
           {fontsReady === false && (
             <div role="status" className="ember-alert ember-alert-warning">
@@ -1038,21 +1035,42 @@ export function Stage4VideoProducer({
             )}
 
             {voiceoverSrc && (
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-[var(--radius-md)] bg-[var(--color-surface-container-low)] border border-[var(--color-outline-variant)]">
-                {stage4.ttsProvider && (
-                  <span className="ember-badge ember-badge-neutral">
-                    {PROVIDERS[stage4.ttsProvider].label}
-                  </span>
-                )}
-                <audio controls src={voiceoverSrc} className="h-9 flex-1" />
-                <button
-                  type="button"
-                  onClick={handleDownloadWav}
-                  className="btn btn-outline btn-sm shrink-0"
-                >
-                  <Download className="size-3.5" />
-                  WAV
-                </button>
+              <div className="space-y-2.5 p-3 rounded-[var(--radius-md)] bg-[var(--color-surface-container-low)] border border-[var(--color-outline-variant)]">
+                <div className="rounded-[var(--radius-sm)] bg-[var(--color-surface)] border border-[var(--color-outline-variant)] px-2.5 py-1.5">
+                  <Waveform
+                    samples={96}
+                    height={44}
+                    amplitude={voiceoverPlaying || isPlaying ? 0.62 : 0.34}
+                    speed={voiceoverPlaying || isPlaying ? 0.85 : 0.4}
+                    color="var(--color-primary)"
+                    showBars
+                    showCenterline
+                    paused={!voiceoverPlaying && !isPlaying}
+                  />
+                </div>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                  {stage4.ttsProvider && (
+                    <span className="ember-badge ember-badge-neutral">
+                      {PROVIDERS[stage4.ttsProvider].label}
+                    </span>
+                  )}
+                  <audio
+                    controls
+                    src={voiceoverSrc}
+                    onPlay={() => setVoiceoverPlaying(true)}
+                    onPause={() => setVoiceoverPlaying(false)}
+                    onEnded={() => setVoiceoverPlaying(false)}
+                    className="h-9 flex-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleDownloadWav}
+                    className="btn btn-outline btn-sm shrink-0"
+                  >
+                    <Download className="size-3.5" />
+                    WAV
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1131,13 +1149,12 @@ export function Stage4VideoProducer({
 
                 <div className="flex flex-wrap items-center gap-2">
                   {!qaResult.readyToPublish && (
-                    <button
-                      type="button"
-                      onClick={onRegenerateFailedRun}
-                      className="btn btn-destructive"
-                    >
-                      Auto-regenerate failed run
-                    </button>
+                    <UndoDeleteButton
+                      label="Auto-regenerate failed run"
+                      countingLabel="Undo regenerate"
+                      doneLabel="Regenerating"
+                      onConfirm={onRegenerateFailedRun}
+                    />
                   )}
                   <button
                     type="button"

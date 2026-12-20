@@ -100,7 +100,7 @@ function fail(res: Response, err: unknown): void {
 }
 
 function parseStage(raw: unknown): PipelineStage | null {
-  if (raw === 'catalogue' || raw === 'playbook') return raw;
+  if (raw === 'home' || raw === 'catalogue' || raw === 'playbook') return raw;
   if (typeof raw === 'string' && /^[1-5]$/.test(raw)) return Number(raw) as PipelineStage;
   return null;
 }

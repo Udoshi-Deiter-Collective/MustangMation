@@ -87,15 +87,41 @@ function FlagRow({ flag, onAcknowledge }: { flag: ClaimFlagView; onAcknowledge: 
     }
   };
 
+  const accentBorder =
+    flag.state === 'open'
+      ? 'border-l-2 border-l-[var(--color-error)] bg-[var(--color-surface)]'
+      : flag.state === 'fixed'
+        ? 'border-l-2 border-l-[var(--color-success)] bg-[var(--color-surface-container-low)]/50'
+        : 'border-l-2 border-l-[var(--color-outline)] bg-[var(--color-surface-container-low)]/50';
+
   return (
-    <li data-testid="claims-flag" className="space-y-2 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] p-3">
+    <li
+      data-testid="claims-flag"
+      className={`space-y-2.5 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] p-3.5 ${accentBorder}`}
+    >
       <div className="flex items-start justify-between gap-3">
-        <p className="text-sm font-semibold text-[var(--color-on-surface)] break-words">“{flag.quote}”</p>
+        <span className="ember-badge ember-badge-neutral ember-data min-h-[20px] px-2 text-[11px]">
+          {flag.locationLabel}
+        </span>
         <span className={`ember-badge ember-badge-${badge.tone} shrink-0`}>{badge.label}</span>
       </div>
-      <p className="text-xs text-[var(--color-on-surface-variant)]">{flag.locationLabel}</p>
-      <p className="text-sm text-[var(--color-on-surface)]">{flag.issue}</p>
-      {flag.suggestion ? <p className="text-sm text-[var(--color-on-surface-variant)]">Suggestion: {flag.suggestion}</p> : null}
+      <blockquote
+        className={`rounded-[var(--radius-sm)] border px-3 py-2 text-sm font-semibold break-words ${
+          flag.state === 'open'
+            ? 'border-[var(--color-on-warning-container)]/30 bg-[var(--color-warning-container)]/40 text-[var(--color-on-surface)]'
+            : 'border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] text-[var(--color-on-surface)]'
+        }`}
+      >
+        “{flag.quote}”
+      </blockquote>
+      <div className="space-y-1 text-sm">
+        <p className="text-[var(--color-on-surface)]">{flag.issue}</p>
+        {flag.suggestion ? (
+          <p className="text-xs text-[var(--color-on-surface-variant)]">
+            <span className="font-semibold text-[var(--color-on-surface)]">Suggestion:</span> {flag.suggestion}
+          </p>
+        ) : null}
+      </div>
       {flag.state === 'acknowledged' && flag.acknowledgement ? (
         <p className="text-sm text-[var(--color-on-surface-variant)]">
           {flag.acknowledgement.reason}
@@ -278,6 +304,58 @@ export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, return
 
           {review?.hasContent ? (
             <>
+              {/* Confidence & Grounding Summary Strip */}
+              <div
+                data-testid="claims-confidence-summary"
+                className="grid grid-cols-3 gap-2 rounded-[var(--radius-lg)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-3"
+              >
+                <div className="min-w-0">
+                  <p className="ember-overline text-[10px]">Sources</p>
+                  <p className="mt-1 ember-data text-sm font-semibold text-[var(--color-on-surface)]">
+                    {review.stats.length - unsourced.length}/{review.stats.length}
+                  </p>
+                  <p className="text-[11px] text-[var(--color-on-surface-variant)]">
+                    {unsourced.length === 0 ? 'All sourced' : `${unsourced.length} unsourced`}
+                  </p>
+                </div>
+                <div className="min-w-0 border-l border-[var(--color-outline-variant)] pl-2.5">
+                  <p className="ember-overline text-[10px]">Claim flags</p>
+                  <p
+                    className={`mt-1 ember-data text-sm font-semibold ${
+                      review.openFlagCount > 0 ? 'text-[var(--color-error)]' : 'text-[var(--color-success)]'
+                    }`}
+                  >
+                    {review.openFlagCount} open
+                  </p>
+                  <p className="text-[11px] text-[var(--color-on-surface-variant)]">
+                    {review.flags.length} total
+                  </p>
+                </div>
+                <div className="min-w-0 border-l border-[var(--color-outline-variant)] pl-2.5">
+                  <p className="ember-overline text-[10px]">Links</p>
+                  <p className="mt-1 ember-data text-sm font-semibold text-[var(--color-on-surface)]">
+                    {totalLinks === 0
+                      ? 'None'
+                      : checking
+                        ? 'Checking…'
+                        : linksState === 'done'
+                          ? `${results.filter((r) => r.verdict === 'ok').length}/${totalLinks} live`
+                          : `${totalLinks} total`}
+                  </p>
+                  <p className="text-[11px] text-[var(--color-on-surface-variant)]">
+                    {totalLinks === 0
+                      ? 'No sources linked'
+                      : checking
+                        ? 'Verifying URLs'
+                        : linksState === 'done'
+                          ? results.some((r) => r.verdict !== 'ok' && r.verdict !== 'not_checked')
+                            ? `${results.filter((r) => r.verdict !== 'ok' && r.verdict !== 'not_checked').length} dead`
+                            : 'Healthy'
+                          : 'Informational'}
+                  </p>
+                </div>
+              </div>
+
               <section className="space-y-3" aria-labelledby={`${titleId}-stats`}>
                 <h3 id={`${titleId}-stats`} className="ember-overline">Stats and sources</h3>
                 <div role="status" aria-live="polite" className="space-y-1">

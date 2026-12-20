@@ -32,6 +32,8 @@ export function applyThemeToDocument(theme: StudioTheme | null): void {
   } else {
     delete document.documentElement.dataset.theme;
   }
+  const resolved = theme ?? getSystemTheme();
+  document.documentElement.classList.toggle('dark', resolved === 'dark');
 }
 
 /**
@@ -52,6 +54,7 @@ export function useTheme() {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const handleMediaChange = (event: MediaQueryListEvent) => {
       if (!readStoredTheme()) {
+        applyThemeToDocument(null);
         setThemeState(event.matches ? 'dark' : 'light');
       }
     };

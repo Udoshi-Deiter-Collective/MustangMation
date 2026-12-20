@@ -1029,6 +1029,21 @@ Every component below maps to YAML front-matter tokens. States that tokens canno
 - Don't use off-scale spacing (`10px`, `14px`, `20px`) or mix pill buttons next to `6px` controls.
 - Don't remove `:focus-visible` outlines or use placeholder text as a field label.
 
+### Vendored widgets (AI Canvas Andromeda bridge)
+
+Some data-heavy widgets come from the MIT-licensed AI Canvas catalogue and are vendored under `src/components/aicanvas/`:
+- Andromeda: TrendChart, Gauge, Waveform, DataTable, DateRangePicker, SegmentedControl, Tooltip, IconButton, CornerMarkers.
+- Standalone: upload-progress, delete-button, expanding-tabs.
+
+They stay inside Emberline:
+
+- **One design system.** Every `--andromeda-*` / `--andromeda-theme-*` variable is mapped onto an Emberline token in `src/index.css`, for example accent → `--color-primary*` and red → `--color-error*`. Vendored widgets must never define raw colours. A new widget gets its bridge variables first.
+- **Dark mode.** Andromeda components use Tailwind `dark:` variants. `@custom-variant dark (&:where(.dark, .dark *))` together with `applyThemeToDocument` in `src/utils/theme.ts` keeps the `.dark` class in step with `[data-theme]` and the OS preference.
+- **Motion.** The app root is wrapped in `<MotionConfig reducedMotion="user">`, so framer-motion animations respect `prefers-reduced-motion`.
+- **Icons.** The line icons in `src/components/icons/` are used only inside vendored widgets. Studio chrome uses `lucide-react`.
+- **Rejected.** Glass components (dark-only), 3D/WebGL/physics widgets, novelty toggles, and a wholesale Andromeda or Andromeda Pro theme swap. The reasons are in `.planning/quick/261220-emb-emberline-ux-waves-0-4/261220-emb-SOURCE-PLAN.md` §5.
+- **Premium "AI Agent UI" patterns** are Emberline-native React components: citations, critic diffs, the publish checkpoint and the task queue. They are not purchased.
+
 ## Agent Implementation Guide
 
 Tokens are exposed in `src/index.css` as CSS custom properties and Tailwind CSS v4 `@theme` variables, with CSP-safe theme persistence in `src/utils/theme.ts` initialized in `src/main.tsx`. You can also export tokens with `npx @google/design.md export --format css-tailwind DESIGN.md`.

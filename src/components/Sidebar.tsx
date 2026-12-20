@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import {
+  Home,
   ListOrdered,
   FileText,
   Layers,
@@ -81,7 +82,14 @@ export function Sidebar({
     <div className="flex h-full flex-col bg-[var(--color-nav-sidebar)] border-r border-[var(--color-outline-variant)] w-[256px]">
       {/* Brand Header */}
       <div className="flex items-center justify-between px-4 h-16 border-b border-[var(--color-outline-variant)] shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
+        <button
+          type="button"
+          onClick={() => {
+            onSelectStage('home');
+            onCloseMobile();
+          }}
+          className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+        >
           <div className="w-8 h-8 rounded-[var(--radius-md)] overflow-hidden bg-[var(--color-surface-container)] border border-[var(--color-outline-variant)] shrink-0 flex items-center justify-center">
             <img
               src="/assets/aistudio/mustangmation_0fe0acca.png"
@@ -90,10 +98,10 @@ export function Sidebar({
               className="w-full h-full object-cover"
             />
           </div>
-          <span className="font-semibold text-base leading-6 tracking-[-0.005em] text-[var(--color-on-surface)] whitespace-nowrap truncate">
+          <span className="font-semibold text-base leading-6 tracking-[-0.005em] text-[var(--color-on-surface)] group-hover:text-[var(--color-primary-strong)] transition-colors whitespace-nowrap truncate">
             MustangMation
           </span>
-        </div>
+        </button>
         <button
           ref={mobileOpen ? closeDrawerRef : undefined}
           type="button"
@@ -122,6 +130,37 @@ export function Sidebar({
 
       {/* Pipeline Navigation */}
       <nav aria-label="Pipeline stages" className="flex-1 overflow-y-auto p-3 space-y-1">
+        {/* Top Landing Page Link */}
+        <div className="pb-3 mb-3 border-b border-[var(--color-outline-variant)]">
+          <button
+            type="button"
+            onClick={() => {
+              onSelectStage('home');
+              onCloseMobile();
+            }}
+            aria-current={activeStage === 'home' ? 'page' : undefined}
+            className={`w-full flex items-center gap-3 px-3 py-2 rounded-[var(--radius-md)] text-left transition-colors cursor-pointer ${
+              activeStage === 'home'
+                ? 'bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)]'
+                : 'text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container)]'
+            }`}
+          >
+            <Home className="w-[18px] h-[18px] shrink-0" />
+            <div className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold leading-5 whitespace-nowrap truncate">
+                Studio Home
+              </span>
+              <span
+                className={`block text-xs leading-4 truncate ${
+                  activeStage === 'home' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                }`}
+              >
+                Overview &amp; to-dos
+              </span>
+            </div>
+          </button>
+        </div>
+
         <p className="px-3 pb-1.5 ember-overline text-[var(--color-on-surface-variant)]">
           Five-stage pipeline
         </p>

@@ -36,7 +36,7 @@ export function JobsIndicator({ onOpenTopic }: { onOpenTopic: (topicId: number) 
       <button
         ref={anchorRef}
         type="button"
-        className="btn btn-outline"
+        className="btn btn-outline px-3 sm:px-4"
         aria-label={label}
         title={label}
         aria-haspopup="dialog"

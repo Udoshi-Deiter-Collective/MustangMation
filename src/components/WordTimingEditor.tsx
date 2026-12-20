@@ -17,6 +17,7 @@ import { ensureBrandFonts } from '../utils/fonts';
 import { fetchCaptionTimings, saveCaptionTimings } from '../utils/mediaQaApi';
 import { StudioApiError } from '../utils/apiError';
 import { pushErrorToast, pushToast } from '../utils/toast';
+import { Waveform } from './aicanvas/andromeda/components/Waveform';
 
 interface WordTimingEditorProps {
   topicId: number;
@@ -429,6 +430,18 @@ export function WordTimingEditor({ topicId, scenes, topicTitle, masterAudioUrl, 
                   aria-label="Caption preview"
                   className="rounded border border-[var(--color-outline-variant)] bg-black max-w-full"
                 />
+                <div className="w-[216px] max-w-full rounded-[var(--radius-sm)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] px-2 py-1">
+                  <Waveform
+                    samples={64}
+                    height={32}
+                    amplitude={previewIndex !== null ? 0.65 : 0.25}
+                    speed={previewIndex !== null ? 0.9 : 0.35}
+                    color="var(--color-primary)"
+                    showBars
+                    showCenterline
+                    paused={previewIndex === null}
+                  />
+                </div>
                 <button
                   type="button"
                   className="btn btn-outline btn-sm w-full"

@@ -21,6 +21,7 @@ async function assertAtMostOnePrimaryButton(page: Page, label: string): Promise<
 }
 
 const navSteps = [
+  { label: 'Studio Home', click: 'Studio Home', heading: 'Welcome back' },
   { label: 'Stage 1', click: 'The List', heading: 'Topic Production Queue' },
   { label: 'Stage 2', click: 'AI Script Writer', heading: '#013' },
   { label: 'Stage 3', click: 'AI Animator', heading: 'Storyboard & Critic Gate' },
@@ -35,7 +36,7 @@ const adminSections = [
   { label: 'Pillars and Topics', heading: 'Pillars and Topics' },
   { label: 'AI & Media Services', heading: 'Generation, voice & caption keys' },
   { label: 'Publishing Platforms', heading: 'One-click official social accounts' },
-  { label: 'Studio & Automation', heading: 'MCP access & local media engine' },
+  { label: 'Studio & Automation', heading: 'MCP access, Zernio & local media engine' },
   { label: 'Users & access', heading: 'People who can use this studio' },
 ] as const;
 

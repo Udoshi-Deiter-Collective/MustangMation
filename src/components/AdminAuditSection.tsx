@@ -1,5 +1,18 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight, Copy } from 'lucide-react';
+import {
+  Activity,
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  KeyRound,
+  List,
+  Lock,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  UserCog,
+} from 'lucide-react';
 import { AUDIT_ACTION_GROUPS, type AuditActorOption, type AuditEvent, type AuditGroupId, type AuditPage } from '../types/auth';
 import {
   AUDIT_METHOD_LABELS,
@@ -12,6 +25,21 @@ import {
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { pushToast } from '../utils/toast';
 import { ErrorReference } from './ErrorReference';
+import { DateRangePicker } from './aicanvas/andromeda/components/DateRangePicker';
+
+function toIsoDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseIsoDate(iso: string): Date | null {
+  if (!iso) return null;
+  const parts = iso.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+  return new Date(parts[0], parts[1] - 1, parts[2]);
+}
 
 const PAGE_SIZE = 50;
 const GROUP_IDS = Object.keys(AUDIT_ACTION_GROUPS) as AuditGroupId[];
@@ -26,10 +54,54 @@ function actionLabel(action: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+function AuditRailIcon({ event }: { event: AuditEvent }) {
+  if (event.outcome === 'failure') {
+    return (
+      <span className="size-7 rounded-full border border-[var(--color-error)]/40 bg-[var(--color-error-container)] text-[var(--color-error)] flex items-center justify-center shrink-0">
+        <ShieldAlert className="size-3.5" aria-hidden="true" />
+      </span>
+    );
+  }
+  const lower = event.action.toLowerCase();
+  if (lower.startsWith('auth') || lower.includes('login') || lower.includes('session')) {
+    return (
+      <span className="size-7 rounded-full border border-[var(--color-outline-variant)] bg-[var(--color-surface-container)] text-[var(--color-on-surface)] flex items-center justify-center shrink-0">
+        <KeyRound className="size-3.5" aria-hidden="true" />
+      </span>
+    );
+  }
+  if (lower.includes('credential') || lower.includes('token') || lower.includes('secret')) {
+    return (
+      <span className="size-7 rounded-full border border-[var(--color-primary-strong)]/35 bg-[var(--color-primary-container)] text-[var(--color-primary-strong)] flex items-center justify-center shrink-0">
+        <Lock className="size-3.5" aria-hidden="true" />
+      </span>
+    );
+  }
+  if (lower.includes('user') || lower.includes('invite') || lower.includes('role')) {
+    return (
+      <span className="size-7 rounded-full border border-[var(--color-outline-variant)] bg-[var(--color-surface-container)] text-[var(--color-tertiary)] flex items-center justify-center shrink-0">
+        <UserCog className="size-3.5" aria-hidden="true" />
+      </span>
+    );
+  }
+  if (lower.includes('publish')) {
+    return (
+      <span className="size-7 rounded-full border border-[var(--color-success)]/35 bg-[var(--color-success-container)] text-[var(--color-success)] flex items-center justify-center shrink-0">
+        <Send className="size-3.5" aria-hidden="true" />
+      </span>
+    );
+  }
+  return (
+    <span className="size-7 rounded-full border border-[var(--color-outline-variant)] bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] flex items-center justify-center shrink-0">
+      <ShieldCheck className="size-3.5" aria-hidden="true" />
+    </span>
+  );
+}
+
 function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex gap-3">
-      <dt className="w-36 shrink-0 text-xs text-[var(--color-on-surface-variant)]">{label}</dt>
+    <div className="flex flex-col sm:flex-row gap-0.5 sm:gap-3">
+      <dt className="sm:w-36 shrink-0 text-xs text-[var(--color-on-surface-variant)]">{label}</dt>
       <dd className="text-xs text-[var(--color-on-surface)] min-w-0 break-words">{children}</dd>
     </div>
   );
@@ -51,11 +123,11 @@ function EventDetail({ event }: { event: AuditEvent }) {
       <DetailRow label="Target name">{event.targetLabel ?? 'None'}</DetailRow>
       <DetailRow label="Correlation ID">
         {event.correlationId ? (
-          <span className="inline-flex items-center gap-2">
-            <span className="font-mono">{event.correlationId}</span>
+          <span className="inline-flex flex-wrap items-center gap-2 min-w-0">
+            <span className="font-mono break-all">{event.correlationId}</span>
             <button
               type="button"
-              className="btn-icon-sm"
+              className="btn-icon-sm shrink-0"
               aria-label="Copy correlation ID"
               title="Copy correlation ID"
               onClick={() => void copy(event.correlationId as string)}
@@ -85,6 +157,7 @@ export function AdminAuditSection() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ErrorNotice | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'table' | 'rail'>('table');
   const [filtersOpen, setFiltersOpen] = useState(false);
   // Offset of the first visible row, so "Showing a-b" works with cursor paging and no total.
   const [offset, setOffset] = useState(0);
@@ -173,30 +246,21 @@ export function AdminAuditSection() {
         </select>
       </div>
       <div>
-        <label htmlFor="audit-from" className="field-label text-xs">From</label>
-        <input
-          id="audit-from"
-          type="date"
-          className="field-input mt-1"
-          value={from}
-          onChange={(e) => {
-            setFrom(e.target.value);
-            resetPaging();
-          }}
-        />
-      </div>
-      <div>
-        <label htmlFor="audit-to" className="field-label text-xs">To</label>
-        <input
-          id="audit-to"
-          type="date"
-          className="field-input mt-1"
-          value={to}
-          onChange={(e) => {
-            setTo(e.target.value);
-            resetPaging();
-          }}
-        />
+        <span className="field-label text-xs block">Date range</span>
+        <div className="mt-1">
+          <DateRangePicker
+            value={
+              from && to && parseIsoDate(from) && parseIsoDate(to)
+                ? { start: parseIsoDate(from)!, end: parseIsoDate(to)! }
+                : undefined
+            }
+            onChange={(range) => {
+              setFrom(toIsoDate(range.start));
+              setTo(toIsoDate(range.end));
+              resetPaging();
+            }}
+          />
+        </div>
       </div>
       <div>
         <p id="audit-outcome-label" className="field-label text-xs">Outcome</p>
@@ -226,14 +290,41 @@ export function AdminAuditSection() {
 
   return (
     <div className="space-y-6">
-      <div className="pb-5 border-b border-[var(--color-outline-variant)]">
-        <p className="ember-overline text-[var(--color-primary-strong)]">Audit trail</p>
-        <h1 className="mt-1 text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
-          Who did what, and when
-        </h1>
-        <p className="mt-2 max-w-[68ch] text-sm text-[var(--color-on-surface-variant)]">
-          Read-only and append-only. Credential values are never recorded.
-        </p>
+      <div className="pb-5 border-b border-[var(--color-outline-variant)] flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="ember-overline text-[var(--color-primary-strong)]">Audit trail</p>
+          <h1 className="mt-1 text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">
+            Who did what, and when
+          </h1>
+          <p className="mt-2 max-w-[68ch] text-sm text-[var(--color-on-surface-variant)]">
+            Read-only and append-only. Credential values are never recorded.
+          </p>
+        </div>
+
+        <div role="group" aria-label="Audit trail layout" className="ember-segmented shrink-0">
+          <button
+            type="button"
+            aria-pressed={viewMode === 'table'}
+            onClick={() => setViewMode('table')}
+            className={`ember-segmented-btn inline-flex items-center gap-1.5 ${
+              viewMode === 'table' ? 'ember-segmented-btn-active' : ''
+            }`}
+          >
+            <List className="size-3.5" aria-hidden="true" />
+            Table
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === 'rail'}
+            onClick={() => setViewMode('rail')}
+            className={`ember-segmented-btn inline-flex items-center gap-1.5 ${
+              viewMode === 'rail' ? 'ember-segmented-btn-active' : ''
+            }`}
+          >
+            <Activity className="size-3.5" aria-hidden="true" />
+            Timeline
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -249,7 +340,7 @@ export function AdminAuditSection() {
         </div>
       )}
 
-      <div className="ember-card overflow-hidden">
+      <div className="ember-card">
         <div className="md:hidden p-4 border-b border-[var(--color-outline-variant)]">
           <button
             type="button"
@@ -263,6 +354,92 @@ export function AdminAuditSection() {
         </div>
         <div id="audit-filters" className={filtersOpen ? 'block' : 'hidden md:block'}>{filterBar}</div>
 
+        {viewMode === 'rail' ? (
+          <div className="overflow-y-auto max-h-[640px] p-4 sm:p-5" aria-busy={loading} data-testid="audit-timeline-rail">
+            {page === null && loading && (
+              <div className="space-y-3" aria-hidden="true">
+                {Array.from({ length: 5 }, (_, i) => (
+                  <div key={`sk-rail-${i}`} className="flex items-center gap-3">
+                    <div className="size-7 rounded-full bg-[var(--color-surface-container)] animate-pulse shrink-0" />
+                    <div className="h-11 flex-1 rounded-[var(--radius-md)] bg-[var(--color-surface-container)] animate-pulse" />
+                  </div>
+                ))}
+              </div>
+            )}
+            {events.length > 0 && (
+              <ol className="relative space-y-2.5 before:content-[''] before:absolute before:left-[13px] before:top-4 before:bottom-4 before:w-px before:bg-[var(--color-outline-variant)]">
+                {events.map((event) => {
+                  const open = expanded === event.id;
+                  const outcomeMeta = AUDIT_OUTCOME_META[event.outcome] ?? {
+                  label: String(event.outcome ?? 'Unknown'),
+                  badge: 'ember-badge-neutral',
+                };
+                  return (
+                    <li key={event.id} className="relative flex items-start gap-3">
+                      <div className="relative z-10 mt-1 bg-[var(--color-surface)] rounded-full">
+                        <AuditRailIcon event={event} />
+                      </div>
+                      <div
+                        className={`min-w-0 flex-1 rounded-[var(--radius-lg)] border transition-colors ${
+                          open
+                            ? 'border-[var(--color-outline)] bg-[var(--color-surface-container-low)]'
+                            : 'border-[var(--color-outline-variant)] bg-[var(--color-surface)] hover:bg-[var(--color-table-row-hover)]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          aria-expanded={open}
+                          aria-label={`${open ? 'Hide' : 'Show'} details for ${actionLabel(event.action)}`}
+                          onClick={() => setExpanded(open ? null : event.id)}
+                          className="w-full text-left px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-sm font-semibold text-[var(--color-on-surface)]">
+                                {actionLabel(event.action)}
+                              </span>
+                              <span className={`ember-badge min-h-[20px] px-1.5 text-[11px] ${outcomeMeta.badge}`}>
+                                {outcomeMeta.label}
+                              </span>
+                              {event.targetLabel && (
+                                <span className="text-xs text-[var(--color-on-surface-variant)] truncate max-w-[32ch]">
+                                  · {event.targetLabel}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-[var(--color-on-surface-variant)] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span>{event.actorLabel}</span>
+                              {event.correlationId && (
+                                <span className="font-mono text-[11px] opacity-80">
+                                  ref {event.correlationId.slice(0, 8)}
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0 text-xs text-[var(--color-on-surface-variant)]">
+                            <time dateTime={event.occurredAt} title={event.occurredAt} className="tabular-nums">
+                              {formatAuditTime(event.occurredAt)}
+                            </time>
+                            {open ? (
+                              <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
+                            )}
+                          </div>
+                        </button>
+                        {open && (
+                          <div className="border-t border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)]/70">
+                            <EventDetail event={event} />
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </div>
+        ) : (
         <div className="overflow-auto max-h-[640px]" aria-busy={loading}>
           <table className="w-full text-sm">
             <thead className="sticky top-0 z-10">
@@ -286,7 +463,10 @@ export function AdminAuditSection() {
                 ))}
               {events.map((event) => {
                 const open = expanded === event.id;
-                const outcomeMeta = AUDIT_OUTCOME_META[event.outcome];
+                const outcomeMeta = AUDIT_OUTCOME_META[event.outcome] ?? {
+                  label: String(event.outcome ?? 'Unknown'),
+                  badge: 'ember-badge-neutral',
+                };
                 return (
                   <Fragment key={event.id}>
                     <tr
@@ -307,6 +487,7 @@ export function AdminAuditSection() {
                           >
                             {open ? <ChevronDown className="size-4" aria-hidden="true" /> : <ChevronRight className="size-4" aria-hidden="true" />}
                           </button>
+                          <AuditRailIcon event={event} />
                           <time dateTime={event.occurredAt} title={event.occurredAt} className="tabular-nums">
                             {formatAuditTime(event.occurredAt)}
                           </time>
@@ -331,6 +512,7 @@ export function AdminAuditSection() {
             </tbody>
           </table>
         </div>
+        )}
 
         {page !== null && events.length === 0 && !loading && !error && (
           <div className="p-12 text-center">

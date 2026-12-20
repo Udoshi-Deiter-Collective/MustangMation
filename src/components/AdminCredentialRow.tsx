@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Eye, EyeOff, KeyRound, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, KeyRound } from 'lucide-react';
 import { CREDENTIALS, type CredentialId } from '../types/admin';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { oidcStartUrl } from '../utils/authApi';
 import { ErrorReference } from './ErrorReference';
+import { UndoDeleteButton } from './aicanvas/delete-button';
 
 export type RevealProof = { password: string } | { reauth: true };
 
@@ -40,8 +41,10 @@ export function AdminCredentialRow({
   autoReveal = false,
   onAutoRevealStarted,
 }: AdminCredentialRowProps) {
-  const meta = CREDENTIALS[credentialId];
-  const badgeMeta = STATUS_META[state];
+  const meta = CREDENTIALS[credentialId] ?? { label: credentialId, env: '' };
+  const resolvedState: 'saved' | 'environment' | 'missing' =
+    state && Object.prototype.hasOwnProperty.call(STATUS_META, state) ? state : 'missing';
+  const badgeMeta = STATUS_META[resolvedState];
 
   const [draft, setDraft] = useState('');
   const [revealing, setRevealing] = useState(false);
@@ -161,13 +164,13 @@ export function AdminCredentialRow({
           disabled={disabled}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder={state === 'missing' ? `Paste ${meta.label}` : 'Paste replacement value'}
+          placeholder={resolvedState === 'missing' ? `Paste ${meta.label}` : 'Paste replacement value'}
           className="field-input flex-1 min-w-[200px] font-mono text-xs"
         />
         <button type="submit" disabled={disabled || !draft.trim()} className="btn btn-secondary btn-sm shrink-0">
           Save
         </button>
-        {state !== 'missing' && (
+        {resolvedState !== 'missing' && (
           <button
             type="button"
             disabled={disabled}
@@ -187,17 +190,17 @@ export function AdminCredentialRow({
             {visibleValue || revealing ? 'Hide' : 'Reveal'}
           </button>
         )}
-        {state === 'saved' && (
-          <button
-            type="button"
+        {resolvedState === 'saved' && (
+          <UndoDeleteButton
+            label="Remove"
+            countingLabel="Undo remove"
+            doneLabel="Removed"
+            size="sm"
             disabled={disabled}
-            onClick={() => void handleRemove()}
-            className="btn btn-destructive btn-sm shrink-0"
-            aria-label={`Remove saved ${meta.label}`}
-          >
-            <Trash2 className="size-3.5" />
-            Remove
-          </button>
+            onConfirm={handleRemove}
+            ariaLabel={`Remove saved ${meta.label}`}
+            className="shrink-0"
+          />
         )}
       </form>
 

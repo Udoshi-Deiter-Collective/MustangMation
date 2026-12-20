@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { X } from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 import type { JobView } from '../types/jobs';
 import { StudioApiError, toErrorNotice } from '../utils/apiError';
 import { cancelJobApi, retryJobApi } from '../utils/jobsApi';
@@ -11,6 +11,7 @@ import { useJobs, useJobsTrayPolling } from '../hooks/useJobs';
 import { ErrorReference } from './ErrorReference';
 import { JobCancelDialog } from './JobCancelDialog';
 import { JobCostDialog } from './JobCostDialog';
+import { JobProgressBar } from './JobProgressBar';
 
 interface JobsTrayProps {
   open: boolean;
@@ -37,19 +38,43 @@ function JobRow({ job, now, onCancel, onRetry, onOpenTopic }: RowProps) {
   const badge = jobBadge(job);
   const canRetry = job.state === 'interrupted' || (job.state === 'failed' && job.error?.retryable === true);
   const active = job.state === 'queued' || job.state === 'running';
+  const failed = job.state === 'failed' || job.state === 'interrupted';
+  const titleId = `job-tray-title-${job.id}`;
   return (
     <li
       data-job-id={job.id}
-      className="flex flex-col gap-2 border-t border-[var(--color-outline-variant)] px-4 py-3 min-h-16 first:border-t-0 sm:flex-row sm:items-center"
+      className={`flex flex-col gap-2.5 border-t border-[var(--color-outline-variant)] px-5 py-3.5 first:border-t-0 ${
+        failed ? 'border-l-2 border-l-[var(--color-error)] bg-[var(--color-error-container)]/20' : ''
+      }`}
     >
-      <span className={`ember-badge ember-badge-${badge.tone} shrink-0 self-start`}>{badge.label}</span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold text-[var(--color-on-surface)] break-words">{`${kindLabel(job.kind, job.sceneNumber)} · ${job.topicCode}`}</p>
-        <p className="text-xs text-[var(--color-on-surface-variant)] break-words tabular-nums">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`ember-badge ember-badge-${badge.tone} shrink-0`}>{badge.label}</span>
+          <p id={titleId} className="text-sm font-semibold text-[var(--color-on-surface)] break-words">
+            {`${kindLabel(job.kind, job.sceneNumber)} · ${job.topicCode}`}
+          </p>
+        </div>
+        <p className="mt-1 text-xs text-[var(--color-on-surface-variant)] break-words tabular-nums">
           {`Started by ${job.createdBy.label} · ${rowElapsed(job, now)} · ${stepLabel(job.step, job)}`}
         </p>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
+
+      {active && (
+        <JobProgressBar
+          percent={job.progressPct}
+          valueText={stepLabel(job.step, job)}
+          labelledBy={titleId}
+        />
+      )}
+
+      {failed && job.error && (
+        <div className="space-y-1 text-xs">
+          <p className="text-[var(--color-error)] break-words">{job.error.message}</p>
+          <ErrorReference correlationId={job.error.correlationId ?? undefined} />
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {active && job.canCancel && !job.cancelRequested && (
           <button type="button" className="btn btn-outline btn-sm" onClick={() => onCancel(job)}>
             Cancel job
@@ -267,8 +292,30 @@ export function JobsTray({ open, onClose, anchorRef, onOpenTopic }: JobsTrayProp
               </p>
             </div>
           ) : (
-            state.loaded && (
+            state.loaded && (() => {
+              const attentionJobs = state.recent.filter(
+                (j) => j.state === 'failed' || j.state === 'interrupted',
+              );
+              const settledRecent = state.recent.filter(
+                (j) => j.state !== 'failed' && j.state !== 'interrupted',
+              );
+              return (
               <>
+                {attentionJobs.length > 0 && (
+                  <section className="mb-3">
+                    <div className="flex items-center justify-between px-6 pb-1">
+                      <p className="ember-overline text-[var(--color-error)] inline-flex items-center gap-1.5">
+                        <AlertTriangle className="size-3.5" aria-hidden="true" />
+                        Needs attention ({attentionJobs.length})
+                      </p>
+                    </div>
+                    <ul aria-label="Jobs needing attention">
+                      {attentionJobs.map((job) => (
+                        <JobRow key={job.id} job={job} {...rowProps} />
+                      ))}
+                    </ul>
+                  </section>
+                )}
                 <section>
                   <p className="ember-overline px-6 pb-1">Active</p>
                   {state.active.length === 0 ? (
@@ -287,7 +334,7 @@ export function JobsTray({ open, onClose, anchorRef, onOpenTopic }: JobsTrayProp
                     Jobs from the last 24 hours. Older job records are kept for 90 days.
                   </p>
                   <ul aria-label="Recent jobs">
-                    {state.recent.map((job) => (
+                    {settledRecent.map((job) => (
                       <JobRow key={job.id} job={job} {...rowProps} />
                     ))}
                   </ul>
@@ -300,7 +347,8 @@ export function JobsTray({ open, onClose, anchorRef, onOpenTopic }: JobsTrayProp
                   )}
                 </section>
               </>
-            )
+              );
+            })()
           )}
         </div>
       </div>

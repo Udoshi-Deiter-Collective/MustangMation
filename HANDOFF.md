@@ -58,6 +58,25 @@
 - `src/utils/audioEngine.ts` — Claim-free 112 BPM lo-fi synth pluck Web Audio engine + WAV voiceover ducking mixer.
 - `src/utils/apiClient.ts` — Typed frontend REST client for `/api/workspace`, `/api/pipeline/*`, and `/api/media/*`.
 - `src/components/*` — `Sidebar.tsx`, `TopBar.tsx`, `Stage1TopicList.tsx`, `Stage2ScriptWriter.tsx`, `Stage3Animator.tsx`, `Stage4VideoProducer.tsx`, `Stage5PublisherMonitor.tsx`, `PlaybookRulesView.tsx`.
+- Emberline UX upgrades (quick 261220-emb, 2026-12-20), UI only:
+  - `CriticDiffReview.tsx`: Stage 3 per-scene critic diffs; pure logic in `src/utils/criticDiff.ts`.
+  - `Stage2HookComparison.tsx` and `Stage2CompileProgress.tsx`: hook rubric logic in `src/utils/hookRubric.ts`.
+  - `AutopilotPlanPanel.tsx`.
+  - `PublishCheckpointDialog.tsx`: per-operation publish approval.
+  - `PlatformScopeCards.tsx`.
+  - `Stage5TelemetryChart.tsx`.
+  - `Stage5FeedbackDiff.tsx`.
+  - `PlaybookMemoryPanel.tsx`.
+  - `AdminRouteMetaStrip.tsx`: model and provider routing.
+  - Upgraded CitationEditor, ClaimsSignOffSheet, ConflictDraftsPanel, JobStatusPanel, JobsTray, CatalogueCharts, FileQaReport, UploadVideoModal, AdminAuditSection and AdminCredentialRow.
+  - E2E coverage is in `e2e/waves-ux.spec.ts`.
+- `src/components/aicanvas/`: AI Canvas MIT components vendored into the repo; nothing fetches them at runtime.
+  - Andromeda widgets in `andromeda/components/`: TrendChart, Gauge, Waveform, DataTable, DateRangePicker, SegmentedControl, Tooltip, IconButton, CornerMarkers.
+  - Standalone: `upload-progress`, `delete-button`, `expanding-tabs`.
+  - They are styled through the `--andromeda-*` → Emberline token bridge in `src/index.css` (see DESIGN.md, "Vendored widgets").
+  - Icons for these widgets are in `src/components/icons/`. App chrome stays on `lucide-react`.
+  - Runtime deps: `framer-motion`, `recharts`, `clsx`, `tailwind-merge`, `class-variance-authority`.
+  - `components.json` configures the shadcn CLI and the `@aicanvas` registry. Adding a component needs `AICANVAS_TOKEN` in your shell; neither the server nor the build reads it.
 - `public/assets/aistudio/` — Original reference attachments including `mustangmation_0fe0acca.png` (brand emblem), topic list PDF, prompt checklist PDF, and Gen Z retention playbook markdown.
 
 ---
@@ -204,6 +223,18 @@ Implement 3 concrete adapters:
 
 4. Add routes `POST /api/publish/:platform` and `POST /api/publish/all`, plus MCP tool `publish_episode` (`mode: "unlisted_check" | "draft" | "publish"`).
 5. Wire Stage 5 UI (`Stage5PublisherMonitor.tsx`) with per-platform "Publish / Upload Unlisted" actions showing live `PublishReceipt` links and claim-check status.
+
+#### Zernio transport (alternative, 2026-12-20)
+
+Zernio (zernio.com) can publish to all four platforms through one API key; the direct adapters above are unchanged and remain available.
+
+- **Credential**: `ZERNIO_API_KEY` or Admin → Publishing Platforms (encrypted at rest, server-side only).
+- **Default transport**: `zernio` when `ZERNIO_API_KEY` is in the environment and no transport was saved; otherwise `direct`. A transport saved in Admin always wins. Under `zernio`, every platform is "ready" when the key exists.
+- **Accounts**: connected in the Zernio dashboard. Per-platform account ids (24 lowercase hex) are optional in Admin; otherwise the single active account for that platform from `GET /v1/accounts` is used (none or several is a clear error).
+- **Flow**: `POST /v1/media/presign` then an unauthenticated `PUT` of the master (once per publish call, hosts pinned to `*.r2.cloudflarestorage.com` / `*.zernio.com`), then one `POST /v1/posts` per platform (with an `Idempotency-Key`) and a bounded poll of `GET /v1/posts/{id}` (5 s interval, 60 s timeout). Provider logs show `zernio`.
+- **Modes**: YouTube visibility matches the direct adapter (unlisted stays `unlisted_checking`). TikTok `inbox_draft` and `direct_private` both go to drafts (TikTok-for-Business connections can only post publicly through Zernio); `direct_public` publishes. Instagram has no draft mode via Zernio and rejects `draft` rather than publishing live. Facebook `draft` uses `facebookSettings.draft`.
+- **Connectivity check**: `zernio` service (`GET /v1/accounts`) lists connected platforms.
+- **Not live-verified**: the key is valid but no social accounts are connected yet, so no live publish has been run. Tests use a fake fetch only.
 
 ---
 
