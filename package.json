@@ -21,6 +21,7 @@
     "lint": "tsc --noEmit",
     "test:render": "tsx --test server/headlessRenderer.integration.ts server/headlessAudio.integration.ts server/captionAlign.integration.ts server/fileQa.integration.ts server/jobs/handlers/render.integration.ts server/jobs/load.integration.ts server/jobs/restart.integration.ts",
     "test:e2e": "playwright test",
+    "test:deploy": "bash scripts/deploy-selftest.sh",
     "db:migrate": "tsx scripts/db-migrate.ts",
     "db:import": "tsx scripts/db-import.ts"
   },
