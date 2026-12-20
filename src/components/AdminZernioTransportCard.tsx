@@ -1,7 +1,8 @@
 import type { ComponentProps, FormEvent } from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2, RefreshCw } from 'lucide-react';
 import type { PublishPlatformId, PublishTransport, PublishingAccountConfig, ServiceConnectivityResult } from '../types/admin';
 import { AdminCredentialRow } from './AdminCredentialRow';
+import { ErrorReference } from './ErrorReference';
 
 const ZERNIO_PLATFORMS: ReadonlyArray<{ id: PublishPlatformId; label: string }> = [
   { id: 'youtube', label: 'YouTube' },
@@ -20,6 +21,7 @@ interface AdminZernioTransportCardProps {
   testing: boolean;
   testDisabled: boolean;
   onTest: () => void;
+  status?: { message: string; error: boolean; correlationId?: string };
 }
 
 function probeClass(probe: ServiceConnectivityResult): string {
@@ -31,18 +33,23 @@ function probeClass(probe: ServiceConnectivityResult): string {
 }
 
 export function AdminZernioTransportCard({
-  draft, onDraftChange, onSave, busy, credentialRow, probe, testing, testDisabled, onTest,
+  draft, onDraftChange, onSave, busy, credentialRow, probe, testing, testDisabled, onTest, status,
 }: AdminZernioTransportCardProps) {
   const viaZernio = draft.transport === 'zernio';
 
   return (
-    <section className="ember-card p-5 space-y-4">
+    <section aria-labelledby="admin-zernio-heading" className="ember-card p-5 space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h2 className="text-base font-semibold text-[var(--color-on-surface)]">Publishing transport</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="admin-zernio-heading" className="text-base font-semibold text-[var(--color-on-surface)]">Zernio</h2>
+            <span className={`ember-badge ${viaZernio ? 'ember-badge-success' : 'ember-badge-neutral'}`}>
+              {viaZernio ? 'Active transport' : 'Not in use'}
+            </span>
+          </div>
           <p className="mt-1 text-xs text-[var(--color-on-surface-variant)] leading-relaxed">
             Zernio holds the YouTube, TikTok, Instagram and Facebook connections, so the studio only needs one API key.
-            Connect the accounts in the Zernio dashboard.
+            Connect the accounts in the Zernio dashboard, then choose Zernio as the publishing transport here.
           </p>
         </div>
         <button
@@ -60,6 +67,16 @@ export function AdminZernioTransportCard({
       {probe && (
         <div role={probe.ok ? 'status' : 'alert'} className={`rounded-[10px] px-3 py-2 text-xs font-medium ${probeClass(probe)}`}>
           {probe.message}
+        </div>
+      )}
+
+      {status?.message && (
+        <div role={status.error ? 'alert' : 'status'} className={`ember-alert ${status.error ? 'ember-alert-error' : 'ember-alert-success'}`}>
+          {status.error ? <AlertTriangle className="size-4 shrink-0 mt-0.5" /> : <CheckCircle2 className="size-4 shrink-0 mt-0.5" />}
+          <div>
+            <p className="text-sm">{status.message}</p>
+            {status.error && <ErrorReference correlationId={status.correlationId} className="mt-1" />}
+          </div>
         </div>
       )}
 
