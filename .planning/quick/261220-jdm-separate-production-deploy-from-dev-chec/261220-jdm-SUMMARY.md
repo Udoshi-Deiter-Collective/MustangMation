@@ -23,7 +23,7 @@ metrics:
 
 # Quick 261220-jdm: Separate production deploy from the dev checkout
 
-Production can now run from immutable `/srv/mustangmation/releases/<sha>` behind an atomic `current` symlink, with secrets only from `/etc/mustangmation/*.env` and data in `/var/lib/mustangmation`. Tooling is written and tested; the cutover (`--apply`) has NOT been run.
+Production can now run from immutable `/srv/mustangmation/releases/<sha>` behind an atomic `current` symlink, with secrets only from `/etc/mustangmation/*.env` and data in `/var/lib/mustangmation`. Tooling is written and tested. **Cutover applied 2026-12-20 17:48 EST** (see "Cutover record" below).
 
 ## Commits (branch chore/separate-prod-deploy, base fb4c832)
 
@@ -106,3 +106,29 @@ None.
 ## Self-Check: PASSED
 
 Files and commits verified present (fbfbb46, 8c5b0c3, 62129f4).
+
+## Cutover record (2026-12-20)
+
+The operator approved the cutover, and the orchestrator ran `DEV_CHECKOUT=/home/smudoshi/Github/UDC/Mustangmation scripts/deploy-cutover.sh --apply` from main `29b09a5`, which is PR #18 merged on top of `0a63167`. CI was green on `0a63167`.
+
+**Checks before applying:**
+- The dry-run with no overrides listed 10 `app.env` key names and excluded `ZERNIO_API_KEY` and `STUDIO_TRUST_PROXY`.
+- The data-path SQL returned zero for all five checks, and a whole-row scan of every `studio` table found no `Github/UDC/Mustangmation` path.
+- `database.env`, `settings.env` and both drop-ins were confirmed present with `sudo -A ls`.
+- No new migrations: the database was already at 0008.
+
+**Result:**
+- Release `29b09a5…` was built in about 6 s.
+- `app.env` was written with 10 keys.
+- 27 files (36,430,630 bytes) were copied and verified by checksum.
+- The old unit is saved as `/etc/mustangmation/mustangmation.service.bak-20261220T224811Z`.
+- The health check passed 2 s after the restart, so downtime was about 3 s.
+
+**Verified after the cutover:**
+- The process cwd is the release dir, with `DATA_DIR=/var/lib/mustangmation` and no `ZERNIO_*` in its environment.
+- `/` serves `index-CcmWYfQa.js` from the release.
+- The public `/` and `/api/health` both return 200, and job recovery was clean.
+
+**Issue found:** step 4 printed `comm: input is not in sorted order`. `sort` and `comm` were using different collation under a UTF-8 locale, so the check for leftover files could misfire on a re-run. It was harmless here because the destination was empty. Fixed on `fix/deploy-comm-collation` by forcing `LC_ALL=C` on both sides, in `deploy-cutover.sh` and in the migration diff in `deploy.sh`.
+
+**Left in place for manual retirement** once the new layout has run cleanly: `data/production`, `.apikeys` and `.env` in the dev checkout.
