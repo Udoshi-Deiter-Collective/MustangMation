@@ -75,6 +75,7 @@ Progress: 5/8 phases (Phases 3+4 merged and deployed to prod at 81737a8; Phase 5
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
 | 261220-i8z | Integrate Zernio as a publishing transport | 2026-12-20 | 486d200 | [261220-i8z-integrate-zernio-as-a-publishing-transpo](./quick/261220-i8z-integrate-zernio-as-a-publishing-transpo/) |
+| fast | Move Zernio settings into Admin → Studio & Automation | 2026-12-20 | b555321 | — |
 
 ## Session Continuity
 
