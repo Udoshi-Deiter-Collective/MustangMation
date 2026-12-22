@@ -548,21 +548,22 @@ export function VideoCatalogue({
                 key={entry.topic.id}
                 className="ember-card p-6 flex flex-col lg:flex-row gap-6"
               >
-                {/* Left: 9:16 Preview Thumbnail (canvas or uploaded video poster) */}
+                {/* Left: 9:16 Preview Thumbnail (video frame when an MP4 exists, otherwise storyboard canvas) */}
                 <div className="flex flex-row lg:flex-col items-center gap-3 shrink-0">
-                  {scenes.length > 0 && !uploadedStill ? (
-                    <CatalogueThumbnailCanvas
-                      scenes={scenes}
-                      topicTitle={entry.topic.title}
-                    />
-                  ) : uploadedStill || playable ? (
+                  {uploadedStill || playable ? (
                     <video
-                      src={uploadedStill ?? `${playable?.url}#t=0.5`}
+                      key={uploadedStill ?? playable?.url}
+                      src={uploadedStill ?? `${playable?.url}#t=1.50`}
                       muted
                       playsInline
                       preload="metadata"
                       aria-label={`Preview frame for ${entry.topic.title}`}
                       className="w-[112px] h-[200px] rounded-[var(--radius-lg)] border border-[var(--color-outline-variant)] bg-[#0E1117] object-cover shadow-[var(--shadow-2)] shrink-0 block"
+                    />
+                  ) : scenes.length > 0 ? (
+                    <CatalogueThumbnailCanvas
+                      scenes={scenes}
+                      topicTitle={entry.topic.title}
                     />
                   ) : (
                     <div className="w-[112px] h-[200px] rounded-[var(--radius-lg)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container)] flex flex-col items-center justify-center p-3 text-center gap-2 shrink-0">
