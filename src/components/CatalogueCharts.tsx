@@ -6,6 +6,7 @@ import {
   formatCurrencyRange,
   type CatalogueEntry,
 } from '../utils/catalogueMetrics';
+import { formatPct } from '../utils/telemetryRows';
 import { TrendChart } from './aicanvas/andromeda/components/TrendChart';
 
 type PillarMetric = 'views' | 'hold' | 'shares';
@@ -42,7 +43,7 @@ export function CatalogueCharts({ entries }: { entries: CatalogueEntry[] }) {
         label: 'Avg Viewed %',
         master: masterRow.avgViewedPct,
         rapid: rapidRow.avgViewedPct,
-        max: Math.max(100, masterRow.avgViewedPct, rapidRow.avgViewedPct),
+        max: Math.max(100, masterRow.avgViewedPct ?? 0, rapidRow.avgViewedPct ?? 0),
         fmt: (v: number) => `${v}%`,
       },
       {
@@ -184,8 +185,8 @@ export function CatalogueCharts({ entries }: { entries: CatalogueEntry[] }) {
                     </td>
                     <td className="py-2 px-2 text-right">{row.episodeCount}</td>
                     <td className="py-2 px-2 text-right">{formatCompactNumber(row.totalViews48h)}</td>
-                    <td className="py-2 px-2 text-right">{row.avgHold3sPct}%</td>
-                    <td className="py-2 px-2 text-right">{row.avgViewedPct}%</td>
+                    <td className="py-2 px-2 text-right">{formatPct(row.avgHold3sPct)}</td>
+                    <td className="py-2 px-2 text-right">{formatPct(row.avgViewedPct)}</td>
                     <td className="py-2 pl-2 pr-3 text-right">{row.sharesPer1k.toFixed(1)}</td>
                   </tr>
                 ))}

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { PlatformTelemetryRow } from '../types/pipeline';
 import { formatCompactNumber } from '../utils/catalogueMetrics';
+import { telemetrySource } from '../utils/telemetryRows';
 import { TrendChart } from './aicanvas/andromeda/components/TrendChart';
 
 interface Stage5TelemetryChartProps {
@@ -39,7 +40,7 @@ export function Stage5TelemetryChart({ telemetry }: Stage5TelemetryChartProps) {
   if (telemetry.length === 0) return null;
 
   const simulatedCount = telemetry.filter((t) => t.simulated).length;
-  const measuredCount = telemetry.length - simulatedCount;
+  const measuredCount = telemetry.filter((t) => ['Manual', 'Zernio', 'Zernio + manual'].includes(telemetrySource(t).label)).length;
 
   return (
     <div
@@ -123,7 +124,7 @@ export function Stage5TelemetryChart({ telemetry }: Stage5TelemetryChartProps) {
             const found = chartData.find((d) => d.platform === label);
             return found ? found.platformFull : String(label);
           }}
-          valueFormatter={(value) => `${Number(value) || 0}%`}
+          valueFormatter={(value) => (value === null || value === undefined ? 'n/a' : `${Number(value) || 0}%`)}
         />
       ) : (
         <TrendChart

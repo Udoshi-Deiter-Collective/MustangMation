@@ -697,7 +697,8 @@ export async function runStage5FeedbackGeneration(params: {
 Analyze 48-hour cross-platform telemetry (TikTok 5s pass rate, YT Shorts 3s hold & avg % viewed, IG Reels sends/reach & saves/1K, comment demand) and emit exactly 3 concrete optimization actions:
 1. Routed to "Stage 1": pick 2 existing topic IDs from the provided candidate list to bump to the top of the production queue based on viewer demand.
 2. Routed to "Stage 3": log 1 winning visual mechanic template to the Animator library.
-3. Routed to "Stage 2": log 1 winning hook formula to the Script Writer library.`,
+3. Routed to "Stage 2": log 1 winning hook formula to the Script Writer library.
+A null metric means the platform does not report it or has not yet: never treat it as 0 or as poor performance. Retention above 100 means replays.`,
     input: `Published Topic #${params.topic.topicCode}: "${params.topic.title}"
 48h Telemetry:
 ${JSON.stringify(params.telemetry, null, 2)}

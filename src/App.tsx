@@ -110,6 +110,7 @@ import { OnboardingModal } from './components/OnboardingModal';
 import { hasSeenOnboarding, markOnboardingSeen } from './utils/onboarding';
 import { useWorkspaceSync } from './hooks/useWorkspaceSync';
 import type { SyncState, WorkspaceSync } from './utils/workspaceSync';
+import { emptyTelemetry } from './utils/telemetryRows';
 import type { ViewState } from './types/storage';
 
 interface StudioWorkspaceProps {
@@ -848,53 +849,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         script,
       });
 
-      const defaultTelemetry: PlatformTelemetryRow[] = [
-        {
-          platform: 'TikTok',
-          views48h: 0,
-          holdRate3sPct: 0,
-          passRate5sPct: 0,
-          avgViewedPct: 0,
-          saves: 0,
-          shares: 0,
-          likes: 0,
-          topCommentTheme: 'Awaiting 48h post-publish comments',
-        },
-        {
-          platform: 'IG Reels',
-          views48h: 0,
-          holdRate3sPct: 0,
-          passRate5sPct: 0,
-          avgViewedPct: 0,
-          saves: 0,
-          shares: 0,
-          likes: 0,
-          topCommentTheme: 'Awaiting 48h post-publish comments',
-        },
-        {
-          platform: 'YT Shorts',
-          views48h: 0,
-          holdRate3sPct: 0,
-          passRate5sPct: 0,
-          avgViewedPct: 0,
-          saves: null,
-          shares: 0,
-          likes: 0,
-          topCommentTheme: 'Awaiting 48h post-publish comments',
-        },
-        {
-          platform: 'FB Reels',
-          views48h: 0,
-          holdRate3sPct: 0,
-          passRate5sPct: 0,
-          avgViewedPct: 0,
-          saves: 0,
-          shares: 0,
-          likes: 0,
-          topCommentTheme: 'Awaiting 48h post-publish comments',
-        },
-      ];
-
       upsertRun(targetTopic.id, (prev) => ({
         ...(prev ?? {
           topicId: targetTopic.id,
@@ -905,7 +859,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           generatedAt: res.generatedAt,
           package: res.package,
           claimFlags: res.claimFlags ?? [],
-          telemetry: prev?.stage5?.telemetry ?? defaultTelemetry,
+          telemetry: prev?.stage5?.telemetry ?? emptyTelemetry(),
           feedbackActions: prev?.stage5?.feedbackActions ?? [],
           receipts: prev?.stage5?.receipts,
         },
@@ -1164,57 +1118,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     }
   };
 
-  const buildEmptyTelemetry = (): PlatformTelemetryRow[] => [
-    {
-      platform: 'TikTok',
-      views48h: 0,
-      holdRate3sPct: 0,
-      passRate5sPct: 0,
-      avgViewedPct: 0,
-      saves: 0,
-      shares: 0,
-      likes: 0,
-      topCommentTheme: 'Awaiting 48h post-publish comments',
-      simulated: false,
-    },
-    {
-      platform: 'IG Reels',
-      views48h: 0,
-      holdRate3sPct: 0,
-      passRate5sPct: 0,
-      avgViewedPct: 0,
-      saves: 0,
-      shares: 0,
-      likes: 0,
-      topCommentTheme: 'Awaiting 48h post-publish comments',
-      simulated: false,
-    },
-    {
-      platform: 'YT Shorts',
-      views48h: 0,
-      holdRate3sPct: 0,
-      passRate5sPct: 0,
-      avgViewedPct: 0,
-      saves: null,
-      shares: 0,
-      likes: 0,
-      topCommentTheme: 'Awaiting 48h post-publish comments',
-      simulated: false,
-    },
-    {
-      platform: 'FB Reels',
-      views48h: 0,
-      holdRate3sPct: 0,
-      passRate5sPct: 0,
-      avgViewedPct: 0,
-      saves: 0,
-      shares: 0,
-      likes: 0,
-      topCommentTheme: 'Awaiting 48h post-publish comments',
-      simulated: false,
-    },
-  ];
-
   const buildManualStage5 = (title: string, pearl: string) => ({
     generatedAt: new Date().toISOString(),
     package: {
@@ -1236,7 +1139,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         fastTrackSlotDay: Math.min(30, (workspace.monetization.fbReelsPosted30d || 0) + 1),
       },
     },
-    telemetry: buildEmptyTelemetry(),
+    telemetry: emptyTelemetry(),
     feedbackActions: [],
   });
 

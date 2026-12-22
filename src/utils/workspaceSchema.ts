@@ -187,14 +187,18 @@ const stage4 = z.looseObject({
 const telemetryRow = z.looseObject({
   platform: shortText,
   views48h: count,
-  holdRate3sPct: count,
-  passRate5sPct: count,
-  avgViewedPct: count,
+  holdRate3sPct: count.nullable(),
+  passRate5sPct: count.nullable(),
+  avgViewedPct: count.nullable(),
   saves: count.nullable(),
-  shares: count,
+  shares: count.nullable(),
   likes: count,
   topCommentTheme: text,
   simulated: z.boolean().optional(),
+  manualFields: z.array(shortText).max(10).optional(),
+  sourceReceiptId: shortText.optional(),
+  countsCollectedAt: timestamp.optional(),
+  retentionCollectedAt: timestamp.optional(),
 });
 
 const stage5 = z.looseObject({

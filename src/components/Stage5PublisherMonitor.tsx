@@ -46,6 +46,7 @@ import {
   masterPublishState,
 } from '../utils/productionRun';
 import { reapprovalReasonText } from '../utils/provenanceCopy';
+import { applyManualMetric, formatRetention, telemetrySource } from '../utils/telemetryRows';
 import type { TopicProvenance } from '../types/provenance';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
 import { PlatformScopeCards } from './PlatformScopeCards';
@@ -290,7 +291,7 @@ export function Stage5PublisherMonitor({
     if (!stage5) return;
     const nextRows = stage5.telemetry.map((row) =>
       row.platform === platform
-        ? { ...row, [field]: Math.max(0, value), simulated: false }
+        ? applyManualMetric(row, field, Math.max(0, value))
         : row,
     );
     onUpdateTelemetry(nextRows);
@@ -1166,7 +1167,7 @@ export function Stage5PublisherMonitor({
                   )}
                 </div>
                 <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
-                  Edit any cell with real analytics from TikTok, Shorts, Reels, or Facebook to re-run the AI Monitor Feedback Loop.
+                  Posts published through Zernio fill in by themselves: views, likes and shares after 48 hours, retention from 72 hours. Numbers you type are kept. “n/a” means the platform does not report it.
                 </p>
               </div>
               <button
@@ -1204,6 +1205,7 @@ export function Stage5PublisherMonitor({
                 <tbody className="ember-data">
                   {stage5.telemetry.map((row) => {
                     const derived = rates.find((r) => r.platform === row.platform);
+                    const source = telemetrySource(row);
                     return (
                       <tr key={row.platform} className="ember-table-row">
                         <td className="py-3 pl-6 pr-3 font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
@@ -1211,10 +1213,11 @@ export function Stage5PublisherMonitor({
                             <span>{row.platform}</span>
                             <span
                               className={`ember-badge min-h-[18px] px-1.5 text-[10px] ${
-                                row.simulated ? 'ember-badge-warning' : 'ember-badge-success'
+                                source.tone === 'neutral' ? '' : `ember-badge-${source.tone}`
                               }`}
+                              title={row.countsCollectedAt ? `Collected ${new Date(row.countsCollectedAt).toLocaleString()}` : undefined}
                             >
-                              {row.simulated ? 'Sim' : 'Live'}
+                              {source.label}
                             </span>
                           </div>
                         </td>
@@ -1230,20 +1233,20 @@ export function Stage5PublisherMonitor({
                           />
                         </td>
                         <td className="py-3 px-3 text-right font-semibold text-[var(--color-success)]">
-                          {row.holdRate3sPct}%
+                          {formatRetention(row, 'holdRate3sPct')}
                         </td>
                         <td className="py-3 px-3 text-right text-[var(--color-on-surface)]">
-                          {row.passRate5sPct}%
+                          {formatRetention(row, 'passRate5sPct')}
                         </td>
                         <td className="py-3 px-3 text-right">
                           <span
                             className={
-                              row.avgViewedPct >= 100
+                              (row.avgViewedPct ?? 0) >= 100
                                 ? 'font-semibold text-[var(--color-success)]'
                                 : 'text-[var(--color-on-surface)]'
                             }
                           >
-                            {row.avgViewedPct}%
+                            {formatRetention(row, 'avgViewedPct')}
                           </span>
                         </td>
                         <td className="py-3 px-3 text-right text-[var(--color-on-surface-variant)]">
@@ -1252,7 +1255,7 @@ export function Stage5PublisherMonitor({
                             : 'n/a'}
                         </td>
                         <td className="py-3 px-3 text-right font-semibold text-[var(--color-primary-strong)]">
-                          {derived ? derived.sharesPer1k.toFixed(1) : '0.0'}
+                          {derived ? derived.sharesPer1k?.toFixed(1) ?? 'n/a' : '0.0'}
                         </td>
                         <td className="py-3 pl-3 pr-6 text-[var(--color-on-surface-variant)] max-w-xs truncate">
                           “{row.topCommentTheme}”
