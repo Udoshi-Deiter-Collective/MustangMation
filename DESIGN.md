@@ -960,12 +960,7 @@ Every component below maps to YAML front-matter tokens. States that tokens canno
 
 - **Canvas:** `dashboard-canvas` (`background` `#F7F5F3` / `dark-background` `#121110`).
 - **Stat cards (`stat-card`):** Stage 2 Research Synthesis stats (`stat-value` `data-display`, `stat-label` `body-sm`) and Stage 5 Monetization Readiness gates (`title-md` platform + status badge + `data-md` threshold counters).
-- **12 × 12 Content Pillar Matrix (Stage 1):** Each pillar row shows pillar code (`data-md`, clickable filter) and 12 `20px`-tall cells (`sm` `4px` radius, `6px` gap) using exclusively Emberline tokens:
-  - Active topic: `primary` (`#FF5C16`) with `2px` `on-surface` focus/selection ring
-  - Published: `success` (`#157F3D` / `#4ADE80`)
-  - In progress (has run): `tertiary` (`#1D4ED8` / `#8AB4FF`)
-  - Telemetry bumped: `warning-container` fill + `on-warning-container` `1px` border
-  - Queued: `surface-container-high` fill + `outline-variant` `1px` border
+- **Pillar Coverage & Filter Strip (Stage 1):** Compact wrapping strip of clickable pillar pills (`All` + one pill per visible pillar with `P{code}`, truncated pillar name, `published/total` tabular counter, and a `2px` bottom progress bar using `success` for published and `tertiary` for in-progress). Clicking any pill filters the queue directly; active selection uses `primary-container` + `on-primary-container`.
 - **Proportional Beat Timeline (Stage 2):** Segmented horizontal bar (`28px` tall, `md` radius, `2px` gaps) cycling exclusively through WCAG-verified Emberline token pairs: `primary`/`on-primary`, `tertiary`/`on-tertiary`, `secondary`/`on-secondary`, `success`/`on-success`, `primary-container`/`on-primary-container`, `tertiary-container`/`on-tertiary-container`, `warning-container`/`on-warning-container`.
 - **9:16 Video Preview Monitor (Stage 4) & Storyboard Thumbnails (Stage 3):** The `<canvas>` itself always sits inside a dedicated dark-framed media bezel (`xl` radius, `1px` `outline-variant` border, level-3 shadow in light mode) so the `#0E1117` fintech video output reads cleanly in both light and dark themes without affecting surrounding Emberline controls.
 - **Empty & loading states:** Centred inside a `card` with `32px`/`48px` padding, `headline-sm` heading, `body-sm` explanation (`max-w-[56ch]`), and at most one primary action (or `primary`-tinted spinner during generation).
@@ -989,7 +984,7 @@ Every component below maps to YAML front-matter tokens. States that tokens canno
 - **Badges:** `badge-neutral`, `badge-brand`, `badge-success`, `badge-warning`, `badge-error`, `badge-info` (and `-dark` counterparts): `24px` height, `full` radius, `label-sm`, `8px` horizontal padding, optional `8px` status dot. Used for Topic statuses (`Queued`, `Scripting`, `Storyboard`, `Producing`, `Published`), Critic Gate status, QA Gate pass/block counts, Monetization gates, and Sample/Bumped indicators.
 - **Inline Alerts & Banners:** `alert-info`, `alert-success`, `alert-warning`, `alert-error` (`lg` radius, `16px` padding, leading icon, `body-sm`). Used for server sync notices (`role="status"`), workspace import errors (`role="alert"`), stage generation errors (`role="alert"`), and Stage 4 export status notes.
 - **Toasts (`ToastRegion.tsx` / `toast.ts`):** `toast` / `toast-dark` (`inverse-surface` + `inverse-on-surface`, `body-sm`, `lg` radius, `12px 16px` padding, level-3 elevation), bottom-right, auto-dismisses after `5s` (never auto-dismisses errors), pauses on hover/focus. Triggered on copy, CSV/JSON export, feedback application, topic creation, and account-metric saves.
-- **Code / JSON Blocks (`code-block` / `code-block-dark`):** `surface-container-low` (dark: `dark-background`), `1px` `outline-variant` border, `md` (`6px`) radius, `16px` padding, `code-sm` (`JetBrains Mono` `12px/20px`). Used exclusively for Stage 1 JSON Seed, Stage 4 Output Manifest, and Playbook System Prompt / Docker / MCP snippets.
+- **Code / JSON Blocks (`code-block` / `code-block-dark`):** `surface-container-low` (dark: `dark-background`), `1px` `outline-variant` border, `md` (`6px`) radius, `16px` padding, `code-sm` (`JetBrains Mono` `12px/20px`). Used exclusively for Stage 4 Output Manifest and Playbook System Prompt / Docker / MCP snippets.
 - **Dividers:** `divider` / `divider-dark` (`1px`).
 
 ## Accessibility
