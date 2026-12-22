@@ -28,6 +28,7 @@ const navSteps = [
   { label: 'Stage 4', click: 'Video Producer', heading: '9:16 Master Assembly' },
   { label: 'Stage 5', click: 'Publisher & Monitor', heading: 'Distribution & Telemetry' },
   { label: 'Video Catalogue', click: 'Video Catalogue', heading: 'Video Catalogue' },
+  { label: 'Analytics', click: 'Analytics', heading: 'Analytics' },
   { label: 'Playbook', click: 'Playbook & QA Rules', heading: 'Prompt Checklist, Ban List & A/B Tests' },
 ] as const;
 
@@ -155,10 +156,17 @@ test.describe('visual and accessibility regression', () => {
     });
   }
 
-  test('video catalogue interactive flows', async ({ page }) => {
+  test('video catalogue and analytics interactive flows', async ({ page }) => {
     await signIn(page);
     await stageNav(page).getByRole('button', { name: /Video Catalogue/ }).click();
     await expect(page.locator('h1', { hasText: 'Video Catalogue' })).toBeVisible();
+
+    await page.getByRole('button', { name: /^Table/ }).click();
+    await assertNoHorizontalOverflow(page, 'Video Catalogue table view');
+    await page.getByRole('button', { name: /^Cards/ }).click();
+
+    await stageNav(page).getByRole('button', { name: /Analytics/ }).click();
+    await expect(page.locator('h1', { hasText: 'Analytics' })).toBeVisible();
 
     await page.getByRole('button', { name: /Update account metrics/ }).click();
     await expect(page.locator('#monetization-modal-title')).toBeVisible();
@@ -168,10 +176,6 @@ test.describe('visual and accessibility regression', () => {
     // One entry is enough for this flow; do not depend on how many videos earlier specs left in the catalogue.
     await page.getByRole('button', { name: /Edit 48h stats/ }).first().click();
     await page.getByRole('button', { name: /Done editing/ }).click();
-
-    await page.getByRole('button', { name: /^Table/ }).click();
-    await assertNoHorizontalOverflow(page, 'Video Catalogue table view');
-    await page.getByRole('button', { name: /^Cards/ }).click();
   });
 
   test('mobile viewport has no overflow and the drawer dismisses with Escape', async ({ page }) => {

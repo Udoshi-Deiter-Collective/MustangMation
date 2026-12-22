@@ -9,6 +9,7 @@ export type StageName =
   | 'Publisher & Monitor'
   | 'Schedule & Calendar'
   | 'Video Catalogue'
+  | 'Analytics'
   | 'Playbook & QA Rules';
 
 export type E2eRole = 'admin' | 'editor';

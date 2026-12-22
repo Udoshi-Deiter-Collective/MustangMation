@@ -256,7 +256,7 @@ export const workspaceSchema = z.object({
   pillars: z.array(pillarSchema).min(1).max(100),
   runs: z.record(z.string().regex(/^\d{1,7}$/, 'run keys must be topic IDs'), runSchema),
   activeTopicId: id,
-  activeStage: z.union([z.literal('home'), z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal('calendar'), z.literal('catalogue'), z.literal('playbook')]),
+  activeStage: z.union([z.literal('home'), z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal('calendar'), z.literal('catalogue'), z.literal('analytics'), z.literal('playbook')]),
   ...sectionSchemas,
 }).superRefine((workspace, context) => {
   const pillarIds = new Set<number>();

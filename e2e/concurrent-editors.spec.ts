@@ -40,7 +40,7 @@ async function removeBanPhrase(page: Page, phrase: string): Promise<void> {
 }
 
 async function openMonetization(page: Page): Promise<void> {
-  await openStage(page, 'Video Catalogue');
+  await openStage(page, 'Analytics');
   await page.getByRole('button', { name: 'Update account metrics' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
 }

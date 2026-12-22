@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BarChart3,
   ChevronDown,
   ChevronRight,
   Home,
@@ -329,7 +330,34 @@ export function Sidebar({
                   activeStage === 'catalogue' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
                 }`}
               >
-                Content, stats & monetization
+                Videos, masters &amp; publishing
+              </span>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onSelectStage('analytics');
+              onCloseMobile();
+            }}
+            aria-current={activeStage === 'analytics' ? 'page' : undefined}
+            className={`w-full flex items-center gap-3 px-3 py-2 rounded-[var(--radius-md)] text-left transition-colors cursor-pointer ${
+              activeStage === 'analytics'
+                ? 'bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)]'
+                : 'text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container)]'
+            }`}
+          >
+            <BarChart3 className="w-[18px] h-[18px] shrink-0" />
+            <div className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold leading-5 whitespace-nowrap truncate">
+                Analytics
+              </span>
+              <span
+                className={`block text-xs leading-4 truncate ${
+                  activeStage === 'analytics' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                }`}
+              >
+                Retention, charts &amp; monetization
               </span>
             </div>
           </button>
