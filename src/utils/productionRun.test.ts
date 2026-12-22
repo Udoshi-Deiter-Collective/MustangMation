@@ -346,3 +346,48 @@ test('scene stills are used only when the storyboard matches the uploaded length
   assert.equal(externalMasterStillUrl(externalRun(end + 0.4), 2, scenes), '/media/master.mp4#t=2.00');
   assert.equal(externalMasterStillUrl(externalRun(end + 5), 2, scenes), null);
 });
+
+test('buildStage4FromStoryboard preserves an external-upload master and manifest', () => {
+  const run = readyRun();
+  const uploaded: ProductionRun['stage4'] = {
+    ...run.stage4!,
+    youtubeUnlistedVerified: true,
+    masterRender: {
+      ...run.stage4!.masterRender!,
+      source: 'external-upload',
+      narration: 'external-upload',
+      filename: 'VID_014_external_abc.mp4',
+      downloadUrl: '/api/media/download/014/VID_014_external_abc.mp4',
+    },
+    manifest: {
+      ...run.stage4!.manifest,
+      asset_id: 'VID_014_EXT_FINAL',
+      file_path: '/api/media/download/014/VID_014_external_abc.mp4',
+    },
+  };
+  const next = buildStage4FromStoryboard('014', run.stage3!, uploaded);
+  assert.equal(next.masterRender?.source, 'external-upload');
+  assert.equal(next.masterRender?.downloadUrl, '/api/media/download/014/VID_014_external_abc.mp4');
+  assert.equal(next.manifest.asset_id, 'VID_014_EXT_FINAL');
+  assert.equal(next.youtubeUnlistedVerified, true);
+});
+
+test('externalMasterStillUrl falls back to an active external-upload master in provenance', () => {
+  const run = readyRun();
+  const withoutMaster: ProductionRun = { ...run, stage4: { ...run.stage4!, masterRender: undefined } };
+  const provenance = {
+    versions: [
+      {
+        id: 1,
+        kind: 'master',
+        status: 'active',
+        provider: 'external-upload',
+        downloadUrl: '/api/media/download/014/VID_014_external_c02316e2.mp4',
+      },
+    ],
+  } as unknown as Parameters<typeof externalMasterStillUrl>[3];
+  assert.equal(
+    externalMasterStillUrl(withoutMaster, 4.25, run.stage3!.scenes, provenance),
+    '/api/media/download/014/VID_014_external_c02316e2.mp4#t=4.25',
+  );
+});

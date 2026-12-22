@@ -10,6 +10,12 @@ export function buildStage4FromStoryboard(
   storyboard: Stage3StoryboardOutput,
   existing?: Stage4ProducerOutput,
 ): Stage4ProducerOutput {
+  // An externally uploaded master was produced outside the pipeline, not rendered from the storyboard.
+  // Storyboard or format edits must not discard the uploaded video, its manifest, or its measured QA report.
+  if (existing?.masterRender?.source === 'external-upload') {
+    return existing;
+  }
+
   const durationSec = Number(
     Math.max(
       storyboard.scenes.reduce((max, s) => Math.max(max, s.endSec), 0),
@@ -163,19 +169,33 @@ const SCENE_TIMING_TOLERANCE_SEC = 0.5;
  * The uploaded master as a still at `atSec`, or null when the storyboard should be drawn instead. An uploaded video
  * never came from our renderer, so drawing its storyboard template would show a picture that is not in the video.
  * Pass `scenes` for per-scene stills: they are used only when the storyboard's length matches the uploaded file.
+ * When `stage4.masterRender` is missing, falls back to the active external-upload master in `provenance.versions`.
  */
 export function externalMasterStillUrl(
   run: ProductionRun | undefined,
   atSec: number,
   scenes?: readonly StoryboardScene[],
+  provenance?: TopicProvenance | null,
 ): string | null {
   const master = run?.stage4?.masterRender;
-  if (master?.source !== 'external-upload' || !master.downloadUrl) return null;
-  if (scenes) {
-    const end = scenes.reduce((max, scene) => Math.max(max, scene.endSec), 0);
-    if (Math.abs(end - master.report.durationSec) > SCENE_TIMING_TOLERANCE_SEC) return null;
+  if (master?.source === 'external-upload' && master.downloadUrl) {
+    if (scenes) {
+      const end = scenes.reduce((max, scene) => Math.max(max, scene.endSec), 0);
+      if (Math.abs(end - master.report.durationSec) > SCENE_TIMING_TOLERANCE_SEC) return null;
+    }
+    return `${master.downloadUrl}#t=${Math.max(0, atSec).toFixed(2)}`;
   }
-  return `${master.downloadUrl}#t=${Math.max(0, atSec).toFixed(2)}`;
+  const activeExternal = provenance?.versions.find(
+    (v) =>
+      v.kind === 'master' &&
+      v.status === 'active' &&
+      v.provider === 'external-upload' &&
+      Boolean(v.downloadUrl),
+  );
+  if (activeExternal?.downloadUrl) {
+    return `${activeExternal.downloadUrl}#t=${Math.max(0, atSec).toFixed(2)}`;
+  }
+  return null;
 }
 
 export const CLAIMS_NOT_SIGNED_OFF =

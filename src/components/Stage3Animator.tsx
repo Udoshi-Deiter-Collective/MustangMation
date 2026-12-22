@@ -386,6 +386,7 @@ export function Stage3Animator({
                         run,
                         scene.startSec + (scene.endSec - scene.startSec) * 0.65,
                         storyboard.scenes,
+                        provenance,
                       )}
                     />
                     <span className="ember-data text-xs text-[var(--color-on-surface-variant)]">
