@@ -93,7 +93,7 @@ export async function openStage(page: Page, name: StageName): Promise<void> {
 
 export async function selectTopic013(page: Page): Promise<void> {
   await openStage(page, 'The List');
-  await page.getByRole('button', { name: /^Topic 013:/ }).click();
+  await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '013', exact: true }) }).first().click();
 }
 
 export async function ensureStoryboardApproved(page: Page): Promise<void> {

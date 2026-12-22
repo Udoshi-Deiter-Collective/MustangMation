@@ -104,6 +104,10 @@ test.describe('jobs UI', () => {
     test.setTimeout(300_000);
     await openProducer(page);
 
+    // Once an earlier test has rendered a master, the monitor shows it and hides the storyboard overlays.
+    const storyboardView = page.getByRole('button', { name: /^Storyboard/ }).and(page.locator('.ember-segmented-btn'));
+    if (await storyboardView.isVisible()) await storyboardView.click();
+
     // A click outside closes the tray and leaves focus on what was clicked.
     await openJobsTrayFromMenu(page);
     const tray = page.getByRole('dialog', { name: 'Jobs' });
