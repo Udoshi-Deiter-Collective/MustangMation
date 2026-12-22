@@ -82,6 +82,60 @@ test.describe('visual and accessibility regression', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
+  test('Stage 1 queue action buttons fit without clipping and pages use full viewport width', async ({ page }) => {
+    await signIn(page);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await openStage(page, 'The List');
+    await expect(page.getByRole('heading', { name: 'Topic Production Queue' })).toBeVisible();
+
+    // Main content spans full viewport minus the 256px desktop sidebar (not capped at 1280px)
+    const mainBox = await page.locator('#main-content').boundingBox();
+    expect(mainBox).not.toBeNull();
+    expect(mainBox!.width).toBeGreaterThan(1550);
+
+    // Check a queued row with priority > 1 (has all 4 buttons: Promote, Schedule, Produce, Delete)
+    const checkButtonsFit = async (label: string) => {
+      await assertNoHorizontalOverflow(page, label);
+      const row = page.locator('tbody tr').nth(1);
+      await expect(row).toBeVisible();
+      const metrics = await row.evaluate((tr) => {
+        const td = tr.querySelector('td:last-child');
+        if (!td) return null;
+        const tdRect = td.getBoundingClientRect();
+        const buttons = Array.from(td.querySelectorAll('button')).map((btn) => {
+          const r = btn.getBoundingClientRect();
+          return {
+            label: btn.getAttribute('aria-label') || btn.textContent?.trim() || '',
+            left: r.left,
+            right: r.right,
+            width: r.width,
+            height: r.height,
+          };
+        });
+        return { tdLeft: tdRect.left, tdRight: tdRect.right, buttons };
+      });
+      expect(metrics, `Expected action buttons at ${label}`).not.toBeNull();
+      expect(metrics!.buttons.length, `Expected all 4 queue action buttons at ${label}`).toBeGreaterThanOrEqual(3);
+      for (const b of metrics!.buttons) {
+        expect(b.width, `Button "${b.label}" should have positive width at ${label}`).toBeGreaterThan(20);
+        expect(b.left, `Button "${b.label}" clipped on left at ${label}`).toBeGreaterThanOrEqual(metrics!.tdLeft - 1);
+        expect(b.right, `Button "${b.label}" clipped on right at ${label}`).toBeLessThanOrEqual(metrics!.tdRight + 1);
+      }
+      // Verify buttons do not overlap each other
+      for (let i = 1; i < metrics!.buttons.length; i += 1) {
+        expect(
+          metrics!.buttons[i].left,
+          `Button "${metrics!.buttons[i].label}" overlaps previous button at ${label}`,
+        ).toBeGreaterThanOrEqual(metrics!.buttons[i - 1].right - 1);
+      }
+    };
+
+    await checkButtonsFit('Stage 1 widescreen 1920px');
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await checkButtonsFit('Stage 1 laptop 1280px');
+  });
+
   for (const mode of ['light', 'dark'] as const) {
     test(`all stages render without overflow (${mode})`, async ({ page }) => {
       await signIn(page);

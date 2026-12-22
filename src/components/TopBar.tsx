@@ -175,7 +175,7 @@ export function TopBar({
 
   return (
     <header
-      className={`sticky top-0 z-30 h-16 bg-[var(--color-surface)] border-b border-[var(--color-outline-variant)] px-3 sm:px-4 lg:px-8 flex items-center justify-between gap-3 transition-shadow ${
+      className={`sticky top-0 z-30 h-16 bg-[var(--color-surface)] border-b border-[var(--color-outline-variant)] px-4 sm:px-6 lg:px-8 xl:px-10 flex items-center justify-between gap-3 transition-shadow ${
         scrolled ? 'shadow-[var(--shadow-2)]' : ''
       }`}
     >

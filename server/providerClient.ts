@@ -445,7 +445,7 @@ function isToolRejection(error: unknown): boolean {
 }
 
 export async function createTextInteraction(
-  task: 'script' | 'storyboard' | 'publishing',
+  task: 'parser' | 'script' | 'storyboard' | 'publishing',
   request: {
     model: string;
     input: string;
@@ -456,13 +456,23 @@ export async function createTextInteraction(
     generation_config: { thinking_level: 'low' };
     response_format: { type: 'text'; mime_type: string; schema: Schema };
   },
-  options?: { claudeCliExecutor?: ClaudeCliExecutor; grounding?: boolean },
+  options?: { claudeCliExecutor?: ClaudeCliExecutor; grounding?: boolean; signal?: AbortSignal; maxTokens?: number },
 ): Promise<{ output_text: string; grounding: { rawText: string; annotations: GroundingAnnotation[] } | null }> {
   const choice = getProductionSettings().routing[task];
   let output: string | undefined;
   let grounding: { rawText: string; annotations: GroundingAnnotation[] } | null = null;
   const { media = [], videoUris = [], ...textRequest } = request;
-  if (media.length && choice === 'claude-cli') throw providerError(400, 'Choose an API script provider for image references, or remove the media samples.');
+  if (options?.signal?.aborted) {
+    throw Object.assign(new Error('Request cancelled.'), { name: 'AbortError', statusCode: 499 });
+  }
+  if (media.length && choice === 'claude-cli') {
+    throw providerError(
+      400,
+      task === 'parser'
+        ? 'Choose an API parser provider in Admin for image-based PDFs, or upload a text-based PDF, .md, .xls, or .doc file.'
+        : 'Choose an API script provider for image references, or remove the media samples.',
+    );
+  }
   if (choice !== 'gemini' && media.some(item => item.mime.startsWith('video/'))) throw providerError(400, 'Choose Gemini for video styling references, or remove the videos.');
   if (choice === 'gemini') {
     try {
@@ -472,12 +482,13 @@ export async function createTextInteraction(
         ...media.map(item => item.mime.startsWith('video/') ? { type: 'video' as const, mime_type: item.mime, data: item.data } : { type: 'image' as const, mime_type: item.mime, data: item.data }),
         ...videoUris.map(uri => ({ type: 'video' as const, uri })),
       ] : request.input;
+      const reqOpts = geminiRequestOptions('generate');
       const create = (withTools: boolean) => trackProviderCall(
         { provider: 'gemini', operation: `interactions.create:${task}`, model: request.model, maxAttempts: geminiRetryAttempts() },
         () => geminiClient().interactions.create({
           ...textRequest, input, store: false,
           ...(withTools ? { tools: [{ type: 'google_search' as const }] } : {}),
-        }, geminiRequestOptions('generate')),
+        }, options?.signal ? { ...reqOpts, fetchOptions: { signal: options.signal } } : reqOpts),
       );
       let answer: Awaited<ReturnType<typeof create>>;
       if (options?.grounding) {
@@ -525,9 +536,10 @@ export async function createTextInteraction(
         const response = await providerFetch(label, spec.chatUrl, {
           method: 'POST',
           headers: { ...llmAuthHeaders(choice, key), 'Content-Type': 'application/json' },
+          signal: options?.signal,
           body: JSON.stringify({
             model,
-            max_tokens: 8192,
+            max_tokens: options?.maxTokens ?? 8192,
             system: systemPrompt,
             messages: [{ role: 'user', content: media.length ? [
               { type: 'text', text: request.input },
@@ -560,6 +572,7 @@ export async function createTextInteraction(
         const response = await providerFetch(label, spec.chatUrl, {
           method: 'POST',
           headers: { ...llmAuthHeaders(choice, key), 'Content-Type': 'application/json' },
+          signal: options?.signal,
           body: JSON.stringify(payload),
         });
         return await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };

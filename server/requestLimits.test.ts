@@ -65,6 +65,7 @@ async function assertJsonError(res: Response, status: number, fragment: string) 
 
 test('classifyBodyLimit routes each path to its limit class', () => {
   assert.equal(classifyBodyLimit('/api/media/upload'), 'upload');
+  assert.equal(classifyBodyLimit('/api/topics/import/parse'), 'upload');
   assert.equal(classifyBodyLimit('/api/auth/login'), 'account');
   assert.equal(classifyBodyLimit('/api/admin/keys/gemini'), 'account');
   assert.equal(classifyBodyLimit('/api/media/transcode'), 'media');
@@ -78,6 +79,7 @@ test('classifyBodyLimit matches Express case-insensitive, trailing-slash-toleran
   assert.equal(classifyBodyLimit('/Api/Admin/Keys/gemini/'), 'account');
   assert.equal(classifyBodyLimit('/api/media/upload/'), 'upload');
   assert.equal(classifyBodyLimit('/API/MEDIA/UPLOAD'), 'upload');
+  assert.equal(classifyBodyLimit('/API/TOPICS/IMPORT/PARSE/'), 'upload');
   assert.equal(classifyBodyLimit('/API/Media/Transcode/'), 'media');
   assert.equal(classifyBodyLimit('/api/authx'), 'standard');
 });
