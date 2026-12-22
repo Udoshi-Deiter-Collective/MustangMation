@@ -8,6 +8,7 @@ import {
   attachVoiceoverAudio,
   buildStage4FromStoryboard,
   describeInvalidation,
+  externalMasterStillUrl,
   canRecordPublication,
   CLAIMS_NEED_RESIGN,
   CLAIMS_NOT_SIGNED_OFF,
@@ -314,4 +315,34 @@ test('buildStage4FromStoryboard keeps saved caption timings', () => {
   const captionTimings = { basis: 'b'.repeat(64), baselineSource: 'flite' as const };
   const next = buildStage4FromStoryboard('T13', run.stage3!, { ...run.stage4!, captionTimings });
   assert.deepEqual(next.captionTimings, captionTimings);
+});
+
+function externalRun(durationSec = 30): ProductionRun {
+  const master = passingMaster();
+  return {
+    ...SAMPLE_RUN_TOPIC_13,
+    stage4: {
+      ...SAMPLE_RUN_TOPIC_13.stage4!,
+      masterRender: { ...master, source: 'external-upload', report: { ...master.report, durationSec } },
+    },
+  };
+}
+
+test('an uploaded master supplies the still even when the topic also has a storyboard', () => {
+  assert.equal(externalMasterStillUrl(externalRun(), 1.5), '/media/master.mp4#t=1.50');
+  assert.equal(externalMasterStillUrl(externalRun(), -1), '/media/master.mp4#t=0.00');
+});
+
+test('a studio render, or no master, keeps the storyboard drawing', () => {
+  const run = externalRun();
+  const studio: ProductionRun = { ...run, stage4: { ...run.stage4!, masterRender: passingMaster() } };
+  assert.equal(externalMasterStillUrl(studio, 1), null);
+  assert.equal(externalMasterStillUrl(undefined, 1), null);
+});
+
+test('scene stills are used only when the storyboard matches the uploaded length', () => {
+  const scenes = SAMPLE_RUN_TOPIC_13.stage3!.scenes;
+  const end = Math.max(...scenes.map((scene) => scene.endSec));
+  assert.equal(externalMasterStillUrl(externalRun(end + 0.4), 2, scenes), '/media/master.mp4#t=2.00');
+  assert.equal(externalMasterStillUrl(externalRun(end + 5), 2, scenes), null);
 });

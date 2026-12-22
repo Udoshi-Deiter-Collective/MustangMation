@@ -47,6 +47,7 @@ import { errorReference } from '../utils/apiError';
 import { publishAttemptId, publishAttemptKey, publishPendingMessage, settlePublishAttempt } from '../utils/publishAttempts';
 import { renderVideoFrame } from '../utils/canvasRenderer';
 import { ensureBrandFonts } from '../utils/fonts';
+import { externalMasterStillUrl } from '../utils/productionRun';
 import { getNextQueuedTopic } from '../utils/feedbackEngine';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { pushErrorToast, pushToast } from '../utils/toast';
@@ -808,6 +809,7 @@ export function VideoCatalogue({
             const playable = resolvePlayableMp4(entry);
             const statusBadge = STATUS_BADGE[entry.topic.status];
             const scenes = entry.run.stage3?.scenes ?? [];
+            const uploadedStill = externalMasterStillUrl(entry.run, 1.5);
             const isEditingStats = editingTopicId === entry.topic.id;
 
             return (
@@ -817,14 +819,14 @@ export function VideoCatalogue({
               >
                 {/* Left: 9:16 Preview Thumbnail (canvas or uploaded video poster) */}
                 <div className="flex flex-row lg:flex-col items-center gap-3 shrink-0">
-                  {scenes.length > 0 ? (
+                  {scenes.length > 0 && !uploadedStill ? (
                     <CatalogueThumbnailCanvas
                       scenes={scenes}
                       topicTitle={entry.topic.title}
                     />
-                  ) : playable ? (
+                  ) : uploadedStill || playable ? (
                     <video
-                      src={`${playable.url}#t=0.5`}
+                      src={uploadedStill ?? `${playable?.url}#t=0.5`}
                       muted
                       playsInline
                       preload="metadata"

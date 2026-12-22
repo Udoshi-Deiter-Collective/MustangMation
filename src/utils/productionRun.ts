@@ -2,7 +2,7 @@ import type { JobResult } from '../types/jobs';
 import type { ClaimPart } from '../types/claims';
 import { MEASURED_QA_SCHEMA, type MasterRenderResult } from '../types/media';
 import type { ApprovalNodeState, ApprovalStage, TopicProvenance } from '../types/provenance';
-import type { ProductionRun, Stage3StoryboardOutput, Stage4ProducerOutput } from '../types/pipeline';
+import type { ProductionRun, Stage3StoryboardOutput, Stage4ProducerOutput, StoryboardScene } from '../types/pipeline';
 import { evaluateQAGate } from './qaValidator';
 
 export function buildStage4FromStoryboard(
@@ -154,6 +154,28 @@ export function isExternalRun(run: ProductionRun | undefined): boolean {
   return Boolean(
     run?.origin === 'external' || run?.stage4?.masterRender?.source === 'external-upload',
   );
+}
+
+/** How far the storyboard may differ from an uploaded master and still describe its shots. */
+const SCENE_TIMING_TOLERANCE_SEC = 0.5;
+
+/**
+ * The uploaded master as a still at `atSec`, or null when the storyboard should be drawn instead. An uploaded video
+ * never came from our renderer, so drawing its storyboard template would show a picture that is not in the video.
+ * Pass `scenes` for per-scene stills: they are used only when the storyboard's length matches the uploaded file.
+ */
+export function externalMasterStillUrl(
+  run: ProductionRun | undefined,
+  atSec: number,
+  scenes?: readonly StoryboardScene[],
+): string | null {
+  const master = run?.stage4?.masterRender;
+  if (master?.source !== 'external-upload' || !master.downloadUrl) return null;
+  if (scenes) {
+    const end = scenes.reduce((max, scene) => Math.max(max, scene.endSec), 0);
+    if (Math.abs(end - master.report.durationSec) > SCENE_TIMING_TOLERANCE_SEC) return null;
+  }
+  return `${master.downloadUrl}#t=${Math.max(0, atSec).toFixed(2)}`;
 }
 
 export const CLAIMS_NOT_SIGNED_OFF =

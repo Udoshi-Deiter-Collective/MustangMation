@@ -19,6 +19,7 @@ import type {
 } from '../types/pipeline';
 import { renderVideoFrame } from '../utils/canvasRenderer';
 import { ensureBrandFonts } from '../utils/fonts';
+import { externalMasterStillUrl } from '../utils/productionRun';
 import { SceneLabelFields } from './SceneLabelFields';
 import type { ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
@@ -102,6 +103,29 @@ function SceneThumbnailCanvas({ scene, topicTitle }: { scene: StoryboardScene; t
       width={270}
       height={480}
       className="w-[152px] h-[270px] rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-2)] shrink-0"
+    />
+  );
+}
+
+function SceneThumbnail({
+  scene,
+  topicTitle,
+  stillUrl,
+}: {
+  scene: StoryboardScene;
+  topicTitle: string;
+  stillUrl: string | null;
+}) {
+  if (!stillUrl) return <SceneThumbnailCanvas scene={scene} topicTitle={topicTitle} />;
+  return (
+    <video
+      key={stillUrl}
+      src={stillUrl}
+      muted
+      playsInline
+      preload="metadata"
+      aria-label={`Scene ${scene.sceneNumber} from the uploaded video`}
+      className="w-[152px] h-[270px] rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[#0E1117] object-cover shadow-[var(--shadow-2)] shrink-0"
     />
   );
 }
@@ -340,7 +364,15 @@ export function Stage3Animator({
                   className="ember-card p-6 flex flex-col md:flex-row gap-6"
                 >
                   <div className="flex flex-col items-center gap-2 shrink-0">
-                    <SceneThumbnailCanvas scene={scene} topicTitle={topic.title} />
+                    <SceneThumbnail
+                      scene={scene}
+                      topicTitle={topic.title}
+                      stillUrl={externalMasterStillUrl(
+                        run,
+                        scene.startSec + (scene.endSec - scene.startSec) * 0.65,
+                        storyboard.scenes,
+                      )}
+                    />
                     <span className="ember-data text-xs text-[var(--color-on-surface-variant)]">
                       Scene {scene.sceneNumber} · 0:{String(Math.floor(scene.startSec)).padStart(2, '0')}–0:
                       {String(Math.floor(scene.endSec)).padStart(2, '0')}
