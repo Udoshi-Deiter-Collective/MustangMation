@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Archive, ArrowUp, Plus, Search, ArrowRight, X } from 'lucide-react';
+import { AlertTriangle, Archive, ArrowUp, Calendar, Plus, Search, ArrowRight, X } from 'lucide-react';
+import type { PublicationScheduleSlot } from '../types/calendar';
 import type { ContentPillar, ProductionRun, TopicItem, TopicStatus } from '../types/pipeline';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { pushToast } from '../utils/toast';
@@ -15,6 +16,8 @@ interface Stage1TopicListProps {
   onAddTopic: (input: { pillarId: number; title: string; learningPearl: string }) => void;
   onPullNextQueued: () => void;
   onOpenTaxonomyAdmin?: () => void;
+  scheduleByTopic?: Record<number, PublicationScheduleSlot>;
+  onScheduleTopic?: (topicId: number, slot?: PublicationScheduleSlot) => void;
 }
 
 const STATUS_META: Record<TopicStatus, { text: string; badgeClass: string }> = {
@@ -35,6 +38,8 @@ export function Stage1TopicList({
   onAddTopic,
   onPullNextQueued,
   onOpenTaxonomyAdmin,
+  scheduleByTopic,
+  onScheduleTopic,
 }: Stage1TopicListProps) {
   const activeTopics = useMemo(() => topics.filter((t) => !t.archived), [topics]);
   const archivedTopicsCount = topics.length - activeTopics.length;
@@ -584,6 +589,22 @@ export function Stage1TopicList({
                             <ArrowUp className="size-4" />
                           </button>
                         )}
+                        {onScheduleTopic && (() => {
+                          const slot = scheduleByTopic?.[topic.id];
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => onScheduleTopic(topic.id, slot)}
+                              title={slot ? `Scheduled ${new Date(slot.estimatedPublishAt).toLocaleString()}` : 'Schedule publication'}
+                              className={`btn btn-outline btn-sm px-2 text-xs ${slot ? 'border-[var(--color-primary-strong)]/40 text-[var(--color-primary-strong)]' : ''}`}
+                            >
+                              <Calendar className="size-3.5" />
+                              {slot
+                                ? new Date(slot.estimatedPublishAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                                : 'Schedule'}
+                            </button>
+                          );
+                        })()}
                         <button
                           type="button"
                           onClick={() => onSelectTopic(topic.id, true)}

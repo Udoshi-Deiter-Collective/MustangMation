@@ -31,6 +31,9 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = [
   e('GET', '/api/auth/oidc/callback', 'public', true),
   // own bearer authentication (resolveMcpBearer)
   { method: 'POST', path: '/api/mcp', access: 'public' },
+  // own handshake / feed token authentication
+  { method: 'GET', path: '/api/calendar/oauth/:provider/callback', access: 'public' },
+  { method: 'GET', path: '/api/calendar/ical/:token', access: 'public' },
 
   // editor
   { method: 'GET', path: '/api/workspace', access: 'editor' },
@@ -82,6 +85,25 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = [
   { method: 'PUT', path: '/api/account/preferences', access: 'editor' },
   { method: 'GET', path: '/api/settings/summary', access: 'editor' },
   { method: 'GET', path: '/api/docs/:filename', access: 'editor' },
+  { method: 'GET', path: '/api/schedule', access: 'editor' },
+  { method: 'POST', path: '/api/schedule', access: 'editor' },
+  { method: 'PATCH', path: '/api/schedule/:scheduleId', access: 'editor' },
+  { method: 'DELETE', path: '/api/schedule/:scheduleId', access: 'editor' },
+  { method: 'POST', path: '/api/schedule/mark-published', access: 'editor' },
+  { method: 'GET', path: '/api/schedule/analytics', access: 'editor' },
+  { method: 'GET', path: '/api/schedule/export.ics', access: 'editor' },
+  { method: 'GET', path: '/api/calendar/connections', access: 'editor' },
+  { method: 'POST', path: '/api/calendar/connections/ical', access: 'editor' },
+  { method: 'PATCH', path: '/api/calendar/connections/:connectionId', access: 'editor' },
+  { method: 'DELETE', path: '/api/calendar/connections/:connectionId', access: 'editor' },
+  { method: 'GET', path: '/api/calendar/connections/:connectionId/calendars', access: 'editor' },
+  { method: 'POST', path: '/api/calendar/connections/:connectionId/sync', access: 'editor' },
+  { method: 'POST', path: '/api/calendar/conflicts/:scheduleId/resolve', access: 'editor' },
+  { method: 'GET', path: '/api/calendar/events', access: 'editor' },
+  { method: 'GET', path: '/api/calendar/feeds', access: 'editor' },
+  { method: 'POST', path: '/api/calendar/feeds', access: 'editor' },
+  { method: 'DELETE', path: '/api/calendar/feeds/:feedId', access: 'editor' },
+  { method: 'GET', path: '/api/calendar/oauth/:provider/start', access: 'editor' },
 
   // admin
   { method: 'GET', path: '/api/workspace/export', access: 'admin' },
@@ -90,6 +112,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = [
   { method: 'GET', path: '/api/admin/settings', access: 'admin' },
   { method: 'PUT', path: '/api/admin/settings', access: 'admin' },
   { method: 'PUT', path: '/api/admin/publishing', access: 'admin' },
+  { method: 'PUT', path: '/api/admin/scheduling', access: 'admin' },
+  { method: 'GET', path: '/api/admin/calendar/status', access: 'admin' },
   { method: 'POST', path: '/api/admin/connectivity', access: 'admin' },
   { method: 'POST', path: '/api/admin/connectivity/:service', access: 'admin' },
   { method: 'GET', path: '/api/admin/gemini-models', access: 'admin' },

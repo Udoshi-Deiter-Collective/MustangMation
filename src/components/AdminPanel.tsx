@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
+  Calendar,
   CheckCircle2,
   FolderKanban,
   Loader2,
@@ -66,10 +67,11 @@ import { AdminZernioTransportCard } from './AdminZernioTransportCard';
 import { AdminPillarsTopicsPanel } from './AdminPillarsTopicsPanel';
 import { AdminUsersSection } from './AdminUsersSection';
 import { AdminAuditSection } from './AdminAuditSection';
+import { AdminCalendarSection } from './AdminCalendarSection';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { listUsers } from '../utils/adminUsersApi';
 
-export type AdminSectionId = 'overview' | 'pillars-topics' | 'ai-media' | 'publishing' | 'studio' | 'users';
+export type AdminSectionId = 'overview' | 'pillars-topics' | 'ai-media' | 'publishing' | 'calendar' | 'studio' | 'users';
 
 interface HealthStatus {
   ok: boolean;
@@ -190,6 +192,8 @@ const ALL_CONNECTIVITY_SERVICES: ServiceCheckId[] = [
   'instagram',
   'facebook',
   'zernio',
+  'google-calendar',
+  'outlook-calendar',
   'mcp',
 ];
 
@@ -212,6 +216,8 @@ const SERVICE_DISPLAY_NAMES: Record<ServiceCheckId, string> = {
   instagram: 'Instagram Reels',
   facebook: 'Facebook Reels',
   zernio: 'Zernio',
+  'google-calendar': 'Google Calendar OAuth',
+  'outlook-calendar': 'Microsoft Outlook OAuth',
   mcp: 'MCP Server',
 };
 
@@ -780,6 +786,19 @@ export function AdminPanel({
       icon: Send,
       badge: `${platformsReadyCount}/4 ready`,
       badgeTone: platformsReadyCount > 0 ? 'ember-badge-success' : 'ember-badge-neutral',
+    },
+    {
+      id: 'calendar',
+      label: 'Calendar & Scheduling',
+      subtitle: 'Google, Outlook, iCal & timeliness',
+      icon: Calendar,
+      badge: settings
+        ? `${[settings.calendarProviderReadiness.google, settings.calendarProviderReadiness.outlook].filter(Boolean).length}/2 OAuth`
+        : '0/2 OAuth',
+      badgeTone:
+        settings && (settings.calendarProviderReadiness.google || settings.calendarProviderReadiness.outlook)
+          ? 'ember-badge-success'
+          : 'ember-badge-neutral',
     },
     {
       id: 'studio',
@@ -2201,6 +2220,22 @@ export function AdminPanel({
                       })}
                     </div>
                   </div>
+                )}
+
+                {/* ── SECTION 3B: CALENDAR & SCHEDULING ─────────────────────────── */}
+                {section === 'calendar' && (
+                  <AdminCalendarSection
+                    settings={settings}
+                    busy={busy}
+                    connectivity={connectivity}
+                    testingServices={testingServices}
+                    onSaveCredential={handleSaveCredential}
+                    onRevealCredential={handleRevealCredential}
+                    revealProps={revealProps}
+                    onRunConnectivity={runSingleConnectivityTest}
+                    onRunBatchConnectivity={runBatchConnectivityTest}
+                    onSettingsSaved={applySettings}
+                  />
                 )}
 
                 {/* ── SECTION 4: STUDIO & AUTOMATION ────────────────────────────── */}

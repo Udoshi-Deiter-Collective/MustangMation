@@ -8,6 +8,7 @@ import {
   Layers,
   Film,
   Send,
+  Calendar,
   Clapperboard,
   BookOpen,
   Download,
@@ -25,6 +26,8 @@ interface SidebarProps {
   totalTopics: number;
   publishedCount: number;
   generatedCount: number;
+  scheduledCount?: number;
+  overdueCount?: number;
   onExportWorkspace: () => void;
   onImportWorkspace: (file: File) => void;
   /** Export/Import are admin-only; editors get no Workspace actions group. Required so a caller cannot forget it. */
@@ -55,6 +58,8 @@ export function Sidebar({
   totalTopics,
   publishedCount,
   generatedCount,
+  scheduledCount = 0,
+  overdueCount = 0,
   onExportWorkspace,
   onImportWorkspace,
   canTransferWorkspace,
@@ -252,10 +257,48 @@ export function Sidebar({
           )}
         </div>
 
-        <div className="pt-4 mt-4 border-t border-[var(--color-outline-variant)]">
+        <div className="pt-4 mt-4 border-t border-[var(--color-outline-variant)] space-y-1">
           <p className="px-3 pb-1.5 ember-overline text-[var(--color-on-surface-variant)]">
             Library & performance
           </p>
+          <button
+            type="button"
+            onClick={() => {
+              onSelectStage('calendar');
+              onCloseMobile();
+            }}
+            aria-current={activeStage === 'calendar' ? 'page' : undefined}
+            className={`w-full flex items-center gap-3 px-3 py-2 rounded-[var(--radius-md)] text-left transition-colors cursor-pointer ${
+              activeStage === 'calendar'
+                ? 'bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)]'
+                : 'text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container)]'
+            }`}
+          >
+            <Calendar className="w-[18px] h-[18px] shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold leading-5 whitespace-nowrap truncate">
+                  Schedule &amp; Calendar
+                </span>
+                {overdueCount > 0 ? (
+                  <span className="ember-badge ember-badge-error ember-data min-h-[20px] px-1.5 text-[11px] shrink-0">
+                    {overdueCount}
+                  </span>
+                ) : scheduledCount > 0 ? (
+                  <span className="ember-badge ember-badge-neutral ember-data min-h-[20px] px-1.5 text-[11px] shrink-0">
+                    {scheduledCount}
+                  </span>
+                ) : null}
+              </div>
+              <span
+                className={`block text-xs leading-4 truncate ${
+                  activeStage === 'calendar' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                }`}
+              >
+                Plan, sync &amp; timeliness
+              </span>
+            </div>
+          </button>
           <button
             type="button"
             onClick={() => {

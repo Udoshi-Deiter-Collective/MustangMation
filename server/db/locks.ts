@@ -18,3 +18,7 @@ export const JOB_RECOVERY_LOCK = 7243007;
 export const RETENTION_LOCK = 7243008;
 /** First-start adoption of legacy artifacts. */
 export const PROVENANCE_ADOPTION_LOCK = 7243009;
+/** Scheduled auto-publish poll loop. */
+export const SCHEDULE_PUBLISH_LOCK = 7243010;
+/** Background external calendar sync loop. */
+export const CALENDAR_SYNC_LOCK = 7243011;

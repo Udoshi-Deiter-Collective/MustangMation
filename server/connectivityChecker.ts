@@ -1,5 +1,5 @@
 import { LLM_PROVIDERS, type LlmProviderId, type ServiceCheckId, type ServiceConnectivityResult } from '../src/types/admin';
-import { getCredential, getPublishingConfig } from './adminSettings';
+import { getCredential, getPublishingConfig, getSchedulingConfig } from './adminSettings';
 import { detectClaudeCli } from './claudeCli';
 import { LLM_API_CONFIG } from './providerClient';
 import { resolveTikTokAccessToken } from './publishers/tiktok';
@@ -26,6 +26,8 @@ export const SERVICE_CHECK_IDS: readonly ServiceCheckId[] = [
   'instagram',
   'facebook',
   'zernio',
+  'google-calendar',
+  'outlook-calendar',
   'mcp',
 ];
 
@@ -660,6 +662,68 @@ export async function checkServiceConnectivity(
         status: 'connected',
         accountLabel: label,
         message: `Connected to Zernio (${active.length} account${active.length === 1 ? '' : 's'}: ${label}).`,
+      });
+    }
+
+    case 'google-calendar': {
+      const clientId = getCredential('googleCalendarClientId');
+      const clientSecret = getCredential('googleCalendarClientSecret');
+      if (!clientId || !clientSecret) {
+        return buildResult(service, startedAt, {
+          ok: false,
+          status: 'missing_credentials',
+          message: 'Add both Google Calendar OAuth Client ID and Client Secret to enable Google Calendar sign-in.',
+        });
+      }
+      const attempt = await probeFetch(fetchFn, 'https://accounts.google.com/.well-known/openid-configuration', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      if ('unreachable' in attempt) {
+        return buildResult(service, startedAt, {
+          ok: false,
+          status: 'unreachable',
+          message: 'Could not reach Google OAuth endpoints within 10s.',
+        });
+      }
+      if (!attempt.response.ok) return mapHttpFailure(service, 'Google OAuth', startedAt, attempt.response.status);
+      return buildResult(service, startedAt, {
+        ok: true,
+        status: 'connected',
+        accountLabel: clientId.endsWith('.apps.googleusercontent.com') ? 'Google OAuth ready' : 'OAuth configured',
+        message: 'Google Calendar OAuth app credentials are saved and Google OAuth endpoints are reachable.',
+      });
+    }
+
+    case 'outlook-calendar': {
+      const clientId = getCredential('outlookClientId');
+      const clientSecret = getCredential('outlookClientSecret');
+      const tenant = getSchedulingConfig().outlookTenantId || 'common';
+      if (!clientId || !clientSecret) {
+        return buildResult(service, startedAt, {
+          ok: false,
+          status: 'missing_credentials',
+          message: 'Add both Microsoft Outlook Application (Client) ID and Client Secret to enable Outlook Calendar sign-in.',
+        });
+      }
+      const attempt = await probeFetch(
+        fetchFn,
+        `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/v2.0/.well-known/openid-configuration`,
+        { method: 'GET', headers: { Accept: 'application/json' } },
+      );
+      if ('unreachable' in attempt) {
+        return buildResult(service, startedAt, {
+          ok: false,
+          status: 'unreachable',
+          message: 'Could not reach Microsoft Identity platform within 10s.',
+        });
+      }
+      if (!attempt.response.ok) return mapHttpFailure(service, `Microsoft Identity (${tenant})`, startedAt, attempt.response.status);
+      return buildResult(service, startedAt, {
+        ok: true,
+        status: 'connected',
+        accountLabel: `Tenant: ${tenant}`,
+        message: `Microsoft Outlook OAuth credentials are saved and tenant "${tenant}" discovery succeeded.`,
       });
     }
 

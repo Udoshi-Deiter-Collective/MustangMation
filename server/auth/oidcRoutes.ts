@@ -16,7 +16,7 @@ import { findUserByEmail, findUserByOidc, linkOidcIdentity } from './users';
 export const OIDC_STATE_COOKIE = 'mm_oidc_state';
 const STATE_COOKIE_PATH = '/api/auth/oidc';
 const HANDSHAKE_TTL_MS = 10 * 60 * 1000;
-const ADMIN_SECTIONS = new Set(['overview', 'pillars-topics', 'ai-media', 'publishing', 'studio']);
+const ADMIN_SECTIONS = new Set(['overview', 'pillars-topics', 'ai-media', 'publishing', 'calendar', 'studio']);
 const NOT_CONFIGURED = 'Single sign-on is not configured.';
 // Every start writes a handshake row, so starts are counted per client like failures (IN-A04). Generous for people,
 // small for a script.
