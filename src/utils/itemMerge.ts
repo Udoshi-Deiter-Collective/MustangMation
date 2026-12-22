@@ -31,6 +31,35 @@ function rejectionFor(kind: ItemKind, changes: FieldChange[], expect: ReadonlyAr
   return null;
 }
 
+function rowsByPlatform(value: unknown): Map<string, unknown> | null {
+  if (!Array.isArray(value)) return null;
+  const rows = new Map<string, unknown>();
+  for (const row of value as unknown[]) {
+    const platform = typeof row === 'object' && row !== null ? (row as { platform?: unknown }).platform : undefined;
+    if (typeof platform !== 'string' || rows.has(platform)) return null;
+    rows.set(platform, row);
+  }
+  return rows;
+}
+
+/**
+ * Telemetry rows belong to different platforms, and the server fills them in while an editor may be typing in another.
+ * Merges them row by row; null (a normal conflict) when both sides changed the same platform.
+ */
+function mergeTelemetryRows(base: unknown, next: unknown, current: unknown): unknown[] | null {
+  const [b, n, c] = [rowsByPlatform(base), rowsByPlatform(next), rowsByPlatform(current)];
+  if (!b || !n || !c) return null;
+  const merged: unknown[] = [];
+  for (const platform of new Set([...c.keys(), ...n.keys()])) {
+    const [was, mine, theirs] = [b.get(platform), n.get(platform), c.get(platform)];
+    const keepTheirs = stableEqual(was, mine) || stableEqual(mine, theirs);
+    if (!keepTheirs && !stableEqual(was, theirs)) return null;
+    const row = keepTheirs ? theirs : mine;
+    if (row !== undefined) merged.push(row);
+  }
+  return merged;
+}
+
 function mergeFields(
   kind: ItemKind,
   id: ItemId,
@@ -51,6 +80,11 @@ function mergeFields(
     if (stableEqual(cur, change.next)) continue;
     if (lww.includes(change.field) || stableEqual(cur, change.base)) {
       applied.push(change);
+      continue;
+    }
+    const mergedRows = change.field === 'stage5.telemetry' ? mergeTelemetryRows(change.base, change.next, cur) : null;
+    if (mergedRows) {
+      applied.push({ ...change, next: mergedRows });
       continue;
     }
     conflicted.add(change.field);

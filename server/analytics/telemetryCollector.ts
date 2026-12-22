@@ -14,11 +14,15 @@ import { fetchPostAnalytics, fetchYouTubeRetention, mapCounts, mapRetention } fr
 
 const HOUR_MS = 3_600_000;
 const COUNTS_AFTER_MS = 48 * HOUR_MS;
+/** Later figures are not 48 h figures. A post that missed this window is left for manual entry. */
+const COUNTS_UNTIL_MS = 96 * HOUR_MS;
 const RETENTION_AFTER_MS = 72 * HOUR_MS;
 /** Later than this, a metric that is still missing is treated as not reported. */
 const GIVE_UP_AFTER_MS = 7 * 24 * HOUR_MS;
 const WINDOW_DAYS = 10;
 const POLL_MS = 30 * 60_000;
+/** Counts need the 48 h sync; retention changes slowly, so it is re-read only every 3 hours. */
+const RETENTION_EVERY_POLLS = 6;
 const FIRST_RUN_DELAY_MS = 60_000;
 
 export interface TelemetrySweepResult { checked: number; updated: number; failed: number }
@@ -56,7 +60,12 @@ async function collectOne(sql: Sql, c: Candidate, connection: ZernioConnection, 
   const mine = current?.sourceReceiptId === receipt.id ? current : undefined;
   const needsCounts = !mine?.countsCollectedAt;
   const receiptAge = now - Date.parse(receipt.publishedAt);
-  if (!needsCounts && (mine?.retentionCollectedAt || receiptAge < RETENTION_AFTER_MS)) return false;
+  if (needsCounts) {
+    // Only a draft can have gone live later than its receipt says.
+    if (receiptAge > COUNTS_UNTIL_MS && receipt.status !== 'draft') return false;
+  } else if (mine?.retentionCollectedAt || receiptAge < RETENTION_AFTER_MS || Math.floor(now / POLL_MS) % RETENTION_EVERY_POLLS !== 0) {
+    return false;
+  }
 
   const key = connection.apiKey;
   const post = await fetchPostAnalytics(fetchFn, key, receipt.zernioPostId ?? receipt.externalPostId, receipt.platformId);
@@ -68,9 +77,9 @@ async function collectOne(sql: Sql, c: Candidate, connection: ZernioConnection, 
 
   let counts: CollectedCounts | undefined;
   if (needsCounts) {
-    // Figures synced before the 48 h mark would understate the post; the next sync is at most ~90 minutes away.
-    const synced = Date.parse(post.lastUpdated ?? '');
-    if (synced < publishedAt + COUNTS_AFTER_MS && age < RETENTION_AFTER_MS) return false;
+    // The sync itself must fall in the window; the next one is at most ~90 minutes away.
+    const syncedAge = Date.parse(post.lastUpdated ?? '') - publishedAt;
+    if (!(syncedAge >= COUNTS_AFTER_MS && syncedAge <= COUNTS_UNTIL_MS)) return false;
     counts = mapCounts(receipt.platformId, post.metrics) ?? undefined;
     if (!counts) return false;
   }
@@ -91,8 +100,9 @@ async function collectOne(sql: Sql, c: Candidate, connection: ZernioConnection, 
         retention = mapRetention(receipt.platformId, post.metrics, durationSec);
       }
     } catch (err) {
-      // The counts are already in hand and must not be lost to a failing detail report.
-      if (!counts) throw err;
+      // Only a rate limit ends the sweep: a detail report can fail for this post alone (missing permission, deleted
+      // video), and that must neither lose the counts nor hold up the user's other posts.
+      if (!counts && (err as { statusCode?: number }).statusCode === 429) throw err;
       logSwallowedError(err, 'reading post retention failed', { topicId: c.topic_id, platformId: receipt.platformId });
     }
     const complete = RETENTION_METRICS.every((m) => !isRetentionReported(platform, m) || (retention?.[m] ?? null) !== null);

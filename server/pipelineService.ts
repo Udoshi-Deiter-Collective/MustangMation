@@ -1,3 +1,4 @@
+import { measuredRow } from '../src/utils/telemetryRows';
 import { getLogger } from './logger';
 import { getCorrelationId, newCorrelationId } from './requestContext';
 import { getCredential, getProductionSettings, resolveGeminiModel } from './adminSettings';
@@ -701,7 +702,7 @@ Analyze 48-hour cross-platform telemetry (TikTok 5s pass rate, YT Shorts 3s hold
 A null metric means the platform does not report it or has not yet: never treat it as 0 or as poor performance. Retention above 100 means replays.`,
     input: `Published Topic #${params.topic.topicCode}: "${params.topic.title}"
 48h Telemetry:
-${JSON.stringify(params.telemetry, null, 2)}
+${JSON.stringify(params.telemetry.map(measuredRow), null, 2)}
 
 Candidate Queued Topics (pick 2 IDs from here for Stage 1 bump):
 ${JSON.stringify(candidates.slice(0, 30), null, 2)}`,

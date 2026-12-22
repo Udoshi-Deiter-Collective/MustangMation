@@ -286,12 +286,13 @@ export function Stage5PublisherMonitor({
   const handleMetricChange = (
     platform: PlatformTelemetryRow['platform'],
     field: 'views48h' | 'holdRate3sPct' | 'passRate5sPct' | 'avgViewedPct' | 'shares',
-    value: number,
+    raw: string,
   ) => {
     if (!stage5) return;
+    const value = raw.trim() === '' ? null : Math.max(0, Number(raw) || 0);
     const nextRows = stage5.telemetry.map((row) =>
       row.platform === platform
-        ? applyManualMetric(row, field, Math.max(0, value))
+        ? applyManualMetric(row, field, value)
         : row,
     );
     onUpdateTelemetry(nextRows);
@@ -1227,7 +1228,7 @@ export function Stage5PublisherMonitor({
                             aria-label={`${row.platform} 48h views`}
                             value={row.views48h}
                             onChange={(e) =>
-                              handleMetricChange(row.platform, 'views48h', Number(e.target.value))
+                              handleMetricChange(row.platform, 'views48h', e.target.value)
                             }
                             className="field-input ember-data min-h-[32px] py-1 px-2 w-24 text-right text-sm"
                           />

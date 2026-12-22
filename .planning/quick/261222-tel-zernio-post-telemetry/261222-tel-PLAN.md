@@ -5,7 +5,7 @@
 ## Decisions
 - D-01 A background sweep (worker instances, every 30 min) reads `GET /v1/analytics` for receipts created by Zernio (`zn_` ids). Read-only calls.
 - D-02 Each library's posts are read with its active owner's own key. No other key is ever used; no key means nothing is collected.
-- D-03 Counts (views, likes, shares, saves) are taken once, at the first sync 48 h after publishing. Retention (3 s, 5 s, average viewed) is taken from 72 h; YouTube is re-read until its figures are final. Collection stops after 10 days.
+- D-03 Counts (views, likes, shares, saves) are taken once, at the first sync 48-96 h after publishing; a post that misses the window is left for manual entry. Retention (3 s, 5 s, average viewed) is taken from 72 h; YouTube is re-read until its figures are final. Collection stops after 10 days.
 - D-04 "Not reported" is `null`, never 0: `holdRate3sPct`, `passRate5sPct`, `avgViewedPct` and `shares` become nullable. Nulls are left out of averages, never counted as 0.
 - D-05 Manually entered metrics are listed in the row's `manualFields` and never overwritten. Non-zero values from before this change count as manual. Simulated rows are replaced.
 - D-06 No migration; state lives on the telemetry row (`sourceReceiptId`, `countsCollectedAt`, `retentionCollectedAt`).

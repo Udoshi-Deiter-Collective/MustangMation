@@ -16,6 +16,7 @@ import {
   formatCurrencyRange,
 } from './catalogueMetrics';
 import { buildStage4ForExternalUpload, canRecordPublication } from './productionRun';
+import { emptyTelemetry, mergeCollected } from './telemetryRows';
 import { parseWorkspacePayload } from './workspaceSchema';
 
 test('buildCatalogueSummary aggregates Topic 013 sample run across all four platforms', () => {
@@ -289,5 +290,11 @@ test('unreported metrics are left out of averages instead of counting as 0', () 
   const none = build([yt, fb].map((r) => ({ ...r, passRate5sPct: null, shares: null })));
   assert.equal(none.avgPass5sPct, null);
   assert.equal(none.platformAggregates.find((p) => p.platform === 'YT Shorts')?.sharesPer1k, null);
+  assert.equal(none.entries[0].sharesPer1k, null);
   assert.match(buildCatalogueCsv(none.entries), /n\/a/);
+  // Instagram collected, the other platforms never published: their starting zeros must not become a 0% average.
+  const partial = build(emptyTelemetry().map((r) => (r.platform === 'IG Reels'
+    ? mergeCollected(r, { receiptId: 'zn_1', at: '2026-12-22T00:00:00Z', counts: { views48h: 1200, likes: 1, shares: 12, saves: 3 } }) : r)));
+  assert.deepEqual([partial.avgHold3sPct, partial.avgPass5sPct, partial.avgViewedPct], [null, null, null]);
+  assert.equal(partial.entries[0].sharesPer1k, 10);
 });

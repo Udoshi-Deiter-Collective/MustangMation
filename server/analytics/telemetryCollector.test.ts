@@ -122,14 +122,14 @@ test('nothing before 48h, counts at 48h, retention at 72h, then silence', async 
   assert.deepEqual([row.views48h, row.likes, row.shares, row.saves, row.holdRate3sPct], [2000, 100, 20, 8, null]);
 
   metrics = { ...metrics, views: 9999 };
-  await sweep(sql, f, 26);
+  await sweep(sql, f, 27);
   row = await alice.row('TikTok');
   assert.deepEqual([row.views48h, row.holdRate3sPct, row.passRate5sPct, row.avgViewedPct], [2000, 71, 60, 75], 'the 48h views stay');
   const { version, value } = (await alice.item())!;
   const problems = runSchema.safeParse(value).error?.issues.map((i) => i.path.join('.')) ?? [];
   assert.deepEqual(problems.filter((p) => p.includes('telemetry')), []);
   const calls = f.calls.length;
-  await sweep(sql, f, 27);
+  await sweep(sql, f, 30);
   assert.equal(f.calls.length, calls);
   assert.equal((await alice.item())!.version, version);
 });
@@ -137,25 +137,25 @@ test('nothing before 48h, counts at 48h, retention at 72h, then silence', async 
 test('platform gaps are null: Instagram 5s, Facebook saves, missing insights', async (t) => {
   const sql = await setup(t);
   const alice = await library(sql, 'alice');
-  await alice.publish('instagram', 80);
+  await alice.publish('instagram', 78);
   await sweep(sql, fake(() => analytics('instagram', { ...ZEROS, views: 500, likes: 9, shares: 4, saves: 0, reelsSkipRate: 32.5, igReelsAvgWatchTime: 13_000 })));
   const ig = await alice.row('IG Reels');
   assert.deepEqual([ig.holdRate3sPct, ig.passRate5sPct, ig.avgViewedPct, ig.saves], [67.5, null, 20, 0]);
   assert.ok(ig.retentionCollectedAt);
 
-  await alice.publish('facebook', 80);
+  await alice.publish('facebook', 78);
   const f = fake((url) => url.searchParams.get('postId') === 'post_alice' ? analytics('facebook', { ...ZEROS, views: 40, likes: 1 }) : {});
   await sweep(sql, f);
   const fb = await alice.row('FB Reels');
   assert.deepEqual([fb.views48h, fb.saves, fb.holdRate3sPct, fb.avgViewedPct, fb.retentionCollectedAt], [40, null, null, null, undefined]);
-  await sweep(sql, f, 100);
+  await sweep(sql, f, 99);
   assert.ok((await alice.row('FB Reels')).retentionCollectedAt, 'gives up after 7 days');
 });
 
 test('YouTube: shares and retention come from its own reports and settle once final', async (t) => {
   const sql = await setup(t);
   const alice = await library(sql, 'alice');
-  await alice.publish('youtube', 80);
+  await alice.publish('youtube', 78);
   let provisionalSince: string | undefined = '2026-12-18';
   const f = fake((url) => {
     if (url.pathname.endsWith('/daily-views')) {
@@ -230,4 +230,33 @@ test('a TikTok draft published later is measured from when it went live', async 
   await alice.publish('tiktok', 60);
   const f = fake(() => analytics('tiktok', TIKTOK, { publishedAt: iso(10) }));
   assert.deepEqual(await sweep(sql, f), { checked: 1, updated: 0, failed: 0 });
+});
+
+test('counts from outside the 48-96h window are never stored as 48h figures', async (t) => {
+  const sql = await setup(t);
+  const alice = await library(sql, 'alice');
+  await alice.publish('tiktok', 200);
+  await sweep(sql, fake(() => assert.fail('a post past the window needs no request')));
+  await alice.publish('instagram', 90);
+  for (const lastUpdated of [iso(85), undefined, 'garbage']) {
+    await sweep(sql, fake(() => analytics('instagram', { ...TIKTOK, lastUpdated })));
+  }
+  assert.equal((await alice.row('IG Reels')).views48h, 0);
+  await sweep(sql, fake(() => analytics('instagram', { ...TIKTOK, lastUpdated: iso(-8) })), 9);
+  assert.equal((await alice.row('IG Reels')).views48h, 0);
+});
+
+test('a failing YouTube report neither blocks newer posts nor stays pending forever', async (t) => {
+  const sql = await setup(t);
+  const alice = await library(sql, 'alice');
+  await alice.publish('youtube', 78);
+  await alice.publish('tiktok', 60);
+  const f = fake((url) => url.pathname.includes('/youtube/')
+    ? Response.json({ error: 'no access' }, { status: 403 })
+    : analytics(url.searchParams.get('postId') === 'post_alice' && f.calls.length === 1 ? 'youtube' : 'tiktok', { ...TIKTOK, retentionCurve: {} }));
+  assert.equal((await sweep(sql, f)).updated, 2);
+  assert.equal((await alice.row('YT Shorts')).views48h, 2000);
+  assert.equal((await alice.row('TikTok')).views48h, 2000);
+  await sweep(sql, fake((url) => (url.pathname.includes('/youtube/') ? Response.json({}, { status: 412 }) : analytics('youtube', TIKTOK))), 99);
+  assert.ok((await alice.row('YT Shorts')).retentionCollectedAt);
 });

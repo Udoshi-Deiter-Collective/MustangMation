@@ -51,7 +51,7 @@ export function CatalogueCharts({ entries }: { entries: CatalogueEntry[] }) {
         label: 'Shares / 1K',
         master: masterRow.sharesPer1k,
         rapid: rapidRow.sharesPer1k,
-        max: Math.max(10, masterRow.sharesPer1k, rapidRow.sharesPer1k),
+        max: Math.max(10, masterRow.sharesPer1k ?? 0, rapidRow.sharesPer1k ?? 0),
         fmt: (v: number) => v.toFixed(1),
       },
     ];
@@ -67,7 +67,7 @@ export function CatalogueCharts({ entries }: { entries: CatalogueEntry[] }) {
             ? row.totalViews48h
             : metric === 'hold'
               ? row.avgHold3sPct
-              : Number(row.sharesPer1k.toFixed(1)),
+              : row.sharesPer1k,
       })),
     [pillarRows, metric],
   );
@@ -152,6 +152,7 @@ export function CatalogueCharts({ entries }: { entries: CatalogueEntry[] }) {
             return match ? match.pillarFull : String(label);
           }}
           valueFormatter={(value) => {
+            if (value === null || value === undefined) return 'n/a';
             const num = Number(value) || 0;
             return metric === 'views'
               ? formatCompactNumber(num)
@@ -187,7 +188,7 @@ export function CatalogueCharts({ entries }: { entries: CatalogueEntry[] }) {
                     <td className="py-2 px-2 text-right">{formatCompactNumber(row.totalViews48h)}</td>
                     <td className="py-2 px-2 text-right">{formatPct(row.avgHold3sPct)}</td>
                     <td className="py-2 px-2 text-right">{formatPct(row.avgViewedPct)}</td>
-                    <td className="py-2 pl-2 pr-3 text-right">{row.sharesPer1k.toFixed(1)}</td>
+                    <td className="py-2 pl-2 pr-3 text-right">{row.sharesPer1k?.toFixed(1) ?? 'n/a'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -232,6 +233,7 @@ export function CatalogueCharts({ entries }: { entries: CatalogueEntry[] }) {
               return match ? match.fullLabel : String(label);
             }}
             valueFormatter={(value) => {
+              if (value === null || value === undefined) return 'n/a';
               const num = Number(value) || 0;
               return num % 1 === 0 ? `${num}` : num.toFixed(1);
             }}

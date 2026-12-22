@@ -5,6 +5,8 @@ import type {
   TopicItem,
 } from '../types/pipeline';
 
+import { measuredRow } from './telemetryRows';
+
 export interface DerivedTelemetryMetrics {
   platform: PlatformTelemetryRow['platform'];
   savesPer1k: number | null;
@@ -14,7 +16,7 @@ export interface DerivedTelemetryMetrics {
 }
 
 export function computeTelemetryRates(rows: PlatformTelemetryRow[]): DerivedTelemetryMetrics[] {
-  return rows.map((row) => {
+  return rows.map(measuredRow).map((row) => {
     const views = Math.max(row.views48h, 1);
     return {
       platform: row.platform,

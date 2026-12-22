@@ -7,6 +7,7 @@ import type {
   VideoFormat,
 } from '../types/pipeline';
 import { computeTelemetryRates } from './feedbackEngine';
+import { measuredRow } from './telemetryRows';
 import { isExternalRun } from './productionRun';
 import { evaluateMonetizationReadiness, evaluateQAGate } from './qaValidator';
 
@@ -74,7 +75,7 @@ export interface CatalogueEntry {
   avgHold3sPct: number | null;
   avgPass5sPct: number | null;
   avgViewedPct: number | null;
-  sharesPer1k: number;
+  sharesPer1k: number | null;
   savesPer1k: number | null;
   hasSimulatedTelemetry: boolean;
   estRevenueLow: number;
@@ -143,7 +144,6 @@ function resolveDurationSec(run: ProductionRun): number {
 
 /** Unreported values are left out; the result is null only when nothing was reported. */
 function weightedOrMean(all: { value: number | null; weight: number }[]): number | null {
-  if (!all.length) return 0;
   const items = all.filter((item): item is { value: number; weight: number } => item.value !== null);
   if (!items.length) return null;
   const totalWeight = items.reduce((sum, item) => sum + item.weight, 0);
@@ -174,7 +174,6 @@ function evaluatePlatformMonetization(
 
   if (row.platform === 'TikTok') {
     const meetsLength = durationSec > 60;
-    const qualifiedViews = Math.round(row.views48h * ((row.passRate5sPct ?? 0) / 100));
     if (!meetsLength) {
       return {
         eligible: false,
@@ -193,10 +192,15 @@ function evaluatePlatformMonetization(
         high: 0,
       };
     }
+    // No 5s figure means no estimate, not an estimate of $0.
+    if (row.passRate5sPct === null) {
+      return { eligible: false, label: 'Needs 5s pass rate', detail: 'CRP pays on >5s views; not measured yet', low: 0, high: 0 };
+    }
+    const qualifiedViews = Math.round(row.views48h * (row.passRate5sPct / 100));
     return {
       eligible: true,
       label: 'CRP eligible',
-      detail: row.passRate5sPct === null ? '5s pass rate not reported yet' : `${formatCompactNumber(qualifiedViews)} est. >5s qualified views`,
+      detail: `${formatCompactNumber(qualifiedViews)} est. >5s qualified views`,
       low: Number(((qualifiedViews / 1000) * TIKTOK_CRP_RPM_LOW).toFixed(2)),
       high: Number(((qualifiedViews / 1000) * TIKTOK_CRP_RPM_HIGH).toFixed(2)),
     };
@@ -290,7 +294,7 @@ export function buildCatalogueSummary(params: {
       run.externalSourceTool || run.stage4?.masterRender?.externalSourceTool;
 
     const qa = hasStoryboard ? evaluateQAGate(run, banList) : null;
-    const telemetryRows = run.stage5?.telemetry ?? [];
+    const telemetryRows = (run.stage5?.telemetry ?? []).map(measuredRow);
     const derivedRates = computeTelemetryRates(telemetryRows);
 
     const platforms: PlatformVideoPerformance[] = telemetryRows.map((row) => {
@@ -370,7 +374,7 @@ export function buildCatalogueSummary(params: {
       avgPass5sPct,
       avgViewedPct,
       sharesViews,
-      sharesPer1k: sharesViews > 0 ? Number(((totalShares / sharesViews) * 1000).toFixed(1)) : 0,
+      sharesPer1k: sharesViews > 0 ? Number(((totalShares / sharesViews) * 1000).toFixed(1)) : null,
       savesPer1k: savesViews > 0 ? Number(((totalSaves / savesViews) * 1000).toFixed(1)) : null,
       hasSimulatedTelemetry: platforms.some((p) => p.simulated),
       estRevenueLow,
@@ -411,6 +415,7 @@ export function buildCatalogueSummary(params: {
     const sharesViews = rows.filter((r) => r.shares !== null).reduce((sum, r) => sum + r.views48h, 0);
     const hasSaves = rows.some((r) => r.saves !== null);
     const saves = hasSaves ? rows.reduce((sum, r) => sum + (r.saves ?? 0), 0) : null;
+    const savesViews = rows.filter((r) => r.saves !== null).reduce((sum, r) => sum + r.views48h, 0);
     const low = Number(rows.reduce((sum, r) => sum + r.estRevenueLow, 0).toFixed(2));
     const high = Number(rows.reduce((sum, r) => sum + r.estRevenueHigh, 0).toFixed(2));
 
@@ -447,8 +452,8 @@ export function buildCatalogueSummary(params: {
       totalLikes: likes,
       totalShares: shares,
       totalSaves: saves,
-      sharesPer1k: sharesViews > 0 ? Number(((shares / sharesViews) * 1000).toFixed(1)) : rows.length > 0 && rows.every((r) => r.shares === null) ? null : 0,
-      savesPer1k: saves !== null && views > 0 ? Number(((saves / views) * 1000).toFixed(1)) : null,
+      sharesPer1k: sharesViews > 0 ? Number(((shares / sharesViews) * 1000).toFixed(1)) : null,
+      savesPer1k: saves !== null && savesViews > 0 ? Number(((saves / savesViews) * 1000).toFixed(1)) : null,
       estRevenueLow: low,
       estRevenueHigh: high,
       gateStatus,
@@ -515,7 +520,7 @@ export interface PillarPerformanceRow {
   avgViewsPerEpisode: number;
   avgHold3sPct: number | null;
   avgViewedPct: number | null;
-  sharesPer1k: number;
+  sharesPer1k: number | null;
 }
 
 export interface FormatComparisonRow {
@@ -527,7 +532,7 @@ export interface FormatComparisonRow {
   avgHold3sPct: number | null;
   avgPass5sPct: number | null;
   avgViewedPct: number | null;
-  sharesPer1k: number;
+  sharesPer1k: number | null;
   estRevenueLow: number;
   estRevenueHigh: number;
 }
@@ -555,7 +560,7 @@ export function buildPillarPerformance(entries: CatalogueEntry[]): PillarPerform
       avgViewsPerEpisode: Math.round(totalViews48h / Math.max(list.length, 1)),
       avgHold3sPct: weightedOrMean(list.map((e) => ({ value: e.avgHold3sPct, weight: e.totalViews48h }))),
       avgViewedPct: weightedOrMean(list.map((e) => ({ value: e.avgViewedPct, weight: e.totalViews48h }))),
-      sharesPer1k: sharesViews > 0 ? Number(((totalShares / sharesViews) * 1000).toFixed(1)) : 0,
+      sharesPer1k: sharesViews > 0 ? Number(((totalShares / sharesViews) * 1000).toFixed(1)) : null,
     });
   }
 
@@ -587,7 +592,7 @@ export function buildFormatComparison(entries: CatalogueEntry[]): FormatComparis
       avgHold3sPct: weightedOrMean(list.map((e) => ({ value: e.avgHold3sPct, weight: e.totalViews48h }))),
       avgPass5sPct: weightedOrMean(list.map((e) => ({ value: e.avgPass5sPct, weight: e.totalViews48h }))),
       avgViewedPct: weightedOrMean(list.map((e) => ({ value: e.avgViewedPct, weight: e.totalViews48h }))),
-      sharesPer1k: sharesViews > 0 ? Number(((totalShares / sharesViews) * 1000).toFixed(1)) : 0,
+      sharesPer1k: sharesViews > 0 ? Number(((totalShares / sharesViews) * 1000).toFixed(1)) : null,
       estRevenueLow: Number(list.reduce((sum, e) => sum + e.estRevenueLow, 0).toFixed(2)),
       estRevenueHigh: Number(list.reduce((sum, e) => sum + e.estRevenueHigh, 0).toFixed(2)),
     };
@@ -627,7 +632,7 @@ export function buildCatalogueCsv(entries: CatalogueEntry[]): string {
     e.avgHold3sPct ?? 'n/a',
     e.avgPass5sPct ?? 'n/a',
     e.avgViewedPct ?? 'n/a',
-    e.sharesPer1k,
+    e.sharesPer1k ?? 'n/a',
     e.savesPer1k === null ? 'n/a' : e.savesPer1k,
     e.estRevenueLow.toFixed(2),
     e.estRevenueHigh.toFixed(2),

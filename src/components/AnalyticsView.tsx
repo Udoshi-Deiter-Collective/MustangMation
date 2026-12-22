@@ -165,10 +165,11 @@ export function AnalyticsView({
     entry: CatalogueEntry,
     platform: PlatformTelemetryRow['platform'],
     field: 'views48h' | 'holdRate3sPct' | 'passRate5sPct' | 'avgViewedPct' | 'shares',
-    rawValue: number,
+    raw: string,
   ) => {
     const rows = entry.run.stage5?.telemetry;
     if (!rows) return;
+    const rawValue = Number(raw);
     const clamped = Number.isFinite(rawValue) ? Math.max(0, rawValue) : 0;
     const bounded =
       field === 'holdRate3sPct' || field === 'passRate5sPct'
@@ -178,7 +179,7 @@ export function AnalyticsView({
           : Math.round(clamped);
     const nextRows = rows.map((row) =>
       row.platform === platform
-        ? applyManualMetric(row, field, bounded)
+        ? applyManualMetric(row, field, raw.trim() === '' ? null : bounded)
         : row,
     );
     onUpdateTopicTelemetry(entry.topic.id, nextRows);
@@ -698,7 +699,7 @@ export function AnalyticsView({
                                           entry,
                                           plat.platform,
                                           'views48h',
-                                          Number(e.target.value),
+                                          e.target.value,
                                         )
                                       }
                                       className="field-input ember-data min-h-[30px] py-1 px-2 w-24 text-right text-xs"
@@ -720,7 +721,7 @@ export function AnalyticsView({
                                           entry,
                                           plat.platform,
                                           'holdRate3sPct',
-                                          Number(e.target.value),
+                                          e.target.value,
                                         )
                                       }
                                       className="field-input ember-data min-h-[30px] py-1 px-2 w-16 text-right text-xs"
@@ -742,7 +743,7 @@ export function AnalyticsView({
                                           entry,
                                           plat.platform,
                                           'passRate5sPct',
-                                          Number(e.target.value),
+                                          e.target.value,
                                         )
                                       }
                                       className="field-input ember-data min-h-[30px] py-1 px-2 w-16 text-right text-xs"
@@ -764,7 +765,7 @@ export function AnalyticsView({
                                           entry,
                                           plat.platform,
                                           'avgViewedPct',
-                                          Number(e.target.value),
+                                          e.target.value,
                                         )
                                       }
                                       className="field-input ember-data min-h-[30px] py-1 px-2 w-16 text-right text-xs"
@@ -785,7 +786,7 @@ export function AnalyticsView({
                                           entry,
                                           plat.platform,
                                           'shares',
-                                          Number(e.target.value),
+                                          e.target.value,
                                         )
                                       }
                                       className="field-input ember-data min-h-[30px] py-1 px-2 w-20 text-right text-xs"

@@ -36,9 +36,26 @@ function protectedMetrics(row: PlatformTelemetryRow): TelemetryMetric[] {
   return METRICS.filter((m) => row.manualFields?.includes(m) || legacy.includes(m));
 }
 
-export function applyManualMetric(row: PlatformTelemetryRow, metric: EditableMetric, value: number): PlatformTelemetryRow {
-  const manualFields = METRICS.filter((m) => m === metric || row.manualFields?.includes(m));
-  return { ...row, [metric]: value, manualFields, simulated: false };
+/** `null` clears the metric, so collection may fill it again. */
+export function applyManualMetric(row: PlatformTelemetryRow, metric: EditableMetric, value: number | null): PlatformTelemetryRow {
+  // One real number must not turn the other sample numbers of a simulated row into real ones.
+  const { manualFields: previous, ...base } = row.simulated ? emptyTelemetryRow(row.platform) : row;
+  const manualFields = METRICS.filter((m) => (m === metric ? value !== null : previous?.includes(m)));
+  const cleared = metric === 'views48h' ? 0 : null;
+  const next: PlatformTelemetryRow = { ...base, [metric]: value ?? cleared, simulated: false, ...(manualFields.length > 0 ? { manualFields } : {}) };
+  if (value === null) {
+    delete next.countsCollectedAt;
+    delete next.retentionCollectedAt;
+  }
+  return next;
+}
+
+/** Rows start at 0. Until someone types a 0 or Zernio reports one, that means "not measured", so it reads as null. */
+export function measuredRow(row: PlatformTelemetryRow): PlatformTelemetryRow {
+  if (row.simulated || row.sourceReceiptId) return row;
+  const known = (metric: TelemetryMetric) => Boolean(row[metric]) || row.manualFields?.includes(metric);
+  const unknown = ([...RETENTION_METRICS, 'saves', 'shares'] as const).filter((m) => !known(m));
+  return { ...row, ...Object.fromEntries(unknown.map((m) => [m, null])) };
 }
 
 /** Adds collected values without touching manual ones. `null` means the platform did not report the metric. */
@@ -81,8 +98,14 @@ export function formatPct(value: number | null): string {
   return value === null ? 'n/a' : `${value}%`;
 }
 
-/** Retention cell: "pending" while Zernio may still deliver it, "n/a" once it will not. */
-export function formatRetention(row: PlatformTelemetryRow, metric: RetentionMetric): string {
-  const waiting = row[metric] === null && row.sourceReceiptId && !row.retentionCollectedAt && isRetentionReported(row.platform, metric);
-  return waiting ? 'pending' : formatPct(row[metric]);
+/** Counts are taken 2-4 days after publishing and retention is given up after 7, so nothing arrives later than this. */
+const RETENTION_WAIT_MS = 6 * 24 * 3_600_000;
+
+/** Retention cell: "pending" while Zernio may still deliver it, "n/a" once it will not, "—" before anything is measured. */
+export function formatRetention(row: PlatformTelemetryRow, metric: RetentionMetric, now = Date.now()): string {
+  if (telemetrySource(row).label === 'Awaiting') return '—';
+  const value = measuredRow(row)[metric];
+  const waiting = value === null && row.countsCollectedAt && !row.retentionCollectedAt
+    && isRetentionReported(row.platform, metric) && now - Date.parse(row.countsCollectedAt) < RETENTION_WAIT_MS;
+  return waiting ? 'pending' : formatPct(value);
 }

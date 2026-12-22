@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { PlatformTelemetryRow } from '../types/pipeline';
 import { formatCompactNumber } from '../utils/catalogueMetrics';
-import { telemetrySource } from '../utils/telemetryRows';
+import { measuredRow, telemetrySource } from '../utils/telemetryRows';
 import { TrendChart } from './aicanvas/andromeda/components/TrendChart';
 
 interface Stage5TelemetryChartProps {
@@ -26,7 +26,7 @@ export function Stage5TelemetryChart({ telemetry }: Stage5TelemetryChartProps) {
 
   const chartData = useMemo(
     () =>
-      telemetry.map((row) => ({
+      telemetry.map(measuredRow).map((row) => ({
         platform: shortPlatform(row.platform),
         platformFull: row.platform,
         hold3s: row.holdRate3sPct,

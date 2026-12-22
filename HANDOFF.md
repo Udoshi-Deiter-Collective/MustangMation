@@ -254,13 +254,14 @@ Zernio (zernio.com) can publish to all four platforms; the direct adapters above
 **Shipped for posts published through Zernio (2026-12-22); the autonomous daily pipeline below is still open.**
 
 - `server/analytics/telemetryCollector.ts` runs on worker instances every 30 minutes and only issues GET requests. Each library is read with its active owner's own Zernio key; without one, nothing is collected.
-- **When**: views, likes, shares and saves are taken once, at the first Zernio sync 48 h after publishing. Retention is taken from 72 h; YouTube is re-read until its figures are final (about 5 days). A metric still missing after 7 days is `n/a`, and posts older than 10 days are no longer read.
+- **When**: views, likes, shares and saves are taken once, at the first Zernio sync 48-96 h after publishing. A post that misses that window (an outage, a key connected late, or posts already older than that when this shipped) is not collected at all, because later totals are not 48 h figures. Retention is taken from 72 h and re-read every 3 h; YouTube settles after about 5 days. A metric still missing after 7 days is `n/a`.
 - **Not reported is `null`, never 0** (`holdRate3sPct`, `passRate5sPct`, `avgViewedPct`, `shares`, `saves`), and is left out of averages. Instagram has no 5 s figure; Facebook and YouTube have no saves.
-- **Manual entry wins**: metrics typed by a person are listed in the row's `manualFields` and never overwritten. Simulated rows are replaced.
+- **Manual entry wins**: metrics typed by a person are listed in the row's `manualFields` and never overwritten. Simulated rows are replaced. Clearing a cell lets collection fill it again while the window is open.
+- **Merging**: telemetry merges per platform, so a collected row and an edit to another platform do not conflict.
 - **Limits**: a YouTube video uploaded unlisted is measured from its upload, not from when it was made public. Posts made directly on a platform are not matched to a topic. The top comment theme is still manual.
-- **Rolling back** to a release before this one: older builds reject `null` in the four newly nullable fields, so first run, as the owner role, `update studio.run_telemetry set value = value || (select jsonb_object_agg(k, 0) from unnest(array['holdRate3sPct','passRate5sPct','avgViewedPct','shares']) k where value -> k = 'null'::jsonb) where value @? '$.keyvalue() ? (@.value == null && (@.key == "holdRate3sPct" || @.key == "passRate5sPct" || @.key == "avgViewedPct" || @.key == "shares"))';`
+- **Rolling back** to a release before this one: older builds reject `null` in the four newly nullable fields, so first run (it turns unreported metrics into 0, which stay 0 after upgrading again), as the owner role, `update studio.run_telemetry set value = value || (select jsonb_object_agg(k, 0) from unnest(array['holdRate3sPct','passRate5sPct','avgViewedPct','shares']) k where value -> k = 'null'::jsonb) where value @? '$.keyvalue() ? (@.value == null && (@.key == "holdRate3sPct" || @.key == "passRate5sPct" || @.key == "avgViewedPct" || @.key == "shares"))';`
 
-**Current limitation**: 48h telemetry rows in Stage 5 are editable in the UI or passed manually; they are not yet pulled automatically from platform analytics APIs.
+**Current limitation**: posts published through the direct adapters are not collected automatically.
 
 **What to build**:
 1. Create `server/analytics/collector.ts`:
