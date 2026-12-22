@@ -16,6 +16,7 @@ import { registerZernioAccountRoutes, resetZernioRouteLimitsForTests } from './a
 import { runAutoPublishSweep } from './calendar/autoPublishScheduler';
 import { createOrUpsertSchedule, getScheduleById } from './calendar/scheduleRepository';
 import { updateSchedulingSettings } from './adminSettings';
+import { runMigrations } from './db/migrate';
 import type { Sql } from './db/pool';
 import { withAccountWorkspace, accountWorkspaceId } from './db/accountWorkspaces';
 import { apiErrorHandler } from './errorHandler';
@@ -25,7 +26,7 @@ import { publishEpisodeToAll, publishEpisodeToPlatform, type FetchLike } from '.
 import { correlationMiddleware, rebindRequestContext, runWithContext } from './requestContext';
 import { useAdminSettingsTestDatabase } from './testSupport/adminSettingsDb';
 import { createTestUser, principalFor, withPrincipal } from './testSupport/authHarness';
-import { getZernioConnection, platformReadinessFor, saveZernioConnection, userZernioAad } from './userZernio';
+import { assertUserZernioKeysReadable, getZernioConnection, platformReadinessFor, saveZernioConnection, userZernioAad } from './userZernio';
 
 const API = 'https://zernio.com/api/v1';
 const KEY_A = 'sk_user_a_key_1234567890';
@@ -328,7 +329,7 @@ test('the same Idempotency-Key from two users publishes once for each, with thei
 
 // ── Scheduler ──────────────────────────────────────────
 
-async function dueSlot(sql: Sql, user: { id: string; displayName: string }, createdBy: string) {
+async function dueSlot(sql: Sql, user: { id: string; displayName: string }, createdBy: string, platformId: 'tiktok' | null = 'tiktok') {
   const principal = { kind: 'user', userId: user.id, displayName: user.displayName } as Extract<Principal, { kind: 'user' }>;
   const workspaceId = await accountWorkspaceId(sql, principal);
   return withAccountWorkspace(sql, principal, async () => {
@@ -340,7 +341,7 @@ async function dueSlot(sql: Sql, user: { id: string; displayName: string }, crea
       insert into studio.runs (workspace_id, topic_id, value, change_seq) values (${workspaceId}, ${topic.id}, ${sql.json(stage as never)}, 1)
       on conflict (workspace_id, topic_id) do update set value = studio.runs.value || excluded.value, deleted_at = null`;
     const slot = await createOrUpsertSchedule(sql, {
-      workspaceId, userId: createdBy, topicId: topic.id, platformId: 'tiktok',
+      workspaceId, userId: createdBy, topicId: topic.id, platformId,
       estimatedPublishAt: new Date(Date.now() - 60_000).toISOString(), autoPublish: true, timezone: 'UTC',
     });
     return { workspaceId, slotId: slot.id };
@@ -389,4 +390,44 @@ test('auto-publish fails the slot when the owner has no key or is disabled', asy
   const b = await getScheduleById(sql, disabled.slotId, disabled.workspaceId);
   assert.equal(b?.status, 'failed');
   assert.match(b?.autoPublishError ?? '', /no active owner/);
+});
+
+test('an all-platform slot reports a connected platform it had to skip', async (t) => {
+  const { sql, dir, alice, input } = await setup(t);
+  await updateSchedulingSettings({ autoPublishEnabled: true });
+  await connect(alice.id, KEY_A);
+  const accounts = { [KEY_A]: [
+    { _id: A_TIKTOK, platform: 'tiktok' }, { _id: 'c'.repeat(24), platform: 'youtube' }, { _id: 'd'.repeat(24), platform: 'youtube' },
+  ] };
+  const { slotId, workspaceId } = await dueSlot(sql, alice, alice.id, null);
+  const fake = fakeZernio(accounts);
+  const res = await runAutoPublishSweep(sql, dir, {
+    assertMasterPublishable: async () => undefined,
+    pushCalendarUpdate: async () => undefined,
+    zernioFetch: fake.fetchFn,
+    publishEpisodeToAll: (i) => publishEpisodeToAll({ ...i, filePath: input.filePath }, fake.fetchFn, undefined, POLL),
+  });
+  assert.equal(res.published, 1, JSON.stringify(res));
+  const slot = await getScheduleById(sql, slotId, workspaceId);
+  assert.match(slot?.autoPublishError ?? '', /Partial auto-publish; failed: youtube: skipped/);
+  assert.ok(!/instagram|facebook/.test(slot?.autoPublishError ?? ''), 'platforms never set up are not reported');
+});
+
+test('production refuses to start when a user key does not open with the settings key', async (t) => {
+  const { alice } = await setup(t);
+  await connect(alice.id, KEY_A);
+  const env = process.env.NODE_ENV;
+  t.after(() => { if (env === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = env; });
+  process.env.NODE_ENV = 'production';
+  await assertUserZernioKeysReadable();
+  process.env.STUDIO_SETTINGS_KEY = randomBytes(32).toString('hex');
+  await assert.rejects(assertUserZernioKeysReadable(), /does not decrypt with STUDIO_SETTINGS_KEY/);
+});
+
+test('rolling back past 0010 and forward again keeps the saved connections', async (t) => {
+  const { sql, alice } = await setup(t);
+  await connect(alice.id, KEY_A);
+  await sql`delete from studio.schema_migrations where version = '0010'`;
+  assert.deepEqual((await runMigrations(sql)).applied, ['0010']);
+  assert.equal((await getZernioConnection(alice.id))?.apiKey, KEY_A);
 });

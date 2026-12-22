@@ -3,6 +3,7 @@ import type { ZernioAccountSummary, ZernioConnectionStatus } from '../src/types/
 import {
   currentSettingsKey, decryptCredential, encryptCredential, getAdminSettings, getPublishingConfig, settingsKeyForWrite,
 } from './adminSettings';
+import { StartupRefusal } from './db/errors';
 import { getSql, type Sql, type TxSql } from './db/pool';
 import { publishError, type FetchLike } from './publishers/types';
 import { listZernioAccounts, type ZernioAccount, type ZernioConnection } from './publishers/zernioClient';
@@ -73,6 +74,20 @@ export async function getZernioConnection(userId: string, sql: Sql = getSql()): 
   return { apiKey: decryptKey(userId, row.ciphertext), accountIds: storedChoices(row.account_ids) };
 }
 
+/** Production refuses to start when a user's key does not open with the settings key, as for admin credentials. */
+export async function assertUserZernioKeysReadable(sql: Sql = getSql()): Promise<void> {
+  if (process.env.NODE_ENV !== 'production') return;
+  const rows = await sql<{ user_id: string; ciphertext: string }[]>`select user_id, ciphertext from studio.user_zernio_connections`;
+  const key = currentSettingsKey();
+  for (const row of rows) {
+    try {
+      decryptCredential(userZernioAad(row.user_id), row.ciphertext, key);
+    } catch {
+      throw new StartupRefusal(`The Zernio key saved by user ${row.user_id} does not decrypt with STUDIO_SETTINGS_KEY. Install the key that was in use when it was saved.`);
+    }
+  }
+}
+
 export async function requireZernioConnection(userId: string | null | undefined): Promise<ZernioConnection> {
   const connection = userId ? await getZernioConnection(userId) : null;
   if (!connection) throw publishError(400, 'Connect your Zernio account in Account → Zernio before publishing.');
@@ -139,15 +154,24 @@ export async function deleteZernioConnection(userId: string, onCommit?: (tx: TxS
   });
 }
 
+/** Matches publish: a chosen account that is still connected, or exactly one connected account on that platform. */
+function usablePlatform(status: ZernioConnectionStatus, platform: PublishPlatformId): boolean {
+  const accounts = status.accounts.filter((a) => a.platform === platform);
+  const chosen = status.accountIds[platform];
+  return chosen ? accounts.some((a) => a.id === chosen) : accounts.length === 1;
+}
+
+/** Platforms the user has set up in Zernio that cannot publish until they choose or reconnect an account. */
+export async function platformsNeedingAttention(userId: string): Promise<PublishPlatformId[]> {
+  const status = await getZernioStatus(userId);
+  return PLATFORMS.filter((p) =>
+    !usablePlatform(status, p) && (Boolean(status.accountIds[p]) || status.accounts.some((a) => a.platform === p)));
+}
+
 /** Studio-wide readiness for the direct APIs; the caller's own connected accounts under Zernio. */
 export async function platformReadinessFor(userId: string | null | undefined): Promise<Record<PublishPlatformId, boolean>> {
   if (getPublishingConfig().transport !== 'zernio') return getAdminSettings().platformReadiness;
   const status = userId ? await getZernioStatus(userId) : null;
-  // Matches publish: a chosen account, or exactly one connected account on that platform.
-  const usable = (platform: PublishPlatformId): boolean => {
-    const accounts = status?.accounts.filter((a) => a.platform === platform) ?? [];
-    const chosen = status?.accountIds[platform];
-    return chosen ? accounts.some((a) => a.id === chosen) : accounts.length === 1;
-  };
+  const usable = (platform: PublishPlatformId): boolean => status !== null && usablePlatform(status, platform);
   return { youtube: usable('youtube'), tiktok: usable('tiktok'), instagram: usable('instagram'), facebook: usable('facebook') };
 }

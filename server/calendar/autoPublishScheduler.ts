@@ -17,7 +17,7 @@ import {
 } from '../publishers';
 import { getRequestContext, newCorrelationId, runWithContext } from '../requestContext';
 import { assertSafeFilename, assertSafeTopicCode, resolveArtifactFilePath } from '../storage';
-import { getZernioConnection, platformReadinessFor, refreshZernioConnection } from '../userZernio';
+import { getZernioConnection, platformReadinessFor, platformsNeedingAttention, refreshZernioConnection } from '../userZernio';
 import type { ScheduleRow } from './scheduleRepository';
 import { pushScheduleToConnectedCalendars } from './syncService';
 
@@ -236,7 +236,12 @@ export async function runAutoPublishSweep(
             }
             const outcomes: PublishAllOutcome[] = await asPublisher(ownerId, () => pubAll({ ...publishInput, platforms: targetPlatforms }));
             receipts = outcomes.flatMap((o) => (o.ok && o.receipt ? [o.receipt] : []));
-            failures = outcomes.filter((o) => !o.ok).map((o) => `${o.platformId}: ${o.error ?? 'failed'}`);
+            // A platform the owner uses but that is not ready (account gone, or several with none chosen) must be visible.
+            const skipped = ownerId ? (await platformsNeedingAttention(ownerId)).filter((p) => !staggeredSet.has(p)) : [];
+            failures = [
+              ...outcomes.filter((o) => !o.ok).map((o) => `${o.platformId}: ${o.error ?? 'failed'}`),
+              ...skipped.map((p) => `${p}: skipped, choose a connected account in Account → Zernio`),
+            ];
           }
 
           if (receipts.length === 0) {

@@ -240,10 +240,12 @@ Zernio (zernio.com) can publish to all four platforms; the direct adapters above
 
 **Cutover from the shared key (once, after deploying migration 0010):**
 
-1. Deploy with `scripts/deploy.sh --migrate`. From then on the shared key no longer publishes for anyone.
+1. Turn auto-publish off if anything is scheduled: a slot that comes due before its owner connects is marked `failed`. Then deploy with `scripts/deploy.sh --migrate`. From then on the shared key no longer publishes for anyone.
 2. An admin opens Studio & Automation, selects Zernio and saves the transport. Do this before step 4: without a saved transport, removing the variable switches the default back to `direct`.
 3. Each user enters their own key in Account → Zernio.
-4. Remove `ZERNIO_API_KEY` from `/etc/mustangmation/app.env`, restart, and revoke that key in Zernio unless one user kept it as their own.
+4. Remove `ZERNIO_API_KEY` from `/etc/mustangmation/app.env`, restart, and revoke that key in Zernio unless one user kept it as their own. If an admin `zernio` credential was ever saved, its row in `studio.admin_credentials` is now unused and can be deleted by hand.
+
+**Rolling back past migration 0010:** the previous release refuses to start while the database lists a migration it does not know, so `deploy.sh --rollback` *and the automatic rollback after a failed health check* leave the studio down until this is run as the owner role: `delete from studio.schema_migrations where version = '0010';`, then restart. Keep the table; the migration can be applied again later.
 
 ---
 

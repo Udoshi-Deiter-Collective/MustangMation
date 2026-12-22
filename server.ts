@@ -14,6 +14,7 @@ import { bootstrapStorage } from './server/db/firstStart';
 import { StartupRefusal } from './server/db/errors';
 import { initAdminSettings, stopAdminSettingsRefresh } from './server/adminSettingsStore';
 import { assertSettingsKeyForStartup, getCredential } from './server/adminSettings';
+import { assertUserZernioKeysReadable } from './server/userZernio';
 import { startBackupScheduler, startIdempotencySweep } from './server/backupScheduler';
 import { startAutoPublishScheduler } from './server/calendar/autoPublishScheduler';
 import { startCalendarSyncScheduler } from './server/calendar/syncService';
@@ -59,6 +60,7 @@ async function createApp() {
   await bootstrapStorage(sql, { dataDir });
   await initAdminSettings(sql);
   assertSettingsKeyForStartup();
+  await assertUserZernioKeysReadable();
   const bindHost = process.env.STUDIO_BIND_HOST || '127.0.0.1';
   if (process.env.NODE_ENV !== 'production') await seedDevAdmin(sql);
   assertDevLoginNotExposed({ bindHost, usesDefaultLogin: devLoginInfo().usesDefaultLogin });
