@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import express, { type Express, type RequestHandler } from 'express';
 import { registerAdminRoutes, sameOriginMutation } from './adminAuth';
 import { registerAccountRoutes } from './auth/accountRoutes';
+import { registerZernioAccountRoutes } from './auth/zernioAccountRoutes';
 import { registerAdminUserRoutes } from './auth/adminUserRoutes';
 import { getPrincipal, setPrincipal } from './auth/context';
 import { devLoginInfo } from './auth/devSeed';
@@ -135,6 +136,7 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
   });
   registerOidcRoutes(app);
   registerAccountRoutes(app);
+  registerZernioAccountRoutes(app);
   registerAdminUserRoutes(app);
   registerAdminRoutes(app);
 

@@ -6,6 +6,7 @@ import type {
   McpTokenSummary,
   SessionUser,
   SignInMethods,
+  ZernioConnectionStatus,
 } from '../types/auth';
 
 export interface AccountResponse {
@@ -53,6 +54,26 @@ export async function createToken(name: string): Promise<McpTokenCreated> {
 
 export function revokeToken(id: string): Promise<void> {
   return studioRequest<void>(`/api/account/tokens/${encodeURIComponent(id)}`, 'DELETE');
+}
+
+export function fetchZernioStatus(): Promise<ZernioConnectionStatus> {
+  return studioRequest<ZernioConnectionStatus>('/api/account/zernio');
+}
+
+export function saveZernioKey(apiKey: string): Promise<ZernioConnectionStatus> {
+  return studioRequest<ZernioConnectionStatus>('/api/account/zernio/key', 'PUT', { apiKey });
+}
+
+export function refreshZernioAccounts(): Promise<ZernioConnectionStatus> {
+  return studioRequest<ZernioConnectionStatus>('/api/account/zernio/refresh', 'POST');
+}
+
+export function saveZernioAccountChoices(accountIds: ZernioConnectionStatus['accountIds']): Promise<ZernioConnectionStatus> {
+  return studioRequest<ZernioConnectionStatus>('/api/account/zernio/accounts', 'PUT', { accountIds });
+}
+
+export function removeZernioConnection(): Promise<void> {
+  return studioRequest<void>('/api/account/zernio', 'DELETE');
 }
 
 export function savePreferences(preferences: AccountPreferences): Promise<void> {

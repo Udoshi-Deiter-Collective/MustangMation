@@ -142,7 +142,15 @@ try {
         throw new Error(`Credential "${row.credential_id}" cannot be decrypted with the current key. Nothing was changed.`);
       }
     }
-    console.log(`${rows.length} credential(s) decrypt with the current key (key id ${settingsKeyFingerprint(oldKey)}). Dry run: nothing changed.`);
+    const userRows = await sql<{ user_id: string; ciphertext: string }[]>`select user_id, ciphertext from studio.user_zernio_connections order by user_id`;
+    for (const row of userRows) {
+      try {
+        decryptCredential(`user-zernio:${row.user_id}`, row.ciphertext, oldKey);
+      } catch {
+        throw new Error(`Zernio key of user "${row.user_id}" cannot be decrypted with the current key. Nothing was changed.`);
+      }
+    }
+    console.log(`${rows.length + userRows.length} credential(s) decrypt with the current key (key id ${settingsKeyFingerprint(oldKey)}). Dry run: nothing changed.`);
   } else if (outPath) {
     const newKey = randomBytes(32);
     const oldFp = settingsKeyFingerprint(oldKey);

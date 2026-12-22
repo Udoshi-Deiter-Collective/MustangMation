@@ -13,6 +13,7 @@ import { setLogDestination } from '../logger';
 import { createStudioApp, installApi } from '../registerRoutes';
 import { correlationMiddleware } from '../requestContext';
 import { createTestUser } from '../testSupport/authHarness';
+import { saveZernioConnection } from '../userZernio';
 import { runAutoPublishSweep } from './autoPublishScheduler';
 import { createOrUpsertSchedule, getScheduleById, upsertOAuthConnection } from './scheduleRepository';
 import { syncCalendarConnection } from './syncService';
@@ -325,8 +326,12 @@ test('autoPublishScheduler enforces publish gates (fail-closed) and records actu
     )
     where workspace_id = ${wsId} and topic_id = 13`;
 
-  // Enable Zernio transport with key so platformReadiness.youtube is true
-  await updateCredential('zernio', 'test-zernio-key-12345');
+  // The library owner's own Zernio connection has one YouTube account, so youtube is ready
+  const zernioAccounts = [{ _id: 'a'.repeat(24), platform: 'youtube' }];
+  await sql`
+    insert into studio.account_workspaces (user_id, workspace_id, initialized) values (${user.id}, ${wsId}, true)
+    on conflict (workspace_id) do update set user_id = excluded.user_id`;
+  await saveZernioConnection(user.id, 'test-zernio-key-12345', zernioAccounts);
   await updatePublishingSettings({ transport: 'zernio' });
 
   const readySlot = await createOrUpsertSchedule(sql, {
@@ -341,6 +346,7 @@ test('autoPublishScheduler enforces publish gates (fail-closed) and records actu
 
   const actualIso = new Date().toISOString();
   const sweepOk = await runAutoPublishSweep(sql, dataDir, {
+    zernioFetch: async () => Response.json({ accounts: zernioAccounts }),
     assertMasterPublishable: async () => undefined,
     publishEpisodeToPlatform: async () => ({
       id: 'rcpt-auto-1',

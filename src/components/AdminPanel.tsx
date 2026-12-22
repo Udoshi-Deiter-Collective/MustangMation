@@ -191,7 +191,6 @@ const ALL_CONNECTIVITY_SERVICES: ServiceCheckId[] = [
   'tiktok',
   'instagram',
   'facebook',
-  'zernio',
   'google-calendar',
   'outlook-calendar',
   'mcp',
@@ -215,7 +214,6 @@ const SERVICE_DISPLAY_NAMES: Record<ServiceCheckId, string> = {
   tiktok: 'TikTok',
   instagram: 'Instagram Reels',
   facebook: 'Facebook Reels',
-  zernio: 'Zernio',
   'google-calendar': 'Google Calendar OAuth',
   'outlook-calendar': 'Microsoft Outlook OAuth',
   mcp: 'MCP Server',
@@ -1960,7 +1958,7 @@ export function AdminPanel({
                           One-click official social accounts
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
-                          Configure official API credentials for YouTube Shorts, TikTok, Instagram Reels, and Facebook Reels (or use Zernio, set up in Studio &amp; Automation). Once verified, upload to any or all connected platforms in one click from Stage 5 or the Video Catalogue.
+                          Configure official API credentials for YouTube Shorts, TikTok, Instagram Reels, and Facebook Reels (or switch to Zernio in Studio &amp; Automation). Once verified, upload to any or all connected platforms in one click from Stage 5 or the Video Catalogue.
                         </p>
                       </div>
                       <button
@@ -2002,7 +2000,7 @@ export function AdminPanel({
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <p className="text-sm">
                           {publishingDraft.transport === 'zernio'
-                            ? 'Publishing goes through Zernio, so the platform credentials below are not used.'
+                            ? 'Publishing goes through each user\'s own Zernio account, so the platform credentials below are not used. Readiness here is your own.'
                             : 'Publishing uses the platform credentials below. Zernio is an alternative transport.'}
                         </p>
                         <button type="button" className="btn btn-outline btn-sm" onClick={() => setSection('studio')}>
@@ -2249,7 +2247,7 @@ export function AdminPanel({
                           MCP access, Zernio &amp; local media engine
                         </h1>
                         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] max-w-[68ch]">
-                          MCP agents connect with personal tokens that each person creates in Account settings. This section holds the legacy shared MCP token, the Zernio publishing transport, and the local FFmpeg/FFprobe media binaries.
+                          MCP agents connect with personal tokens that each person creates in Account settings. This section holds the legacy shared MCP token, the choice between direct and Zernio publishing, and the local FFmpeg/FFprobe media binaries.
                         </p>
                       </div>
                       <button
@@ -2318,17 +2316,6 @@ export function AdminPanel({
                       onDraftChange={setPublishingDraft}
                       onSave={handleSavePublishingConfig}
                       busy={busy}
-                      credentialRow={{
-                        state: settings.credentials.zernio ?? 'missing',
-                        busy,
-                        onSave: handleSaveCredential,
-                        onReveal: handleRevealCredential,
-                        ...revealProps('zernio'),
-                      }}
-                      probe={connectivity.zernio}
-                      testing={Boolean(testingServices.zernio)}
-                      testDisabled={batchTesting}
-                      onTest={() => void runSingleConnectivityTest('zernio')}
                       status={publishingStatus}
                     />
                     )}

@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { AlertTriangle, ArrowLeft, Info, KeyRound, Loader2, LogOut, Moon, Monitor, Sun, UserRound } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Info, KeyRound, Loader2, LogOut, Moon, Monitor, Send, Sun, UserRound } from 'lucide-react';
 import { changePassword, signInMethodLabel } from '../utils/accountApi';
 import { toErrorNotice } from '../utils/apiError';
 import { lengthStatus, localPasswordError } from '../utils/passwordHints';
@@ -9,13 +9,15 @@ import { ErrorReference } from './ErrorReference';
 import { useSessionUser } from './SessionUserContext';
 import { AccountSessionsSection } from './AccountSessionsSection';
 import { AccountTokensSection } from './AccountTokensSection';
+import { AccountZernioSection } from './AccountZernioSection';
 
-export type AccountSectionId = 'profile' | 'password' | 'sessions' | 'tokens';
+export type AccountSectionId = 'profile' | 'password' | 'sessions' | 'zernio' | 'tokens';
 
 const NAV: Array<{ id: AccountSectionId; label: string; icon: typeof UserRound }> = [
   { id: 'profile', label: 'Profile', icon: UserRound },
   { id: 'password', label: 'Password', icon: KeyRound },
   { id: 'sessions', label: 'Sessions', icon: Monitor },
+  { id: 'zernio', label: 'Zernio', icon: Send },
   { id: 'tokens', label: 'MCP tokens', icon: KeyRound },
 ];
 
@@ -250,6 +252,7 @@ export function AccountSettings({
           {section === 'profile' && <ProfileSection />}
           {section === 'password' && <PasswordSection />}
           {section === 'sessions' && <AccountSessionsSection />}
+          {section === 'zernio' && <AccountZernioSection />}
           {section === 'tokens' && <AccountTokensSection />}
         </main>
       </div>

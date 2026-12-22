@@ -272,20 +272,22 @@ function copyTextField(raw: string): string | null {
  * Reads the stored credential rows straight out of the dump (pg_restore writing a script to stdout never connects
  * to a database), so the settings key can be proven before anything is written to the target.
  */
-async function readDumpCredentials(restoreBin: string, dumpPath: string): Promise<{ credential_id: string; ciphertext: string }[]> {
-  const { stdout } = await runPgTool(restoreBin, ['--data-only', '--schema=studio', '--table=admin_credentials', '--file=-', dumpPath], { env: {} });
+async function readDumpCiphertexts(
+  restoreBin: string, dumpPath: string, table: 'admin_credentials' | 'user_zernio_connections', idColumn: string,
+): Promise<{ id: string; ciphertext: string }[]> {
+  const { stdout } = await runPgTool(restoreBin, ['--data-only', '--schema=studio', `--table=${table}`, '--file=-', dumpPath], { env: {} });
   const lines = stdout.split('\n');
-  const header = lines.findIndex((l) => /^COPY studio\.admin_credentials \(.*\) FROM stdin;$/.test(l));
+  const header = lines.findIndex((l) => l.startsWith(`COPY studio.${table} (`) && l.endsWith(') FROM stdin;'));
   if (header === -1) return [];
   const columns = /\((.*)\)/.exec(lines[header])![1].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
-  const idCol = columns.indexOf('credential_id');
+  const idCol = columns.indexOf(idColumn);
   const ctCol = columns.indexOf('ciphertext');
-  if (idCol === -1 || ctCol === -1) throw new Error('The backup\'s admin_credentials data has an unexpected layout.');
-  const rows: { credential_id: string; ciphertext: string }[] = [];
+  if (idCol === -1 || ctCol === -1) throw new Error(`The backup's ${table} data has an unexpected layout.`);
+  const rows: { id: string; ciphertext: string }[] = [];
   for (const line of lines.slice(header + 1)) {
     if (line === '\\.') break;
     const fields = line.split('\t').map(copyTextField);
-    rows.push({ credential_id: fields[idCol] ?? '', ciphertext: fields[ctCol] ?? '' });
+    rows.push({ id: fields[idCol] ?? '', ciphertext: fields[ctCol] ?? '' });
   }
   return rows;
 }
@@ -332,12 +334,17 @@ export async function restoreBackup(params: {
 
     // Prove the key before writing anything: a wrong key must leave the target exactly as it was (re-runnable).
     const fingerprint = settingsKeyFingerprint(settingsKey);
-    const credentials = await readDumpCredentials(restore, dumpPath);
+    // Older backups have no user_zernio_connections table; that reads as no rows.
+    const credentials = [
+      ...(await readDumpCiphertexts(restore, dumpPath, 'admin_credentials', 'credential_id')),
+      ...(await readDumpCiphertexts(restore, dumpPath, 'user_zernio_connections', 'user_id'))
+        .map((row) => ({ ...row, id: `user-zernio:${row.id}` })),
+    ];
     for (const row of credentials) {
       try {
-        decryptCredential(row.credential_id, row.ciphertext, settingsKey);
+        decryptCredential(row.id, row.ciphertext, settingsKey);
       } catch {
-        throw new Error(`Credential "${row.credential_id}" does not decrypt with the supplied key. Supply the key that was in use when the backup was made (fingerprint ${manifest.keyFingerprint ?? 'unrecorded'}; supplied ${fingerprint}). Nothing was written.`);
+        throw new Error(`Credential "${row.id}" does not decrypt with the supplied key. Supply the key that was in use when the backup was made (fingerprint ${manifest.keyFingerprint ?? 'unrecorded'}; supplied ${fingerprint}). Nothing was written.`);
       }
     }
     const fingerprintMatches = manifest.keyFingerprint === null || manifest.keyFingerprint === fingerprint;

@@ -28,7 +28,6 @@ export const CREDENTIALS = {
   tiktokRefreshToken: { label: 'TikTok Refresh Token', env: 'TIKTOK_REFRESH_TOKEN', category: 'publishing' },
   instagramAccessToken: { label: 'Instagram Graph Access Token', env: 'IG_ACCESS_TOKEN', category: 'publishing' },
   facebookPageAccessToken: { label: 'Facebook Page Access Token', env: 'FB_PAGE_ACCESS_TOKEN', category: 'publishing' },
-  zernio: { label: 'Zernio API Key', env: 'ZERNIO_API_KEY', category: 'publishing' },
   // ── External Calendar OAuth Apps ─────────────────────
   googleCalendarClientId: { label: 'Google Calendar OAuth Client ID', env: 'GOOGLE_CALENDAR_CLIENT_ID', category: 'calendar' },
   googleCalendarClientSecret: { label: 'Google Calendar OAuth Client Secret', env: 'GOOGLE_CALENDAR_CLIENT_SECRET', category: 'calendar' },
@@ -63,7 +62,6 @@ export type ServiceCheckId =
   | 'tiktok'
   | 'instagram'
   | 'facebook'
-  | 'zernio'
   | 'google-calendar'
   | 'outlook-calendar'
   | 'mcp';
@@ -74,8 +72,6 @@ export type PublishTransport = 'direct' | 'zernio';
 
 export interface PublishingAccountConfig {
   transport: PublishTransport;
-  /** Optional Zernio account ids (24 lowercase hex). The server always fills this with an object. */
-  zernioAccountIds?: Partial<Record<PublishPlatformId, string>>;
   youtubeDefaultPrivacy: 'unlisted' | 'private';
   tiktokDefaultMode: 'inbox_draft' | 'direct_private' | 'direct_public';
   instagramUserId: string;

@@ -6,6 +6,7 @@ import type { AdminCalendarStatus, OAuthCalendarProviderId } from '../../src/typ
 import type { ContentPillar, TopicItem } from '../../src/types/pipeline';
 import { computeTimelinessReport, findBlackoutMatch, isValidTimeZone } from '../../src/utils/timelinessMetrics';
 import { getAdminSettings, getSchedulingConfig, updateSchedulingSettings } from '../adminSettings';
+import { platformReadinessFor } from '../userZernio';
 import { principalToActor, recordAuditBestEffort } from '../auth/audit';
 import { limiterClientKey } from '../auth/clientKey';
 import { requireUserPrincipal } from '../auth/context';
@@ -184,7 +185,7 @@ export function registerCalendarRoutes(app: Express, sql: Sql): void {
         method: 'session',
         target: { type: 'settings', id: 'scheduling', label: 'Calendar & Scheduling' },
       });
-      res.json(getAdminSettings());
+      res.json({ ...getAdminSettings(), platformReadiness: await platformReadinessFor(user.userId) });
     } catch (err) {
       safeErrorResponse(res, err, 'Could not update scheduling configuration.');
     }

@@ -10,6 +10,8 @@ export interface RequestContext {
   role?: string | null;
   tool?: string;
   workspaceId?: string;
+  /** Whose publishing connection a background job uses. Separate from userId, which is the acting user. */
+  publisherUserId?: string;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();

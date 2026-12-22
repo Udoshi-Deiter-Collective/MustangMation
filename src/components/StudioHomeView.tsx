@@ -47,7 +47,6 @@ interface StudioHomeViewProps {
   platformReadiness?: Record<PublishPlatformId, boolean>;
   scheduleSlots?: PublicationScheduleSlot[];
   schedulingConfig?: SchedulingConfig;
-  isAdmin: boolean;
   onSelectStage: (stage: PipelineStage) => void;
   onOpenTopicInStage: (topicId: number, stage: PipelineStage) => void;
   onPullNextQueued: () => void;
@@ -114,7 +113,6 @@ export function StudioHomeView({
   platformReadiness,
   scheduleSlots = [],
   schedulingConfig,
-  isAdmin,
   onSelectStage,
   onOpenTopicInStage,
   onPullNextQueued,
@@ -306,14 +304,14 @@ export function StudioHomeView({
       }
     }
 
-    // 5. Publishing platform readiness (admin-only actionable setup)
-    if (isAdmin && readyPlatformsCount === 0 && onOpenAdminPublishing) {
+    // 5. Publishing platform readiness (shown to whoever can act on it)
+    if (readyPlatformsCount === 0 && onOpenAdminPublishing) {
       items.push({
         id: 'setup-publishing',
         tone: 'neutral',
         category: 'Publishing setup',
         title: 'Connect publishing accounts (YouTube, TikTok, Reels)',
-        detail: 'Configure official platform credentials or Zernio transport in Studio Administration.',
+        detail: 'No social account is ready to publish to yet.',
         actionLabel: 'Configure',
         onAction: onOpenAdminPublishing,
       });
@@ -342,7 +340,6 @@ export function StudioHomeView({
     activeRun,
     activeTopics,
     runs,
-    isAdmin,
     readyPlatformsCount,
     nextQueued,
     onOpenTopicInStage,
@@ -832,7 +829,7 @@ export function StudioHomeView({
                 Monetization Gates
               </h2>
               <div className="flex items-center gap-2">
-                {isAdmin && onOpenAdminPublishing && (
+                {onOpenAdminPublishing && (
                   <button
                     type="button"
                     onClick={onOpenAdminPublishing}

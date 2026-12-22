@@ -1,4 +1,4 @@
-import type { ProductionRouting, PublishPlatformId } from './admin';
+import type { ProductionRouting, PublishPlatformId, PublishTransport } from './admin';
 import type { ViewState } from './storage';
 
 export const ROLES = ['admin', 'editor'] as const;
@@ -67,6 +67,20 @@ export interface McpTokenSummary {
 export interface McpTokenCreated {
   token: McpTokenSummary;
   secret: string;
+}
+export interface ZernioAccountSummary {
+  id: string;
+  platform: PublishPlatformId;
+  label: string;
+}
+/** The signed-in user's own Zernio connection. Never carries the key. */
+export interface ZernioConnectionStatus {
+  connected: boolean;
+  /** Whether the studio currently publishes through Zernio. */
+  inUse: boolean;
+  accounts: ZernioAccountSummary[];
+  accountIds: Partial<Record<PublishPlatformId, string>>;
+  checkedAt: string | null;
 }
 export interface AccountPreferences {
   view: ViewState;
@@ -260,7 +274,9 @@ export type AuthErrorCode =
 /** Editor-safe projection of Admin settings: provider routing and per-platform readiness only (no credential status). */
 export interface SettingsSummary {
   routing: ProductionRouting;
+  /** The caller's own readiness when publishing goes through Zernio. */
   platformReadiness: Record<PublishPlatformId, boolean>;
+  publishTransport: PublishTransport;
 }
 export const OIDC_RESULT_CODES = ['not_invited', 'email_unverified', 'disabled', 'failed'] as const;
 export type OidcResultCode = (typeof OIDC_RESULT_CODES)[number];
