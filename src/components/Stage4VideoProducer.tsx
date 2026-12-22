@@ -219,6 +219,49 @@ export function Stage4VideoProducer({
 
   const masterVersions = (provenance?.versions ?? []).filter((v) => v.kind === 'master');
   const masterVersionLabel = masterVersions.length > 0 ? String(Math.max(...masterVersions.map((v) => v.version))) : null;
+
+  const activeMasterVideo = useMemo(() => {
+    if (stage4.masterRender?.downloadUrl) {
+      return {
+        downloadUrl: stage4.masterRender.downloadUrl,
+        filename: stage4.masterRender.filename,
+        displayName: stage4.masterRender.originalFilename ?? stage4.masterRender.filename,
+        isExternal: stage4.masterRender.source === 'external-upload',
+        sourceLabel:
+          stage4.masterRender.source === 'external-upload'
+            ? stage4.masterRender.externalSourceTool
+              ? `External · ${stage4.masterRender.externalSourceTool}`
+              : 'External upload'
+            : 'Rendered master',
+      };
+    }
+    const activeVersion = masterVersions.find((v) => v.status === 'active' && Boolean(v.downloadUrl));
+    if (activeVersion?.downloadUrl) {
+      const isExt = activeVersion.provider === 'external-upload';
+      return {
+        downloadUrl: activeVersion.downloadUrl,
+        filename: activeVersion.filename,
+        displayName: activeVersion.filename,
+        isExternal: isExt,
+        sourceLabel: isExt ? 'External upload' : 'Rendered master',
+      };
+    }
+    const diskVideo = savedArtifacts.find((a) => /\.(mp4|webm|mov|m4v|mkv)$/i.test(a.filename));
+    if (diskVideo) {
+      const isExt = /_external_/i.test(diskVideo.filename);
+      return {
+        downloadUrl: diskVideo.downloadUrl,
+        filename: diskVideo.filename,
+        displayName: diskVideo.filename,
+        isExternal: isExt,
+        sourceLabel: isExt ? 'External upload' : 'Saved render',
+      };
+    }
+    return null;
+  }, [stage4.masterRender, masterVersions, savedArtifacts]);
+
+  const [monitorPreference, setMonitorPreference] = useState<'master' | 'canvas' | null>(null);
+  const monitorMode: 'master' | 'canvas' = activeMasterVideo ? (monitorPreference ?? 'master') : 'canvas';
   // The server already stored the new report on the run (only if the run still records this same file), so pull it
   // rather than writing back a stage4 captured before the await: that copy would revert a render, caption timings or
   // settings that landed while QA re-ran.
@@ -290,7 +333,7 @@ export function Stage4VideoProducer({
 
   // Draw current frame on preview canvas
   useEffect(() => {
-    if (fontsReady === null) return;
+    if (monitorMode !== 'canvas' || fontsReady === null) return;
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -304,7 +347,7 @@ export function Stage4VideoProducer({
       includeBrandMark: stage4.audioDirection.includeBrandMark,
       brandLogoImg: brandLogoRef.current,
     });
-  }, [scenes, currentTime, topic.title, overlay, stage4.audioDirection.includeBrandMark, fontsReady]);
+  }, [monitorMode, scenes, currentTime, topic.title, overlay, stage4.audioDirection.includeBrandMark, fontsReady]);
 
   // Playback animation loop
   useEffect(() => {
@@ -929,89 +972,165 @@ export function Stage4VideoProducer({
 
       {/* Main Two-Column Workstation */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Left: 9:16 Motion Graphics Monitor (isolated dark video canvas bezel) */}
+        {/* Left: 9:16 Video Monitor (actual master video when present, with toggle to Storyboard canvas) */}
         <section
           aria-label="9:16 vertical video preview monitor"
           className="xl:col-span-5 ember-card p-6 flex flex-col items-center gap-4"
         >
-          {/* Platform Overlay Template Switcher */}
-          <ExpandingTabs
-            items={OVERLAY_OPTIONS}
-            value={overlay}
-            onChange={setOverlay}
-            ariaLabel="Platform safe-zone overlay template"
-            className="w-full justify-center"
-          />
-
-          {fontsReady === false && (
-            <div role="status" className="ember-alert ember-alert-warning">
-              Some brand fonts didn&apos;t load, so the preview may not match the rendered video. Reload the page. If this persists, tell an admin.
+          {activeMasterVideo && (
+            <div
+              role="group"
+              aria-label="Preview monitor source"
+              className="ember-segmented w-full justify-center"
+            >
+              <button
+                type="button"
+                aria-pressed={monitorMode === 'master'}
+                onClick={() => {
+                  setIsPlaying(false);
+                  audioEngineRef.current?.stop();
+                  setMonitorPreference('master');
+                }}
+                className={`ember-segmented-btn flex-1 ${
+                  monitorMode === 'master' ? 'ember-segmented-btn-active' : ''
+                }`}
+              >
+                {activeMasterVideo.isExternal ? 'Uploaded master' : 'Rendered master'}
+              </button>
+              <button
+                type="button"
+                aria-pressed={monitorMode === 'canvas'}
+                onClick={() => setMonitorPreference('canvas')}
+                className={`ember-segmented-btn flex-1 ${
+                  monitorMode === 'canvas' ? 'ember-segmented-btn-active' : ''
+                }`}
+              >
+                Storyboard canvas
+              </button>
             </div>
           )}
 
-          {/* 9:16 Canvas Viewport (isolated Brand Visual Bible canvas) */}
-          <div className="relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
-            <canvas
-              ref={previewCanvasRef}
-              data-testid="video-preview-canvas"
-              width={540}
-              height={960}
-              className="w-[270px] h-[480px] sm:w-[300px] sm:h-[533px] block"
-            />
-          </div>
-
-          {/* Transport Controls */}
-          <div className="w-full space-y-3">
-            <div className="flex items-center justify-between text-xs ember-data text-[var(--color-on-surface-variant)]">
-              <span>{currentTime.toFixed(1)}s</span>
-              <span>1080×1920 · 30fps · 9:16</span>
-              <span>{totalDuration.toFixed(1)}s</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={totalDuration}
-              step={0.1}
-              value={currentTime}
-              aria-label="Scrub video timeline"
-              onChange={(e) => setCurrentTime(Number(e.target.value))}
-              className="w-full cursor-pointer"
-            />
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={togglePlayback}
-                  aria-label={isPlaying ? 'Pause preview' : 'Play preview'}
-                  className="btn btn-secondary"
-                >
-                  {isPlaying ? <Pause className="size-4" /> : <Play className="size-4 fill-current" />}
-                  {isPlaying ? 'Pause' : 'Play'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRestart}
-                  aria-label="Restart preview"
-                  title="Restart preview"
-                  className="btn-icon border border-[var(--color-outline-variant)]"
-                >
-                  <RotateCcw className="size-4" />
-                </button>
+          {monitorMode === 'master' && activeMasterVideo ? (
+            <>
+              <div className="w-full flex items-center justify-between gap-2 text-xs">
+                <span className={`ember-badge ${activeMasterVideo.isExternal ? 'ember-badge-info' : 'ember-badge-success'}`}>
+                  {activeMasterVideo.sourceLabel}
+                </span>
+                <span className="ember-data text-[var(--color-on-surface-variant)]">
+                  {stage4.masterRender
+                    ? `${stage4.masterRender.report.width}×${stage4.masterRender.report.height} · ${stage4.masterRender.report.fps}fps · ${stage4.masterRender.report.durationSec}s`
+                    : '1080×1920 · 9:16'}
+                </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setEnableMusicBed((v) => !v)}
-                className="btn btn-outline btn-sm"
-              >
-                {enableMusicBed ? (
-                  <Volume2 className="size-4 text-[var(--color-primary-strong)]" />
-                ) : (
-                  <VolumeX className="size-4 text-[var(--color-on-surface-variant)]" />
-                )}
-                {enableMusicBed ? '112 BPM bed on' : 'Bed muted'}
-              </button>
-            </div>
-          </div>
+
+              <div className="relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
+                <video
+                  key={activeMasterVideo.downloadUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  src={activeMasterVideo.downloadUrl}
+                  aria-label={`Master video preview for ${topic.title}`}
+                  className="w-[270px] h-[480px] sm:w-[300px] sm:h-[533px] object-cover block"
+                />
+              </div>
+
+              <div className="w-full flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-outline-variant)] text-xs">
+                <code className="font-mono text-[var(--color-on-surface-variant)] truncate">
+                  {activeMasterVideo.displayName}
+                </code>
+                <a
+                  href={activeMasterVideo.downloadUrl}
+                  download={activeMasterVideo.filename}
+                  className="btn btn-outline btn-sm shrink-0"
+                >
+                  <Download className="size-3.5" />
+                  Download
+                </a>
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Platform Overlay Template Switcher */}
+              <ExpandingTabs
+                items={OVERLAY_OPTIONS}
+                value={overlay}
+                onChange={setOverlay}
+                ariaLabel="Platform safe-zone overlay template"
+                className="w-full justify-center"
+              />
+
+              {fontsReady === false && (
+                <div role="status" className="ember-alert ember-alert-warning">
+                  Some brand fonts didn&apos;t load, so the preview may not match the rendered video. Reload the page. If this persists, tell an admin.
+                </div>
+              )}
+
+              {/* 9:16 Canvas Viewport (isolated Brand Visual Bible canvas) */}
+              <div className="relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
+                <canvas
+                  ref={previewCanvasRef}
+                  data-testid="video-preview-canvas"
+                  width={540}
+                  height={960}
+                  className="w-[270px] h-[480px] sm:w-[300px] sm:h-[533px] block"
+                />
+              </div>
+
+              {/* Transport Controls */}
+              <div className="w-full space-y-3">
+                <div className="flex items-center justify-between text-xs ember-data text-[var(--color-on-surface-variant)]">
+                  <span>{currentTime.toFixed(1)}s</span>
+                  <span>1080×1920 · 30fps · 9:16</span>
+                  <span>{totalDuration.toFixed(1)}s</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={totalDuration}
+                  step={0.1}
+                  value={currentTime}
+                  aria-label="Scrub video timeline"
+                  onChange={(e) => setCurrentTime(Number(e.target.value))}
+                  className="w-full cursor-pointer"
+                />
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={togglePlayback}
+                      aria-label={isPlaying ? 'Pause preview' : 'Play preview'}
+                      className="btn btn-secondary"
+                    >
+                      {isPlaying ? <Pause className="size-4" /> : <Play className="size-4 fill-current" />}
+                      {isPlaying ? 'Pause' : 'Play'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRestart}
+                      aria-label="Restart preview"
+                      title="Restart preview"
+                      className="btn-icon border border-[var(--color-outline-variant)]"
+                    >
+                      <RotateCcw className="size-4" />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEnableMusicBed((v) => !v)}
+                    className="btn btn-outline btn-sm"
+                  >
+                    {enableMusicBed ? (
+                      <Volume2 className="size-4 text-[var(--color-primary-strong)]" />
+                    ) : (
+                      <VolumeX className="size-4 text-[var(--color-on-surface-variant)]" />
+                    )}
+                    {enableMusicBed ? '112 BPM bed on' : 'Bed muted'}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
         </section>
 
         {/* Right: 4A Audio/Voice + Automated QA Gate + 4C Manifest */}
