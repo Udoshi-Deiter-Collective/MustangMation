@@ -3,7 +3,7 @@ import type { ViewState } from '../types/storage';
 
 export const VIEW_STORAGE_KEY = 'mustangmation_studio_view_v1';
 
-const STAGES: readonly PipelineStage[] = ['home', 1, 2, 3, 4, 5, 'calendar', 'catalogue', 'playbook'];
+const STAGES: readonly PipelineStage[] = ['home', 1, 2, 3, 4, 5, 'calendar', 'catalogue', 'analytics', 'playbook'];
 const EMPTY: ViewState = { activeTopicId: null, activeStage: null };
 
 function defaultStorage(): Storage | undefined {

@@ -301,7 +301,7 @@ const preferencesSchema = z
     view: z
       .object({
         activeTopicId: z.number().int().min(0).nullable(),
-        activeStage: z.union([z.literal('home'), z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal('calendar'), z.literal('catalogue'), z.literal('playbook')]).nullable(),
+        activeStage: z.union([z.literal('home'), z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal('calendar'), z.literal('catalogue'), z.literal('analytics'), z.literal('playbook')]).nullable(),
       })
       .strict(),
   })

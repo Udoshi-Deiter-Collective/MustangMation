@@ -87,6 +87,7 @@ import { Stage3Animator } from './components/Stage3Animator';
 import { Stage4VideoProducer } from './components/Stage4VideoProducer';
 import { Stage5PublisherMonitor } from './components/Stage5PublisherMonitor';
 import { VideoCatalogue } from './components/VideoCatalogue';
+import { AnalyticsView } from './components/AnalyticsView';
 import { ScheduleCalendarView } from './components/ScheduleCalendarView';
 import { ScheduleSlotDialog } from './components/ScheduleSlotDialog';
 import { UploadVideoModal, type ExternalUploadCompletion } from './components/UploadVideoModal';
@@ -1753,19 +1754,33 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               monetization={workspace.monetization}
               banList={workspace.banList}
               platformReadiness={settings?.platformReadiness}
-              onUpdateMonetization={(monetization) =>
-                setWorkspace((prev) => ({ ...prev, monetization }))
-              }
-              onUpdateTopicTelemetry={handleUpdateTopicTelemetry}
               onRecordTopicReceipts={handleRecordTopicReceipts}
               onOpenPublishingAdmin={isAdmin ? () => openAdmin('publishing') : undefined}
               onUploadExternalVideo={handleExternalUploadComplete}
               onOpenTopicInStage={(topicId, stage) => handleOpenTopicInStage(topicId, stage)}
               onOpenQueue={() => handleSelectStage(1)}
+              onOpenAnalytics={() => handleSelectStage('analytics')}
               onPullNextQueued={handlePullNextQueued}
               scheduleByTopic={scheduleByTopic}
               onScheduleTopic={(topicId, slot) => setQuickScheduleTarget({ topicId, slot })}
               onDeleteTopic={setDeleteTarget}
+            />
+          )}
+
+          {workspace.activeStage === 'analytics' && (
+            <AnalyticsView
+              topics={workspace.topics}
+              pillars={workspace.pillars}
+              runs={workspace.runs}
+              monetization={workspace.monetization}
+              banList={workspace.banList}
+              onUpdateMonetization={(monetization) =>
+                setWorkspace((prev) => ({ ...prev, monetization }))
+              }
+              onUpdateTopicTelemetry={handleUpdateTopicTelemetry}
+              onOpenTopicInStage={(topicId, stage) => handleOpenTopicInStage(topicId, stage)}
+              onOpenCatalogue={() => handleSelectStage('catalogue')}
+              onOpenQueue={() => handleSelectStage(1)}
             />
           )}
 
