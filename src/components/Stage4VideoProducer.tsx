@@ -19,6 +19,7 @@ import {
   Frame,
   Smartphone,
   Clapperboard,
+  Trash2,
   Tv,
 } from 'lucide-react';
 import { Waveform } from './aicanvas/andromeda/components/Waveform';
@@ -95,6 +96,7 @@ interface Stage4VideoProducerProps {
   onRegenerateFailedRun: () => void;
   onProceedToStage5: () => void;
   onOpenExternalUpload: () => void;
+  onDeleteTopic?: (topic: TopicItem) => void;
 }
 
 const VOICES: AudioDirection['voiceName'][] = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr'];
@@ -130,6 +132,7 @@ export function Stage4VideoProducer({
   provenanceError = null,
   invalidation = null,
   onDismissInvalidation,
+  onDeleteTopic,
 }: Stage4VideoProducerProps) {
   const scenes = run?.stage3?.scenes ?? [];
   const totalDuration = useMemo(
@@ -593,6 +596,16 @@ export function Stage4VideoProducer({
                 <Upload className="size-4" />
                 Replace video
               </button>
+              {onDeleteTopic && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteTopic(topic)}
+                  className="btn btn-outline text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35 hover:border-[var(--color-error)]/40"
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                  Delete topic
+                </button>
+              )}
             </div>
           </div>
 
@@ -713,14 +726,26 @@ export function Stage4VideoProducer({
         <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[58ch] mx-auto">
           Compile and approve a storyboard in Stage 3 to render inside MustangMation, or upload a finished video produced outside the pipeline directly into this topic.
         </p>
-        <button
-          type="button"
-          onClick={onOpenExternalUpload}
-          className="btn btn-primary mt-6"
-        >
-          <Upload className="size-4" />
-          Upload external video for #{topic.topicCode}
-        </button>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenExternalUpload}
+            className="btn btn-primary"
+          >
+            <Upload className="size-4" />
+            Upload external video for #{topic.topicCode}
+          </button>
+          {onDeleteTopic && (
+            <button
+              type="button"
+              onClick={() => onDeleteTopic(topic)}
+              className="btn btn-outline text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35 hover:border-[var(--color-error)]/40"
+            >
+              <Trash2 className="size-4" aria-hidden="true" />
+              Delete topic
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -743,6 +768,17 @@ export function Stage4VideoProducer({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onDeleteTopic && (
+            <button
+              type="button"
+              onClick={() => onDeleteTopic(topic)}
+              disabled={isExportingVideo || submittingRender || renderJobActive}
+              className="btn btn-outline text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35 hover:border-[var(--color-error)]/40"
+            >
+              <Trash2 className="size-4" aria-hidden="true" />
+              Delete topic
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenExternalUpload}

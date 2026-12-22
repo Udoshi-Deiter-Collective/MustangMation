@@ -262,6 +262,16 @@ export async function listChangesSince(sql: Sql, since: string, limit = 500): Pr
 }
 
 export async function reserveId(sql: Sql, kind: 'topic' | 'pillar'): Promise<IdReservation> {
+  const [id] = await reserveIds(sql, kind, 1);
+  return kind === 'topic' ? { kind, id, topicCode: formatTopicCode(id) } : { kind, id };
+}
+
+/** Atomically reserves `count` consecutive unique ids for topics or pillars in the active workspace. */
+export async function reserveIds(sql: Sql, kind: 'topic' | 'pillar', count: number): Promise<number[]> {
+  if (!Number.isInteger(count) || count < 0 || count > 1000) {
+    throw Object.assign(new Error('Invalid id reservation count.'), { statusCode: 400 });
+  }
+  if (count === 0) return [];
   try {
     return await sql.begin(async (tx) => {
       await withWriterLock(tx);
@@ -273,9 +283,11 @@ export async function reserveId(sql: Sql, kind: 'topic' | 'pillar'): Promise<IdR
         : await tx<{ next: number }[]>`select greatest(0,
             coalesce((select max(id) from studio.pillars where workspace_id = ${workspaceId()}), 0),
             coalesce((select last_id from studio.id_reservations where workspace_id = ${workspaceId()} and kind = 'pillar'), 0)) + 1 as next`;
-      await tx`insert into studio.id_reservations (workspace_id, kind, last_id) values (${workspaceId()}, ${kind}, ${row.next})
+      const start = Number(row.next);
+      const last = start + count - 1;
+      await tx`insert into studio.id_reservations (workspace_id, kind, last_id) values (${workspaceId()}, ${kind}, ${last})
         on conflict (workspace_id, kind) do update set last_id = excluded.last_id`;
-      return kind === 'topic' ? { kind, id: row.next, topicCode: formatTopicCode(row.next) } : { kind, id: row.next };
+      return Array.from({ length: count }, (_, idx) => start + idx);
     });
   } catch (err) {
     throw toStorageError(err);

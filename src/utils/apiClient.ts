@@ -35,6 +35,14 @@ import type {
 } from '../types/pipeline';
 
 import type { MasterRenderResult, MediaProbeReport } from '../types/media';
+import type {
+  CommitTopicImportRequest,
+  CommitTopicImportResponse,
+  TopicParseProgressEvent,
+  TopicParseResult,
+  TopicParseStreamEvent,
+  TopicTemplateFormat,
+} from '../types/topicImport';
 export type { MediaProbeReport } from '../types/media';
 
 export interface RenderArtifactInfo {
@@ -255,6 +263,165 @@ export function uploadExternalVideo(params: {
 
     xhr.send(params.file);
   });
+}
+
+export function topicImportTemplateUrl(format: TopicTemplateFormat): string {
+  return `/api/topics/import/templates/${encodeURIComponent(format)}`;
+}
+
+/**
+ * Streams a PDF, Markdown, Excel, or Word file to the server and yields live NDJSON
+ * progress updates as the configured AI parser extracts pillars, topics, and learning pearls.
+ */
+export function parseTopicTemplateFile(params: {
+  file: File;
+  onUploadProgress?: (percent: number) => void;
+  onProgress?: (event: TopicParseProgressEvent) => void;
+  signal?: AbortSignal;
+}): Promise<TopicParseResult> {
+  return new Promise((resolve, reject) => {
+    const query = new URLSearchParams({ filename: params.file.name });
+    const parseUrl = `/api/topics/import/parse?${query.toString()}`;
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', parseUrl, true);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('X-Studio-Request', '1');
+    for (const [name, value] of Object.entries(studioUserHeaders(parseUrl))) {
+      xhr.setRequestHeader(name, value);
+    }
+    xhr.setRequestHeader('Content-Type', params.file.type || 'application/octet-stream');
+
+    let processedLength = 0;
+    let lineBuffer = '';
+    let finalResult: TopicParseResult | null = null;
+    let streamError: Extract<TopicParseStreamEvent, { type: 'error' }> | null = null;
+
+    const consumeText = (fullText: string, flushTrailing: boolean) => {
+      if (fullText.length > processedLength) {
+        lineBuffer += fullText.slice(processedLength);
+        processedLength = fullText.length;
+      }
+      const lines = lineBuffer.split('\n');
+      lineBuffer = flushTrailing ? '' : (lines.pop() ?? '');
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        try {
+          const event = JSON.parse(line) as TopicParseStreamEvent;
+          if (event.type === 'progress') {
+            params.onProgress?.(event);
+          } else if (event.type === 'result') {
+            finalResult = event.data;
+          } else if (event.type === 'error') {
+            streamError = event;
+          }
+        } catch {
+          // Ignore malformed chunk fragments; non-NDJSON errors are handled on load.
+        }
+      }
+    };
+
+    const handleAbort = () => xhr.abort();
+    if (params.signal) {
+      if (params.signal.aborted) {
+        reject(new Error('Parsing cancelled.'));
+        return;
+      }
+      params.signal.addEventListener('abort', handleAbort, { once: true });
+    }
+
+    const cleanup = () => {
+      params.signal?.removeEventListener('abort', handleAbort);
+    };
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        params.onUploadProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+
+    xhr.onprogress = () => {
+      if (xhr.status === 200) {
+        consumeText(xhr.responseText, false);
+      }
+    };
+
+    xhr.onload = () => {
+      cleanup();
+      const correlationId = xhr.getResponseHeader('X-Correlation-Id');
+      if (xhr.status >= 200 && xhr.status < 300) {
+        consumeText(xhr.responseText, true);
+        if (finalResult) {
+          resolve(finalResult);
+          return;
+        }
+        if (streamError) {
+          reject(
+            apiErrorFromResponse(
+              502,
+              {
+                error: streamError.error,
+                category: streamError.category,
+                retryable: streamError.retryable,
+                correlationId: streamError.correlationId ?? correlationId ?? undefined,
+              },
+              streamError.correlationId ?? correlationId,
+              streamError.error,
+            ),
+          );
+          return;
+        }
+        reject(
+          apiErrorFromResponse(
+            502,
+            null,
+            correlationId,
+            'The AI parser closed the stream without returning parsed topics. Try again.',
+          ),
+        );
+        return;
+      }
+      let body: unknown = null;
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        // Non-JSON response
+      }
+      const code = body && typeof body === 'object' ? (body as { code?: unknown }).code : undefined;
+      notifySessionEvents(parseUrl, xhr.status, code, correlationId);
+      reject(
+        apiErrorFromResponse(
+          xhr.status,
+          body,
+          correlationId,
+          `Could not parse this file (HTTP ${xhr.status}).`,
+        ),
+      );
+    };
+
+    xhr.onerror = () => {
+      cleanup();
+      reject(new Error('Could not reach the studio server while parsing this file.'));
+    };
+
+    xhr.onabort = () => {
+      cleanup();
+      reject(new Error('Parsing cancelled.'));
+    };
+
+    xhr.send(params.file);
+  });
+}
+
+export function commitTopicImport(
+  payload: CommitTopicImportRequest,
+  options?: IdempotencyOptions,
+): Promise<CommitTopicImportResponse> {
+  return postJson<CommitTopicImportResponse>(
+    '/api/topics/import/commit',
+    payload,
+    options?.idempotencyKey,
+  );
 }
 
 export function fetchAdminSettings(): Promise<AdminSettings> {

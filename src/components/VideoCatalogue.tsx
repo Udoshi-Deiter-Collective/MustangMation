@@ -15,6 +15,7 @@ import {
   Search,
   Send,
   SlidersHorizontal,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -73,6 +74,7 @@ interface VideoCatalogueProps {
   onPullNextQueued: () => void;
   scheduleByTopic?: Record<number, PublicationScheduleSlot>;
   onScheduleTopic?: (topicId: number, slot?: PublicationScheduleSlot) => void;
+  onDeleteTopic?: (topic: TopicItem) => void;
 }
 
 type CatalogueFilter = 'all' | 'published' | 'rendered' | 'in-progress';
@@ -160,6 +162,7 @@ export function VideoCatalogue({
   onPullNextQueued,
   scheduleByTopic,
   onScheduleTopic,
+  onDeleteTopic,
 }: VideoCatalogueProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [pillarFilter, setPillarFilter] = useState<number | 'all'>('all');
@@ -1271,6 +1274,18 @@ export function VideoCatalogue({
                       >
                         Script
                       </button>
+                      {onDeleteTopic && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteTopic(entry.topic)}
+                          aria-label={`Delete Topic #${entry.topic.topicCode}`}
+                          title="Delete topic"
+                          className="btn btn-outline btn-sm text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35 hover:border-[var(--color-error)]/40"
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1285,6 +1300,7 @@ export function VideoCatalogue({
           return (
             <div className="ember-card overflow-hidden">
               <DataTable
+                tableLayout="auto"
                 rows={filteredEntries.map((entry) => {
                   const statusBadge = STATUS_BADGE[entry.topic.status];
                   return {
@@ -1310,7 +1326,7 @@ export function VideoCatalogue({
                   {
                     key: 'topicCode',
                     header: 'ID',
-                    width: 64,
+                    fitContent: true,
                     color: 'var(--color-primary-strong)',
                     hideBelow: 'md',
                     fold: 'meta',
@@ -1319,6 +1335,7 @@ export function VideoCatalogue({
                     key: 'episode',
                     header: 'Episode & Pillar',
                     primary: true,
+                    minWidth: 160,
                     color: 'var(--color-on-surface)',
                     render: (row) => {
                       const entry = entryById.get(Number(row.id));
@@ -1408,7 +1425,7 @@ export function VideoCatalogue({
                   {
                     key: 'actions',
                     header: 'Actions',
-                    width: 148,
+                    fitContent: true,
                     align: 'right',
                     render: (row) => {
                       const entry = entryById.get(Number(row.id));
@@ -1416,7 +1433,7 @@ export function VideoCatalogue({
                       const playable = resolvePlayableMp4(entry);
                       return (
                         <div
-                          className="inline-flex items-center justify-end gap-1.5"
+                          className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap"
                           onClick={(e) => e.stopPropagation()}
                         >
                           {playable && (
@@ -1444,6 +1461,17 @@ export function VideoCatalogue({
                             <span className="sm:hidden">Open</span>
                             <span className="hidden sm:inline">Analytics</span>
                           </button>
+                          {onDeleteTopic && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteTopic(entry.topic)}
+                              aria-label={`Delete Topic #${entry.topic.topicCode}`}
+                              title="Delete topic"
+                              className="btn-icon btn-icon-sm text-[var(--color-on-surface-variant)] hover:text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35"
+                            >
+                              <Trash2 className="size-4" aria-hidden="true" />
+                            </button>
+                          )}
                         </div>
                       );
                     },

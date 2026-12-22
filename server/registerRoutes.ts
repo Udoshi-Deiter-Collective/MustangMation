@@ -26,6 +26,7 @@ import { registerMediaQaRoutes } from './mediaQaRoutes';
 import { registerProvenanceRoutes } from './provenance/routes';
 import { registerCalendarRoutes } from './calendar/routes';
 import { installBodyParsers } from './requestLimits';
+import { registerTopicImportRoutes } from './topicImportRoutes';
 import { registerWorkspaceRoutes } from './workspaceRoutes';
 
 /**
@@ -159,6 +160,7 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
   });
 
   registerWorkspaceRoutes(app, { dataDir });
+  registerTopicImportRoutes(app);
   registerPipelineRoutes(app);
   registerProvenanceRoutes(app, { sql, dataDir });
   registerClaimsRoutes(app, { sql });

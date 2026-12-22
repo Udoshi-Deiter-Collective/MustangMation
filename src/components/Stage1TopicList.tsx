@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Archive, ArrowUp, Calendar, Plus, Search, ArrowRight, X } from 'lucide-react';
+import { AlertTriangle, Archive, ArrowUp, Calendar, Plus, Search, ArrowRight, Trash2, Upload, X } from 'lucide-react';
+import type { TextProviderId } from '../types/admin';
 import type { PublicationScheduleSlot } from '../types/calendar';
 import type { ContentPillar, ProductionRun, TopicItem, TopicStatus } from '../types/pipeline';
+import type { CommitTopicImportResponse } from '../types/topicImport';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { pushToast } from '../utils/toast';
 import { DataTable } from './aicanvas/andromeda/components/DataTable';
+import { ImportTopicsModal } from './ImportTopicsModal';
 
 interface Stage1TopicListProps {
   topics: TopicItem[];
@@ -16,6 +19,10 @@ interface Stage1TopicListProps {
   onAddTopic: (input: { pillarId: number; title: string; learningPearl: string }) => void;
   onPullNextQueued: () => void;
   onOpenTaxonomyAdmin?: () => void;
+  parserProvider?: TextProviderId;
+  onTopicsImported?: (result: CommitTopicImportResponse) => void | Promise<void>;
+  onOpenAdminRouting?: () => void;
+  onDeleteTopic?: (topic: TopicItem) => void;
   scheduleByTopic?: Record<number, PublicationScheduleSlot>;
   onScheduleTopic?: (topicId: number, slot?: PublicationScheduleSlot) => void;
 }
@@ -38,6 +45,10 @@ export function Stage1TopicList({
   onAddTopic,
   onPullNextQueued,
   onOpenTaxonomyAdmin,
+  parserProvider,
+  onTopicsImported,
+  onOpenAdminRouting,
+  onDeleteTopic,
   scheduleByTopic,
   onScheduleTopic,
 }: Stage1TopicListProps) {
@@ -51,6 +62,7 @@ export function Stage1TopicList({
   const [statusFilter, setStatusFilter] = useState<TopicStatus | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
 
   const [newPillarId, setNewPillarId] = useState<number>(selectablePillars[0]?.id ?? 1);
   const [newTitle, setNewTitle] = useState('');
@@ -168,7 +180,17 @@ export function Stage1TopicList({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onTopicsImported && (
+            <button
+              type="button"
+              onClick={() => setShowImportModal(true)}
+              className="btn btn-outline"
+            >
+              <Upload className="size-4" />
+              Import topics
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowAddModal(true)}
@@ -374,6 +396,18 @@ export function Stage1TopicList({
                         ? active.bumpedReason
                         : 'Ready for Stage 2 AI Script Writer'}
                   </div>
+                  {onDeleteTopic && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteTopic(active)}
+                      aria-label={`Delete selected topic #${active.topicCode}`}
+                      title="Delete topic"
+                      className="btn btn-outline btn-sm shrink-0 text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35 hover:border-[var(--color-error)]/40"
+                    >
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                      Delete
+                    </button>
+                  )}
                 </div>
               </>
             );
@@ -449,6 +483,7 @@ export function Stage1TopicList({
           const topicById = new Map(filteredTopics.map((t) => [t.id, t]));
           return (
             <DataTable
+              tableLayout="auto"
               rows={filteredTopics.map((topic) => {
                 const pillar = pillarMap.get(topic.pillarId);
                 return {
@@ -470,7 +505,7 @@ export function Stage1TopicList({
                 {
                   key: 'priority',
                   header: 'Queue',
-                  width: 60,
+                  fitContent: true,
                   align: 'right',
                   hideBelow: 'md',
                   fold: 'meta',
@@ -479,7 +514,7 @@ export function Stage1TopicList({
                 {
                   key: 'topicCode',
                   header: 'ID',
-                  width: 64,
+                  fitContent: true,
                   color: 'var(--color-primary-strong)',
                   hideBelow: 'md',
                   fold: 'meta',
@@ -488,6 +523,7 @@ export function Stage1TopicList({
                   key: 'title',
                   header: 'Topic & Learning Pearl',
                   primary: true,
+                  minWidth: 160,
                   color: 'var(--color-on-surface)',
                   render: (row) => {
                     const topic = topicById.get(Number(row.id));
@@ -533,7 +569,8 @@ export function Stage1TopicList({
                 {
                   key: 'pillar',
                   header: 'Pillar',
-                  width: 204,
+                  width: 220,
+                  maxWidth: 260,
                   hideBelow: 'md',
                   fold: 'meta',
                   infoValue: (row) => {
@@ -556,7 +593,7 @@ export function Stage1TopicList({
                 {
                   key: 'status',
                   header: 'Status',
-                  width: 112,
+                  fitContent: true,
                   hideBelow: 'md',
                   fold: 'meta',
                   render: (row) => {
@@ -568,14 +605,14 @@ export function Stage1TopicList({
                 {
                   key: 'actions',
                   header: 'Actions',
-                  width: 124,
+                  fitContent: true,
                   align: 'right',
                   render: (row) => {
                     const topic = topicById.get(Number(row.id));
                     if (!topic) return null;
                     return (
                       <div
-                        className="inline-flex items-center justify-end gap-1.5"
+                        className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {topic.priority > 1 && topic.status === 'queued' && (
@@ -584,7 +621,7 @@ export function Stage1TopicList({
                             onClick={() => onPromoteTopic(topic.id)}
                             aria-label={`Promote Topic ${topic.topicCode} to top of queue`}
                             title="Bump to top of queue"
-                            className="btn-icon btn-icon-sm"
+                            className="btn-icon btn-icon-sm shrink-0"
                           >
                             <ArrowUp className="size-4" />
                           </button>
@@ -595,23 +632,41 @@ export function Stage1TopicList({
                             <button
                               type="button"
                               onClick={() => onScheduleTopic(topic.id, slot)}
+                              aria-label={
+                                slot
+                                  ? `Scheduled ${new Date(slot.estimatedPublishAt).toLocaleString()}`
+                                  : `Schedule Topic #${topic.topicCode}`
+                              }
                               title={slot ? `Scheduled ${new Date(slot.estimatedPublishAt).toLocaleString()}` : 'Schedule publication'}
-                              className={`btn btn-outline btn-sm px-2 text-xs ${slot ? 'border-[var(--color-primary-strong)]/40 text-[var(--color-primary-strong)]' : ''}`}
+                              className={`btn btn-outline btn-sm px-2 text-xs shrink-0 ${slot ? 'border-[var(--color-primary-strong)]/40 text-[var(--color-primary-strong)]' : ''}`}
                             >
                               <Calendar className="size-3.5" />
-                              {slot
-                                ? new Date(slot.estimatedPublishAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-                                : 'Schedule'}
+                              <span className="hidden sm:inline">
+                                {slot
+                                  ? new Date(slot.estimatedPublishAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                                  : 'Schedule'}
+                              </span>
                             </button>
                           );
                         })()}
                         <button
                           type="button"
                           onClick={() => onSelectTopic(topic.id, true)}
-                          className="btn btn-outline btn-sm px-2.5"
+                          className="btn btn-outline btn-sm px-2.5 shrink-0"
                         >
                           Produce
                         </button>
+                        {onDeleteTopic && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteTopic(topic)}
+                            aria-label={`Delete Topic #${topic.topicCode}`}
+                            title="Delete topic"
+                            className="btn-icon btn-icon-sm shrink-0 text-[var(--color-on-surface-variant)] hover:text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35"
+                          >
+                            <Trash2 className="size-4" aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     );
                   },
@@ -777,6 +832,15 @@ export function Stage1TopicList({
             </form>
           </div>
         </div>
+      )}
+      {onTopicsImported && (
+        <ImportTopicsModal
+          open={showImportModal}
+          parserProvider={parserProvider}
+          onClose={() => setShowImportModal(false)}
+          onImported={onTopicsImported}
+          onOpenAdminRouting={onOpenAdminRouting}
+        />
       )}
     </div>
   );

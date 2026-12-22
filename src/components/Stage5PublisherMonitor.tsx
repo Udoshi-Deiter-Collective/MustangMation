@@ -11,6 +11,7 @@ import {
   Send,
   Settings2,
   SlidersHorizontal,
+  Trash2,
   Zap,
   AlertTriangle,
 } from 'lucide-react';
@@ -95,6 +96,7 @@ interface Stage5PublisherMonitorProps {
   schedulingConfig?: SchedulingConfig;
   onOpenScheduleTopic?: (topicId: number, slot?: PublicationScheduleSlot) => void;
   onOpenCalendar?: () => void;
+  onDeleteTopic?: (topic: TopicItem) => void;
 }
 
 export function Stage5PublisherMonitor({
@@ -123,6 +125,7 @@ export function Stage5PublisherMonitor({
   schedulingConfig,
   onOpenScheduleTopic,
   onOpenCalendar,
+  onDeleteTopic,
 }: Stage5PublisherMonitorProps) {
   const stage5 = run?.stage5;
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -320,6 +323,17 @@ export function Stage5PublisherMonitor({
                 <RefreshCw className="size-4" />
               )}
               Regenerate metadata
+            </button>
+          )}
+          {onDeleteTopic && (
+            <button
+              type="button"
+              onClick={() => onDeleteTopic(topic)}
+              disabled={publishingPlatform !== null}
+              className="btn btn-outline text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35 hover:border-[var(--color-error)]/40"
+            >
+              <Trash2 className="size-4" aria-hidden="true" />
+              Delete topic
             </button>
           )}
         </div>

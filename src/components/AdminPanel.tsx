@@ -728,14 +728,14 @@ export function AdminPanel({
   const routedLlmProviders: LlmProviderId[] = settings
     ? Array.from(
         new Set(
-          (['script', 'storyboard', 'publishing'] as const)
+          (['parser', 'script', 'storyboard', 'publishing'] as const)
             .map((route) => settings.routing[route])
             .filter((choice): choice is LlmProviderId => isLlmProviderId(choice)),
         ),
       )
     : [];
   const claudeCliRouted = settings
-    ? (['script', 'storyboard', 'publishing'] as const).some((route) => settings.routing[route] === 'claude-cli')
+    ? (['parser', 'script', 'storyboard', 'publishing'] as const).some((route) => settings.routing[route] === 'claude-cli')
     : false;
   const configurableCredentialServiceCount = AI_MEDIA_SERVICES.length + PUBLISHING_PLATFORMS.length + 1;
 
@@ -822,7 +822,7 @@ export function AdminPanel({
   return (
     <div className="min-h-screen bg-[var(--color-background)] text-[var(--color-on-surface)] flex flex-col">
       {/* Sticky Admin Header */}
-      <header className="h-14 sticky top-0 z-20 bg-[var(--color-surface)]/95 backdrop-blur-md border-b border-[var(--color-outline-variant)] px-4 sm:px-6 flex items-center justify-between gap-3">
+      <header className="h-14 sticky top-0 z-20 bg-[var(--color-surface)]/95 backdrop-blur-md border-b border-[var(--color-outline-variant)] px-4 sm:px-6 lg:px-8 xl:px-10 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button type="button" className="btn btn-outline btn-sm" onClick={onClose}>
             <ArrowLeft className="size-4" />
@@ -859,7 +859,7 @@ export function AdminPanel({
         </div>
       </header>
 
-      <div className="flex-1 flex flex-col lg:flex-row items-start gap-6 w-full px-4 sm:px-6 lg:px-8 pt-6 pb-10">
+      <div className="flex-1 flex flex-col lg:flex-row items-start gap-6 w-full px-4 sm:px-6 lg:px-8 xl:px-10 pt-6 pb-10">
         {/* Categorized Side Navigation */}
         <aside
           aria-label="Admin categories"
@@ -1162,7 +1162,8 @@ export function AdminPanel({
                           const route = ROUTES[task];
                           const selected = settings.routing[task];
                           const credential = PROVIDERS[selected].key;
-                          const isTextRoute = task === 'script' || task === 'storyboard' || task === 'publishing';
+                          const isTextRoute =
+                            task === 'parser' || task === 'script' || task === 'storyboard' || task === 'publishing';
                           const activeModelLabel =
                             selected === 'gemini'
                               ? task === 'voiceover'

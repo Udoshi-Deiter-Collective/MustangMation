@@ -18,6 +18,9 @@ type DataTableColumn<Row extends RowRecord = RowRecord> = {
   key: string;
   header: string;
   width?: string | number;
+  minWidth?: string | number;
+  maxWidth?: string | number;
+  fitContent?: boolean;
   align?: 'left' | 'center' | 'right';
   // Only hideBelow 'md' and folds 'info' | 'meta' | 'none' work; other values are ignored.
   hideBelow?: string;
@@ -136,6 +139,7 @@ type DataTableOwnProps<Row extends RowRecord = RowRecord> = {
   getRowKey?: (row: Row) => string | number;
   onRowClick?: (row: Row) => void;
   selectedRowKey?: string | number;
+  tableLayout?: 'fixed' | 'auto';
   className?: string;
   style?: CSSProperties;
 };
@@ -150,6 +154,7 @@ export const DataTable = forwardRef<HTMLDivElement, DataTableProps>(function Dat
     getRowKey = DEFAULT_GET_ROW_KEY,
     onRowClick,
     selectedRowKey = 'track-02',
+    tableLayout = 'fixed',
     className = '',
     style = {},
     ...props
@@ -197,7 +202,7 @@ export const DataTable = forwardRef<HTMLDivElement, DataTableProps>(function Dat
     <div
       ref={ref}
       className={cn('andro-data-table', className)}
-      style={{ ...andromedaVars(), ...style }}
+      style={{ overflowX: 'auto', ...andromedaVars(), ...style }}
       {...props}
     >
       <style>{`
@@ -254,7 +259,7 @@ export const DataTable = forwardRef<HTMLDivElement, DataTableProps>(function Dat
 
       <table
         style={{
-          tableLayout: 'fixed',
+          tableLayout,
           width: '100%',
           borderCollapse: 'collapse',
         }}
@@ -271,7 +276,9 @@ export const DataTable = forwardRef<HTMLDivElement, DataTableProps>(function Dat
                 scope="col"
                 style={{
                   ...headerCellStyle,
-                  width: column.width,
+                  width: column.fitContent ? '1%' : column.width,
+                  minWidth: column.minWidth,
+                  maxWidth: column.maxWidth,
                   textAlign: column.align ?? 'left',
                 }}
               >
@@ -379,7 +386,11 @@ export const DataTable = forwardRef<HTMLDivElement, DataTableProps>(function Dat
                     )}
                     style={{
                       ...cellStyle,
-                      width: column.width,
+                      width: column.fitContent ? '1%' : column.primary && tableLayout === 'auto' ? '100%' : column.width,
+                      minWidth: column.minWidth,
+                      maxWidth: column.primary && tableLayout === 'auto' ? 0 : column.maxWidth,
+                      overflow: column.fitContent ? 'visible' : cellStyle.overflow,
+                      textOverflow: column.fitContent ? 'clip' : cellStyle.textOverflow,
                       textAlign: column.align ?? 'left',
                       color: resolveCellColor(column, row),
                     }}
