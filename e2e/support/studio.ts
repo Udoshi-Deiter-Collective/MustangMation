@@ -7,6 +7,7 @@ export type StageName =
   | 'AI Animator'
   | 'Video Producer'
   | 'Publisher & Monitor'
+  | 'Schedule & Calendar'
   | 'Video Catalogue'
   | 'Playbook & QA Rules';
 

@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  Calendar,
   CheckCircle2,
   Clapperboard,
   Clock,
@@ -15,8 +16,10 @@ import {
   ShieldCheck,
   Sparkles,
   TrendingUp,
+  Zap,
 } from 'lucide-react';
 import type { PublishPlatformId } from '../types/admin';
+import type { PublicationScheduleSlot, SchedulingConfig } from '../types/calendar';
 import type {
   ContentPillar,
   MonetizationProfile,
@@ -29,6 +32,7 @@ import type { TopicProvenance } from '../types/provenance';
 import { useJobs } from '../hooks/useJobs';
 import { evaluateMonetizationReadiness } from '../utils/qaValidator';
 import { kindLabel } from '../utils/jobFormat';
+import { classifyScheduleSlot } from '../utils/timelinessMetrics';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { Gauge } from './aicanvas/andromeda/components/Gauge';
 
@@ -41,6 +45,8 @@ interface StudioHomeViewProps {
   provenance?: TopicProvenance | null;
   monetization: MonetizationProfile;
   platformReadiness?: Record<PublishPlatformId, boolean>;
+  scheduleSlots?: PublicationScheduleSlot[];
+  schedulingConfig?: SchedulingConfig;
   isAdmin: boolean;
   onSelectStage: (stage: PipelineStage) => void;
   onOpenTopicInStage: (topicId: number, stage: PipelineStage) => void;
@@ -106,6 +112,8 @@ export function StudioHomeView({
   provenance = null,
   monetization,
   platformReadiness,
+  scheduleSlots = [],
+  schedulingConfig,
   isAdmin,
   onSelectStage,
   onOpenTopicInStage,
@@ -117,7 +125,27 @@ export function StudioHomeView({
   const jobsState = useJobs();
 
   const activeTopics = useMemo(() => topics.filter((t) => !t.archived), [topics]);
+  const topicMap = useMemo(() => new Map(topics.map((t) => [t.id, t])), [topics]);
   const pillarMap = useMemo(() => new Map(pillars.map((p) => [p.id, p])), [pillars]);
+
+  const scheduleAlerts = useMemo(() => {
+    if (!schedulingConfig || scheduleSlots.length === 0) return { overdueOrBlocked: [] as PublicationScheduleSlot[], upcoming: [] as PublicationScheduleSlot[] };
+    const overdueOrBlocked: PublicationScheduleSlot[] = [];
+    const upcoming: PublicationScheduleSlot[] = [];
+    const now = new Date();
+    const horizonMs = now.getTime() + 7 * 86_400_000;
+    for (const s of scheduleSlots) {
+      if (s.status === 'cancelled' || s.actualPublishedAt) continue;
+      const { classification } = classifyScheduleSlot(s, schedulingConfig, now);
+      if (classification === 'overdue' || classification === 'blocked' || classification === 'failed') {
+        overdueOrBlocked.push(s);
+      } else if (Date.parse(s.estimatedPublishAt) <= horizonMs) {
+        upcoming.push(s);
+      }
+    }
+    upcoming.sort((a, b) => a.estimatedPublishAt.localeCompare(b.estimatedPublishAt));
+    return { overdueOrBlocked, upcoming };
+  }, [scheduleSlots, schedulingConfig]);
 
   const counts = useMemo(() => {
     const map: Record<TopicStatus, number> = {
@@ -176,6 +204,22 @@ export function StudioHomeView({
         detail: job.error?.message || 'Inspect diagnostics or retry this job from Stage 4.',
         actionLabel: 'Inspect job',
         onAction: () => onOpenTopicInStage(job.topicId, 4),
+      });
+    }
+
+    // 1b. Overdue or auto-publish blocked schedule slots
+    for (const slot of scheduleAlerts.overdueOrBlocked.slice(0, 2)) {
+      const t = topicMap.get(slot.topicId);
+      const code = t?.topicCode ?? String(slot.topicId).padStart(3, '0');
+      const isGateErr = slot.status === 'blocked' || slot.status === 'failed';
+      items.push({
+        id: `sched-alert-${slot.id}`,
+        tone: isGateErr ? 'error' : 'warning',
+        category: isGateErr ? 'Auto-publish' : 'Overdue schedule',
+        title: `#${code} ${slot.platformId ? `(${slot.platformId}) ` : ''}${isGateErr ? `auto-publish ${slot.status}` : 'missed estimated publish time'}`,
+        detail: slot.autoPublishError || `Planned for ${new Date(slot.estimatedPublishAt).toLocaleString()}. Reschedule or log actual publish time.`,
+        actionLabel: 'Open calendar',
+        onAction: () => onSelectStage('calendar'),
       });
     }
 
@@ -291,6 +335,8 @@ export function StudioHomeView({
     return items.slice(0, 6);
   }, [
     attentionJobs,
+    scheduleAlerts.overdueOrBlocked,
+    topicMap,
     provenance,
     activeTopic,
     activeRun,
@@ -303,6 +349,7 @@ export function StudioHomeView({
     onOpenAdminPublishing,
     onReviewClaims,
     onPullNextQueued,
+    onSelectStage,
   ]);
 
   // Recent / active episode runs to jump back into
@@ -614,8 +661,77 @@ export function StudioHomeView({
           </section>
         </div>
 
-        {/* Right: Pipeline Health + Recent Episodes + Monetization Snapshot */}
+        {/* Right: Upcoming Schedule + Pipeline Health + Recent Episodes + Monetization Snapshot */}
         <div className="xl:col-span-5 space-y-6">
+          {/* Upcoming Publication Schedule */}
+          <section aria-labelledby="home-upcoming-schedule" className="ember-card p-5 sm:p-6 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Calendar className="size-4 text-[var(--color-primary-strong)]" aria-hidden="true" />
+                <h2
+                  id="home-upcoming-schedule"
+                  className="text-base font-semibold text-[var(--color-on-surface)]"
+                >
+                  Upcoming Schedule (7d)
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSelectStage('calendar')}
+                className="btn btn-outline btn-sm text-xs"
+              >
+                Open calendar
+              </button>
+            </div>
+            {scheduleAlerts.upcoming.length === 0 ? (
+              <p className="text-xs text-[var(--color-on-surface-variant)]">
+                No publications scheduled in the next 7 days. Plan your upcoming drops in Schedule &amp; Calendar.
+              </p>
+            ) : (
+              <ul className="divide-y divide-[var(--color-outline-variant)]">
+                {scheduleAlerts.upcoming.slice(0, 4).map((slot) => {
+                  const t = topicMap.get(slot.topicId);
+                  return (
+                    <li key={slot.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[var(--color-on-surface)] truncate">
+                          <span className="ember-data text-[var(--color-primary-strong)] mr-1.5">
+                            #{t?.topicCode ?? slot.topicId}
+                          </span>
+                          {t?.title ?? `Topic #${slot.topicId}`}
+                        </p>
+                        <p className="text-[11px] text-[var(--color-on-surface-variant)] ember-data mt-0.5 flex items-center gap-1.5">
+                          <span>
+                            {new Date(slot.estimatedPublishAt).toLocaleString(undefined, {
+                              weekday: 'short',
+                              month: 'short',
+                              day: 'numeric',
+                              hour: 'numeric',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                          <span>· {slot.platformId ?? 'All platforms'}</span>
+                          {slot.autoPublish && (
+                            <span className="inline-flex items-center gap-0.5 text-[var(--color-primary-strong)] font-sans font-semibold">
+                              <Zap className="size-2.5" /> Auto
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenTopicInStage(slot.topicId, 5)}
+                        className="btn btn-outline btn-sm text-[11px] shrink-0"
+                      >
+                        Stage 5
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
           {/* Pipeline Stage Distribution */}
           <section aria-labelledby="home-pipeline-health" className="ember-card p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">

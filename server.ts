@@ -15,6 +15,8 @@ import { StartupRefusal } from './server/db/errors';
 import { initAdminSettings, stopAdminSettingsRefresh } from './server/adminSettingsStore';
 import { assertSettingsKeyForStartup, getCredential } from './server/adminSettings';
 import { startBackupScheduler, startIdempotencySweep } from './server/backupScheduler';
+import { startAutoPublishScheduler } from './server/calendar/autoPublishScheduler';
+import { startCalendarSyncScheduler } from './server/calendar/syncService';
 import { startRetentionScheduler } from './server/retention';
 import { createStudioApp, installApi } from './server/registerRoutes';
 import { assertDevLoginNotExposed, assertProductionAccountStartup, startupWarnings } from './server/auth/startupGuards';
@@ -117,8 +119,10 @@ async function createApp() {
   getLogger().info({ workerEnabled: jobs.workerEnabled, concurrency: jobs.concurrency, instanceId: runtime?.instanceId ?? null }, 'job runtime started');
   const stopBackups = startBackupScheduler(sql, dataDir);
   const stopSweep = startIdempotencySweep(sql);
-  // Worker instances own maintenance; API-only instances never purge.
+  // Worker instances own maintenance; API-only instances never purge or auto-publish.
   const stopRetention = jobs.workerEnabled ? startRetentionScheduler(sql, dataDir, jobs.retention) : () => {};
+  const stopAutoPublish = jobs.workerEnabled ? startAutoPublishScheduler(sql, dataDir) : () => {};
+  const stopCalendarSync = jobs.workerEnabled ? startCalendarSyncScheduler(sql) : () => {};
   // Ended sessions are kept for the audit trail for a while, then removed so the table does not grow forever.
   const sessionPurge = setInterval(() => {
     purgeEndedSessions(sql).catch((err: unknown) => logSwallowedError(err, 'purging ended sessions failed'));
@@ -131,6 +135,8 @@ async function createApp() {
     getLogger().info({ signal }, 'MustangMation Studio shutting down');
     stopBackups();
     stopRetention();
+    stopAutoPublish();
+    stopCalendarSync();
     stopSweep();
     clearInterval(sessionPurge);
     stopAdminSettingsRefresh();

@@ -37,7 +37,10 @@ import { jobsStore } from './utils/jobsStore';
 import { announcementText } from './utils/jobFormat';
 import { newIdempotencyKey } from './utils/studioRequest';
 import { useControlJob, useJobs, useJobTransitions } from './hooks/useJobs';
+import { useSchedule } from './hooks/useSchedule';
 import { useTopicProvenance } from './hooks/useTopicProvenance';
+import type { PublicationScheduleSlot } from './types/calendar';
+import { classifyScheduleSlot } from './utils/timelinessMetrics';
 import { ClaimsSignOffSheet } from './components/ClaimsSignOffSheet';
 import { createInFlightLock, VOICEOVER_IN_FLIGHT } from './utils/inFlightLock';
 import { approveStageApi } from './utils/provenanceApi';
@@ -77,6 +80,8 @@ import { Stage3Animator } from './components/Stage3Animator';
 import { Stage4VideoProducer } from './components/Stage4VideoProducer';
 import { Stage5PublisherMonitor } from './components/Stage5PublisherMonitor';
 import { VideoCatalogue } from './components/VideoCatalogue';
+import { ScheduleCalendarView } from './components/ScheduleCalendarView';
+import { ScheduleSlotDialog } from './components/ScheduleSlotDialog';
 import { UploadVideoModal, type ExternalUploadCompletion } from './components/UploadVideoModal';
 import { PlaybookRulesView } from './components/PlaybookRulesView';
 import { StudioHomeView } from './components/StudioHomeView';
@@ -142,7 +147,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     if (result === null) return;
     const section = params.get('section');
     const credential = params.get('credential');
-    const sections: readonly AdminSectionId[] = ['overview', 'pillars-topics', 'ai-media', 'publishing', 'studio', 'users'];
+    const sections: readonly AdminSectionId[] = ['overview', 'pillars-topics', 'ai-media', 'publishing', 'calendar', 'studio', 'users'];
     if (result === 'ok') {
       const validSection = sections.find((candidate) => candidate === section);
       const validCredential = (Object.keys(CREDENTIALS) as CredentialId[]).find((candidate) => candidate === credential);
@@ -156,6 +161,66 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     }
     window.history.replaceState(null, '', window.location.pathname);
   }, [isAdmin]);
+  const schedule = useSchedule(true);
+  const [quickScheduleTarget, setQuickScheduleTarget] = useState<{ topicId: number; slot?: PublicationScheduleSlot } | null>(null);
+
+  // Calendar OAuth return handler (?calendar_oauth=ok|denied|failed|expired|not_configured&provider=google|outlook)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get('calendar_oauth');
+    if (!status) return;
+    const provider = params.get('provider') === 'outlook' ? 'Microsoft Outlook' : 'Google Calendar';
+    const returnTo = params.get('returnTo');
+    if (status === 'ok') {
+      pushToast(`Connected ${provider} with two-way sync.`, 'success');
+      void schedule.refresh();
+    } else if (status === 'denied') {
+      pushToast(`${provider} authorization was cancelled.`, 'default');
+    } else if (status === 'not_configured') {
+      pushToast(`${provider} OAuth is not configured yet in Admin → Calendar & Scheduling.`, 'error');
+    } else if (status === 'expired') {
+      pushToast(`${provider} connection link expired. Try connecting again.`, 'error');
+    } else if (status === 'rate_limited') {
+      pushToast('Too many calendar connection attempts. Wait a moment and try again.', 'error');
+    } else {
+      pushToast(`Could not connect ${provider}. Try again.`, 'error');
+    }
+    if (returnTo === 'admin' && isAdmin) {
+      setAdminSection('calendar');
+      setAdminOpen(true);
+    } else {
+      setView({ activeStage: 'calendar' });
+      setWorkspace((prev) => ({ ...prev, activeStage: 'calendar' }));
+    }
+    window.history.replaceState(null, '', window.location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin]);
+
+  const scheduleByTopic = useMemo(() => {
+    const map: Record<number, PublicationScheduleSlot> = {};
+    for (const slot of schedule.slots) {
+      if (slot.status === 'cancelled') continue;
+      // Prefer the primary topic slot, or earliest platform slot
+      if (!map[slot.topicId] || (slot.platformId === null && map[slot.topicId].platformId !== null)) {
+        map[slot.topicId] = slot;
+      }
+    }
+    return map;
+  }, [schedule.slots]);
+
+  const { upcomingScheduleCount, overdueScheduleCount } = useMemo(() => {
+    let upcoming = 0;
+    let overdue = 0;
+    const now = new Date();
+    for (const slot of schedule.slots) {
+      if (slot.status === 'cancelled' || slot.actualPublishedAt) continue;
+      const { classification } = classifyScheduleSlot(slot, schedule.config, now);
+      if (classification === 'overdue' || classification === 'blocked' || classification === 'failed') overdue += 1;
+      else upcoming += 1;
+    }
+    return { upcomingScheduleCount: upcoming, overdueScheduleCount: overdue };
+  }, [schedule.slots, schedule.config]);
+
   const [settings, setSettings] = useState<SettingsSummary | null>(null);
   useEffect(() => {
     if (adminOpen) return;
@@ -163,7 +228,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     void studioRequest<SettingsSummary>('/api/settings/summary').then((response) => {
       if (alive) setSettings(response);
     }).catch(() => {});
+    void schedule.refresh();
     return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adminOpen]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [stage4UploadOpen, setStage4UploadOpen] = useState(false);
@@ -1145,6 +1212,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
   const handleRecordTopicReceipts = (topicId: number, receipts: PublishReceipt[]) => {
     if (receipts.length === 0) return;
+    void schedule.refresh();
     upsertRun(topicId, (prev) => {
       if (!prev?.stage5) {
         return (
@@ -1218,6 +1286,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         totalTopics={activeTopics.length}
         publishedCount={publishedCount}
         generatedCount={generatedCount}
+        scheduledCount={upcomingScheduleCount}
+        overdueCount={overdueScheduleCount}
         onExportWorkspace={handleExportWorkspace}
         onImportWorkspace={handleImportWorkspace}
         canTransferWorkspace={isAdmin}
@@ -1311,6 +1381,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               provenance={topicProvenance.provenance}
               monetization={workspace.monetization}
               platformReadiness={settings?.platformReadiness}
+              scheduleSlots={schedule.slots}
+              schedulingConfig={schedule.config}
               isAdmin={isAdmin}
               onSelectStage={handleSelectStage}
               onOpenTopicInStage={handleOpenTopicInStage}
@@ -1331,6 +1403,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onAddTopic={handleAddTopic}
               onPullNextQueued={handlePullNextQueued}
               onOpenTaxonomyAdmin={() => openAdmin('pillars-topics')}
+              scheduleByTopic={scheduleByTopic}
+              onScheduleTopic={(topicId, slot) => setQuickScheduleTarget({ topicId, slot })}
             />
           )}
 
@@ -1520,15 +1594,34 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onMarkPublished={() => {
                 if (!activeRun?.stage5 || !canRecordPublication(activeRun, workspace.banList, { masterCurrent: masterPublishState(activeRun, activeTopic.id, topicProvenance.provenance).masterCurrent, claimsState: claimsStateOf(topicProvenance.provenance, activeTopic.id) })) return;
                 const stage5 = activeRun.stage5;
+                const publishedAtIso = new Date().toISOString();
                 upsertRun(activeTopic.id, (previous) => ({
                   ...activeRun,
                   ...previous,
-                  stage5: { ...(previous?.stage5 ?? stage5), publishedAt: new Date().toISOString() },
-                  updatedAt: new Date().toISOString(),
+                  stage5: { ...(previous?.stage5 ?? stage5), publishedAt: publishedAtIso },
+                  updatedAt: publishedAtIso,
                 }));
                 setTopicStatus(activeTopic.id, 'published');
+                void schedule.markTopicPublished(activeTopic.id, publishedAtIso).catch(() => {});
                 pushToast(`Marked Topic #${activeTopic.topicCode} as published.`, 'success');
               }}
+              topicSchedules={schedule.slots.filter((s) => s.topicId === activeTopic.id && s.status !== 'cancelled')}
+              schedulingConfig={schedule.config}
+              onOpenScheduleTopic={(topicId, slot) => setQuickScheduleTarget({ topicId, slot })}
+              onOpenCalendar={() => handleSelectStage('calendar')}
+            />
+          )}
+
+          {workspace.activeStage === 'calendar' && (
+            <ScheduleCalendarView
+              schedule={schedule}
+              topics={workspace.topics}
+              pillars={workspace.pillars}
+              runs={workspace.runs}
+              platformReadiness={settings?.platformReadiness}
+              isAdmin={isAdmin}
+              onOpenCalendarAdmin={isAdmin ? () => openAdmin('calendar') : undefined}
+              onOpenTopicInStage={(topicId, stage) => handleOpenTopicInStage(topicId, stage)}
             />
           )}
 
@@ -1550,6 +1643,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onOpenTopicInStage={(topicId, stage) => handleOpenTopicInStage(topicId, stage)}
               onOpenQueue={() => handleSelectStage(1)}
               onPullNextQueued={handlePullNextQueued}
+              scheduleByTopic={scheduleByTopic}
+              onScheduleTopic={(topicId, slot) => setQuickScheduleTarget({ topicId, slot })}
             />
           )}
 
@@ -1573,6 +1668,22 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           )}
         </main>
       </div>
+
+      <ScheduleSlotDialog
+        open={quickScheduleTarget !== null}
+        onClose={() => setQuickScheduleTarget(null)}
+        topics={workspace.topics}
+        pillars={workspace.pillars}
+        runs={workspace.runs}
+        config={schedule.config}
+        platformReadiness={settings?.platformReadiness}
+        editingSlot={quickScheduleTarget?.slot ?? null}
+        initialTopicId={quickScheduleTarget?.topicId}
+        onCreateSlot={schedule.createSlot}
+        onUpdateSlot={schedule.updateSlot}
+        onDeleteSlot={schedule.removeSlot}
+        onResolveConflict={schedule.resolveConflict}
+      />
 
       <UploadVideoModal
         open={stage4UploadOpen}

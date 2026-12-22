@@ -181,8 +181,45 @@ export async function rotateStoredCredentials(sql: Sql, params: {
       } catch { ok = false; }
       if (!ok) throw new Error(`Credential "${row.credential_id}" failed verification with the new key. Nothing was changed.`);
     }
-    await onCommit?.(tx, check.length);
-    return check.length;
+    // Also rotate any encrypted calendar connection OAuth tokens in the same atomic transaction.
+    const [{ hasCalTable }] = await tx<{ hasCalTable: boolean }[]>`
+      select to_regclass('studio.calendar_connections') is not null as "hasCalTable"`;
+    let rotatedCalTokens = 0;
+    if (hasCalTable) {
+      const calRows = await tx<{ id: string; access_token_ciphertext: string | null; refresh_token_ciphertext: string | null }[]>`
+        select id, access_token_ciphertext, refresh_token_ciphertext
+        from studio.calendar_connections
+        where access_token_ciphertext is not null or refresh_token_ciphertext is not null
+        order by id for update`;
+      for (const row of calRows) {
+        let nextAccess = row.access_token_ciphertext;
+        let nextRefresh = row.refresh_token_ciphertext;
+        if (row.access_token_ciphertext) {
+          const aad = `cal:${row.id}:access`;
+          let plain: string;
+          try { plain = decrypt(aad, row.access_token_ciphertext, oldKey); }
+          catch { throw new Error(`Calendar connection "${row.id}" access token cannot be decrypted with the current key. Nothing was changed.`); }
+          nextAccess = encrypt(aad, plain, newKey);
+          if (decrypt(aad, nextAccess, newKey) !== plain) throw new Error(`Calendar connection "${row.id}" access token failed verification.`);
+          rotatedCalTokens += 1;
+        }
+        if (row.refresh_token_ciphertext) {
+          const aad = `cal:${row.id}:refresh`;
+          let plain: string;
+          try { plain = decrypt(aad, row.refresh_token_ciphertext, oldKey); }
+          catch { throw new Error(`Calendar connection "${row.id}" refresh token cannot be decrypted with the current key. Nothing was changed.`); }
+          nextRefresh = encrypt(aad, plain, newKey);
+          if (decrypt(aad, nextRefresh, newKey) !== plain) throw new Error(`Calendar connection "${row.id}" refresh token failed verification.`);
+          rotatedCalTokens += 1;
+        }
+        await tx`update studio.calendar_connections
+          set access_token_ciphertext = ${nextAccess}, refresh_token_ciphertext = ${nextRefresh}, updated_at = now()
+          where id = ${row.id}`;
+      }
+    }
+    const total = check.length + rotatedCalTokens;
+    await onCommit?.(tx, total);
+    return total;
   });
   return count as number;
 }

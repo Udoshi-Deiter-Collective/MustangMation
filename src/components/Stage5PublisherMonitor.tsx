@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Calendar,
   Copy,
   Check,
   CheckCircle2,
+  Clock,
   ExternalLink,
   Loader2,
   RefreshCw,
@@ -13,6 +15,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { PublishPlatformId } from '../types/admin';
+import type { PublicationScheduleSlot, SchedulingConfig } from '../types/calendar';
 import type {
   MonetizationProfile,
   PlatformTelemetryRow,
@@ -20,6 +23,7 @@ import type {
   PublishReceipt,
   TopicItem,
 } from '../types/pipeline';
+import { classifyScheduleSlot, formatVariance } from '../utils/timelinessMetrics';
 import {
   fetchTopicArtifacts,
   publishToAllPlatforms,
@@ -87,6 +91,10 @@ interface Stage5PublisherMonitorProps {
   claimsReviewWait?: string | null;
   canMarkPublished: boolean;
   onMarkPublished: () => void;
+  topicSchedules?: PublicationScheduleSlot[];
+  schedulingConfig?: SchedulingConfig;
+  onOpenScheduleTopic?: (topicId: number, slot?: PublicationScheduleSlot) => void;
+  onOpenCalendar?: () => void;
 }
 
 export function Stage5PublisherMonitor({
@@ -111,6 +119,10 @@ export function Stage5PublisherMonitor({
   claimsReviewWait = null,
   canMarkPublished,
   onMarkPublished,
+  topicSchedules = [],
+  schedulingConfig,
+  onOpenScheduleTopic,
+  onOpenCalendar,
 }: Stage5PublisherMonitorProps) {
   const stage5 = run?.stage5;
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -366,6 +378,106 @@ export function Stage5PublisherMonitor({
             <ErrorReference correlationId={error.correlationId} className="mt-1" />
           </div>
         </div>
+      )}
+
+      {/* Publication Schedule & Timeliness Card */}
+      {onOpenScheduleTopic && (
+        <section aria-label="Publication schedule" className="ember-card p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Calendar className="size-4 text-[var(--color-primary-strong)]" />
+              <div>
+                <h2 className="text-base font-semibold text-[var(--color-on-surface)]">
+                  Publication Schedule &amp; Timeliness
+                </h2>
+                <p className="text-xs text-[var(--color-on-surface-variant)]">
+                  Set an estimated publish day/time, stagger by platform, enable gate-checked auto-publish, or log actual publish timestamps.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {onOpenCalendar && (
+                <button type="button" onClick={onOpenCalendar} className="btn btn-outline btn-sm">
+                  Full calendar
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onOpenScheduleTopic(topic.id, topicSchedules[0])}
+                className="btn btn-outline btn-sm"
+              >
+                <Calendar className="size-3.5" />
+                {topicSchedules.length > 0 ? 'Add / Edit schedule' : 'Schedule publication'}
+              </button>
+            </div>
+          </div>
+
+          {topicSchedules.length === 0 ? (
+            <p className="text-xs text-[var(--color-on-surface-variant)]">
+              Not scheduled yet. Schedule this episode to sync it with Google Calendar, Outlook, or iCal and track planned vs. actual timeliness.
+            </p>
+          ) : (
+            <div className="divide-y divide-[var(--color-outline-variant)] border border-[var(--color-outline-variant)] rounded-[var(--radius-md)]">
+              {topicSchedules.map((slot) => {
+                const evalInfo = schedulingConfig ? classifyScheduleSlot(slot, schedulingConfig) : null;
+                return (
+                  <div key={slot.id} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-[var(--color-on-surface)]">
+                          {slot.platformId ? PLATFORM_LABELS[slot.platformId] : 'Primary Topic Target'}
+                        </span>
+                        {slot.autoPublish && (
+                          <span className="ember-badge ember-badge-brand text-[10px] inline-flex items-center gap-0.5">
+                            <Zap className="size-2.5" /> Auto-publish
+                          </span>
+                        )}
+                        {evalInfo && (
+                          <span
+                            className={`ember-badge text-[10px] ${
+                              evalInfo.classification === 'on_time' || evalInfo.classification === 'early'
+                                ? 'ember-badge-success'
+                                : evalInfo.classification === 'late'
+                                  ? 'ember-badge-warning'
+                                  : evalInfo.classification === 'overdue' || evalInfo.classification === 'blocked' || evalInfo.classification === 'failed'
+                                    ? 'ember-badge-error'
+                                    : 'ember-badge-neutral'
+                            }`}
+                          >
+                            {evalInfo.classification.replace('_', ' ')}
+                            {evalInfo.varianceMinutes !== null ? ` · ${formatVariance(evalInfo.varianceMinutes)}` : ''}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[var(--color-on-surface-variant)] ember-data">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="size-3" />
+                          Est: {new Date(slot.estimatedPublishAt).toLocaleString()}
+                        </span>
+                        {slot.actualPublishedAt && (
+                          <span className="inline-flex items-center gap-1 text-[var(--color-on-surface)]">
+                            <CheckCircle2 className="size-3 text-[var(--color-success)]" />
+                            Actual: {new Date(slot.actualPublishedAt).toLocaleString()}
+                          </span>
+                        )}
+                      </div>
+                      {slot.autoPublishError && (
+                        <p className="text-[var(--color-error)]">{slot.autoPublishError}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenScheduleTopic(topic.id, slot)}
+                      className="btn btn-outline btn-sm text-xs"
+                    >
+                      Edit / Log actual
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
 
       {/* Monetization Thresholds Strip */}

@@ -7,6 +7,14 @@ import {
   type LlmProviderId, type ProductionRouting, type ProviderModelSetting,
   type PublishPlatformId, type PublishingAccountConfig,
 } from '../src/types/admin';
+import {
+  DEFAULT_SCHEDULING_CONFIG,
+  type BlackoutDateRule,
+  type CalendarProviderReadiness,
+  type PreferredPublishWindow,
+  type SchedulingConfig,
+} from '../src/types/calendar';
+import { isValidTimeZone } from '../src/utils/timelinessMetrics';
 import type { TxSql } from './db/pool';
 import { getSql } from './db/pool';
 import { StartupRefusal } from './db/errors';
@@ -55,6 +63,7 @@ interface StoredSettings {
   providerModels: Partial<Record<LlmProviderId, string>>;
   claudeCliModel?: string;
   publishing: PublishingAccountConfig;
+  scheduling: SchedulingConfig;
   encryptedKeys: Partial<Record<CredentialId, string>>;
 }
 
@@ -75,9 +84,19 @@ function readSettingsFrom(savedRaw: Record<string, unknown>, credentials: Record
       instagramUserId: process.env.IG_BUSINESS_ACCOUNT_ID?.trim() || '',
       facebookPageId: process.env.FB_PAGE_ID?.trim() || '',
     },
+    scheduling: {
+      ...DEFAULT_SCHEDULING_CONFIG,
+      outlookTenantId: process.env.OUTLOOK_TENANT_ID?.trim() || DEFAULT_SCHEDULING_CONFIG.outlookTenantId,
+      preferredWindows: DEFAULT_SCHEDULING_CONFIG.preferredWindows.map((w) => ({ ...w, daysOfWeek: [...w.daysOfWeek], platforms: [...w.platforms] })),
+      blackoutDates: [],
+      defaultReminderMinutes: [...DEFAULT_SCHEDULING_CONFIG.defaultReminderMinutes],
+    },
     encryptedKeys: {},
   };
   const saved = savedRaw as Partial<StoredSettings>;
+  const parsedScheduling = saved.scheduling
+    ? parseSchedulingConfig(saved.scheduling, defaults.scheduling) ?? defaults.scheduling
+    : defaults.scheduling;
   return {
     ...defaults,
     ...saved,
@@ -95,6 +114,7 @@ function readSettingsFrom(savedRaw: Record<string, unknown>, credentials: Record
       instagramUserId: saved.publishing?.instagramUserId?.trim() || defaults.publishing.instagramUserId,
       facebookPageId: saved.publishing?.facebookPageId?.trim() || defaults.publishing.facebookPageId,
     },
+    scheduling: parsedScheduling,
     encryptedKeys: { ...credentials } as StoredSettings['encryptedKeys'],
   };
 }
@@ -238,6 +258,10 @@ export function getPublishingConfig(): PublishingAccountConfig {
   return readSettings().publishing;
 }
 
+export function getSchedulingConfig(): SchedulingConfig {
+  return readSettings().scheduling;
+}
+
 function resolveModel(kind: GeminiModelKind, saved: string | undefined): GeminiModelSetting {
   const environment = process.env[GEMINI_MODELS[kind].env]?.trim();
   if (saved) return { saved, effective: saved, source: 'saved' };
@@ -293,8 +317,18 @@ function computePlatformReadiness(
   };
 }
 
+function computeCalendarProviderReadiness(
+  credentials: AdminSettings['credentials'],
+): CalendarProviderReadiness {
+  const has = (id: CredentialId) => credentials[id] !== 'missing';
+  return {
+    google: has('googleCalendarClientId') && has('googleCalendarClientSecret'),
+    outlook: has('outlookClientId') && has('outlookClientSecret'),
+  };
+}
+
 export function getAdminSettings(): AdminSettings {
-  const { encryptedKeys, routing, elevenLabsVoiceId, geminiModels, providerModels, claudeCliModel, publishing } = readSettings();
+  const { encryptedKeys, routing, elevenLabsVoiceId, geminiModels, providerModels, claudeCliModel, publishing, scheduling } = readSettings();
   const credentials = Object.fromEntries(
     (Object.keys(CREDENTIALS) as CredentialId[]).map((id) =>
       [id, encryptedKeys[id] ? 'saved' : environmentCredential(id) ? 'environment' : 'missing']),
@@ -312,8 +346,10 @@ export function getAdminSettings(): AdminSettings {
     providerModels: resolvedProviderModels,
     claudeCliModel: resolveClaudeCliModelValue(claudeCliModel),
     publishing,
+    scheduling,
     credentials,
     platformReadiness: computePlatformReadiness(credentials, publishing),
+    calendarProviderReadiness: computeCalendarProviderReadiness(credentials),
   };
 }
 
@@ -507,11 +543,152 @@ export async function updateProviderModel(provider: LlmProviderId, model: unknow
   });
 }
 
+const TIME_HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DATE_YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TENANT_ID_RE = /^(?:common|consumers|organizations|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[a-z0-9][a-z0-9.-]{1,120})$/i;
+
+function parsePreferredWindows(raw: unknown): PreferredPublishWindow[] | null {
+  if (!Array.isArray(raw) || raw.length > 24) return null;
+  const out: PreferredPublishWindow[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' && rec.id.trim().length > 0 && rec.id.trim().length <= 64 ? rec.id.trim() : null;
+    const label = typeof rec.label === 'string' && rec.label.trim().length > 0 && rec.label.trim().length <= 60 ? rec.label.trim() : null;
+    const startTime = typeof rec.startTime === 'string' && TIME_HHMM_RE.test(rec.startTime) ? rec.startTime : null;
+    const endTime = typeof rec.endTime === 'string' && TIME_HHMM_RE.test(rec.endTime) ? rec.endTime : null;
+    if (!id || !label || !startTime || !endTime || endTime <= startTime) return null;
+    if (!Array.isArray(rec.daysOfWeek) || rec.daysOfWeek.length === 0) return null;
+    const days = Array.from(new Set(rec.daysOfWeek.filter((d): d is number => typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6))).sort((a, b) => a - b);
+    if (days.length === 0) return null;
+    const platforms = Array.isArray(rec.platforms)
+      ? Array.from(new Set(rec.platforms.filter((p): p is PublishPlatformId => typeof p === 'string' && isPublishPlatform(p))))
+      : [];
+    out.push({ id, label, daysOfWeek: days, startTime, endTime, platforms });
+  }
+  return out;
+}
+
+function parseBlackoutDates(raw: unknown): BlackoutDateRule[] | null {
+  if (!Array.isArray(raw) || raw.length > 100) return null;
+  const out: BlackoutDateRule[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' && rec.id.trim().length > 0 && rec.id.trim().length <= 64 ? rec.id.trim() : null;
+    const date = typeof rec.date === 'string' && DATE_YMD_RE.test(rec.date) ? rec.date : null;
+    const endDate = rec.endDate === undefined || rec.endDate === '' ? undefined : (typeof rec.endDate === 'string' && DATE_YMD_RE.test(rec.endDate) ? rec.endDate : null);
+    const reason = typeof rec.reason === 'string' && rec.reason.trim().length > 0 && rec.reason.trim().length <= 120 ? rec.reason.trim() : null;
+    const mode = rec.mode === 'warn' || rec.mode === 'block' ? rec.mode : null;
+    if (!id || !date || endDate === null || !reason || !mode) return null;
+    if (endDate && endDate < date) return null;
+    out.push({ id, date, ...(endDate ? { endDate } : {}), reason, mode });
+  }
+  return out;
+}
+
+export function parseSchedulingConfig(input: unknown, current: SchedulingConfig): SchedulingConfig | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const raw = input as Record<string, unknown>;
+
+  const defaultTimezone = raw.defaultTimezone === undefined
+    ? current.defaultTimezone
+    : typeof raw.defaultTimezone === 'string' && isValidTimeZone(raw.defaultTimezone.trim())
+      ? raw.defaultTimezone.trim()
+      : null;
+  if (!defaultTimezone) return null;
+
+  const onTimeMode = raw.onTimeMode === undefined
+    ? current.onTimeMode
+    : raw.onTimeMode === 'minutes' || raw.onTimeMode === 'same_day'
+      ? raw.onTimeMode
+      : null;
+  if (!onTimeMode) return null;
+
+  const parseIntRange = (v: unknown, fallback: number, min: number, max: number): number | null => {
+    if (v === undefined) return fallback;
+    return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null;
+  };
+
+  const onTimeEarlyGraceMinutes = parseIntRange(raw.onTimeEarlyGraceMinutes, current.onTimeEarlyGraceMinutes, 0, 10080);
+  const onTimeLateGraceMinutes = parseIntRange(raw.onTimeLateGraceMinutes, current.onTimeLateGraceMinutes, 0, 10080);
+  const weeklyCadenceTarget = parseIntRange(raw.weeklyCadenceTarget, current.weeklyCadenceTarget, 1, 70);
+  const twoWaySyncIntervalMinutes = parseIntRange(raw.twoWaySyncIntervalMinutes, current.twoWaySyncIntervalMinutes, 0, 1440);
+  if (onTimeEarlyGraceMinutes === null || onTimeLateGraceMinutes === null || weeklyCadenceTarget === null || twoWaySyncIntervalMinutes === null) {
+    return null;
+  }
+
+  let defaultReminderMinutes = current.defaultReminderMinutes;
+  if (raw.defaultReminderMinutes !== undefined) {
+    if (!Array.isArray(raw.defaultReminderMinutes) || raw.defaultReminderMinutes.length > 5) return null;
+    const cleaned = raw.defaultReminderMinutes.filter(
+      (m): m is number => typeof m === 'number' && Number.isInteger(m) && m >= 0 && m <= 40320,
+    );
+    if (cleaned.length !== raw.defaultReminderMinutes.length) return null;
+    defaultReminderMinutes = Array.from(new Set(cleaned)).sort((a, b) => b - a);
+  }
+
+  const preferredWindows = raw.preferredWindows === undefined ? current.preferredWindows : parsePreferredWindows(raw.preferredWindows);
+  if (!preferredWindows) return null;
+
+  const blackoutDates = raw.blackoutDates === undefined ? current.blackoutDates : parseBlackoutDates(raw.blackoutDates);
+  if (!blackoutDates) return null;
+
+  const autoPublishEnabled = raw.autoPublishEnabled === undefined
+    ? current.autoPublishEnabled
+    : typeof raw.autoPublishEnabled === 'boolean' ? raw.autoPublishEnabled : null;
+  const icalFeedEnabled = raw.icalFeedEnabled === undefined
+    ? current.icalFeedEnabled
+    : typeof raw.icalFeedEnabled === 'boolean' ? raw.icalFeedEnabled : null;
+  if (autoPublishEnabled === null || icalFeedEnabled === null) return null;
+
+  const outlookTenantId = raw.outlookTenantId === undefined
+    ? current.outlookTenantId
+    : typeof raw.outlookTenantId === 'string' && TENANT_ID_RE.test(raw.outlookTenantId.trim())
+      ? raw.outlookTenantId.trim()
+      : null;
+  if (!outlookTenantId) return null;
+
+  const calendarConflictStrategy = raw.calendarConflictStrategy === undefined
+    ? current.calendarConflictStrategy
+    : raw.calendarConflictStrategy === 'studio_wins'
+      || raw.calendarConflictStrategy === 'calendar_wins'
+      || raw.calendarConflictStrategy === 'flag_conflict'
+      ? raw.calendarConflictStrategy
+      : null;
+  if (!calendarConflictStrategy) return null;
+
+  return {
+    defaultTimezone,
+    onTimeMode,
+    onTimeEarlyGraceMinutes,
+    onTimeLateGraceMinutes,
+    weeklyCadenceTarget,
+    defaultReminderMinutes,
+    preferredWindows,
+    blackoutDates,
+    autoPublishEnabled,
+    outlookTenantId,
+    icalFeedEnabled,
+    twoWaySyncIntervalMinutes,
+    calendarConflictStrategy,
+  };
+}
+
 export async function updatePublishingSettings(publishing: unknown): Promise<boolean> {
   return mutateStored((settings) => {
     const parsed = parsePublishingConfig(publishing, settings.publishing);
     if (!parsed) return false;
     settings.publishing = parsed;
+    return true;
+  });
+}
+
+export async function updateSchedulingSettings(scheduling: unknown): Promise<boolean> {
+  return mutateStored((settings) => {
+    const parsed = parseSchedulingConfig(scheduling, settings.scheduling);
+    if (!parsed) return false;
+    settings.scheduling = parsed;
     return true;
   });
 }

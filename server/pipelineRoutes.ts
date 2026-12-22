@@ -32,7 +32,7 @@ import { idempotent, type IdempotentOptions } from './idempotency';
 import { markIdempotencySpent } from './idempotencySpend';
 import { handleMediaUpload } from './mediaUpload';
 import { probeMediaFile, transcodeMasterMp4 } from './mediaEngine';
-import { getLogger } from './logger';
+import { getLogger, logSwallowedError } from './logger';
 import { getCorrelationId, getRequestContext } from './requestContext';
 import {
   formatApiError,
@@ -45,6 +45,9 @@ import {
 } from './pipelineService';
 import { isPublishPlatformId, publishEpisodeToAll, publishEpisodeToPlatform, type PublishMode } from './publishers';
 import { recordArtifactOrFail, recordArtifactWithRetry, recordReceiptsWithRetry, ttsReplayHooks } from './routeRecording';
+import { recordActualPublishForTopic } from './calendar/scheduleRepository';
+import { pushScheduleToConnectedCalendars } from './calendar/syncService';
+import { workspaceId as currentWorkspaceId } from './db/workspaceScope';
 import { jobConfig } from './jobs/config';
 import { jobError } from './jobs/errors';
 import { requestJobPrincipal } from './jobs/routes';
@@ -755,6 +758,12 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       const body: { results: typeof results; receiptsRecorded?: boolean } = { results };
       if (topicId !== undefined && receipts.length > 0) {
         body.receiptsRecorded = (await recordReceiptsWithRetry(topicId, receipts)).recorded;
+        const wsId = currentWorkspaceId();
+        void recordActualPublishForTopic(getSql(), { workspaceId: wsId, topicId, receipts, source: 'receipt' })
+          .then((ids) => {
+            for (const id of ids) void pushScheduleToConnectedCalendars(getSql(), wsId, id).catch(() => undefined);
+          })
+          .catch((e) => logSwallowedError(e, 'updating schedule actual publish time after publish/all failed'));
       }
       res.json(body);
     } catch (err) {
@@ -779,6 +788,12 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       const body: { receipt: typeof receipt; receiptsRecorded?: boolean } = { receipt };
       if (topicId !== undefined) {
         body.receiptsRecorded = (await recordReceiptsWithRetry(topicId, [receipt])).recorded;
+        const wsId = currentWorkspaceId();
+        void recordActualPublishForTopic(getSql(), { workspaceId: wsId, topicId, receipts: [receipt], source: 'receipt' })
+          .then((ids) => {
+            for (const id of ids) void pushScheduleToConnectedCalendars(getSql(), wsId, id).catch(() => undefined);
+          })
+          .catch((e) => logSwallowedError(e, 'updating schedule actual publish time after publish/:platform failed'));
       }
       res.json(body);
     } catch (err) {

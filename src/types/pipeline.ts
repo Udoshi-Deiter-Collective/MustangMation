@@ -1,6 +1,6 @@
 import type { CaptionWord, MasterRenderResult } from './media';
 
-export type PipelineStage = 'home' | 1 | 2 | 3 | 4 | 5 | 'catalogue' | 'playbook';
+export type PipelineStage = 'home' | 1 | 2 | 3 | 4 | 5 | 'calendar' | 'catalogue' | 'playbook';
 
 export type TopicStatus = 'queued' | 'scripting' | 'storyboard' | 'producing' | 'published';
 

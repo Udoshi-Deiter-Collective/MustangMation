@@ -44,6 +44,7 @@ const STAGE_TITLES: Record<PipelineStage, string> = {
   3: 'Stage 3 · AI Animator',
   4: 'Stage 4 · Video Producer',
   5: 'Stage 5 · Publisher & Monitor',
+  calendar: 'Schedule & Calendar',
   catalogue: 'Video Catalogue',
   playbook: 'Retention Playbook & QA Rules',
 };

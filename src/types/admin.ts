@@ -1,4 +1,6 @@
-export type CredentialCategory = 'ai-media' | 'publishing' | 'studio';
+import type { CalendarProviderReadiness, SchedulingConfig } from './calendar';
+
+export type CredentialCategory = 'ai-media' | 'publishing' | 'calendar' | 'studio';
 
 export const CREDENTIALS = {
   // ── AI & Media Providers (Global LLMs & Routers) ─────
@@ -27,6 +29,11 @@ export const CREDENTIALS = {
   instagramAccessToken: { label: 'Instagram Graph Access Token', env: 'IG_ACCESS_TOKEN', category: 'publishing' },
   facebookPageAccessToken: { label: 'Facebook Page Access Token', env: 'FB_PAGE_ACCESS_TOKEN', category: 'publishing' },
   zernio: { label: 'Zernio API Key', env: 'ZERNIO_API_KEY', category: 'publishing' },
+  // ── External Calendar OAuth Apps ─────────────────────
+  googleCalendarClientId: { label: 'Google Calendar OAuth Client ID', env: 'GOOGLE_CALENDAR_CLIENT_ID', category: 'calendar' },
+  googleCalendarClientSecret: { label: 'Google Calendar OAuth Client Secret', env: 'GOOGLE_CALENDAR_CLIENT_SECRET', category: 'calendar' },
+  outlookClientId: { label: 'Microsoft Outlook Application (Client) ID', env: 'OUTLOOK_CLIENT_ID', category: 'calendar' },
+  outlookClientSecret: { label: 'Microsoft Outlook Client Secret', env: 'OUTLOOK_CLIENT_SECRET', category: 'calendar' },
   // ── Studio & Automation ──────────────────────────────
   mcp: { label: 'MCP access token', env: 'MCP_API_TOKEN', category: 'studio' },
 } as const satisfies Record<string, { label: string; env: string; category: CredentialCategory }>;
@@ -57,6 +64,8 @@ export type ServiceCheckId =
   | 'instagram'
   | 'facebook'
   | 'zernio'
+  | 'google-calendar'
+  | 'outlook-calendar'
   | 'mcp';
 
 export type PublishPlatformId = 'youtube' | 'tiktok' | 'instagram' | 'facebook';
@@ -315,6 +324,8 @@ export interface AdminSettings {
   providerModels: Record<LlmProviderId, ProviderModelSetting>;
   claudeCliModel: ProviderModelSetting;
   publishing: PublishingAccountConfig;
+  scheduling: SchedulingConfig;
   credentials: Record<CredentialId, 'saved' | 'environment' | 'missing'>;
   platformReadiness: Record<PublishPlatformId, boolean>;
+  calendarProviderReadiness: CalendarProviderReadiness;
 }

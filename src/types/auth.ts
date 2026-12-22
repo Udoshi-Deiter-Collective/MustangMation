@@ -129,6 +129,15 @@ export const AUDIT_ACTIONS = [
   'claims.acknowledged',
   'master.requalified',
   'retention.purged',
+  'calendar.connected',
+  'calendar.disconnected',
+  'calendar.feed_created',
+  'calendar.feed_revoked',
+  'calendar.conflict_resolved',
+  'schedule.settings_updated',
+  'schedule.auto_published',
+  'schedule.auto_publish_blocked',
+  'schedule.auto_publish_failed',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 export type AuditOutcome = 'success' | 'failure' | 'denied' | 'info';
@@ -175,7 +184,8 @@ export type AuditGroupId =
   | 'job_retried'
   | 'approval'
   | 'requalify'
-  | 'retention_purge';
+  | 'retention_purge'
+  | 'calendar_schedule';
 export const AUDIT_ACTION_GROUPS: Record<
   AuditGroupId,
   { label: string; actions: readonly AuditAction[]; outcome?: 'success' | 'failure' }
@@ -209,6 +219,20 @@ export const AUDIT_ACTION_GROUPS: Record<
   approval: { label: 'Approval', actions: ['approval.granted', 'claims.acknowledged'] },
   requalify: { label: 'Re-run QA', actions: ['master.requalified'] },
   retention_purge: { label: 'Retention purge', actions: ['retention.purged'] },
+  calendar_schedule: {
+    label: 'Calendar & scheduling',
+    actions: [
+      'calendar.connected',
+      'calendar.disconnected',
+      'calendar.feed_created',
+      'calendar.feed_revoked',
+      'calendar.conflict_resolved',
+      'schedule.settings_updated',
+      'schedule.auto_published',
+      'schedule.auto_publish_blocked',
+      'schedule.auto_publish_failed',
+    ],
+  },
 };
 export type AuthErrorCode =
   | 'INVALID_CREDENTIALS'

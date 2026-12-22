@@ -24,6 +24,7 @@ import { registerJobRoutes } from './jobs/routes';
 import { registerClaimsRoutes } from './provenance/claimsRoutes';
 import { registerMediaQaRoutes } from './mediaQaRoutes';
 import { registerProvenanceRoutes } from './provenance/routes';
+import { registerCalendarRoutes } from './calendar/routes';
 import { installBodyParsers } from './requestLimits';
 import { registerWorkspaceRoutes } from './workspaceRoutes';
 
@@ -50,7 +51,7 @@ function assertCaseSensitiveRouting(app: Express): void {
   }
 }
 
-const ACCOUNT_SCOPED_PATH = /^\/(workspace|pipeline|media|publish|jobs|topics)(?:\/|$)/;
+const ACCOUNT_SCOPED_PATH = /^\/(workspace|pipeline|media|publish|jobs|topics|schedule|calendar)(?:\/|$)/;
 
 /**
  * Mounted on /api. Library-scoped routes run in the signed-in account's workspace. Jobs and provenance (/jobs,
@@ -163,6 +164,7 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
   registerClaimsRoutes(app, { sql });
   registerMediaQaRoutes(app, { sql, dataDir });
   registerJobRoutes(app, { sql, dataDir });
+  registerCalendarRoutes(app, sql);
 
   const docsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');
   const allowedDocs = new Set([

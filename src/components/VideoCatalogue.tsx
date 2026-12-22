@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Calendar,
   Check,
   CheckCircle2,
   Download,
@@ -18,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PublishPlatformId } from '../types/admin';
+import type { PublicationScheduleSlot } from '../types/calendar';
 import type {
   ContentPillar,
   MonetizationProfile,
@@ -69,6 +71,8 @@ interface VideoCatalogueProps {
   onOpenTopicInStage: (topicId: number, stage: 2 | 3 | 4 | 5) => void;
   onOpenQueue: () => void;
   onPullNextQueued: () => void;
+  scheduleByTopic?: Record<number, PublicationScheduleSlot>;
+  onScheduleTopic?: (topicId: number, slot?: PublicationScheduleSlot) => void;
 }
 
 type CatalogueFilter = 'all' | 'published' | 'rendered' | 'in-progress';
@@ -154,6 +158,8 @@ export function VideoCatalogue({
   onOpenTopicInStage,
   onOpenQueue,
   onPullNextQueued,
+  scheduleByTopic,
+  onScheduleTopic,
 }: VideoCatalogueProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [pillarFilter, setPillarFilter] = useState<number | 'all'>('all');
@@ -1229,6 +1235,21 @@ export function VideoCatalogue({
                           Download MP4
                         </a>
                       )}
+                      {onScheduleTopic && (() => {
+                        const slot = scheduleByTopic?.[entry.topic.id];
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => onScheduleTopic(entry.topic.id, slot)}
+                            className={`btn btn-outline btn-sm ${slot ? 'border-[var(--color-primary-strong)]/40 text-[var(--color-primary-strong)]' : ''}`}
+                          >
+                            <Calendar className="size-3.5" />
+                            {slot
+                              ? new Date(slot.estimatedPublishAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                              : 'Schedule'}
+                          </button>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={() => onOpenTopicInStage(entry.topic.id, 4)}
