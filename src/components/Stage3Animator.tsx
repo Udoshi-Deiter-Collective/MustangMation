@@ -8,6 +8,7 @@ import {
   ArrowRight,
   AlertTriangle,
   CheckCircle2,
+  Trash2,
 } from 'lucide-react';
 import type {
   LearnedVisualTemplate,
@@ -52,6 +53,7 @@ interface Stage3AnimatorProps {
   onDiscardCriticProposal?: () => void;
   onUndoCriticReceipt?: () => void;
   onDismissCriticReceipt?: () => void;
+  onDeleteTopic?: (topic: TopicItem) => void;
 }
 
 const TEMPLATE_OPTIONS: { value: SceneVisualTemplate; label: string }[] = [
@@ -151,6 +153,7 @@ export function Stage3Animator({
   onDiscardCriticProposal,
   onUndoCriticReceipt,
   onDismissCriticReceipt,
+  onDeleteTopic,
 }: Stage3AnimatorProps) {
   const storyboard = run?.stage3;
   const hasScript = Boolean(run?.stage2?.beats?.length);
@@ -242,6 +245,18 @@ export function Stage3Animator({
                 Run AI Critic & refine
               </button>
             </>
+          )}
+
+          {onDeleteTopic && (
+            <button
+              type="button"
+              onClick={() => onDeleteTopic(topic)}
+              disabled={isGeneratingStoryboard || isRunningCritic}
+              className="btn btn-outline text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35 hover:border-[var(--color-error)]/40"
+            >
+              <Trash2 className="size-4" aria-hidden="true" />
+              Delete topic
+            </button>
           )}
         </div>
       </div>

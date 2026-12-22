@@ -25,7 +25,7 @@ export function normalizeRoutePath(rawPath: string): string {
 
 export function classifyBodyLimit(rawPath: string): BodyLimitKind {
   const path = normalizeRoutePath(rawPath);
-  if (path === '/api/media/upload') return 'upload';
+  if (path === '/api/media/upload' || path === '/api/topics/import/parse') return 'upload';
   if (/^\/api\/(auth|admin)(?:\/|$)/.test(path)) return 'account';
   if (path === '/api/media/transcode') return 'media';
   return 'standard';

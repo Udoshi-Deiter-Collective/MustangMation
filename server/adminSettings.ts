@@ -22,7 +22,7 @@ import { mutateAdminSettings, readAdminSnapshot, writeCredentialCiphertext } fro
 import { ensureDirSync, getDataDir } from './storage';
 
 const DEFAULT_ROUTING: ProductionRouting = {
-  script: 'gemini', storyboard: 'gemini', sceneClips: 'studio', voiceover: 'studio', captions: 'studio', publishing: 'gemini',
+  parser: 'gemini', script: 'gemini', storyboard: 'gemini', sceneClips: 'studio', voiceover: 'studio', captions: 'studio', publishing: 'gemini',
 };
 const DEFAULT_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
 
@@ -501,14 +501,20 @@ export async function updateProductionSettings(
   }
   const values = routing as Record<string, unknown>;
   const keys = Object.keys(ROUTES) as (keyof typeof ROUTES)[];
-  if (keys.some((name) => !(ROUTES[name].choices as readonly unknown[]).includes(values[name]))) return false;
+  const optionalLegacyRoutes = new Set<keyof typeof ROUTES>(['parser']);
+  if (keys.some((name) => {
+    if (values[name] === undefined && optionalLegacyRoutes.has(name)) return false;
+    return !(ROUTES[name].choices as readonly unknown[]).includes(values[name]);
+  })) return false;
   return mutateStored((settings) => {
     const nextProviderModels =
       providerModels === undefined ? undefined : parseProviderModels(providerModels, settings.providerModels);
     if (nextProviderModels === null) return false;
     const nextPublishing = publishing === undefined ? settings.publishing : parsePublishingConfig(publishing, settings.publishing);
     if (nextPublishing === null) return false;
-    settings.routing = Object.fromEntries(keys.map((name) => [name, values[name]])) as ProductionRouting;
+    settings.routing = Object.fromEntries(
+      keys.map((name) => [name, values[name] === undefined ? settings.routing[name] : values[name]]),
+    ) as ProductionRouting;
     settings.elevenLabsVoiceId = voiceId;
     if (models) settings.geminiModels = models;
     if (nextProviderModels) settings.providerModels = nextProviderModels;

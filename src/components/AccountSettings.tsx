@@ -191,7 +191,7 @@ export function AccountSettings({
 
   return (
     <div className="min-h-screen bg-[var(--color-background)] text-[var(--color-on-surface)] flex flex-col">
-      <header className="h-14 sticky top-0 z-20 bg-[var(--color-surface)]/95 backdrop-blur-md border-b border-[var(--color-outline-variant)] px-4 sm:px-6 flex items-center justify-between gap-3">
+      <header className="h-14 sticky top-0 z-20 bg-[var(--color-surface)]/95 backdrop-blur-md border-b border-[var(--color-outline-variant)] px-4 sm:px-6 lg:px-8 xl:px-10 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button type="button" className="btn btn-outline btn-sm" onClick={onClose}>
             <ArrowLeft className="size-4" />
@@ -217,7 +217,7 @@ export function AccountSettings({
         </div>
       </header>
 
-      <div className="flex-1 flex flex-col lg:flex-row items-start gap-6 w-full px-4 sm:px-6 lg:px-8 pt-6 pb-10">
+      <div className="flex-1 flex flex-col lg:flex-row items-start gap-6 w-full px-4 sm:px-6 lg:px-8 xl:px-10 pt-6 pb-10">
         <aside
           aria-label="Account sections"
           className="w-full lg:w-[312px] shrink-0 lg:sticky lg:top-20 rounded-[var(--radius-2xl)] border border-[var(--color-outline-variant)] bg-[var(--color-surface)] shadow-[var(--shadow-1)] p-4"

@@ -13,6 +13,7 @@ import type {
   Stage2ScriptOutput,
   Stage3StoryboardOutput,
   StoryboardScene,
+  TopicItem,
   TopicStatus,
   VideoFormat,
 } from './types/pipeline';
@@ -22,6 +23,7 @@ import {
   reorderTopicsByBump,
 } from './utils/feedbackEngine';
 import {
+  deleteTopicArtifactsOnServer,
   generateStage2Script,
   generateStage3Storyboard,
   generateStage5Feedback,
@@ -63,10 +65,15 @@ import { patchStatCitations } from './utils/citations';
 import { claimsReviewWait } from './utils/claimsView';
 import { CREDENTIALS, type CredentialId } from './types/admin';
 import type { SettingsSummary } from './types/auth';
+import type { CommitTopicImportResponse } from './types/topicImport';
 import { useSessionUser } from './components/SessionUserContext';
 import { AccessDenied } from './components/AccessDenied';
 import { AccountSettings } from './components/AccountSettings';
-import { addTopic as addTaxonomyTopic } from './utils/taxonomy';
+import {
+  addTopic as addTaxonomyTopic,
+  archiveTopics as archiveTaxonomyTopics,
+  deleteTopics as deleteTaxonomyTopics,
+} from './utils/taxonomy';
 import { studioRequest } from './utils/studioRequest';
 import { pushToast } from './utils/toast';
 import { toErrorNotice, type ErrorNotice } from './utils/apiError';
@@ -83,6 +90,7 @@ import { VideoCatalogue } from './components/VideoCatalogue';
 import { ScheduleCalendarView } from './components/ScheduleCalendarView';
 import { ScheduleSlotDialog } from './components/ScheduleSlotDialog';
 import { UploadVideoModal, type ExternalUploadCompletion } from './components/UploadVideoModal';
+import { DeleteTopicDialog } from './components/DeleteTopicDialog';
 import { PlaybookRulesView } from './components/PlaybookRulesView';
 import { StudioHomeView } from './components/StudioHomeView';
 import { ConflictDraftsPanel } from './components/ConflictDraftsPanel';
@@ -234,6 +242,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   }, [adminOpen]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [stage4UploadOpen, setStage4UploadOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<TopicItem | null>(null);
   const [onboardingOpen, setOnboardingOpen] = useState(() => !hasSeenOnboarding());
   const closeOnboarding = () => {
     markOnboardingSeen();
@@ -297,7 +306,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     (job) => job.topicId === activeTopic.id && job.state !== 'queued' && job.state !== 'running',
   ).length;
   const topicProvenance = useTopicProvenance(
-    activeTopic.id,
+    activeRun ? activeTopic.id : null,
     `${activeRun?.updatedAt ?? ''}|${syncState.lastSyncedAt ?? ''}|${finishedJobCount}`,
   );
   const [storyboardApproving, setStoryboardApproving] = useState(false);
@@ -406,6 +415,109 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     } catch (err) {
       pushToast(toErrorNotice(err, 'Could not add the topic.').message, 'error');
     }
+  };
+
+  const handleTopicsImported = async (result: CommitTopicImportResponse) => {
+    await sync.refresh();
+    if (result.firstTopicId !== undefined) {
+      setView({ activeTopicId: result.firstTopicId });
+    }
+    const pillarDetail =
+      result.createdPillars.length > 0
+        ? ` (${result.createdPillars.length} new ${result.createdPillars.length === 1 ? 'pillar' : 'pillars'})`
+        : '';
+    pushToast(
+      `Imported ${result.createdTopics.length} ${result.createdTopics.length === 1 ? 'topic' : 'topics'}${pillarDetail} into the production queue.`,
+      'success',
+    );
+  };
+
+  const handleConfirmDeleteTopic = async (
+    topic: TopicItem,
+    opts: { deleteDiskFiles: boolean },
+  ) => {
+    const check = deleteTaxonomyTopics(workspace, [topic.id]);
+    if (!check.ok) {
+      throw new Error(check.error);
+    }
+
+    const wasActiveInProductionStage =
+      topic.id === activeTopic.id &&
+      (workspace.activeStage === 2 ||
+        workspace.activeStage === 3 ||
+        workspace.activeStage === 4 ||
+        workspace.activeStage === 5);
+
+    setWorkspace((prev) => {
+      const applied = deleteTaxonomyTopics(prev, [topic.id]);
+      if (!applied.ok) return prev;
+      return wasActiveInProductionStage
+        ? { ...applied.workspace, activeStage: 1 }
+        : applied.workspace;
+    });
+
+    setReferences((prev) => {
+      if (!(topic.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[topic.id];
+      return next;
+    });
+    if (pendingCriticProposal?.topicId === topic.id) setPendingCriticProposal(null);
+    if (criticReceipt?.topicId === topic.id) setCriticReceipt(null);
+    if (topic.id === activeTopic.id) setStageError(null);
+
+    const topicScheduleSlots = schedule.slots.filter(
+      (slot) => slot.topicId === topic.id && slot.status !== 'cancelled',
+    );
+    if (topicScheduleSlots.length > 0) {
+      await Promise.allSettled(topicScheduleSlots.map((slot) => schedule.removeSlot(slot.id)));
+    }
+
+    let removedFiles = 0;
+    let diskCleanupFailed = false;
+    if (isAdmin && opts.deleteDiskFiles) {
+      try {
+        const cleanup = await deleteTopicArtifactsOnServer(topic.topicCode);
+        removedFiles = cleanup.removedFiles;
+      } catch {
+        diskCleanupFailed = true;
+      }
+    }
+
+    const mediaNote =
+      removedFiles > 0
+        ? ` and removed ${removedFiles} media ${removedFiles === 1 ? 'file' : 'files'} from disk`
+        : '';
+    const warnNote = diskCleanupFailed ? ' (disk cleanup failed)' : '';
+    pushToast(
+      `Deleted Topic #${topic.topicCode} · ${topic.title}${mediaNote}${warnNote}.`,
+      diskCleanupFailed ? 'default' : 'success',
+    );
+  };
+
+  const handleArchiveTopic = (topic: TopicItem) => {
+    const check = archiveTaxonomyTopics(workspace, [topic.id]);
+    if (!check.ok) {
+      pushToast(check.error, 'error');
+      return;
+    }
+    const wasActiveInProductionStage =
+      topic.id === activeTopic.id &&
+      (workspace.activeStage === 2 ||
+        workspace.activeStage === 3 ||
+        workspace.activeStage === 4 ||
+        workspace.activeStage === 5);
+    setWorkspace((prev) => {
+      const applied = archiveTaxonomyTopics(prev, [topic.id]);
+      if (!applied.ok) return prev;
+      return wasActiveInProductionStage
+        ? { ...applied.workspace, activeStage: 1 }
+        : applied.workspace;
+    });
+    pushToast(
+      `Archived Topic #${topic.topicCode}. Restore it anytime in Admin → Pillars and Topics.`,
+      'success',
+    );
   };
 
   const handlePullNextQueued = () => {
@@ -1316,7 +1428,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           }}
         />
 
-        <main id="main-content" className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <main id="main-content" className="flex-1 w-full px-4 sm:px-6 lg:px-8 xl:px-10 py-8">
           {syncNotice && (
             <div role="status" className="ember-alert ember-alert-warning mb-6">
               <Info className="size-4 shrink-0 mt-0.5" />
@@ -1403,6 +1515,10 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onAddTopic={handleAddTopic}
               onPullNextQueued={handlePullNextQueued}
               onOpenTaxonomyAdmin={() => openAdmin('pillars-topics')}
+              parserProvider={settings?.routing.parser}
+              onTopicsImported={handleTopicsImported}
+              onOpenAdminRouting={isAdmin ? () => openAdmin('overview') : undefined}
+              onDeleteTopic={setDeleteTarget}
               scheduleByTopic={scheduleByTopic}
               onScheduleTopic={(topicId, slot) => setQuickScheduleTarget({ topicId, slot })}
             />
@@ -1454,6 +1570,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 return null;
               }}
               onProceedToStage3={() => handleSelectStage(3)}
+              onDeleteTopic={setDeleteTarget}
             />
           )}
 
@@ -1497,6 +1614,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 }));
               }}
               onProceedToStage4={() => handleSelectStage(4)}
+              onDeleteTopic={setDeleteTarget}
             />
           )}
 
@@ -1539,6 +1657,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               provenanceError={topicProvenance.error}
               invalidation={invalidation}
               onDismissInvalidation={() => setInvalidation(null)}
+              onDeleteTopic={setDeleteTarget}
             />
           )}
 
@@ -1609,6 +1728,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               schedulingConfig={schedule.config}
               onOpenScheduleTopic={(topicId, slot) => setQuickScheduleTarget({ topicId, slot })}
               onOpenCalendar={() => handleSelectStage('calendar')}
+              onDeleteTopic={setDeleteTarget}
             />
           )}
 
@@ -1645,6 +1765,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onPullNextQueued={handlePullNextQueued}
               scheduleByTopic={scheduleByTopic}
               onScheduleTopic={(topicId, slot) => setQuickScheduleTarget({ topicId, slot })}
+              onDeleteTopic={setDeleteTarget}
             />
           )}
 
@@ -1693,6 +1814,20 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         defaultTopicId={activeTopic.id}
         onComplete={handleExternalUploadComplete}
         onClose={() => setStage4UploadOpen(false)}
+      />
+
+      <DeleteTopicDialog
+        topic={deleteTarget}
+        pillar={deleteTarget ? workspace.pillars.find((p) => p.id === deleteTarget.pillarId) : undefined}
+        run={deleteTarget ? workspace.runs[deleteTarget.id] : undefined}
+        scheduledSlots={
+          deleteTarget ? schedule.slots.filter((s) => s.topicId === deleteTarget.id) : []
+        }
+        totalTopicsCount={workspace.topics.length}
+        canDeleteArtifacts={isAdmin}
+        onDelete={handleConfirmDeleteTopic}
+        onArchive={handleArchiveTopic}
+        onClose={() => setDeleteTarget(null)}
       />
 
       <ImportConfirmDialog

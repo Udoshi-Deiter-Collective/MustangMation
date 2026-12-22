@@ -1,5 +1,5 @@
 import type { ReferenceDraft } from '../utils/scriptReferences';
-import { Loader2, RefreshCw, ArrowRight, AlertTriangle } from 'lucide-react';
+import { Loader2, RefreshCw, ArrowRight, AlertTriangle, Trash2 } from 'lucide-react';
 import { CitationEditor } from './CitationEditor';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { sourcedSummary, type CitationEdit } from '../utils/citations';
@@ -46,6 +46,7 @@ interface Stage2ScriptWriterProps {
     edit: CitationEdit,
   ) => string | null;
   onProceedToStage3: () => void;
+  onDeleteTopic?: (topic: TopicItem) => void;
 }
 
 const BEAT_TIMELINE_CLASSES = [
@@ -72,6 +73,7 @@ export function Stage2ScriptWriter({
   onUpdateScript,
   onEditResearchCitations,
   onProceedToStage3,
+  onDeleteTopic,
 }: Stage2ScriptWriterProps) {
   const script = run?.stage2;
   const sessionUser = useOptionalSessionUser();
@@ -167,6 +169,18 @@ export function Stage2ScriptWriter({
                 <RefreshCw className="size-4" />
               )}
               Regenerate script
+            </button>
+          )}
+
+          {onDeleteTopic && (
+            <button
+              type="button"
+              onClick={() => onDeleteTopic(topic)}
+              disabled={isGenerating}
+              className="btn btn-outline text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35 hover:border-[var(--color-error)]/40"
+            >
+              <Trash2 className="size-4" aria-hidden="true" />
+              Delete topic
             </button>
           )}
         </div>
