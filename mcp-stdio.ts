@@ -9,6 +9,7 @@ import { bootstrapStorage } from './server/db/firstStart';
 import { resolveStdioIdentity } from './server/auth/mcpAuth';
 import { initAdminSettings, stopAdminSettingsRefresh } from './server/adminSettingsStore';
 import { assertSettingsKeyForStartup, getCredential } from './server/adminSettings';
+import { assertUserZernioKeysReadable } from './server/userZernio';
 import type { Principal } from './server/auth/context';
 
 // stdout is the JSON-RPC transport and must stay clean.
@@ -38,6 +39,7 @@ try {
   await bootstrapStorage(sql);
   await initAdminSettings(sql);
   assertSettingsKeyForStartup();
+  await assertUserZernioKeysReadable();
   const identity = await resolveIdentity();
   usesServiceIdentity = identity.kind !== 'user';
 } catch (err) {

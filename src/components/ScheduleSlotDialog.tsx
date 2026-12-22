@@ -629,7 +629,7 @@ export function ScheduleSlotDialog({
                   {hasPackage ? '✓ Stage 5 copy ready' : '○ Generate Stage 5 copy'}
                 </span>
                 <span className={`ember-badge ${targetPlatformReady ? 'ember-badge-success' : 'ember-badge-warning'}`}>
-                  {targetPlatformReady ? '✓ Platform connected' : '○ Connect platform in Admin'}
+                  {targetPlatformReady ? '✓ Platform connected' : '○ Connect this platform (Admin, or Account → Zernio)'}
                 </span>
               </div>
             )}

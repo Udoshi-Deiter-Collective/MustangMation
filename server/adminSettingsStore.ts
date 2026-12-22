@@ -217,7 +217,25 @@ export async function rotateStoredCredentials(sql: Sql, params: {
           where id = ${row.id}`;
       }
     }
-    const total = check.length + rotatedCalTokens;
+    // Per-user Zernio keys share the settings key, so they rotate in the same transaction.
+    let rotatedUserKeys = 0;
+    const [{ hasUserKeys }] = await tx<{ hasUserKeys: boolean }[]>`
+      select to_regclass('studio.user_zernio_connections') is not null as "hasUserKeys"`;
+    if (hasUserKeys) {
+      const userRows = await tx<{ user_id: string; ciphertext: string }[]>`
+        select user_id, ciphertext from studio.user_zernio_connections order by user_id for update`;
+      for (const row of userRows) {
+        const aad = `user-zernio:${row.user_id}`;
+        let plain: string;
+        try { plain = decrypt(aad, row.ciphertext, oldKey); }
+        catch { throw new Error(`Zernio key of user "${row.user_id}" cannot be decrypted with the current key. Nothing was changed.`); }
+        const next = encrypt(aad, plain, newKey);
+        if (decrypt(aad, next, newKey) !== plain) throw new Error(`Zernio key of user "${row.user_id}" failed verification. Nothing was changed.`);
+        await tx`update studio.user_zernio_connections set ciphertext = ${next}, updated_at = now() where user_id = ${row.user_id}`;
+        rotatedUserKeys += 1;
+      }
+    }
+    const total = check.length + rotatedCalTokens + rotatedUserKeys;
     await onCommit?.(tx, total);
     return total;
   });

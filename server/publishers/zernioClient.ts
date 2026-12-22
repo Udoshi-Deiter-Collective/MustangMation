@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { getCredential } from '../adminSettings';
+import type { PublishPlatformId } from '../../src/types/admin';
 import { assertTrustedUploadUrl, publishError, safeJson, type FetchLike, type PlatformPublishInput } from './types';
 
 export const ZERNIO_API_BASE = 'https://zernio.com/api/v1';
@@ -15,15 +15,16 @@ export interface ZernioAccount {
   isActive?: boolean;
 }
 
-export interface ZernioSession {
-  uploadMaster(input: PlatformPublishInput, fetchFn: FetchLike): Promise<string>;
-  listAccounts(fetchFn: FetchLike, platform: string): Promise<ZernioAccount[]>;
+/** One user's own key and account choices. */
+export interface ZernioConnection {
+  apiKey: string;
+  accountIds: Partial<Record<PublishPlatformId, string>>;
 }
 
-export function requireZernioKey(): string {
-  const key = getCredential('zernio');
-  if (!key) throw publishError(400, 'Zernio publishing needs a Zernio API Key in Admin → Publishing Platforms.');
-  return key;
+export interface ZernioSession {
+  readonly connection: ZernioConnection;
+  uploadMaster(input: PlatformPublishInput, fetchFn: FetchLike): Promise<string>;
+  listAccounts(fetchFn: FetchLike, platform: string): Promise<ZernioAccount[]>;
 }
 
 /** Upstream text is untrusted: strip the key, collapse whitespace and cap the length before it reaches editors or logs. */
@@ -40,7 +41,8 @@ export interface ZernioRequestInit {
 }
 
 function mapZernioHttpError(status: number, label: string, errorText: unknown, key: string): Error {
-  if (status === 401) return publishError(401, 'Zernio rejected the API key. Update it in Admin → Publishing Platforms.');
+  // Not a 401: the browser client would take that as its own session ending.
+  if (status === 401) return publishError(400, 'Zernio rejected the API key. Update it in Account → Zernio.');
   if (status === 402 || status === 403) {
     return publishError(403, `Zernio plan or quota does not allow this request (HTTP ${status}).`);
   }
@@ -57,12 +59,12 @@ function mapZernioHttpError(status: number, label: string, errorText: unknown, k
 /** Path-only on purpose: the Bearer key can then only ever be sent to ZERNIO_API_BASE. */
 export async function zernioRequest<T>(
   fetchFn: FetchLike,
+  key: string,
   requestPath: string,
   init: ZernioRequestInit,
   label: string,
 ): Promise<T> {
   if (!requestPath.startsWith('/')) throw new Error('Zernio request path must start with "/".');
-  const key = requireZernioKey();
   const headers: Record<string, string> = {
     Authorization: `Bearer ${key}`,
     Accept: 'application/json',
@@ -87,9 +89,9 @@ export async function zernioRequest<T>(
   return body;
 }
 
-export async function listZernioAccounts(fetchFn: FetchLike, platform?: string): Promise<ZernioAccount[]> {
+export async function listZernioAccounts(fetchFn: FetchLike, key: string, platform?: string): Promise<ZernioAccount[]> {
   const query = platform ? `?platform=${encodeURIComponent(platform)}` : '';
-  const body = await zernioRequest<{ accounts?: unknown }>(fetchFn, `/accounts${query}`, { method: 'GET' }, 'listing accounts');
+  const body = await zernioRequest<{ accounts?: unknown }>(fetchFn, key, `/accounts${query}`, { method: 'GET' }, 'listing accounts');
   if (!Array.isArray(body.accounts)) return [];
   return body.accounts.filter(
     (a): a is ZernioAccount =>
@@ -97,7 +99,7 @@ export async function listZernioAccounts(fetchFn: FetchLike, platform?: string):
   );
 }
 
-async function uploadMaster(input: PlatformPublishInput, fetchFn: FetchLike): Promise<string> {
+async function uploadMaster(input: PlatformPublishInput, fetchFn: FetchLike, key: string): Promise<string> {
   let buffer: Buffer;
   try {
     buffer = await fs.readFile(input.filePath);
@@ -109,6 +111,7 @@ async function uploadMaster(input: PlatformPublishInput, fetchFn: FetchLike): Pr
 
   const presign = await zernioRequest<{ uploadUrl?: unknown; publicUrl?: unknown }>(
     fetchFn,
+    key,
     '/media/presign',
     { method: 'POST', body: { filename, contentType: 'video/mp4', size: buffer.length } },
     'requesting an upload URL',
@@ -134,14 +137,15 @@ async function uploadMaster(input: PlatformPublishInput, fetchFn: FetchLike): Pr
 }
 
 /** Memoizes per call so the platforms of one publishEpisodeToAll share a single upload and account lookup. */
-export function createZernioSession(): ZernioSession {
+export function createZernioSession(connection: ZernioConnection): ZernioSession {
   const uploads = new Map<string, Promise<string>>();
   const accounts = new Map<string, Promise<ZernioAccount[]>>();
   return {
+    connection,
     uploadMaster(input, fetchFn) {
       let pending = uploads.get(input.filePath);
       if (!pending) {
-        pending = uploadMaster(input, fetchFn);
+        pending = uploadMaster(input, fetchFn, connection.apiKey);
         uploads.set(input.filePath, pending);
       }
       return pending;
@@ -149,7 +153,7 @@ export function createZernioSession(): ZernioSession {
     listAccounts(fetchFn, platform) {
       let pending = accounts.get(platform);
       if (!pending) {
-        pending = listZernioAccounts(fetchFn, platform);
+        pending = listZernioAccounts(fetchFn, connection.apiKey, platform);
         accounts.set(platform, pending);
       }
       return pending;

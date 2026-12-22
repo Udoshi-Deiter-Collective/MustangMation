@@ -3,7 +3,7 @@ import type { PublishPlatformId } from '../../src/types/admin';
 import type { PublishReceipt } from '../../src/types/pipeline';
 import { getPublishingConfig } from '../adminSettings';
 import { publishError, type FetchLike, type PlatformPublishInput } from './types';
-import { redactZernioText, requireZernioKey, zernioRequest, type ZernioSession } from './zernioClient';
+import { redactZernioText, zernioRequest, type ZernioSession } from './zernioClient';
 
 export interface ZernioPollOptions {
   intervalMs?: number;
@@ -147,7 +147,7 @@ function planFor(platformId: PublishPlatformId, input: PlatformPublishInput): Pl
 }
 
 async function resolveAccountId(platformId: PublishPlatformId, fetchFn: FetchLike, session: ZernioSession): Promise<string> {
-  const configured = getPublishingConfig().zernioAccountIds?.[platformId];
+  const configured = session.connection.accountIds[platformId];
   if (configured) return configured;
   const label = LABELS[platformId];
   const active = (await session.listAccounts(fetchFn, platformId)).filter(
@@ -155,7 +155,7 @@ async function resolveAccountId(platformId: PublishPlatformId, fetchFn: FetchLik
   );
   if (active.length === 0) throw publishError(400, `Connect a ${label} account in the Zernio dashboard, then try again.`);
   if (active.length > 1) {
-    throw publishError(400, `There are several ${label} accounts in Zernio; choose one in Admin → Publishing Platforms.`);
+    throw publishError(400, `There are several ${label} accounts in Zernio; choose one in Account → Zernio.`);
   }
   return active[0]._id;
 }
@@ -166,14 +166,14 @@ function pickTarget(post: ZernioPost, platformId: PublishPlatformId): ZernioTarg
 }
 
 async function pollUntilTerminal(
-  fetchFn: FetchLike, postId: string, platformId: PublishPlatformId, first: ZernioTarget | undefined, poll: ZernioPollOptions,
+  fetchFn: FetchLike, key: string, postId: string, platformId: PublishPlatformId, first: ZernioTarget | undefined, poll: ZernioPollOptions,
 ): Promise<ZernioTarget | undefined> {
   const intervalMs = poll.intervalMs ?? 5_000;
   const deadline = Date.now() + (poll.timeoutMs ?? 60_000);
   let target = first;
   while (!(target?.status && TERMINAL.has(target.status)) && Date.now() < deadline) {
     const body = await zernioRequest<{ post?: ZernioPost }>(
-      fetchFn, `/posts/${encodeURIComponent(postId)}`, { method: 'GET' }, 'checking post status',
+      fetchFn, key, `/posts/${encodeURIComponent(postId)}`, { method: 'GET' }, 'checking post status',
     );
     target = body.post ? pickTarget(body.post, platformId) : target;
     if (target?.status && TERMINAL.has(target.status)) break;
@@ -196,7 +196,7 @@ export async function publishViaZernio(
   fetchFn: FetchLike,
   opts: { poll?: ZernioPollOptions; session: ZernioSession },
 ): Promise<PublishReceipt> {
-  const key = requireZernioKey();
+  const key = opts.session.connection.apiKey;
   const label = LABELS[platformId];
   // Mode validation first: an invalid mode must not cost an upload.
   const plan = planFor(platformId, input);
@@ -206,6 +206,7 @@ export async function publishViaZernio(
   const idempotencyKey = createHash('sha256').update(`${publicUrl}|${platformId}|${accountId}`).digest('hex');
   const created = await zernioRequest<{ post?: ZernioPost }>(
     fetchFn,
+    key,
     '/posts',
     {
       method: 'POST',
@@ -223,7 +224,7 @@ export async function publishViaZernio(
   if (!post || typeof post._id !== 'string' || !post._id) throw publishError(502, 'Zernio did not return a post id.');
   const postId = post._id;
 
-  const target = await pollUntilTerminal(fetchFn, postId, platformId, pickTarget(post, platformId), opts.poll ?? {});
+  const target = await pollUntilTerminal(fetchFn, key, postId, platformId, pickTarget(post, platformId), opts.poll ?? {});
   if (target?.status === 'failed' || target?.status === 'cancelled') {
     const reason = redactZernioText(target.errorMessage ?? target.errorCategory ?? 'unknown error', key);
     throw publishError(502, `Zernio could not publish to ${label}: ${reason}`);

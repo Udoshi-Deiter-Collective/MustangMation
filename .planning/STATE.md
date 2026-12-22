@@ -4,8 +4,8 @@ milestone: v1.0
 milestone_name: milestone
 status: phase-complete
 stopped_at: Production cut over to release directories (29b09a5); Phase 6 next
-last_updated: "2026-12-20T16:55:00.000Z"
-last_activity: 2026-12-20 -- Production cutover to /srv/mustangmation/current (29b09a5)
+last_updated: "2026-12-22T22:40:00.000Z"
+last_activity: 2026-12-22 -- Per-user Zernio credentials built on feature/per-user-zernio (not deployed)
 progress:
   total_phases: 8
   completed_phases: 5
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 Phase: 6
 Plan: Not started
 Status: Production runs from immutable release directories. `/srv/mustangmation/current` points at `29b09a5`, which is main with PR #17, PR #18 and the Antigravity navigation commit 0a63167. Data is in `/var/lib/mustangmation`, secrets in `/etc/mustangmation/app.env`. Future deploys use `scripts/deploy.sh [--migrate]`, run from any checkout; builds in the dev checkout no longer reach production. Phase 6 is not planned yet.
-Last activity: 2026-12-20 - Production cutover (261220-jdm --apply): about 3 s of downtime, health OK, 27 data files verified by checksum
+Last activity: 2026-12-22 - Completed quick task 261222-nlk: per-user Zernio credentials (branch only, not deployed)
 
 Progress: 5/8 phases merged and deployed (Phase 5 at c645f06). Phase 6-8 UI groundwork landed early in 261220-emb (UI only; no Phase 6-8 requirement is closed by it).
 
@@ -71,7 +71,7 @@ Progress: 5/8 phases merged and deployed (Phase 5 at c645f06). Phase 6-8 UI grou
 
 - Agents still share the dev working tree; builds there no longer reach production, but branch switches still disrupt the other agent. On 2026-12-20 Antigravity also pushed 0a63167 straight to main, skipping the PR gate; CI passed afterwards
 - Retire `data/production`, `.apikeys` and `.env` in the dev checkout once the release layout has run cleanly for a while (the cutover left them in place as the rollback path)
-- Zernio key was pasted in chat on 2026-12-20: rotate it, and connect accounts in the Zernio dashboard before production gets ZERNIO_API_KEY
+- Zernio keys were pasted in chat on 2026-12-20 and 2026-12-22: revoke the first and replace the second. Production has used the second as a shared ZERNIO_API_KEY since 2026-12-22; it stops publishing for anyone once 261222-nlk is deployed
 
 - Runway API credit balance is 0 (affects EPIS-05 adapter exercise for clips)
 - Publishing platform credentials not yet live-tested (Phase 7)
@@ -85,6 +85,7 @@ Progress: 5/8 phases merged and deployed (Phase 5 at c645f06). Phase 6-8 UI grou
 | fast | Move Zernio settings into Admin → Studio & Automation | 2026-12-20 | b555321 | — |
 | 261220-emb | Emberline UX upgrades, Waves 0-4 (Antigravity agent, recorded after the fact) | 2026-12-20 | 17412f2 | [261220-emb-emberline-ux-waves-0-4](./quick/261220-emb-emberline-ux-waves-0-4/) |
 | 261220-jdm | Separate production deploy from the dev checkout (cutover applied 2026-12-20 17:48 EST, release 29b09a5) | 2026-12-20 | 62129f4 | [261220-jdm-separate-production-deploy-from-dev-chec](./quick/261220-jdm-separate-production-deploy-from-dev-chec/) |
+| 261222-nlk | Per-user Zernio credentials (branch only, not deployed) | 2026-12-22 | 5f74882 | [261222-nlk-per-user-zernio-credentials](./quick/261222-nlk-per-user-zernio-credentials/) |
 
 ## Session Continuity
 

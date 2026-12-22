@@ -5,11 +5,14 @@ import path from 'node:path';
 import test from 'node:test';
 import type { PublishingPackage } from '../src/types/pipeline';
 import { getAdminSettings, updateCredential, updatePublishingSettings } from './adminSettings';
-import { checkServiceConnectivity, isServiceCheckId, SERVICE_CHECK_IDS } from './connectivityChecker';
 import { setLogDestination } from './logger';
 import { publishEpisodeToAll, publishEpisodeToPlatform, type FetchLike } from './publishers';
 import { mutateAdminSettings } from './adminSettingsStore';
+import { runWithContext } from './requestContext';
 import { useAdminSettingsTestDatabase } from './testSupport/adminSettingsDb';
+import { createTestUser } from './testSupport/authHarness';
+import { saveZernioConnection, setZernioAccountIds } from './userZernio';
+import { getSql } from './db/pool';
 
 const ENV_KEYS = [
   'DATA_DIR',
@@ -73,18 +76,17 @@ test('zernio transport defaults to direct without an environment key', async () 
   await withIsolatedAdminEnv(async () => {
     const settings = getAdminSettings();
     assert.equal(settings.publishing.transport, 'direct');
-    assert.deepEqual(settings.publishing.zernioAccountIds, {});
     assert.deepEqual(settings.platformReadiness, { youtube: false, tiktok: false, instagram: false, facebook: false });
   });
 });
 
-test('ZERNIO_API_KEY in the environment defaults transport to zernio and readies all platforms', async () => {
+test('ZERNIO_API_KEY only selects the default transport; it readies nobody', async () => {
   await withIsolatedAdminEnv(async () => {
     process.env.ZERNIO_API_KEY = 'zn-key-1234567890';
     const settings = getAdminSettings();
     assert.equal(settings.publishing.transport, 'zernio');
-    assert.equal(settings.credentials.zernio, 'environment');
-    assert.deepEqual(settings.platformReadiness, { youtube: true, tiktok: true, instagram: true, facebook: true });
+    assert.ok(!('zernio' in settings.credentials));
+    assert.deepEqual(settings.platformReadiness, { youtube: false, tiktok: false, instagram: false, facebook: false });
   });
 });
 
@@ -97,27 +99,9 @@ test('a saved transport wins over the environment default', async () => {
   });
 });
 
-test('invalid transport and zernioAccountIds are rejected', async () => {
+test('an invalid transport is rejected', async () => {
   await withIsolatedAdminEnv(async () => {
-    const bad: unknown[] = [
-      { transport: 'ayrshare' },
-      { zernioAccountIds: { youtube: 'XYZ' } },
-      { zernioAccountIds: { youtube: HEX_A.toUpperCase() } },
-      { zernioAccountIds: { linkedin: HEX_A } },
-      { zernioAccountIds: 'nope' },
-      { zernioAccountIds: { youtube: 42 } },
-    ];
-    for (const input of bad) assert.equal(await updatePublishingSettings(input), false, JSON.stringify(input));
-  });
-});
-
-test('zernioAccountIds merge per platform and an empty string clears one platform', async () => {
-  await withIsolatedAdminEnv(async () => {
-    assert.equal(await updatePublishingSettings({ zernioAccountIds: { youtube: HEX_A } }), true);
-    assert.equal(await updatePublishingSettings({ zernioAccountIds: { tiktok: HEX_B } }), true);
-    assert.deepEqual(getAdminSettings().publishing.zernioAccountIds, { youtube: HEX_A, tiktok: HEX_B });
-    assert.equal(await updatePublishingSettings({ zernioAccountIds: { youtube: '' } }), true);
-    assert.deepEqual(getAdminSettings().publishing.zernioAccountIds, { tiktok: HEX_B });
+    assert.equal(await updatePublishingSettings({ transport: 'ayrshare' }), false);
   });
 });
 
@@ -129,7 +113,6 @@ test('legacy and tampered saved publishing settings load without error', async (
     const legacy = getAdminSettings().publishing;
     assert.equal(legacy.transport, 'direct');
     assert.equal(legacy.youtubeDefaultPrivacy, 'private');
-    assert.deepEqual(legacy.zernioAccountIds, {});
 
     assert.equal(await mutateAdminSettings(() => ({
       publishing: {
@@ -139,7 +122,7 @@ test('legacy and tampered saved publishing settings load without error', async (
     })), true);
     const tampered = getAdminSettings().publishing;
     assert.equal(tampered.transport, 'direct');
-    assert.deepEqual(tampered.zernioAccountIds, { tiktok: HEX_B });
+    assert.ok(!('zernioAccountIds' in tampered), 'studio-wide account ids are dropped');
   });
 });
 
@@ -225,160 +208,169 @@ function targetFor(platform: string, status: string, opts: FakeOptions) {
 
 const baseInput = (mp4Path: string) => ({ topicCode: '013', filename: 'VID_013_master.mp4', filePath: mp4Path, pkg: PKG });
 
-async function setupZernio(): Promise<void> {
-  await updateCredential('zernio', ZN_KEY);
+/** Publishes in `fn` run as a signed-in user with their own Zernio key. */
+async function asZernioUser(fn: (userId: string) => Promise<void>): Promise<void> {
   assert.equal(await updatePublishingSettings({ transport: 'zernio' }), true);
+  const { user } = await createTestUser(getSql(), { password: null });
+  await saveZernioConnection(user.id, ZN_KEY, [{ _id: HEX_A, platform: 'youtube' }]);
+  await runWithContext({ correlationId: 'test', user: user.displayName, userId: user.id }, () => fn(user.id));
 }
 
 const postBodies = (calls: Recorded[]) => calls.filter((c) => c.url === `${API}/posts` && c.method === 'POST').map((c) => c.body as Record<string, unknown>);
 
 test('P1 publishes all four platforms with one upload and one post per platform', async () => {
   await withIsolatedAdminEnv(async (_dir, mp4Path) => {
-    await setupZernio();
-    assert.equal(await updatePublishingSettings({ zernioAccountIds: { youtube: HEX_A } }), true);
-    const fake = fakeZernio();
-    const outcomes = await publishEpisodeToAll({ ...baseInput(mp4Path), platforms: ['youtube', 'tiktok', 'instagram', 'facebook'] }, fake.fetch, undefined, POLL);
-    assert.deepEqual(outcomes.map((o) => o.ok), [true, true, true, true], JSON.stringify(outcomes));
+    await asZernioUser(async (userId) => {
+      assert.equal(await setZernioAccountIds(userId, { youtube: HEX_A }), true);
+      const fake = fakeZernio();
+      const outcomes = await publishEpisodeToAll({ ...baseInput(mp4Path), platforms: ['youtube', 'tiktok', 'instagram', 'facebook'] }, fake.fetch, undefined, POLL);
+      assert.deepEqual(outcomes.map((o) => o.ok), [true, true, true, true], JSON.stringify(outcomes));
 
-    assert.equal(fake.calls.filter((c) => c.url === `${API}/media/presign`).length, 1);
-    const puts = fake.calls.filter((c) => c.method === 'PUT');
-    assert.equal(puts.length, 1);
-    assert.equal(puts[0].headers.Authorization, undefined);
-    assert.equal(puts[0].headers['Content-Type'], 'video/mp4');
-    assert.deepEqual(Buffer.from(puts[0].body as Uint8Array), fs.readFileSync(mp4Path));
-    for (const call of fake.calls) {
-      if (call.url.startsWith(`${API}/`)) assert.equal(call.headers.Authorization, `Bearer ${ZN_KEY}`);
-      else assert.equal(call.headers.Authorization, undefined);
-    }
-    assert.ok(!fake.calls.some((c) => c.url.startsWith(`${API}/accounts`) && c.url.includes('youtube')));
+      assert.equal(fake.calls.filter((c) => c.url === `${API}/media/presign`).length, 1);
+      const puts = fake.calls.filter((c) => c.method === 'PUT');
+      assert.equal(puts.length, 1);
+      assert.equal(puts[0].headers.Authorization, undefined);
+      assert.equal(puts[0].headers['Content-Type'], 'video/mp4');
+      assert.deepEqual(Buffer.from(puts[0].body as Uint8Array), fs.readFileSync(mp4Path));
+      for (const call of fake.calls) {
+        if (call.url.startsWith(`${API}/`)) assert.equal(call.headers.Authorization, `Bearer ${ZN_KEY}`);
+        else assert.equal(call.headers.Authorization, undefined);
+      }
+      assert.ok(!fake.calls.some((c) => c.url.startsWith(`${API}/accounts`) && c.url.includes('youtube')));
 
-    const bodies = postBodies(fake.calls);
-    assert.equal(bodies.length, 4);
-    const byPlatform = Object.fromEntries(bodies.map((b) => [(b.platforms as { platform: string }[])[0].platform, b]));
-    const target = (p: string) => (byPlatform[p].platforms as { accountId: string; platformSpecificData: unknown }[])[0];
-    assert.equal(byPlatform.youtube.content, `${PKG.youtubeShorts.description}\n\nRelated: ${PKG.youtubeShorts.relatedVideoLink}`);
-    assert.equal(byPlatform.youtube.publishNow, true);
-    assert.deepEqual(byPlatform.youtube.mediaItems, [{ type: 'video', url: PUBLIC_URL }]);
-    assert.equal(target('youtube').accountId, HEX_A);
-    assert.deepEqual(target('youtube').platformSpecificData, { title: PKG.youtubeShorts.title, visibility: 'unlisted', categoryId: '27', madeForKids: false });
-    assert.deepEqual(target('tiktok').platformSpecificData, {
-      draft: true, allowComment: true, allowDuet: true, allowStitch: true, contentPreviewConfirmed: true, expressConsentGiven: true, commercialContentType: 'none',
+      const bodies = postBodies(fake.calls);
+      assert.equal(bodies.length, 4);
+      const byPlatform = Object.fromEntries(bodies.map((b) => [(b.platforms as { platform: string }[])[0].platform, b]));
+      const target = (p: string) => (byPlatform[p].platforms as { accountId: string; platformSpecificData: unknown }[])[0];
+      assert.equal(byPlatform.youtube.content, `${PKG.youtubeShorts.description}\n\nRelated: ${PKG.youtubeShorts.relatedVideoLink}`);
+      assert.equal(byPlatform.youtube.publishNow, true);
+      assert.deepEqual(byPlatform.youtube.mediaItems, [{ type: 'video', url: PUBLIC_URL }]);
+      assert.equal(target('youtube').accountId, HEX_A);
+      assert.deepEqual(target('youtube').platformSpecificData, { title: PKG.youtubeShorts.title, visibility: 'unlisted', categoryId: '27', madeForKids: false });
+      assert.deepEqual(target('tiktok').platformSpecificData, {
+        draft: true, allowComment: true, allowDuet: true, allowStitch: true, contentPreviewConfirmed: true, expressConsentGiven: true, commercialContentType: 'none',
+      });
+      assert.deepEqual(target('instagram').platformSpecificData, { shareToFeed: true });
+      assert.deepEqual(target('facebook').platformSpecificData, { contentType: 'reel' });
+
+      const receipts = Object.fromEntries(outcomes.map((o) => [o.platformId, o.receipt!]));
+      assert.equal(receipts.youtube.status, 'unlisted_checking');
+      assert.equal(receipts.youtube.url, 'https://example.com/youtube/1');
+      assert.equal(receipts.youtube.externalPostId, 'ext_youtube');
+      assert.equal(receipts.tiktok.status, 'draft');
+      assert.equal(receipts.instagram.status, 'published');
+      assert.equal(receipts.facebook.status, 'published');
+      for (const r of Object.values(receipts)) {
+        assert.match(r.message ?? '', /Zernio/);
+        assert.match(r.message ?? '', new RegExp(`post_${r.platformId}`));
+      }
     });
-    assert.deepEqual(target('instagram').platformSpecificData, { shareToFeed: true });
-    assert.deepEqual(target('facebook').platformSpecificData, { contentType: 'reel' });
-
-    const receipts = Object.fromEntries(outcomes.map((o) => [o.platformId, o.receipt!]));
-    assert.equal(receipts.youtube.status, 'unlisted_checking');
-    assert.equal(receipts.youtube.url, 'https://example.com/youtube/1');
-    assert.equal(receipts.youtube.externalPostId, 'ext_youtube');
-    assert.equal(receipts.tiktok.status, 'draft');
-    assert.equal(receipts.instagram.status, 'published');
-    assert.equal(receipts.facebook.status, 'published');
-    for (const r of Object.values(receipts)) {
-      assert.match(r.message ?? '', /Zernio/);
-      assert.match(r.message ?? '', new RegExp(`post_${r.platformId}`));
-    }
   });
 });
 
 test('P2 account resolution reports zero and multiple active accounts', async () => {
   await withIsolatedAdminEnv(async (_dir, mp4Path) => {
-    await setupZernio();
-    const none = await publishEpisodeToAll({ ...baseInput(mp4Path), platforms: ['youtube'] },
-      fakeZernio({ accounts: { youtube: [] } }).fetch, undefined, POLL);
-    assert.equal(none[0].ok, false);
-    assert.match(none[0].error ?? '', /Connect a YouTube account in the Zernio dashboard/);
-    const two = await publishEpisodeToAll({ ...baseInput(mp4Path), platforms: ['youtube'] },
-      fakeZernio({ accounts: { youtube: [{ _id: 'a'.repeat(24), platform: 'youtube' }, { _id: 'b'.repeat(24), platform: 'youtube' }] } }).fetch, undefined, POLL);
-    assert.match(two[0].error ?? '', /several YouTube accounts in Zernio/);
+    await asZernioUser(async () => {
+      const none = await publishEpisodeToAll({ ...baseInput(mp4Path), platforms: ['youtube'] },
+        fakeZernio({ accounts: { youtube: [] } }).fetch, undefined, POLL);
+      assert.equal(none[0].ok, false);
+      assert.match(none[0].error ?? '', /Connect a YouTube account in the Zernio dashboard/);
+      const two = await publishEpisodeToAll({ ...baseInput(mp4Path), platforms: ['youtube'] },
+        fakeZernio({ accounts: { youtube: [{ _id: 'a'.repeat(24), platform: 'youtube' }, { _id: 'b'.repeat(24), platform: 'youtube' }] } }).fetch, undefined, POLL);
+      assert.match(two[0].error ?? '', /several YouTube accounts in Zernio/);
+    });
   });
 });
 
 test('P3 failures map to safe messages and never echo the key', async () => {
   await withIsolatedAdminEnv(async (_dir, mp4Path) => {
-    await setupZernio();
-    const run = async (opts: FakeOptions) =>
-      (await publishEpisodeToAll({ ...baseInput(mp4Path), platforms: ['facebook'] }, fakeZernio(opts).fetch, undefined, POLL))[0];
-    const failed = await run({ targetStatus: 'failed', errorMessage: `Video too long ${ZN_KEY}` });
-    assert.equal(failed.ok, false);
-    assert.match(failed.error ?? '', /Video too long/);
-    assert.ok(!(failed.error ?? '').includes(ZN_KEY));
-    assert.match((await run({ postStatusCode: 401 })).error ?? '', /Zernio rejected the API key/);
-    assert.match((await run({ postStatusCode: 429 })).error ?? '', /rate limit/);
-    assert.match((await run({ postStatusCode: 402 })).error ?? '', /plan or quota/);
-    assert.match((await run({ postStatusCode: 403 })).error ?? '', /plan or quota/);
+    await asZernioUser(async () => {
+      const run = async (opts: FakeOptions) =>
+        (await publishEpisodeToAll({ ...baseInput(mp4Path), platforms: ['facebook'] }, fakeZernio(opts).fetch, undefined, POLL))[0];
+      const failed = await run({ targetStatus: 'failed', errorMessage: `Video too long ${ZN_KEY}` });
+      assert.equal(failed.ok, false);
+      assert.match(failed.error ?? '', /Video too long/);
+      assert.ok(!(failed.error ?? '').includes(ZN_KEY));
+      assert.match((await run({ postStatusCode: 401 })).error ?? '', /Zernio rejected the API key/);
+      assert.match((await run({ postStatusCode: 429 })).error ?? '', /rate limit/);
+      assert.match((await run({ postStatusCode: 402 })).error ?? '', /plan or quota/);
+      assert.match((await run({ postStatusCode: 403 })).error ?? '', /plan or quota/);
+    });
   });
 });
 
 test('P4 untrusted presign hosts are rejected before any upload', async () => {
   await withIsolatedAdminEnv(async (_dir, mp4Path) => {
-    await setupZernio();
-    const a = fakeZernio({ presign: { uploadUrl: 'http://169.254.169.254/latest', publicUrl: PUBLIC_URL } });
-    const first = await publishEpisodeToAll({ ...baseInput(mp4Path), platforms: ['instagram'] }, a.fetch, undefined, POLL);
-    assert.match(first[0].error ?? '', /unexpected upload host/);
-    assert.equal(a.calls.filter((c) => c.method === 'PUT').length, 0);
-    const b = fakeZernio({ presign: { uploadUrl: UPLOAD_URL, publicUrl: 'https://evil.example/x.mp4' } });
-    const second = await publishEpisodeToAll({ ...baseInput(mp4Path), platforms: ['instagram'] }, b.fetch, undefined, POLL);
-    assert.match(second[0].error ?? '', /unexpected upload host/);
-    assert.equal(b.calls.filter((c) => c.method === 'PUT').length, 0);
+    await asZernioUser(async () => {
+      const a = fakeZernio({ presign: { uploadUrl: 'http://169.254.169.254/latest', publicUrl: PUBLIC_URL } });
+      const first = await publishEpisodeToAll({ ...baseInput(mp4Path), platforms: ['instagram'] }, a.fetch, undefined, POLL);
+      assert.match(first[0].error ?? '', /unexpected upload host/);
+      assert.equal(a.calls.filter((c) => c.method === 'PUT').length, 0);
+      const b = fakeZernio({ presign: { uploadUrl: UPLOAD_URL, publicUrl: 'https://evil.example/x.mp4' } });
+      const second = await publishEpisodeToAll({ ...baseInput(mp4Path), platforms: ['instagram'] }, b.fetch, undefined, POLL);
+      assert.match(second[0].error ?? '', /unexpected upload host/);
+      assert.equal(b.calls.filter((c) => c.method === 'PUT').length, 0);
+    });
   });
 });
 
 test('P5 mode mapping per platform', async () => {
   await withIsolatedAdminEnv(async (_dir, mp4Path) => {
-    await setupZernio();
-    const one = async (platformId: 'youtube' | 'tiktok' | 'instagram' | 'facebook', extra: { mode?: 'draft' | 'unlisted' | 'publish'; durationSec?: number }, fake = fakeZernio()) => {
-      const receipt = await publishEpisodeToPlatform(platformId, { ...baseInput(mp4Path), ...extra }, fake.fetch, undefined, { poll: POLL });
-      return { receipt, bodies: postBodies(fake.calls) };
-    };
-    const psd = (b: Record<string, unknown>) => (b.platforms as { platformSpecificData: Record<string, unknown> }[])[0].platformSpecificData;
+    await asZernioUser(async () => {
+      const one = async (platformId: 'youtube' | 'tiktok' | 'instagram' | 'facebook', extra: { mode?: 'draft' | 'unlisted' | 'publish'; durationSec?: number }, fake = fakeZernio()) => {
+        const receipt = await publishEpisodeToPlatform(platformId, { ...baseInput(mp4Path), ...extra }, fake.fetch, undefined, { poll: POLL });
+        return { receipt, bodies: postBodies(fake.calls) };
+      };
+      const psd = (b: Record<string, unknown>) => (b.platforms as { platformSpecificData: Record<string, unknown> }[])[0].platformSpecificData;
 
-    const pub = await one('tiktok', { mode: 'publish' });
-    assert.equal(psd(pub.bodies[0]).privacyLevel, 'PUBLIC_TO_EVERYONE');
-    assert.ok(!('draft' in psd(pub.bodies[0])));
-    assert.equal(pub.receipt.status, 'published');
+      const pub = await one('tiktok', { mode: 'publish' });
+      assert.equal(psd(pub.bodies[0]).privacyLevel, 'PUBLIC_TO_EVERYONE');
+      assert.ok(!('draft' in psd(pub.bodies[0])));
+      assert.equal(pub.receipt.status, 'published');
 
-    const priv = await one('tiktok', { mode: 'unlisted' });
-    assert.equal(psd(priv.bodies[0]).draft, true);
-    assert.equal(priv.receipt.status, 'draft');
-    assert.match(priv.receipt.message ?? '', /drafts/);
-    assert.match(priv.receipt.message ?? '', /only post videos publicly/);
+      const priv = await one('tiktok', { mode: 'unlisted' });
+      assert.equal(psd(priv.bodies[0]).draft, true);
+      assert.equal(priv.receipt.status, 'draft');
+      assert.match(priv.receipt.message ?? '', /drafts/);
+      assert.match(priv.receipt.message ?? '', /only post videos publicly/);
 
-    const short = await one('tiktok', { durationSec: 45 });
-    assert.match(short.receipt.message ?? '', /Creator Rewards/);
+      const short = await one('tiktok', { durationSec: 45 });
+      assert.match(short.receipt.message ?? '', /Creator Rewards/);
 
-    const igFake = fakeZernio();
-    await assert.rejects(
-      publishEpisodeToPlatform('instagram', { ...baseInput(mp4Path), mode: 'draft' }, igFake.fetch, undefined, { poll: POLL }),
-      /Instagram has no draft mode via Zernio/,
-    );
-    assert.equal(igFake.calls.length, 0);
+      const igFake = fakeZernio();
+      await assert.rejects(
+        publishEpisodeToPlatform('instagram', { ...baseInput(mp4Path), mode: 'draft' }, igFake.fetch, undefined, { poll: POLL }),
+        /Instagram has no draft mode via Zernio/,
+      );
+      assert.equal(igFake.calls.length, 0);
 
-    const fb = await one('facebook', { mode: 'draft' });
-    assert.deepEqual(psd(fb.bodies[0]), { contentType: 'reel', facebookSettings: { draft: true } });
-    assert.equal(fb.receipt.status, 'draft');
+      const fb = await one('facebook', { mode: 'draft' });
+      assert.deepEqual(psd(fb.bodies[0]), { contentType: 'reel', facebookSettings: { draft: true } });
+      assert.equal(fb.receipt.status, 'draft');
 
-    const yt = await one('youtube', { mode: 'publish' });
-    assert.equal(psd(yt.bodies[0]).visibility, 'public');
-    assert.equal(yt.receipt.status, 'published');
+      const yt = await one('youtube', { mode: 'publish' });
+      assert.equal(psd(yt.bodies[0]).visibility, 'public');
+      assert.equal(yt.receipt.status, 'published');
+    });
   });
 });
 
 test('P6 a post still processing at the poll timeout returns a receipt without a url', async () => {
   await withIsolatedAdminEnv(async (_dir, mp4Path) => {
-    await setupZernio();
-    const fake = fakeZernio({ targetStatus: 'processing' });
-    const receipt = await publishEpisodeToPlatform('tiktok', baseInput(mp4Path), fake.fetch, undefined, { poll: { intervalMs: 0, timeoutMs: 0 } });
-    assert.equal(receipt.status, 'draft');
-    assert.equal(receipt.url, undefined);
-    assert.match(receipt.message ?? '', /still processing/);
-    assert.ok(!fake.calls.some((c) => c.method === 'GET' && c.url.includes('/posts/')));
+    await asZernioUser(async () => {
+      const fake = fakeZernio({ targetStatus: 'processing' });
+      const receipt = await publishEpisodeToPlatform('tiktok', baseInput(mp4Path), fake.fetch, undefined, { poll: { intervalMs: 0, timeoutMs: 0 } });
+      assert.equal(receipt.status, 'draft');
+      assert.equal(receipt.url, undefined);
+      assert.match(receipt.message ?? '', /still processing/);
+      assert.ok(!fake.calls.some((c) => c.method === 'GET' && c.url.includes('/posts/')));
+    });
   });
 });
 
-test('P7 direct transport never touches zernio even when the credential exists', async () => {
+test('P7 direct transport never touches zernio even when ZERNIO_API_KEY exists', async () => {
   await withIsolatedAdminEnv(async (_dir, mp4Path) => {
-    await updateCredential('zernio', ZN_KEY);
+    process.env.ZERNIO_API_KEY = ZN_KEY;
     assert.equal(await updatePublishingSettings({ transport: 'direct' }), true);
     await updateCredential('youtubeClientId', 'yt-cid-12345678');
     await updateCredential('youtubeClientSecret', 'yt-sec-12345678');
@@ -398,47 +390,11 @@ test('P8 provider logs carry provider zernio and never the key', async (context)
   setLogDestination({ write: (m: string) => { lines.push(m); } }, 'debug');
   context.after(() => setLogDestination('stdout'));
   await withIsolatedAdminEnv(async (_dir, mp4Path) => {
-    await setupZernio();
-    await publishEpisodeToPlatform('instagram', baseInput(mp4Path), fakeZernio().fetch, undefined, { poll: POLL });
-    const all = lines.join('');
-    assert.match(all, /"provider":"zernio"/);
-    assert.ok(!all.includes(ZN_KEY), 'api key leaked into logs');
-  });
-});
-
-test('C1-C5 zernio connectivity check', async () => {
-  await withIsolatedAdminEnv(async () => {
-    const noNet: FetchLike = async () => { throw new Error('no network expected'); };
-    const missing = await checkServiceConnectivity('zernio', noNet);
-    assert.equal(missing.status, 'missing_credentials');
-
-    await updateCredential('zernio', ZN_KEY);
-    const seen: Recorded[] = [];
-    const respond = (response: () => Response): FetchLike => async (input, init) => {
-      seen.push({ url: String(input), method: init?.method ?? 'GET', headers: init?.headers as Record<string, string>, body: undefined });
-      return response();
-    };
-    const ok = await checkServiceConnectivity('zernio', respond(() => Response.json({ accounts: [
-      { _id: 'a'.repeat(24), platform: 'youtube', isActive: true },
-      { _id: 'b'.repeat(24), platform: 'tiktok', isActive: true },
-      { _id: 'c'.repeat(24), platform: 'tiktok', isActive: true },
-    ] })));
-    assert.equal(ok.ok, true);
-    assert.equal(ok.status, 'connected');
-    assert.equal(ok.accountLabel, 'youtube, tiktok');
-    assert.equal(seen[0].url, `${API}/accounts`);
-    assert.equal(seen[0].headers.Authorization, `Bearer ${ZN_KEY}`);
-
-    const empty = await checkServiceConnectivity('zernio', respond(() => Response.json({ accounts: [] })));
-    assert.equal(empty.ok, true);
-    assert.match(empty.message, /Connect .*accounts in the Zernio dashboard/);
-
-    const denied = await checkServiceConnectivity('zernio', respond(() => Response.json({ error: 'x' }, { status: 401 })));
-    assert.equal(denied.ok, false);
-    assert.equal(denied.status, 'auth_failed');
-    assert.equal((await checkServiceConnectivity('zernio', noNet)).status, 'unreachable');
-
-    assert.equal(isServiceCheckId('zernio'), true);
-    assert.ok(SERVICE_CHECK_IDS.includes('zernio'));
+    await asZernioUser(async () => {
+      await publishEpisodeToPlatform('instagram', baseInput(mp4Path), fakeZernio().fetch, undefined, { poll: POLL });
+      const all = lines.join('');
+      assert.match(all, /"provider":"zernio"/);
+      assert.ok(!all.includes(ZN_KEY), 'api key leaked into logs');
+    });
   });
 });

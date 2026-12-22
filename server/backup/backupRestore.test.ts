@@ -98,6 +98,8 @@ async function seedSource(db: TestDatabase, key: Buffer): Promise<void> {
     values ('s', 'key-12345678', ${'b'.repeat(64)}, 'completed', now(), now() + interval '1 day')`;
   const ct = encryptCredential('geminiApiKey', 'super-secret-value', key);
   await db.sql`insert into studio.admin_credentials (credential_id, ciphertext) values ('geminiApiKey', ${ct})`;
+  await db.sql`insert into studio.user_zernio_connections (user_id, ciphertext)
+    values (${admin.id}, ${encryptCredential(`user-zernio:${admin.id}`, 'user-zernio-secret', key)})`;
 }
 
 test('backup then restore into a clean database and empty directory reproduces the studio', { skip }, async () => {
@@ -157,7 +159,7 @@ test('backup then restore into a clean database and empty directory reproduces t
     fs.rmSync(dstData, { recursive: true });
 
     const result = await restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: dstData, settingsKey: key });
-    assert.equal(result.credentials, 1);
+    assert.equal(result.credentials, 2);
     assert.equal(result.fingerprintMatches, true);
     assert.deepEqual(result.warnings, [], 'restored as the schema owner with runtime default privileges: no grant warning');
 
@@ -300,8 +302,32 @@ test('restore with the wrong settings key fails loudly naming the credential; a 
     assert.equal(result.warnings.length, 2);
     assert.match(result.warnings[0], /differs from the key recorded in the backup/);
     assert.match(result.warnings[1], /grant no privileges to any role other than .*Re-run deploy\/postgres\/provision\.sql/);
-    assert.equal(result.credentials, 1);
+    assert.equal(result.credentials, 2);
     assert.deepEqual(listFiles(dst), listFiles(path.join(outDir, 'data')));
+  } finally {
+    await source.drop();
+    await target.drop();
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('restore refuses a per-user Zernio key the supplied settings key cannot open', { skip }, async () => {
+  const key = randomBytes(32);
+  const source = await createTestDatabase();
+  const target = await createTestDatabase('test', { migrate: false });
+  const base = tmpDir('userkey');
+  try {
+    await seedSource(source, key);
+    await source.sql`update studio.user_zernio_connections
+      set ciphertext = ${encryptCredential('user-zernio:x', 'user-zernio-secret', randomBytes(32))}`;
+    const srcData = path.join(base, 'src-data');
+    seedDataDir(srcData);
+    const outDir = path.join(base, 'backup');
+    await createBackup({ databaseUrl: source.url, dataDir: srcData, outDir, settingsKey: key });
+    await assert.rejects(
+      () => restoreBackup({ databaseUrl: target.url, fromDir: outDir, dataDir: path.join(base, 'dst'), settingsKey: key }),
+      /Credential "user-zernio:[0-9a-f-]{36}" does not decrypt with the supplied key.*Nothing was written\./,
+    );
   } finally {
     await source.drop();
     await target.drop();

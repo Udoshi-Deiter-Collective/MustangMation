@@ -1,6 +1,6 @@
 import type { PublishPlatformId } from '../../src/types/admin';
 import type { ProductionRun, PublishReceipt, TopicItem } from '../../src/types/pipeline';
-import { getAdminSettings, getSchedulingConfig } from '../adminSettings';
+import { getPublishingConfig, getSchedulingConfig } from '../adminSettings';
 import { recordAuditBestEffort } from '../auth/audit';
 import { SCHEDULE_PUBLISH_LOCK } from '../db/locks';
 import type { Sql } from '../db/pool';
@@ -11,11 +11,13 @@ import {
   PUBLISH_PLATFORM_IDS,
   publishEpisodeToAll,
   publishEpisodeToPlatform,
+  type FetchLike,
   type PlatformPublishInput,
   type PublishAllOutcome,
 } from '../publishers';
-import { newCorrelationId, runWithContext } from '../requestContext';
+import { getRequestContext, newCorrelationId, runWithContext } from '../requestContext';
 import { assertSafeFilename, assertSafeTopicCode, resolveArtifactFilePath } from '../storage';
+import { getZernioConnection, platformReadinessFor, platformsNeedingAttention, refreshZernioConnection } from '../userZernio';
 import type { ScheduleRow } from './scheduleRepository';
 import { pushScheduleToConnectedCalendars } from './syncService';
 
@@ -30,11 +32,26 @@ export interface AutoPublishDeps {
   assertMasterPublishable?: typeof assertMasterPublishable;
   publishEpisodeToPlatform?: typeof publishEpisodeToPlatform;
   publishEpisodeToAll?: typeof publishEpisodeToAll;
+  zernioFetch?: FetchLike;
   pushCalendarUpdate?: (sql: Sql, workspaceId: string, scheduleId: string) => Promise<void>;
 }
 
 const DEFAULT_POLL_MS = 30_000;
 const FIRST_RUN_DELAY_MS = 15_000;
+
+/** Every library belongs to one account; created_by can be empty or someone else, so it is not used here. */
+async function activeLibraryOwner(sql: Sql, workspaceId: string): Promise<string | null> {
+  const [row] = await sql<{ id: string }[]>`
+    select u.id from studio.account_workspaces w join studio.users u on u.id = w.user_id
+    where w.workspace_id = ${workspaceId} and u.status = 'active'`;
+  return row?.id ?? null;
+}
+
+/** Runs `fn` with the owner's publishing connection while the acting identity stays the scheduler. */
+function asPublisher<T>(userId: string | null, fn: () => T): T {
+  const ctx = getRequestContext();
+  return ctx && userId ? runWithContext({ ...ctx, publisherUserId: userId }, fn) : fn();
+}
 
 async function markBlocked(sql: Sql, slot: ScheduleRow, reason: string): Promise<void> {
   const safeReason = reason.slice(0, 950);
@@ -169,17 +186,40 @@ export async function runAutoPublishSweep(
             mode: slot.publish_mode,
           };
 
-          const readiness = getAdminSettings().platformReadiness;
+          let ownerId: string | null = null;
+          const viaZernio = getPublishingConfig().transport === 'zernio';
+          if (viaZernio) {
+            ownerId = await activeLibraryOwner(sql, slot.workspace_id);
+            const problem = !ownerId
+              ? 'This library has no active owner, so there is no Zernio account to publish with.'
+              : !(await getZernioConnection(ownerId, sql))
+                ? 'The library owner has not connected a Zernio account (Account → Zernio).'
+                : null;
+            if (!ownerId || problem) {
+              await markFailed(sql, slot, problem ?? 'No Zernio account is available.');
+              summary.failed += 1;
+              return;
+            }
+            // Accounts may have changed since the owner last checked; if Zernio is unreachable the last known list stands.
+            await refreshZernioConnection(ownerId, deps.zernioFetch ?? fetch).catch((err) =>
+              logSwallowedError(err, 'refreshing Zernio accounts before auto-publish failed', { scheduleId: slot.id }),
+            );
+          }
+
+          const readiness = await platformReadinessFor(ownerId);
           let receipts: PublishReceipt[] = [];
           let failures: string[] = [];
 
           if (slot.platform_id) {
             if (!readiness[slot.platform_id]) {
-              await markBlocked(sql, slot, `Publishing platform "${slot.platform_id}" is not configured in Admin → Publishing Platforms.`);
+              await markBlocked(sql, slot, viaZernio
+                ? `No usable ${slot.platform_id} account in the owner's Zernio connection. Check it in Account → Zernio.`
+                : `Publishing platform "${slot.platform_id}" is not configured in Admin → Publishing Platforms.`);
               summary.blocked += 1;
               return;
             }
-            const receipt = await pubSingle(slot.platform_id, publishInput);
+            const platformId = slot.platform_id;
+            const receipt = await asPublisher(ownerId, () => pubSingle(platformId, publishInput));
             receipts = [receipt];
           } else {
             // Exclude platforms that already have their own dedicated active staggered slot for this topic
@@ -194,9 +234,14 @@ export async function runAutoPublishSweep(
               summary.blocked += 1;
               return;
             }
-            const outcomes: PublishAllOutcome[] = await pubAll({ ...publishInput, platforms: targetPlatforms });
+            const outcomes: PublishAllOutcome[] = await asPublisher(ownerId, () => pubAll({ ...publishInput, platforms: targetPlatforms }));
             receipts = outcomes.flatMap((o) => (o.ok && o.receipt ? [o.receipt] : []));
-            failures = outcomes.filter((o) => !o.ok).map((o) => `${o.platformId}: ${o.error ?? 'failed'}`);
+            // A platform the owner uses but that is not ready (account gone, or several with none chosen) must be visible.
+            const skipped = ownerId ? (await platformsNeedingAttention(ownerId)).filter((p) => !staggeredSet.has(p)) : [];
+            failures = [
+              ...outcomes.filter((o) => !o.ok).map((o) => `${o.platformId}: ${o.error ?? 'failed'}`),
+              ...skipped.map((p) => `${p}: skipped, choose a connected account in Account → Zernio`),
+            ];
           }
 
           if (receipts.length === 0) {

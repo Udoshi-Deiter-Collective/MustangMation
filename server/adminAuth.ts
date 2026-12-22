@@ -4,6 +4,7 @@ import {
   GEMINI_MODELS,
   isLlmProviderId,
   LLM_PROVIDERS,
+  type AdminSettings,
   type CredentialId,
   type GeminiModelKind,
   type LlmProviderId,
@@ -21,7 +22,7 @@ import {
 } from './adminSettings';
 import { recordAudit, recordAuditBestEffort, principalToActor } from './auth/audit';
 import { limiterClientKey } from './auth/clientKey';
-import { requireUserPrincipal } from './auth/context';
+import { getPrincipal, requireUserPrincipal } from './auth/context';
 import { ACCOUNT_MESSAGES, AccountError } from './auth/errors';
 import { resetAuthLimitsForTests } from './auth/authRoutes';
 import { createLoginLimiter } from './auth/loginLimiter';
@@ -33,6 +34,7 @@ import { getSql } from './db/pool';
 import { toStorageError } from './db/errors';
 import { logSwallowedError } from './logger';
 import { getCorrelationId } from './requestContext';
+import { platformReadinessFor } from './userZernio';
 import {
   checkClaudeCliModel,
   checkGeminiModel,
@@ -62,6 +64,11 @@ export function sameOriginMutation(req: Request, res: Response, next: NextFuncti
     return;
   }
   next();
+}
+
+/** Admin settings with platform readiness as it applies to the caller (per user under Zernio). */
+export async function adminSettingsFor(res: Response): Promise<AdminSettings> {
+  return { ...getAdminSettings(), platformReadiness: await platformReadinessFor(getPrincipal(res)?.userId) };
 }
 
 async function settingsAction(res: Response, action: () => void | Promise<void>) {
@@ -102,13 +109,13 @@ export function registerAdminRoutes(app: Express) {
   });
 
   // Editor-safe projection: routing and readiness, never credential status.
-  app.get('/api/settings/summary', (_req, res) => settingsAction(res, () => {
-    const { routing, platformReadiness } = getAdminSettings();
-    const summary: SettingsSummary = { routing, platformReadiness };
+  app.get('/api/settings/summary', (_req, res) => settingsAction(res, async () => {
+    const { routing, platformReadiness, publishing } = await adminSettingsFor(res);
+    const summary: SettingsSummary = { routing, platformReadiness, publishTransport: publishing.transport };
     res.json(summary);
   }));
 
-  app.get('/api/admin/settings', (_req, res) => settingsAction(res, () => { res.json(getAdminSettings()); }));
+  app.get('/api/admin/settings', (_req, res) => settingsAction(res, async () => { res.json(await adminSettingsFor(res)); }));
   app.put('/api/admin/settings', (req, res) => settingsAction(res, async () => {
     if (!(await updateProductionSettings(
       req.body?.routing,
@@ -121,7 +128,7 @@ export function registerAdminRoutes(app: Express) {
       res.status(400).json({ error: 'Choose a supported provider for each task, enter a valid ElevenLabs Voice ID, valid model IDs, and valid publishing account settings.' });
       return;
     }
-    res.json(getAdminSettings());
+    res.json(await adminSettingsFor(res));
   }));
 
   app.put('/api/admin/publishing', (req, res) => settingsAction(res, async () => {
@@ -129,7 +136,7 @@ export function registerAdminRoutes(app: Express) {
       res.status(400).json({ error: 'Enter numeric Instagram/Facebook IDs (or leave blank), a valid Meta Graph API version (e.g. v21.0), and valid default upload modes.' });
       return;
     }
-    res.json(getAdminSettings());
+    res.json(await adminSettingsFor(res));
   }));
 
   app.post('/api/admin/connectivity', async (req, res) => {
@@ -200,7 +207,7 @@ export function registerAdminRoutes(app: Express) {
       res.status(400).json({ error: `Enter a valid ${LLM_PROVIDERS[provider].label} model ID, or leave blank to use the default.` });
       return;
     }
-    res.json(getAdminSettings());
+    res.json(await adminSettingsFor(res));
   }));
 
   app.get('/api/admin/providers/:provider/models', async (req, res) => {
@@ -231,7 +238,7 @@ export function registerAdminRoutes(app: Express) {
       res.status(400).json({ error: 'Enter a valid Claude Code model alias (sonnet, opus, haiku) or model ID, or leave blank to use the default.' });
       return;
     }
-    res.json(getAdminSettings());
+    res.json(await adminSettingsFor(res));
   }));
 
   app.post('/api/admin/claude-cli/check', async (req, res) => {
@@ -275,7 +282,7 @@ export function registerAdminRoutes(app: Express) {
         correlationId: getCorrelationId() ?? null,
       }),
     });
-    res.json(getAdminSettings());
+    res.json(await adminSettingsFor(res));
   }));
 
   app.post('/api/admin/keys/:credential/reveal', async (req, res, next) => {

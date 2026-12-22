@@ -68,7 +68,7 @@ import type { SettingsSummary } from './types/auth';
 import type { CommitTopicImportResponse } from './types/topicImport';
 import { useSessionUser } from './components/SessionUserContext';
 import { AccessDenied } from './components/AccessDenied';
-import { AccountSettings } from './components/AccountSettings';
+import { AccountSettings, type AccountSectionId } from './components/AccountSettings';
 import {
   addTopic as addTaxonomyTopic,
   archiveTopics as archiveTaxonomyTopics,
@@ -139,6 +139,11 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const isAdmin = user.role === 'admin';
   const [accessDenied, setAccessDenied] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [accountSection, setAccountSection] = useState<AccountSectionId>('profile');
+  const openAccount = (section: AccountSectionId = 'profile') => {
+    setAccountSection(section);
+    setAccountOpen(true);
+  };
   const [pendingReauthReveal, setPendingReauthReveal] = useState<CredentialId | null>(null);
   const openAdmin = (targetSection: AdminSectionId = 'overview') => {
     // Editors may edit taxonomy only (D-13); everything else is the admin-required page (D-14).
@@ -232,7 +237,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
   const [settings, setSettings] = useState<SettingsSummary | null>(null);
   useEffect(() => {
-    if (adminOpen) return;
+    if (adminOpen || accountOpen) return;
     let alive = true;
     void studioRequest<SettingsSummary>('/api/settings/summary').then((response) => {
       if (alive) setSettings(response);
@@ -240,7 +245,11 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     void schedule.refresh();
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adminOpen]);
+  }, [adminOpen, accountOpen]);
+  // Under Zernio every user connects their own account; the direct APIs are an admin's to set up.
+  const openPublishingSetup = settings?.publishTransport === 'zernio'
+    ? () => openAccount('zernio')
+    : isAdmin ? () => openAdmin('publishing') : undefined;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [stage4UploadOpen, setStage4UploadOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<TopicItem | null>(null);
@@ -1365,7 +1374,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   }
 
   if (accountOpen) {
-    return <AccountSettings onClose={() => setAccountOpen(false)} onSignOut={onSignOut} />;
+    return <AccountSettings initialSection={accountSection} onClose={() => setAccountOpen(false)} onSignOut={onSignOut} />;
   }
 
   if (adminOpen) {
@@ -1377,7 +1386,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         initialSection={adminSection}
         onClose={() => setAdminOpen(false)}
         onSignOut={onSignOut}
-        onSettingsUpdated={(next) => setSettings({ routing: next.routing, platformReadiness: next.platformReadiness })}
+        onSettingsUpdated={(next) => setSettings({ routing: next.routing, platformReadiness: next.platformReadiness, publishTransport: next.publishing.transport })}
         workspace={workspace}
         onUpdateWorkspace={setWorkspace}
         syncNotice={syncNotice}
@@ -1417,7 +1426,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           autopilotLabel={autopilotLabel}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onOpenAdmin={() => openAdmin('overview')}
-          onOpenAccount={() => setAccountOpen(true)}
+          onOpenAccount={() => openAccount()}
           onOpenTopic={(topicId) => handleOpenTopicInStage(topicId, 4)}
           onOpenOnboarding={() => setOnboardingOpen(true)}
           onSignOut={async () => {
@@ -1496,11 +1505,10 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               platformReadiness={settings?.platformReadiness}
               scheduleSlots={schedule.slots}
               schedulingConfig={schedule.config}
-              isAdmin={isAdmin}
               onSelectStage={handleSelectStage}
               onOpenTopicInStage={handleOpenTopicInStage}
               onPullNextQueued={handlePullNextQueued}
-              onOpenAdminPublishing={isAdmin ? () => openAdmin('publishing') : undefined}
+              onOpenAdminPublishing={openPublishingSetup}
               onReviewClaims={openClaimsSheet}
             />
           )}
@@ -1664,6 +1672,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 5 && (
             <Stage5PublisherMonitor
+              viaZernio={settings?.publishTransport === 'zernio'}
               provenance={topicProvenance.provenance}
               topic={activeTopic}
               run={activeRun}
@@ -1707,7 +1716,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 pushToast('Applied all pending feedback actions.', 'success');
               }}
               onRecordReceipts={(receipts) => handleRecordTopicReceipts(activeTopic.id, receipts)}
-              onOpenPublishingAdmin={isAdmin ? () => openAdmin('publishing') : undefined}
+              onOpenPublishingAdmin={openPublishingSetup}
               onReviewClaims={openClaimsSheet}
               claimsReviewWait={claimsWait}
               canMarkPublished={canRecordPublication(activeRun, workspace.banList, { masterCurrent: masterPublishState(activeRun, activeTopic.id, topicProvenance.provenance).masterCurrent, claimsState: claimsStateOf(topicProvenance.provenance, activeTopic.id) })}
@@ -1755,7 +1764,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               banList={workspace.banList}
               platformReadiness={settings?.platformReadiness}
               onRecordTopicReceipts={handleRecordTopicReceipts}
-              onOpenPublishingAdmin={isAdmin ? () => openAdmin('publishing') : undefined}
+              onOpenPublishingAdmin={openPublishingSetup}
               onUploadExternalVideo={handleExternalUploadComplete}
               onOpenTopicInStage={(topicId, stage) => handleOpenTopicInStage(topicId, stage)}
               onOpenQueue={() => handleSelectStage(1)}

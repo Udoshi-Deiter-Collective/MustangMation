@@ -224,17 +224,28 @@ Implement 3 concrete adapters:
 4. Add routes `POST /api/publish/:platform` and `POST /api/publish/all`, plus MCP tool `publish_episode` (`mode: "unlisted_check" | "draft" | "publish"`).
 5. Wire Stage 5 UI (`Stage5PublisherMonitor.tsx`) with per-platform "Publish / Upload Unlisted" actions showing live `PublishReceipt` links and claim-check status.
 
-#### Zernio transport (alternative, 2026-12-20)
+#### Zernio transport (alternative, 2026-12-20; per user since 2026-12-22)
 
-Zernio (zernio.com) can publish to all four platforms through one API key; the direct adapters above are unchanged and remain available.
+Zernio (zernio.com) can publish to all four platforms; the direct adapters above are unchanged and remain available. An admin picks the transport for the whole studio, and **each user connects their own Zernio account**.
 
-- **Credential**: `ZERNIO_API_KEY` or Admin → Publishing Platforms (encrypted at rest, server-side only).
-- **Default transport**: `zernio` when `ZERNIO_API_KEY` is in the environment and no transport was saved; otherwise `direct`. A transport saved in Admin always wins. Under `zernio`, every platform is "ready" when the key exists.
-- **Accounts**: connected in the Zernio dashboard. Per-platform account ids (24 lowercase hex) are optional in Admin; otherwise the single active account for that platform from `GET /v1/accounts` is used (none or several is a clear error).
+- **Credential**: every user enters their own key in Account → Zernio. It is checked against Zernio, stored in `studio.user_zernio_connections` (AES-256-GCM with the settings key, bound to the user id) and never returned, revealed, logged or shown to admins.
+- **No fallback**: `ZERNIO_API_KEY` and any old admin `zernio` credential are never used to publish. A user without a connection gets a 400 before anything is uploaded. The shared MCP service identity has no user, so it cannot publish through Zernio.
+- **Default transport**: `ZERNIO_API_KEY` in the environment only makes `zernio` the default while no transport is saved in Admin; otherwise the default is `direct`.
+- **Accounts and readiness**: accounts are connected in the Zernio dashboard. A platform is ready for a user when their key sees exactly one active account for it, or they chose one of several. A chosen account that disappears blocks the platform; the studio never switches to another account by itself.
+- **Auto-publish**: a slot uses the connection of the user who owns its library, whoever created the slot. No active owner or no connection marks the slot `failed`.
+- **Key rotation and restore**: `settings:rotate-key` re-encrypts these keys and `backup:restore` proves them, together with the admin credentials.
 - **Flow**: `POST /v1/media/presign` then an unauthenticated `PUT` of the master (once per publish call, hosts pinned to `*.r2.cloudflarestorage.com` / `*.zernio.com`), then one `POST /v1/posts` per platform (with an `Idempotency-Key`) and a bounded poll of `GET /v1/posts/{id}` (5 s interval, 60 s timeout). Provider logs show `zernio`.
 - **Modes**: YouTube visibility matches the direct adapter (unlisted stays `unlisted_checking`). TikTok `inbox_draft` and `direct_private` both go to drafts (TikTok-for-Business connections can only post publicly through Zernio); `direct_public` publishes. Instagram has no draft mode via Zernio and rejects `draft` rather than publishing live. Facebook `draft` uses `facebookSettings.draft`.
-- **Connectivity check**: `zernio` service (`GET /v1/accounts`) lists connected platforms.
-- **Not live-verified**: the key is valid but no social accounts are connected yet, so no live publish has been run. Tests use a fake fetch only.
+- **Not live-verified**: no live publish has been run through Zernio. Tests use a fake fetch only.
+
+**Cutover from the shared key (once, after deploying migration 0010):**
+
+1. Turn auto-publish off if anything is scheduled: a slot that comes due before its owner connects is marked `failed`. Then deploy with `scripts/deploy.sh --migrate`. From then on the shared key no longer publishes for anyone.
+2. An admin opens Studio & Automation, selects Zernio and saves the transport. Do this before step 4: without a saved transport, removing the variable switches the default back to `direct`.
+3. Each user enters their own key in Account → Zernio.
+4. Remove `ZERNIO_API_KEY` from `/etc/mustangmation/app.env`, restart, and revoke that key in Zernio unless one user kept it as their own. If an admin `zernio` credential was ever saved, its row in `studio.admin_credentials` is now unused and can be deleted by hand.
+
+**Rolling back past migration 0010:** the previous release refuses to start while the database lists a migration it does not know, so `deploy.sh --rollback` *and the automatic rollback after a failed health check* leave the studio down until this is run as the owner role: `delete from studio.schema_migrations where version = '0010';`, then restart. Keep the table; the migration can be applied again later.
 
 ---
 

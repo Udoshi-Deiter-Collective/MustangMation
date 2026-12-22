@@ -69,6 +69,8 @@ const PLATFORM_LABELS: Record<PublishPlatformId, string> = {
   facebook: 'Facebook Reels',
 };
 
+const ZERNIO_HINT = 'Connect this platform in your own Zernio account (Account → Zernio)';
+
 interface Stage5PublisherMonitorProps {
   provenance?: TopicProvenance | null;
   topic: TopicItem;
@@ -87,6 +89,8 @@ interface Stage5PublisherMonitorProps {
   onApplyAllFeedback: () => void;
   onRecordReceipts: (receipts: PublishReceipt[]) => void;
   onOpenPublishingAdmin?: () => void;
+  /** Publishing uses the signed-in user's own Zernio connection. */
+  viaZernio?: boolean;
   onReviewClaims?: () => void;
   /** Set while unsaved edits would make the claims review show an older revision. */
   claimsReviewWait?: string | null;
@@ -117,6 +121,7 @@ export function Stage5PublisherMonitor({
   onApplyAllFeedback,
   onRecordReceipts,
   onOpenPublishingAdmin,
+  viaZernio = false,
   onReviewClaims,
   claimsReviewWait = null,
   canMarkPublished,
@@ -790,7 +795,7 @@ export function Stage5PublisherMonitor({
                         : !masterIsCurrent
                           ? masterBlockedTitle
                           : readyPlatforms.length === 0
-                          ? 'Configure at least one platform in Admin → Publishing Platforms'
+                          ? viaZernio ? ZERNIO_HINT : 'Configure at least one platform in Admin → Publishing Platforms'
                           : `Review & upload ${masterMp4Filename} to all ${readyPlatforms.length} connected platforms`
                     }
                     className="btn btn-secondary"
@@ -846,7 +851,7 @@ export function Stage5PublisherMonitor({
                       onClick={() => setCheckpointTarget('tiktok')}
                       title={
                         !platformReadiness?.tiktok
-                          ? 'Add TikTok credentials in Admin → Publishing Platforms'
+                          ? viaZernio ? ZERNIO_HINT : 'Add TikTok credentials in Admin → Publishing Platforms'
                           : !masterMp4Filename
                             ? 'Render or upload an MP4 first'
                             : !masterIsCurrent
@@ -914,7 +919,7 @@ export function Stage5PublisherMonitor({
                       onClick={() => setCheckpointTarget('youtube')}
                       title={
                         !platformReadiness?.youtube
-                          ? 'Add YouTube OAuth credentials in Admin → Publishing Platforms'
+                          ? viaZernio ? ZERNIO_HINT : 'Add YouTube OAuth credentials in Admin → Publishing Platforms'
                           : !masterMp4Filename
                             ? 'Render or upload an MP4 first'
                             : !masterIsCurrent
@@ -983,7 +988,7 @@ export function Stage5PublisherMonitor({
                       onClick={() => setCheckpointTarget('instagram')}
                       title={
                         !platformReadiness?.instagram
-                          ? 'Add Instagram Account ID & token in Admin → Publishing Platforms'
+                          ? viaZernio ? ZERNIO_HINT : 'Add Instagram Account ID & token in Admin → Publishing Platforms'
                           : !masterMp4Filename
                             ? 'Render or upload an MP4 first'
                             : !masterIsCurrent
@@ -1043,7 +1048,7 @@ export function Stage5PublisherMonitor({
                       onClick={() => setCheckpointTarget('facebook')}
                       title={
                         !platformReadiness?.facebook
-                          ? 'Add Facebook Page ID & token in Admin → Publishing Platforms'
+                          ? viaZernio ? ZERNIO_HINT : 'Add Facebook Page ID & token in Admin → Publishing Platforms'
                           : !masterMp4Filename
                             ? 'Render or upload an MP4 first'
                             : !masterIsCurrent

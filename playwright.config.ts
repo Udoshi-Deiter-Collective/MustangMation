@@ -47,9 +47,10 @@ process.env.E2E_EDITOR_EMAIL ??= `e2e-editor-${randomBytes(4).toString('hex')}@e
 process.env.E2E_EDITOR_PASSWORD ??= randomBytes(18).toString('base64url');
 process.env.E2E_SETTINGS_KEY ??= randomBytes(32).toString('hex');
 
-// Read by the server but not listed in CREDENTIALS: the shared Meta token fallback, publishing
+// Read by the server but not listed in CREDENTIALS: the Zernio transport default, the shared Meta token fallback, publishing
 // account IDs and model overrides. Blank so the run never targets a real account or model.
 const EXTRA_PROVIDER_ENV = [
+  'ZERNIO_API_KEY',
   'META_PAGE_ACCESS_TOKEN',
   'IG_BUSINESS_ACCOUNT_ID',
   'FB_PAGE_ID',
