@@ -11,7 +11,8 @@ const EXPECTED_TABLES = [
   'calendar_connections', 'calendar_event_links', 'calendar_feed_tokens', 'calendar_oauth_handshakes', 'external_calendar_events',
   'id_reservations', 'idempotency_keys', 'jobs', 'mcp_tokens', 'oidc_handshakes', 'one_time_links', 'pillars',
   'publication_schedules', 'publish_receipts', 'render_artifacts', 'run_feedback_actions',
-  'run_telemetry', 'runs', 'schema_migrations', 'sessions', 'studio_meta', 'topics', 'user_zernio_connections', 'users', 'workspace_sections',
+  'run_telemetry', 'runs', 'schema_migrations', 'sessions', 'studio_meta', 'topics', 'user_zernio_connections', 'users',
+  'visual_style_settings', 'visual_styles', 'workspace_sections',
 ];
 
 after(async () => {
@@ -88,7 +89,7 @@ test('an unmigrated database reports pending and assertSchemaCurrent points at d
   try {
     const status = await getSchemaStatus(db.sql);
     assert.equal(status.initialized, false);
-    assert.deepEqual(status.pending, ['0001', '0002', '0003', '0004', '0005', '0006', '0007', '0008', '0009', '0010']);
+    assert.deepEqual(status.pending, ['0001', '0002', '0003', '0004', '0005', '0006', '0007', '0008', '0009', '0010', '0011']);
     await assert.rejects(assertSchemaCurrent(db.sql), /npm run db:migrate/);
   } finally {
     await db.drop();

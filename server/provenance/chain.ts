@@ -22,6 +22,7 @@ import { geminiTtsModel } from '../pipelineService';
 import { adoptTopicIfNeeded } from './adoption';
 import { latestApprovals, type ApprovalRecord } from './approvals';
 import { claimsApprovalCurrent, evaluateClaims } from './claims';
+import { sceneClipSet, visualsStatus, type ClipSet } from './clips';
 import { activeVersion, isUploadedVersion, listVersions, toVersionView, type ArtifactVersionRecord } from './artifacts';
 import {
   changedNarrationScenes, masterInputRevision, REVISION_RE, narrationRevision, runRevisions, sha256Canonical, voiceoverFingerprint,
@@ -71,10 +72,17 @@ export function masterApprovalRevision(master: ArtifactVersionRecord): string {
  */
 export function currentMasterInputs(
   run: ProductionRun, title: string, voiceover: ArtifactVersionRecord | null, captionProvider: CaptionProvider,
-  localProvider: VoiceoverSettings['provider'] = currentVoiceoverSettings(run).provider,
+  localProvider: VoiceoverSettings['provider'] = currentVoiceoverSettings(run).provider, clips: ClipSet | null = null,
 ): MasterInputs {
   const revs = runRevisions(run, title);
   if (!revs) throw new Error('This topic has no storyboard yet.');
+  if (clips?.mode === 'clips') {
+    // The clips carry the narration, so neither a voiceover take nor the voice routing is an input.
+    return {
+      storyboard: revs.storyboard, captions: revs.captions, visuals: revs.visuals, narration: revs.narration,
+      voiceover: { clips: true }, captionProvider, clips: clips.usable.map((c) => [c.sceneNumber, c.version.id]),
+    };
+  }
   return {
     storyboard: revs.storyboard, captions: revs.captions, visuals: revs.visuals, narration: revs.narration,
     voiceover: voiceover ? { versionId: voiceover.id, fingerprint: voiceover.fingerprint ?? '' } : { local: { provider: localProvider } },
@@ -173,13 +181,15 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
   const { run, title, topicCode } = loaded;
   const scenes = run.stage3?.scenes ?? [];
   const revs = scenes.length > 0 ? runRevisions(run, title) : null;
-  const [approvals, voiceover, master, listed] = await Promise.all([
+  const [approvals, voiceover, master, listed, clips] = await Promise.all([
     latestApprovals(sql, topicId),
     activeVersion(sql, topicCode, 'voiceover'),
     activeVersion(sql, topicCode, 'master'),
     listVersions(sql, topicCode, { limit: 200 }),
+    sceneClipSet(sql, topicCode, run),
   ]);
-  const renderVoiceover = usableVoiceover(run, voiceover);
+  const usesClips = clips.mode === 'clips';
+  const renderVoiceover = usesClips ? null : usableVoiceover(run, voiceover);
   const narration = narrationCheck(run, renderVoiceover);
 
   const uploaded = master !== null && isUploadedVersion(master);
@@ -189,7 +199,7 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
     if (uploaded) masterCurrent = true;
     else if (!revs || !master.inputRevision) masterCurrent = false;
     else {
-      const inputs = currentMasterInputs(run, title, renderVoiceover, captionProviderOf(master, run));
+      const inputs = currentMasterInputs(run, title, renderVoiceover, captionProviderOf(master, run), undefined, clips);
       masterCurrent = master.inputRevision === masterInputRevision(inputs);
     }
   }
@@ -206,7 +216,7 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
   const maMatch = maCurrent !== null && approvals.master?.revision === maCurrent && masterCurrent === true;
   const voApproved = sb.approved && voMatch;
   // An uploaded video brings its own audio; otherwise the editor may choose to go without a separate take.
-  const voSkipped = !voApproved && (uploaded || run.stage4?.voiceoverSkipped === true);
+  const voSkipped = !voApproved && (uploaded || usesClips || run.stage4?.voiceoverSkipped === true);
   const approvedNow: Record<ApprovalStage, boolean> = {
     storyboard: sb.approved,
     voiceover: voApproved,
@@ -241,7 +251,7 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
       if (master.voiceoverRevision !== revs.narration) out.push({ kind: 'narration_changed', scenes: narration.changedScenes });
       // The full storyboard revision also moves on caption/visual/narration edits, so it is only a reason of last resort.
       if (out.length === 0 && master.storyboardRevision !== revs.storyboard) out.push({ kind: 'storyboard_changed' });
-      if (out.length === 0) out.push({ kind: 'voiceover_replaced' });
+      if (out.length === 0) out.push({ kind: usesClips || master.details.narration === 'generated-clips' ? 'visuals_changed' : 'voiceover_replaced' });
     }
     return out;
   };
@@ -287,7 +297,7 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
   return {
     topicId, topicCode, chain,
     versions: listed.filter((v) => v.kind === 'master' || v.kind === 'voiceover' || v.kind === 'clip').slice(0, MAX_VERSIONS).map(toVersionView),
-    narration, masterCurrent,
+    narration, masterCurrent, visuals: visualsStatus(clips),
     revisions: revs
       ? {
           storyboard: revs.storyboard, storyboardApproval: revs.storyboardApproval, narration: revs.narration,

@@ -33,6 +33,8 @@ import { idempotent } from './idempotency';
 import { getLogger } from './logger';
 import { probeMediaFile } from './mediaEngine';
 import { activeVersion, completeVersion, type ArtifactVersionRecord } from './provenance/artifacts';
+import { placeClipNarration } from './clipMedia';
+import { clipsBlockedReason, sceneClipSet } from './provenance/clips';
 import { computeProvenance, usableVoiceover } from './provenance/chain';
 import { fail, httpError, topicIdOf } from './provenance/routes';
 import { getCorrelationId } from './requestContext';
@@ -157,6 +159,9 @@ export function sourceOf(version: Pick<ArtifactVersionRecord, 'details' | 'provi
   return 'studio-render';
 }
 
+/** Assembled from generated clips, as recorded by the render. */
+const isFootage = (version: Pick<ArtifactVersionRecord, 'details'>): boolean => version.details.narration === 'generated-clips';
+
 const isNameList = (value: unknown): value is string[] => Array.isArray(value) && value.every((name) => typeof name === 'string');
 
 function isFontStatus(value: unknown): value is FontStatus {
@@ -240,19 +245,28 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
   async function timingsFor(topicId: number, loaded: Loaded, captionsRoute?: string, signal?: AbortSignal) {
     const { topicCode, run } = loaded;
     const scenes = sortedScenes(run);
-    const voiceover = usableVoiceover(run, await activeVersion(sql, topicCode, 'voiceover'));
+    const clips = await sceneClipSet(sql, topicCode, run);
+    const usesClips = clips.mode === 'clips' && clipsBlockedReason(clips) === null;
+    const voiceover = usesClips ? null : usableVoiceover(run, await activeVersion(sql, topicCode, 'voiceover'));
     const routing = { ...getProductionSettings().routing, ...(captionsRoute ? { captions: captionsRoute } : {}) } as { voiceover: string; captions: string };
     const basis = renderCaptionBasis({
       scenes,
       voiceover: voiceover ? { id: voiceover.id, fingerprint: voiceover.fingerprint, provider: voiceover.provider ?? '' } : null,
       routing: routing as Parameters<typeof renderCaptionBasis>[0]['routing'],
+      clipVersionIds: usesClips ? clips.usable.map((c) => c.version.id) : null,
     });
     const key = baselineCacheKey(`${workspaceId()}|${topicId}|${basis}`, run.stage4?.captionTimings);
     let baseline = cache.get(key);
     if (baseline) remember(key, baseline);
     else {
-      baseline = await sharedBaseline(key, (computeSignal) => computeCaptionBaseline({
-        scenes, placement: null,
+      baseline = await sharedBaseline(key, async (computeSignal) => computeCaptionBaseline({
+        scenes,
+        placement: usesClips && routing.captions === 'studio'
+          ? { kind: 'clips', scenes: (await placeClipNarration({
+            scenes, frameCount: Math.round(durationOf(scenes) * FPS), signal: computeSignal,
+            clips: clips.usable.map((c) => ({ sceneNumber: c.sceneNumber, path: resolveArtifactFilePath(topicCode, c.version.filename, dataDir) })),
+          })).voiced }
+          : null,
         voiceoverPath: voiceover ? resolveArtifactFilePath(topicCode, voiceover.filename, dataDir) : null,
         voiceoverIsStudio: voiceover?.provider === 'studio',
         captionsRoute: routing.captions, stored: run.stage4?.captionTimings, basis, align: deps.align, signal: computeSignal,
@@ -260,7 +274,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       const retry = baseline.available && baseline.alignFailed === true && await alignerAvailable();
       if (baseline.available && !retry) remember(key, baseline);
     }
-    const reproducible = takeReproducible({ hasSavedVoiceover: voiceover !== null, voiceRoute: routing.voiceover });
+    const reproducible = takeReproducible({ hasSavedVoiceover: usesClips || voiceover !== null, voiceRoute: routing.voiceover });
     return { basis, baseline, scenes, voiceover, routing, reproducible };
   }
 
@@ -386,7 +400,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       const report = await probe({
         filePath: resolveArtifactFilePath(topicCode, version.filename, dataDir),
         filename: version.filename, format: run.format,
-        measure: { source, layout, fonts },
+        measure: { source, layout, fonts, footage: isFootage(version) },
       });
 
       const at = now().toISOString();
@@ -450,7 +464,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       recorder.boxes.length = 0;
       drawFrame(recorder.ctx, {
         scenes, topicTitle: title, timeSec: frame / FPS, overlay: 'none', includeBrandMark: Boolean(logo),
-        captionWords, brandLogoImg: logo as unknown as HTMLImageElement | undefined,
+        captionWords, overlayOnly: isFootage(master), brandLogoImg: logo as unknown as HTMLImageElement | undefined,
       });
       layout.push({ timeSec: frame / FPS, boxes: recorder.boxes.slice(0, 200) });
       // Let other requests through during a long redraw.

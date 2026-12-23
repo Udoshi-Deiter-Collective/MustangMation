@@ -20,6 +20,9 @@ test('classifies provider failures', () => {
 test('classifies local and control failures', () => {
   const v = classifyJobFailure(Object.assign(new Error('secret detail'), { statusCode: 400 }));
   assert.deepEqual([v.code, v.retryable, v.message], ['VALIDATION', false, 'The job failed. Details are in the server log.']);
+  // Text written for the editor reaches them (the #015 render said only "see the server log").
+  const told = classifyJobFailure(Object.assign(new Error('The voiceover runs 36.0 s against a 30.0 s storyboard.'), { statusCode: 422, safeMessage: true }));
+  assert.deepEqual([told.code, told.message], ['VALIDATION', 'The voiceover runs 36.0 s against a 30.0 s storyboard.']);
   for (const code of ['NARRATION_STALE', 'RUN_CHANGED']) {
     const s = classifyJobFailure(Object.assign(new Error('x'), { code, statusCode: 409 }));
     assert.deepEqual([s.code, s.retryable, s.status], [code, false, 409]);

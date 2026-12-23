@@ -35,6 +35,8 @@ export interface RenderFrameOptions {
   includeBrandMark: boolean;
   captionWords?: CaptionWord[];
   brandLogoImg?: HTMLImageElement | null;
+  /** Draw only captions, brand mark and progress on a transparent frame, to lay over generated video. */
+  overlayOnly?: boolean;
 }
 
 /**
@@ -704,25 +706,31 @@ export function renderVideoFrame(
   ctx.scale(scaleX, scaleY);
 
   // Deep Charcoal background (#0E1117) with ultra-subtle radial ambient depth
-  ctx.fillStyle = '#0E1117';
-  ctx.fillRect(0, 0, 1080, 1920);
+  if (options.overlayOnly) {
+    ctx.clearRect(0, 0, 1080, 1920);
+  } else {
+    ctx.fillStyle = '#0E1117';
+    ctx.fillRect(0, 0, 1080, 1920);
 
-  const grad = ctx.createRadialGradient(540, 680, 60, 540, 680, 760);
-  grad.addColorStop(0, 'rgba(0, 245, 160, 0.05)');
-  grad.addColorStop(1, 'rgba(14, 17, 23, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 1080, 1920);
+    const grad = ctx.createRadialGradient(540, 680, 60, 540, 680, 760);
+    grad.addColorStop(0, 'rgba(0, 245, 160, 0.05)');
+    grad.addColorStop(1, 'rgba(14, 17, 23, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 1080, 1920);
+  }
 
   const active = findActiveScene(scenes, timeSec);
   if (active) {
-    drawSceneGraphic(ctx, active.scene, active.progress, timeSec);
+    if (!options.overlayOnly) drawSceneGraphic(ctx, active.scene, active.progress, timeSec);
     drawBurnedCaptions(ctx, active.scene, active.progress, timeSec, options.captionWords);
 
     // Subtle kinetic kicker below captions (centered cleanly inside y950-1250 band)
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
-    ctx.font = '600 26px "JetBrains Mono", "DejaVu Sans Mono", monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(active.scene.kineticText.slice(0, 42), 540, 1206);
+    if (!options.overlayOnly) {
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+      ctx.font = '600 26px "JetBrains Mono", "DejaVu Sans Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(active.scene.kineticText.slice(0, 42), 540, 1206);
+    }
   }
 
   // Optional own-brand mark (Instagram allows your own logo; never other apps' logos)

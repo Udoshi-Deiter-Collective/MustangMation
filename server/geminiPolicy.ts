@@ -9,6 +9,8 @@ import type { GoogleGenAIRequestOptions } from '@google/genai';
 export const GEMINI_RETRY_CODES = ['500', '502', '503', '504'];
 const GENERATE_TIMEOUT_MS = 90_000;
 const CHECK_TIMEOUT_MS = 45_000;
+/** A video takes minutes. Kept under the 5 minutes after which Node drops a response that has not started. */
+export const VIDEO_TIMEOUT_MS = 290_000;
 
 /** Total attempts per generation request, including the first (GEMINI_RETRY_ATTEMPTS, 1–5, default 3). */
 export function geminiRetryAttempts(): number {
@@ -16,9 +18,10 @@ export function geminiRetryAttempts(): number {
   return Number.isFinite(parsed) ? Math.min(5, Math.max(1, parsed)) : 3;
 }
 
-export function geminiRequestOptions(purpose: 'generate' | 'check' | 'job'): GoogleGenAIRequestOptions {
+export function geminiRequestOptions(purpose: 'generate' | 'check' | 'job' | 'video'): GoogleGenAIRequestOptions {
   // Inside a job the runtime owns retries (D-08); SDK retries would multiply attempts (3 SDK x 3 job).
   if (purpose === 'job') return { timeout_ms: GENERATE_TIMEOUT_MS, retries: { strategy: 'none' } };
+  if (purpose === 'video') return { timeout_ms: VIDEO_TIMEOUT_MS, retries: { strategy: 'none' } };
   if (purpose === 'check') return { timeout_ms: CHECK_TIMEOUT_MS, retries: { strategy: 'none' } };
   return {
     timeout_ms: GENERATE_TIMEOUT_MS,

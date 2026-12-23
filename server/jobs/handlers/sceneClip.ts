@@ -1,10 +1,17 @@
 /**
- * Scene clip job handler (Runway, including Veo through Runway).
+ * Scene clip job handler: Google Omni (picture and narration, used in the master) and Runway, including Veo through
+ * Runway (silent previews).
+ *
+ * Omni answers in one synchronous call with no task to poll, so a clip is never resubmitted once that call may have
+ * been charged: a crash during it interrupts the job, and only a person can start it again.
+ *
+ * Runway:
  *
  * The paid submit happens at most once per job: the provider task id is persisted (with spent_at) the moment the
  * submit returns, and every later path (retry, restart, adopted legacy job) polls that stored task instead of
  * submitting again (D-03, D-07). Provider steps never report a percentage (D-10).
  */
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import type { Sql } from '../../db/pool';
 import { workspaceId } from '../../db/workspaceScope';
@@ -12,15 +19,22 @@ import { readItem } from '../../db/workspaceRepository';
 import { getProductionSettings } from '../../adminSettings';
 import { logSwallowedError } from '../../logger';
 import { cancelVersion, completeVersion, failVersion, getVersion, reserveVersion, activateVersion, versionFilename } from '../../provenance/artifacts';
+import { isStoryboardApproved } from '../../provenance/chain';
+import { clipContent, clipContentRevision } from '../../provenance/clips';
+import { jobFingerprint } from '../../provenance/revisions';
+import { probeClip } from '../../clipMedia';
+import { buildOmniPrompt, generateOmniVideo, omniVideoModel, type OmniCreate } from '../../omniVideo';
 import { isProviderError, providerError, providerFetch } from '../../providerClient';
 import { trackProviderCall } from '../../providerLog';
 import {
   RUNWAY_API, downloadClipOutput, runwayHeaders, writeClipMetadata, type StoredClip,
 } from '../../sceneClips';
 import { assertSafeTopicCode, resolveArtifactFilePath } from '../../storage';
+import { CLIP_MAX_SEC } from '../../../src/utils/videoClips';
 import { formatTopicCode } from '../../../src/utils/taxonomy';
 import type { ProductionRun } from '../../../src/types/pipeline';
 import type { JobConfig } from '../config';
+import { jobError } from '../errors';
 import { defaultRecoveryDecision } from '../recovery';
 import type { JobRecord } from '../repository';
 import type { JobContext, JobHandler, JobHandlerResult, JobSubmitInput, PreparedJob, RecoveryDecision } from '../types';
@@ -32,7 +46,8 @@ const MAX_POLL_FAILURES = 5;
 const FAILED_MESSAGE = 'Runway could not generate this clip. Adjust the prompt and try again.';
 const TIMEOUT_MESSAGE = 'Runway did not finish this clip in time. It may still complete; check again later or start a new take.';
 
-type ClipRouting = 'studio' | 'runway' | 'veo';
+type ClipRouting = 'studio' | 'omni' | 'runway' | 'veo';
+const SCENE_CHANGED = 'The scene changed after this clip was queued, so it was not generated. Generate it again.';
 
 export interface SceneClipHandlerDeps {
   sql: Sql;
@@ -43,6 +58,8 @@ export interface SceneClipHandlerDeps {
   /** Test seams; production reads the admin routing and credential. */
   routing?: () => ClipRouting;
   headers?: () => Record<string, string>;
+  /** Test seam: replaces the paid Google call. */
+  omniCreate?: OmniCreate;
 }
 
 function abortError(): Error {
@@ -76,6 +93,7 @@ export function createSceneClipHandler(deps: SceneClipHandlerDeps): JobHandler {
     if (provider === 'studio') throw providerError(400, 'Select a cloud scene clip provider in Admin.');
     const topicCode = assertSafeTopicCode(formatTopicCode(input.topicId));
     const run = (await readItem(sql, 'run', input.topicId))?.value as ProductionRun | null | undefined;
+    if (provider === 'omni') return prepareOmni(input, topicCode, sceneNumber, run ?? undefined);
     const scenes = run?.stage3?.scenes ?? [];
     if (scenes.length > 0 && !scenes.some((s) => s.sceneNumber === sceneNumber)) throw providerError(400, 'Choose a valid storyboard scene.');
     const fallback = scenes.find((s) => s.sceneNumber === sceneNumber)?.assetPrompt;
@@ -106,6 +124,10 @@ export function createSceneClipHandler(deps: SceneClipHandlerDeps): JobHandler {
       return false;
     }
     if (version.status === 'active') return true;
+    if (version.provider === 'omni') {
+      await activateVersion(sql, version.id);
+      return true;
+    }
     // WR-07: reusing a superseded take makes it the scene's clip again (version and .clips metadata), which is free;
     // otherwise the editor is told they got this clip while renders keep using the newer one.
     try {
@@ -123,6 +145,77 @@ export function createSceneClipHandler(deps: SceneClipHandlerDeps): JobHandler {
       logSwallowedError(err, 'reactivating an earlier clip take failed; queueing a new job', { jobId: job.id, versionId: version.id });
       return false;
     }
+  }
+
+  /** Everything an Omni clip is made from, read from the stored storyboard so the request cannot differ from it. */
+  async function omniRequest(topicId: number, sceneNumber: number, run: ProductionRun | undefined) {
+    const scene = run?.stage3?.scenes?.find((s) => s.sceneNumber === sceneNumber);
+    if (!run || !scene) throw providerError(400, 'Choose a valid storyboard scene.');
+    if (!(await isStoryboardApproved(sql, topicId, run))) throw jobError(409, 'VALIDATION', 'Approve the storyboard before generating video.');
+    const content = clipContent(run, scene);
+    if (content.seconds === null) {
+      throw jobError(400, 'VALIDATION', `Scene ${sceneNumber} is longer than ${CLIP_MAX_SEC} seconds. Split it into shorter scenes, then generate its video.`);
+    }
+    if (!content.action) throw jobError(400, 'VALIDATION', `Describe the visual action for scene ${sceneNumber} first.`);
+    return { seconds: content.seconds, prompt: buildOmniPrompt(content), revision: clipContentRevision(run, scene) };
+  }
+
+  const omniFingerprint = (scene: number, revision: string, model: string) => ({ scene, provider: 'omni', revision, model });
+
+  async function prepareOmni(input: JobSubmitInput, topicCode: string, sceneNumber: number, run: ProductionRun | undefined): Promise<PreparedJob> {
+    if (input.prompt?.trim()) throw jobError(400, 'VALIDATION', 'Google Omni clips are made from the storyboard. Edit the scene instead of sending a prompt.');
+    const { seconds, revision } = await omniRequest(input.topicId, sceneNumber, run);
+    const model = omniVideoModel();
+    return {
+      topicId: input.topicId, topicCode, sceneNumber,
+      fingerprintInputs: omniFingerprint(sceneNumber, revision, model),
+      serialKey: `clip:${topicCode}:${sceneNumber}`,
+      paid: true, provider: 'omni', params: { model, duration: seconds },
+      steps: ['queued', 'processing', 'downloading'],
+    };
+  }
+
+  async function runOmni(ctx: JobContext, code: string, sceneNumber: number): Promise<JobHandlerResult> {
+    const { job } = ctx;
+    const run = (await readItem(sql, 'run', job.topicId))?.value as ProductionRun | null | undefined;
+    const { seconds, prompt, revision } = await omniRequest(job.topicId, sceneNumber, run ?? undefined);
+    const model = typeof job.params.model === 'string' ? job.params.model : omniVideoModel();
+    // Pay only for what was submitted: an edit made while the job waited belongs to a new job.
+    if (jobFingerprint('scene_clip', code, omniFingerprint(sceneNumber, revision, model)) !== job.fingerprint) throw jobError(409, 'VALIDATION', SCENE_CHANGED);
+
+    await ctx.setStep('processing');
+    const body = await generateOmniVideo({ model, prompt, seconds }, { signal: ctx.signal, markSpent: () => ctx.markSpent(), create: deps.omniCreate, fetchImpl });
+    if (ctx.signal.aborted) throw abortError();
+    await ctx.setStep('downloading');
+    const version = await reserveVersion(sql, {
+      topicCode: code, kind: 'clip', sceneNumber, fingerprint: job.fingerprint, revisions: { input: revision }, jobId: job.id,
+      provider: 'omni', model, createdBy: job.createdBy, createdByLabel: job.createdByLabel,
+    });
+    const target = resolveArtifactFilePath(code, version.filename, dataDir);
+    const temporary = `${target}.${randomUUID()}.tmp`;
+    try {
+      await fs.writeFile(temporary, body, { flag: 'wx' });
+      const media = await probeClip(temporary, ctx.signal);
+      await fs.rename(temporary, target);
+      await completeVersion(sql, version.id, { details: { ...media, requestedSec: seconds } });
+      await ctx.assertOwned();
+      await activateVersion(sql, version.id);
+    } catch (err) {
+      await fs.rm(temporary, { force: true });
+      if (ctx.signal.aborted) {
+        await cancelVersion(sql, version.id, dataDir).catch((e: unknown) => logSwallowedError(e, 'clip version cancel failed', { jobId: job.id }));
+      } else {
+        await failVersion(sql, version.id, { details: { reason: 'save_failed' } })
+          .catch((e: unknown) => logSwallowedError(e, 'clip version fail mark failed', { jobId: job.id }));
+        await fs.rm(target, { force: true });
+      }
+      throw err;
+    }
+    const downloadUrl = `/api/media/download/${encodeURIComponent(code)}/${encodeURIComponent(version.filename)}`;
+    return {
+      result: { kind: 'scene_clip', clip: { sceneNumber, provider: 'omni', status: 'ready', downloadUrl }, artifactVersionId: version.id },
+      artifactVersionId: version.id,
+    };
   }
 
   async function submit(ctx: JobContext, code: string): Promise<string> {
@@ -249,6 +342,7 @@ export function createSceneClipHandler(deps: SceneClipHandlerDeps): JobHandler {
     const { job } = ctx;
     const code = assertSafeTopicCode(job.topicCode);
     if (job.sceneNumber === null) throw providerError(400, 'Choose a valid storyboard scene.');
+    if (job.provider === 'omni') return runOmni(ctx, code, job.sceneNumber);
     let taskId = job.providerTaskId;
     if (!taskId) {
       if ((job.params as { resumeOnly?: unknown }).resumeOnly === true) {

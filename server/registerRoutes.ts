@@ -28,6 +28,7 @@ import { registerProvenanceRoutes } from './provenance/routes';
 import { registerCalendarRoutes } from './calendar/routes';
 import { installBodyParsers } from './requestLimits';
 import { registerTopicImportRoutes } from './topicImportRoutes';
+import { registerVisualStyleRoutes } from './visualStyles';
 import { registerWorkspaceRoutes } from './workspaceRoutes';
 
 /**
@@ -53,7 +54,7 @@ function assertCaseSensitiveRouting(app: Express): void {
   }
 }
 
-const ACCOUNT_SCOPED_PATH = /^\/(workspace|pipeline|media|publish|jobs|topics|schedule|calendar)(?:\/|$)/;
+const ACCOUNT_SCOPED_PATH = /^\/(workspace|pipeline|media|publish|jobs|topics|schedule|calendar|styles)(?:\/|$)/;
 
 /**
  * Mounted on /api. Library-scoped routes run in the signed-in account's workspace. Jobs and provenance (/jobs,
@@ -137,6 +138,7 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
   registerOidcRoutes(app);
   registerAccountRoutes(app);
   registerZernioAccountRoutes(app);
+  registerVisualStyleRoutes(app, sql);
   registerAdminUserRoutes(app);
   registerAdminRoutes(app);
 

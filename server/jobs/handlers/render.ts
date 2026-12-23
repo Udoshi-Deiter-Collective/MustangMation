@@ -27,6 +27,7 @@ import {
   type ArtifactVersionRecord,
 } from '../../provenance/artifacts';
 import { currentMasterInputs, isStoryboardApproved, narrationCheck, usableVoiceover } from '../../provenance/chain';
+import { clipsBlockedReason, sceneClipSet, type ClipSet } from '../../provenance/clips';
 import { jobFingerprint, masterInputRevision, runRevisions } from '../../provenance/revisions';
 import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath, resolveConfinedPath } from '../../storage';
 import type { JobConfig } from '../config';
@@ -82,13 +83,16 @@ function frozenRouting(params: Record<string, unknown>): RenderRouting | null {
 }
 
 /** What a render's fingerprint is built from. `pending` is the job fingerprint of a voiceover job queued ahead of it. */
-function fingerprintInputsFor(loaded: Loaded, voiceover: ArtifactVersionRecord | null, routing: RenderRouting, pending: string | null) {
-  const voiceoverInput = pending
+function fingerprintInputsFor(loaded: Loaded, voiceover: ArtifactVersionRecord | null, routing: RenderRouting, pending: string | null, clips: ClipSet) {
+  const usesClips = clips.mode === 'clips';
+  const voiceoverInput = usesClips
+    ? { clips: true }
+    : pending
     ? { pending }
     : voiceover
       ? { versionId: voiceover.id, fingerprint: voiceover.fingerprint ?? '' }
       : { local: { provider: routing.voiceover } };
-  const inputRevision = masterInputRevision(currentMasterInputs(loaded.run, loaded.title, pending ? null : voiceover, routing.captions, routing.voiceover));
+  const inputRevision = masterInputRevision(currentMasterInputs(loaded.run, loaded.title, pending ? null : voiceover, routing.captions, routing.voiceover, clips));
   const includeBrandMark = loaded.run.stage4?.audioDirection.includeBrandMark ?? true;
   return { inputRevision, voiceover: voiceoverInput, format: loaded.run.format, includeBrandMark };
 }
@@ -96,6 +100,16 @@ function fingerprintInputsFor(loaded: Loaded, voiceover: ArtifactVersionRecord |
 function isAbort(err: unknown, ctx: JobContext): boolean {
   return ctx.signal.aborted || (err as { name?: unknown } | null)?.name === 'AbortError';
 }
+
+/** The clips a master will be assembled from, refusing when some scenes have none that match the storyboard. */
+async function clipsForRender(sql: Sql, code: string, run: ProductionRun): Promise<ClipSet> {
+  const clips = await sceneClipSet(sql, code, run);
+  const blocked = clipsBlockedReason(clips);
+  if (blocked) throw jobError(409, 'VALIDATION', blocked);
+  return clips;
+}
+
+const clipIds = (clips: ClipSet): number[] | null => (clips.mode === 'clips' ? clips.usable.map((c) => c.version.id) : null);
 
 async function validateAndCheck(sql: Sql, topicId: number, loaded: Loaded, voiceover: ArtifactVersionRecord | null, checkNarration: boolean): Promise<void> {
   validateStoryboard(loaded.run.stage3, loaded.run.format);
@@ -118,25 +132,27 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       const code = assertSafeTopicCode(loaded.topicCode);
       // Legacy voiceovers must be versions before the staleness check can judge them.
       await adoptTopicIfNeeded(sql, input.topicId, { dataDir });
-      const voiceover = usableVoiceover(loaded.run, await activeVersion(sql, code, 'voiceover'));
+      const clips = await clipsForRender(sql, code, loaded.run);
+      const usesClips = clips.mode === 'clips';
+      const voiceover = usesClips ? null : usableVoiceover(loaded.run, await activeVersion(sql, code, 'voiceover'));
       await validateAndCheck(sql, input.topicId, loaded, voiceover, !opts.afterVoiceover);
 
       const { routing: current } = getProductionSettings();
       const routing: RenderRouting = { voiceover: current.voiceover, captions: current.captions };
       const durationSec = Math.max(...(loaded.run.stage3?.scenes ?? []).map((s) => s.endSec));
-      const pending = opts.afterVoiceover?.fingerprint ?? null;
-      const fingerprintInputs = fingerprintInputsFor(loaded, voiceover, routing, pending);
+      const pending = usesClips ? null : opts.afterVoiceover?.fingerprint ?? null;
+      const fingerprintInputs = fingerprintInputsFor(loaded, voiceover, routing, pending, clips);
       const providerBaselineCurrent = providerBaselineReusable({
         stored: loaded.run.stage4?.captionTimings,
         basis: renderCaptionBasis({
           scenes: loaded.run.stage3?.scenes ?? [],
           voiceover: voiceover && !pending ? { id: voiceover.id, fingerprint: voiceover.fingerprint, provider: voiceover.provider ?? '' } : null,
-          routing,
+          routing, clipVersionIds: clipIds(clips),
         }),
-        captionsRoute: routing.captions, hasSavedVoiceover: Boolean(voiceover) && !pending, voiceRoute: routing.voiceover,
+        captionsRoute: routing.captions, hasSavedVoiceover: usesClips || (Boolean(voiceover) && !pending), voiceRoute: routing.voiceover,
       });
       const paidCaptions = routing.captions !== 'studio' && !providerBaselineCurrent;
-      const paidVoice = !voiceover && !pending && routing.voiceover !== 'studio';
+      const paidVoice = !usesClips && !voiceover && !pending && routing.voiceover !== 'studio';
       const paid = paidCaptions || paidVoice;
       return {
         topicId: input.topicId,
@@ -180,7 +196,9 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       removeStaleWorkDirs(code, dataDir);
 
       const loaded = await loadRun(sql, ctx.job.topicId);
-      const voiceover = usableVoiceover(loaded.run, await activeVersion(sql, code, 'voiceover'));
+      const clips = await clipsForRender(sql, code, loaded.run);
+      const usesClips = clips.mode === 'clips';
+      const voiceover = usesClips ? null : usableVoiceover(loaded.run, await activeVersion(sql, code, 'voiceover'));
       // Enforced again here: a chained render sees the voiceover its predecessor made, and every submit path is covered (D-15).
       await validateAndCheck(sql, ctx.job.topicId, loaded, voiceover, true);
 
@@ -191,13 +209,13 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
         // WR-02: the master must be built from the inputs that were fingerprinted (dedup, provenance and the `paid`
         // flag all describe them), so a storyboard, voiceover or format change while the job waited is refused here.
         const pending = typeof ctx.job.params.afterVoiceover === 'string' ? ctx.job.params.afterVoiceover : null;
-        const sameInputs = jobFingerprint('render', code, fingerprintInputsFor(loaded, voiceover, frozen, pending)) === ctx.job.fingerprint;
+        const sameInputs = jobFingerprint('render', code, fingerprintInputsFor(loaded, voiceover, frozen, pending, clips)) === ctx.job.fingerprint;
         const awaitedVoiceover = !pending || (voiceover !== null && jobFingerprint('tts', code, { fingerprint: voiceover.fingerprint ?? '' }) === pending);
         if (!sameInputs || !awaitedVoiceover) throw jobError(409, 'RUN_CHANGED', INPUTS_CHANGED);
       }
       const revs = runRevisions(run, title);
       if (!revs) throw jobError(400, 'VALIDATION', APPROVE_MESSAGE);
-      const inputRevision = masterInputRevision(currentMasterInputs(run, title, voiceover, routing.captions, routing.voiceover));
+      const inputRevision = masterInputRevision(currentMasterInputs(run, title, voiceover, routing.captions, routing.voiceover, clips));
 
       const version = await reserveVersion(sql, {
         topicCode: code, kind: 'master', sceneNumber: null, fingerprint: ctx.job.fingerprint,
@@ -219,6 +237,9 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
           voiceoverProvider: voiceover ? (voiceover.provider as MasterRenderResult['voiceoverProvider']) : undefined,
           voiceoverPath: voiceover ? resolveArtifactFilePath(code, voiceover.filename, dataDir) : null,
           routing,
+          clips: usesClips
+            ? clips.usable.map((c) => ({ sceneNumber: c.sceneNumber, versionId: c.version.id, path: resolveArtifactFilePath(code, c.version.filename, dataDir) }))
+            : null,
           captionTimings: run.stage4?.captionTimings,
           voiceoverVersion: voiceover ? { id: voiceover.id, fingerprint: voiceover.fingerprint } : null,
           markSpent: () => ctx.markSpent(),
@@ -258,7 +279,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
         // Only a paid provider transcript is worth keeping; flite and estimated timings are recomputed for free.
         const recorded = recordMasterRender(stage4, result);
         // Edits describe one take: a paid voice generated fresh by this render is a new take, so they are not carried.
-        const reproducible = takeReproducible({ hasSavedVoiceover: Boolean(voiceover), voiceRoute: routing.voiceover });
+        const reproducible = takeReproducible({ hasSavedVoiceover: usesClips || Boolean(voiceover), voiceRoute: routing.voiceover });
         const withTimings = renderedTimings?.baselineSource === 'provider'
           ? { ...recorded, captionTimings: carriedCaptionTimings(renderedTimings, stage4.captionTimings, reproducible) }
           : recorded;

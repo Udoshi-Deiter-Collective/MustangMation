@@ -28,6 +28,8 @@ export function captionBasis(input: {
   voiceover: { id: number; fingerprint: string | null } | null;
   ttsProvider: string | null;
   captionsRoute: string;
+  /** Generated clips the narration comes from; the key is absent otherwise, so older bases keep their hash. */
+  clipVersionIds?: readonly number[] | null;
 }): string {
   return sha256Canonical({
     v: 'caption-basis-1',
@@ -35,6 +37,7 @@ export function captionBasis(input: {
     voiceover: input.voiceover ? { id: input.voiceover.id, fingerprint: input.voiceover.fingerprint } : null,
     ttsProvider: input.ttsProvider,
     captionsRoute: input.captionsRoute,
+    ...(input.clipVersionIds ? { clips: [...input.clipVersionIds] } : {}),
   });
 }
 
@@ -59,6 +62,16 @@ export async function computeCaptionBaseline(input: {
       return { available: true, words: stored.baseline, source: 'provider', ...(stored.provider ? { provider: stored.provider } : {}) };
     }
     return { available: false, reason: 'provider_pending' };
+  }
+
+  if (input.placement?.kind === 'clips') {
+    const spans = new Map(input.placement.scenes.map((s) => [s.sceneNumber, s]));
+    const spoken = scenes.filter((s) => s.voiceover.trim());
+    const words = spoken.flatMap((scene) => {
+      const span = spans.get(scene.sceneNumber) ?? scene;
+      return estimateWordTimings(captionTokens(scene.voiceover), span.startSec, span.endSec);
+    });
+    return { available: true, words, source: 'estimated' };
   }
 
   const align = input.align ?? ((text, opts) => alignWithFlite(text, opts));
@@ -148,11 +161,13 @@ export function renderCaptionBasis(input: {
   scenes: readonly StoryboardScene[];
   voiceover: { id: number; fingerprint: string | null; provider: string } | null;
   routing: { voiceover: string; captions: string };
+  clipVersionIds?: readonly number[] | null;
 }): string {
   return captionBasis({
     scenes: input.scenes,
+    ...(input.clipVersionIds ? { clipVersionIds: input.clipVersionIds } : {}),
     voiceover: input.voiceover ? { id: input.voiceover.id, fingerprint: input.voiceover.fingerprint } : null,
-    ttsProvider: input.voiceover ? input.voiceover.provider : input.routing.voiceover,
+    ttsProvider: input.clipVersionIds ? 'generated-clips' : input.voiceover ? input.voiceover.provider : input.routing.voiceover,
     captionsRoute: input.routing.captions,
   });
 }

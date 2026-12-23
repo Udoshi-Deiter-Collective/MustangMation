@@ -37,6 +37,7 @@ import {
 import { submitJobApi } from './utils/jobsApi';
 import { jobsStore } from './utils/jobsStore';
 import { announcementText } from './utils/jobFormat';
+import { saveBeforePaying } from './utils/saveBeforePaying';
 import { newIdempotencyKey } from './utils/studioRequest';
 import { useControlJob, useJobs, useJobTransitions } from './hooks/useJobs';
 import { useSchedule } from './hooks/useSchedule';
@@ -585,6 +586,11 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     }
   };
 
+  // The style picked for one topic's next storyboard (null = the account's default); without a pick it keeps its own.
+  const [storyboardStyle, setStoryboardStyle] = useState<{ topicId: number; styleId: string | null } | null>(null);
+  const styleIdFor = (topicId: number): string | null =>
+    storyboardStyle?.topicId === topicId ? storyboardStyle.styleId : workspace.runs[topicId]?.stage3?.visualStyle?.id ?? null;
+
   // STAGE 3A: Generate Storyboard
   const runStage3Storyboard = async (
     targetTopic = activeTopic,
@@ -599,6 +605,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         topic: targetTopic,
         script,
         learnedTemplates: workspace.learnedTemplates,
+        styleId: styleIdFor(targetTopic.id) ?? undefined,
       });
       upsertRun(targetTopic.id, (prev) => ({
         ...(prev ?? {
@@ -638,6 +645,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         scenes: sb.scenes,
         format: currentRun?.format ?? effectiveFormat,
         banList: workspace.banList,
+        ...(sb.characters ? { characters: sb.characters } : {}),
       });
       const sceneDiffs = computeCriticSceneDiffs(sb.scenes, res.refinedScenes, res.criticFlags);
       if (!opts.autoApply && sceneDiffs.length > 0) {
@@ -988,6 +996,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       );
     };
 
+    // Google Omni speaks the narration in each clip, so a separate paid voiceover would never be used.
+    const omniNarrates = settings?.routing.sceneClips === 'omni';
     setAutopilotRun({
       topicId: targetTopic.id,
       topicCode: targetTopic.topicCode,
@@ -995,9 +1005,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       status: 'running',
       steps: [
         { id: 'script', stage: 2, label: 'Stage 2 · Research & script', status: 'running' },
-        { id: 'storyboard', stage: 3, label: 'Stage 3 · 2.5D storyboard', status: 'upcoming' },
+        { id: 'storyboard', stage: 3, label: 'Stage 3 · Storyboard', status: 'upcoming' },
         { id: 'critic', stage: 3, label: 'Stage 3 · AI Critic gate', status: 'upcoming' },
-        { id: 'voiceover', stage: 4, label: 'Stage 4 · Voiceover job', status: 'upcoming' },
+        ...(omniNarrates ? [] : [{ id: 'voiceover', stage: 4 as const, label: 'Stage 4 · Voiceover job', status: 'upcoming' as const }]),
         { id: 'package', stage: 5, label: 'Stage 5 · Cross-platform package', status: 'upcoming' },
       ],
     });
@@ -1030,13 +1040,15 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       const refined = await runStage3Critic(targetTopic, storyboard, { autoApply: true });
       updateStep('critic', 'done', `${(refined?.criticFlags ?? []).length} flags reviewed`, Date.now() - stepStartedAt);
 
-      currentStep = 'voiceover';
-      stepStartedAt = Date.now();
-      updateStep('voiceover', 'running');
-      setWorkspace((prev) => ({ ...prev, activeStage: 4 }));
-      setAutopilotLabel(`Stage 4/5 · Synthesizing Voiceover`);
-      await submitVoiceoverJob('Kore', targetTopic, { scenes: (refined ?? storyboard).scenes });
-      updateStep('voiceover', 'done', 'Queued narration take', Date.now() - stepStartedAt);
+      if (!omniNarrates) {
+        currentStep = 'voiceover';
+        stepStartedAt = Date.now();
+        updateStep('voiceover', 'running');
+        setWorkspace((prev) => ({ ...prev, activeStage: 4 }));
+        setAutopilotLabel(`Stage 4/5 · Synthesizing Voiceover`);
+        await submitVoiceoverJob('Kore', targetTopic, { scenes: (refined ?? storyboard).scenes });
+        updateStep('voiceover', 'done', 'Queued narration take', Date.now() - stepStartedAt);
+      }
 
       currentStep = 'package';
       stepStartedAt = Date.now();
@@ -1044,7 +1056,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       setWorkspace((prev) => ({ ...prev, activeStage: 5 }));
       setAutopilotLabel(`Stage 5/5 · Compiling Cross-Platform Package`);
       await runStage5Package(targetTopic, script);
-      updateStep('package', 'done', '4 platforms compiled', Date.now() - stepStartedAt);
+      updateStep('package', 'done', omniNarrates ? '4 platforms compiled. Next: approve the storyboard and generate its video in Stage 3' : '4 platforms compiled', Date.now() - stepStartedAt);
 
       setAutopilotRun((prev) => (prev ? { ...prev, status: 'done' } : prev));
       setAutopilotLabel('');
@@ -1291,7 +1303,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         initialSection={adminSection}
         onClose={() => setAdminOpen(false)}
         onSignOut={onSignOut}
-        onSettingsUpdated={(next) => setSettings({ routing: next.routing, platformReadiness: next.platformReadiness, publishTransport: next.publishing.transport })}
+        onSettingsUpdated={(next) => setSettings({ routing: next.routing, platformReadiness: next.platformReadiness, publishTransport: next.publishing.transport, publishDefaults: { youtube: next.publishing.youtubeDefaultPrivacy, tiktok: next.publishing.tiktokDefaultMode } })}
         workspace={workspace}
         onUpdateWorkspace={setWorkspace}
         syncNotice={syncNotice}
@@ -1497,6 +1509,10 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               isGeneratingStoryboard={isGeneratingStoryboard}
               isRunningCritic={isRunningCritic}
               error={stageError}
+              styleId={styleIdFor(activeTopic.id)}
+              onStyleChange={(styleId) => setStoryboardStyle({ topicId: activeTopic.id, styleId })}
+              onFlushWorkspace={() => saveBeforePaying(sync, activeTopic.id)}
+              onRefreshProvenance={topicProvenance.refresh}
               onGenerateStoryboard={() => void runStage3Storyboard().catch(() => {})}
               onRunCriticGate={() => void runStage3Critic().catch(() => {})}
               pendingCriticProposal={
@@ -1540,6 +1556,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               banList={workspace.banList}
               voiceProvider={settings?.routing.voiceover}
               captionProvider={settings?.routing.captions}
+              videoProvider={settings?.routing.sceneClips}
+              onOpenStage3={() => handleSelectStage(3)}
               isGeneratingTts={isGeneratingTts}
               error={stageError}
               onGenerateVoiceover={(voice, opts) => submitVoiceoverJob(voice, activeTopic, opts)}
@@ -1577,6 +1595,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 5 && (
             <Stage5PublisherMonitor
+              publishDefaults={settings?.publishDefaults}
               viaZernio={settings?.publishTransport === 'zernio'}
               provenance={topicProvenance.provenance}
               topic={activeTopic}

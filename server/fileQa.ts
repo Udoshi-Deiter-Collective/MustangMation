@@ -317,6 +317,13 @@ export interface ProofInput extends ProofFound {
   verifiedLuma: number | null;
 }
 
+const FOOTAGE = 'Not assessed (generated video)';
+/** Generated video has no drawn figures to find, so whether proof lands before 5 s is for the editor to judge. */
+const footageProofCheck = (): QaCheck => ({
+  ...IDS.proof, group: 'measured', status: 'not_assessed', passed: true, measured: FOOTAGE, requirement: PROOF_REQUIREMENT,
+  secondary: 'Check by eye that the first proof lands before 5 s',
+});
+
 /** `null` means the measurement did not run; `'none'` means the layout holds no proof figure. */
 export function proofCheck(input: ProofInput | 'none' | null, source: MasterSource): QaCheck {
   if (source !== 'studio-render') return notAssessedCheck(IDS.proof, PROOF_REQUIREMENT, source);
@@ -518,6 +525,8 @@ export interface MeasureMasterOptions {
   layout: LayoutSample[] | null;
   fonts: FontStatus | 'not_recorded' | null;
   signal?: AbortSignal;
+  /** The picture is generated video filling the whole frame; only what the studio drew on top can be judged. */
+  footage?: boolean;
 }
 
 function offenderNames(layout: LayoutSample[]): string[] {
@@ -576,6 +585,14 @@ export async function measureMaster(file: string, options: MeasureMasterOptions)
   }
   if (!layout) {
     return [...checks, notMeasuredCheck(IDS.proof, PROOF_REQUIREMENT), notMeasuredCheck(IDS.safeZone, SAFE_ZONE_REQUIREMENT), fontsCheck(fonts, source)];
+  }
+
+  if (options.footage) {
+    // Pixels outside the safe zone belong to the video, so the drawn text's own boxes are judged instead.
+    const offenders = offenderNames(layout);
+    const luma = offenders.length > 0 ? 255 : 0;
+    const safe = safeZoneCheck({ regionMaxLuma: { top: luma, bottom: 0, left: 0, right: 0 }, captions: captionLineStats(layout, CAPTION_FONT), offenders }, source);
+    return [...checks, footageProofCheck(), safe, fontsCheck(fonts, source)];
   }
 
   const [regions, pixelCaptions] = await Promise.all([

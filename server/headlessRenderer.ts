@@ -16,6 +16,7 @@ import { jobConfig } from './jobs/config';
 import { runStage4TtsSynthesis } from './pipelineService';
 import { providerError, requireCredential, transcribeCaptions } from './providerClient';
 import { wavDurationSec } from './jobs/handlers/tts';
+import { assembleClipVideo, placeClipNarration, type ClipSource } from './clipMedia';
 import { renderMasterAudio } from './headlessAudio';
 import {
   computeCaptionBaseline, effectiveCaptionWords, providerBaselineReusable, renderCaptionBasis, takeReproducible, type CaptionBaseline,
@@ -28,7 +29,7 @@ import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath } from 
 import { markIdempotencySpent } from './idempotencySpend';
 
 // Only these fields feed a render; edits to anything else mid-render must not discard it.
-export const RENDER_INPUT_FIELDS = ['format', 'stage3.scenes', 'stage4.audioDirection', 'stage4.ttsGeneratedAt', 'stage4.ttsProvider', 'stage4.captionTimings'];
+export const RENDER_INPUT_FIELDS = ['format', 'stage3.scenes', 'stage4.audioDirection', 'stage4.ttsGeneratedAt', 'stage4.ttsProvider', 'stage4.captionTimings', 'stage4.visualSource', 'stage3.visualStyle', 'stage3.characters'];
 export const RUN_CHANGED_MESSAGE = 'The run changed during rendering. Render the current storyboard to update its QA status.';
 
 const WIDTH = 1080;
@@ -59,6 +60,8 @@ export interface HeadlessRenderOptions {
   markSpent?: () => Promise<void>;
   /** Voiceover and caption routing frozen when the job was submitted; defaults to the current Admin routing. */
   routing?: { voiceover: 'studio' | 'gemini' | 'elevenlabs'; captions: 'studio' | 'deepgram' | 'elevenlabs' };
+  /** Generated clips to assemble the master from, one per scene; they also supply the narration. */
+  clips?: (ClipSource & { versionId: number })[] | null;
   outputFilename?: string;
   failedFilename?: string;
   /** Stored caption timings: a current provider baseline is reused (no paid call) and current editor edits are drawn. */
@@ -80,7 +83,7 @@ function abortError(): Error {
 }
 
 function renderError(statusCode: number, message: string) {
-  return Object.assign(new Error(message), { statusCode });
+  return Object.assign(new Error(message), { statusCode, safeMessage: true });
 }
 
 export function validateStoryboard(storyboard: Stage3StoryboardOutput | undefined, format: VideoFormat) {
@@ -115,18 +118,24 @@ interface EncodeOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
   onProgress?: (pct: number) => void;
+  /** A finished picture track; the frames are then transparent overlays drawn on top of it. */
+  baseVideo?: string;
 }
 
 async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputPath: string, frameCount: number, opts: EncodeOptions = {}) {
   const { signal, onProgress } = opts;
   const timeoutMs = opts.timeoutMs ?? jobConfig().renderTimeoutMs;
   if (signal?.aborted) throw abortError();
+  const { baseVideo } = opts;
+  // Canvas pixels are premultiplied, so the overlay must not multiply by alpha again.
+  const picture = baseVideo
+    ? ['-i', baseVideo, '-filter_complex', '[2:v][0:v]overlay=alpha=premultiplied:eof_action=repeat,setsar=1[v]', '-map', '[v]', '-map', '1:a:0', '-frames:v', String(frameCount)]
+    : ['-map', '0:v:0', '-map', '1:a:0', '-frames:v', String(frameCount), '-vf', 'setsar=1'];
   const ffmpeg = spawn('ffmpeg', [
     '-hide_banner', '-loglevel', 'error',
     '-f', 'rawvideo', '-pixel_format', 'rgba', '-video_size', `${WIDTH}x${HEIGHT}`,
     '-framerate', String(FPS), '-i', 'pipe:0', '-i', audioPath,
-    '-map', '0:v:0', '-map', '1:a:0', '-frames:v', String(frameCount),
-    '-vf', 'setsar=1', '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '4',
+    ...picture, '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '4',
     '-pix_fmt', 'yuv420p', '-b:v', '6000k', '-minrate', '6000k', '-maxrate', '6000k',
     '-bufsize', '6000k', '-x264-params', 'nal-hrd=cbr:filler=1',
     '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', outputPath,
@@ -211,25 +220,29 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     if (signal?.aborted) throw abortError();
     workDir = await mkdtemp(path.join(topicDir, '.render-'));
     await onStep?.('narration');
-    const savedVoiceover = options.voiceoverPath ?? undefined;
+    const clips = options.clips ?? null;
+    const savedVoiceover = clips ? undefined : options.voiceoverPath ?? undefined;
+    const clipVersionIds = clips ? clips.map((c) => c.versionId) : null;
     const routing = options.routing ?? getProductionSettings().routing;
     const basis = renderCaptionBasis({
       scenes,
       voiceover: savedVoiceover && options.voiceoverVersion
         ? { id: options.voiceoverVersion.id, fingerprint: options.voiceoverVersion.fingerprint, provider: options.voiceoverProvider ?? '' }
         : null,
-      routing,
+      routing, clipVersionIds,
     });
+    // A clip's narration is a stored file, so it is the same take on every render, like a saved voiceover.
+    const fixedTake = Boolean(savedVoiceover) || clips !== null;
     const reuseProviderBaseline = providerBaselineReusable({
-      stored: options.captionTimings, basis, captionsRoute: routing.captions, hasSavedVoiceover: Boolean(savedVoiceover), voiceRoute: routing.voiceover,
+      stored: options.captionTimings, basis, captionsRoute: routing.captions, hasSavedVoiceover: fixedTake, voiceRoute: routing.voiceover,
     });
     // A stored transcript needs no credential; every other provider route fails fast before any paid voice call.
     if (routing.captions !== 'studio' && !reuseProviderBaseline) {
       requireCredential(routing.captions, routing.captions === 'deepgram' ? 'Deepgram' : 'ElevenLabs');
     }
     let narration = savedVoiceover;
-    let voiceoverProvider = savedVoiceover ? options.voiceoverProvider : routing.voiceover;
-    if (!narration && routing.voiceover !== 'studio') {
+    let voiceoverProvider = clips ? undefined : savedVoiceover ? options.voiceoverProvider : routing.voiceover;
+    if (!clips && !narration && routing.voiceover !== 'studio') {
       // purpose 'job': no SDK-level retries inside a job; the job's own pre-spend retry policy is the only one.
       const generated = await runStage4TtsSynthesis({
         text: scenes.map((scene) => scene.voiceover).join(' '), signal, provider: routing.voiceover, purpose: 'job',
@@ -247,11 +260,13 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       await writeFile(narration, audio);
       voiceoverProvider = generated.provider;
     }
+    const clipNarration = clips ? await placeClipNarration({ scenes, clips, frameCount, signal }) : undefined;
     const { audioPath, dryNarration, narrationTiming, placement } = await renderMasterAudio({
       scenes,
       durationSec: frameCount / FPS,
       workDir,
       savedVoiceover: narration,
+      clipNarration,
       needDryNarration: routing.captions !== 'studio',
       signal,
     });
@@ -276,7 +291,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       baseline = { available: false, reason: 'no_narration' };
     }
     const captionWords = effectiveCaptionWords(options.captionTimings, basis, baseline, {
-      reproducible: takeReproducible({ hasSavedVoiceover: Boolean(savedVoiceover), voiceRoute: routing.voiceover }),
+      reproducible: takeReproducible({ hasSavedVoiceover: fixedTake, voiceRoute: routing.voiceover }),
     });
 
     // Fonts must be registered before the first draw; the load proof goes into the QA report (QA-05).
@@ -294,7 +309,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
         recorder.boxes.length = 0;
         renderVideoFrame(sampled ? recorder.ctx : context, {
           scenes, topicTitle: title, timeSec: frame / FPS, overlay: 'none', includeBrandMark: Boolean(logo),
-          captionWords,
+          captionWords, overlayOnly: clips !== null,
           brandLogoImg: logo as unknown as HTMLImageElement | undefined,
         });
         // Bounded memory: every third frame, at most 200 boxes per sample (T-05-07-03).
@@ -305,12 +320,13 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
 
     const temporaryMaster = path.join(workDir, 'master.mp4');
     await onStep?.('encoding');
-    await encodeFrames(frames(), audioPath, temporaryMaster, frameCount, { signal, timeoutMs: options.timeoutMs, onProgress: options.onProgress });
+    const baseVideo = clipNarration ? await assembleClipVideo(clipNarration.placed, workDir, signal) : undefined;
+    await encodeFrames(frames(), audioPath, temporaryMaster, frameCount, { signal, timeoutMs: options.timeoutMs, onProgress: options.onProgress, baseVideo });
     if (signal?.aborted) throw abortError();
     await onStep?.('qa_checks');
     const result = await finalizeMasterArtifact({
       temporaryMaster, topicCode: code, format, dataDir, filename: options.outputFilename, failedFilename: options.failedFilename,
-      measure: { source: 'studio-render', layout, fonts, signal },
+      measure: { source: 'studio-render', layout, fonts, signal, footage: clips !== null },
     });
     if (signal?.aborted) {
       // Cancelled after the master was renamed into place: remove it, since a cancelled version keeps no file.
@@ -321,11 +337,12 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     markIdempotencySpent();
     return {
       ...result,
-      narration: savedVoiceover ? 'saved-voiceover' : narration ? 'generated-voiceover' : 'local-synthesis',
+      narration: clips ? 'generated-clips' : savedVoiceover ? 'saved-voiceover' : narration ? 'generated-voiceover' : 'local-synthesis',
       voiceoverProvider,
       captionProvider: routing.captions,
       fontStatus: { loaded: [...fonts.loaded], missing: [...fonts.missing] },
       ...(narrationTiming ? { narrationTiming } : {}),
+      ...(clipNarration?.notes.length ? { clipNotes: clipNarration.notes } : {}),
       ...(baseline.available ? {
         captionTimings: {
           basis,

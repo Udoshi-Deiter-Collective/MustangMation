@@ -42,12 +42,13 @@ export function formatElapsed(ms: number): string {
 export function kindLabel(kind: JobKind, sceneNumber?: number | null): string {
   if (kind === 'render') return 'Master render';
   if (kind === 'tts') return 'Voiceover';
-  return sceneNumber != null ? `Scene clip ${sceneNumber}` : 'Scene clip';
+  return sceneNumber != null ? `Video clip ${sceneNumber}` : 'Video clip';
 }
 
 const PROVIDERS: Record<string, string> = {
   runway: 'Runway',
   veo: 'Veo',
+  omni: 'Google Omni',
   gemini: 'Gemini',
   elevenlabs: 'ElevenLabs',
   deepgram: 'Deepgram',

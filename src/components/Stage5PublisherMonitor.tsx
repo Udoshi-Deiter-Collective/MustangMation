@@ -49,6 +49,7 @@ import { reapprovalReasonText } from '../utils/provenanceCopy';
 import { applyManualMetric, formatRetention, telemetrySource } from '../utils/telemetryRows';
 import type { TopicProvenance } from '../types/provenance';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
+import { notPublicWhenUploaded, publishSummary, receiptNextStep, type PublishDefaults } from '../utils/publishOutcome';
 import { PlatformScopeCards } from './PlatformScopeCards';
 import { PublishCheckpointDialog } from './PublishCheckpointDialog';
 import { Stage5FeedbackDiff } from './Stage5FeedbackDiff';
@@ -72,6 +73,23 @@ const PLATFORM_LABELS: Record<PublishPlatformId, string> = {
 
 const ZERNIO_HINT = 'Connect this platform in your own Zernio account (Account → Zernio)';
 
+/** How to make one upload public. Renders nothing for an upload that is already live. */
+function PublishNextStep({ receipt, named = false }: { receipt: PublishReceipt; named?: boolean }) {
+  const step = receiptNextStep(receipt);
+  if (!step) return null;
+  return (
+    <li className="text-xs leading-5 text-[var(--color-on-surface)]">
+      <strong className="font-semibold">{named ? receipt.platform : 'To make it public'}:</strong> {step.text}
+      {step.link && (
+        <>
+          {' '}
+          <a href={step.link.href} target="_blank" rel="noreferrer" className="font-semibold underline">{step.link.label}</a>
+        </>
+      )}
+    </li>
+  );
+}
+
 interface Stage5PublisherMonitorProps {
   provenance?: TopicProvenance | null;
   topic: TopicItem;
@@ -92,6 +110,7 @@ interface Stage5PublisherMonitorProps {
   onOpenPublishingAdmin?: () => void;
   /** Publishing uses the signed-in user's own Zernio connection. */
   viaZernio?: boolean;
+  publishDefaults?: PublishDefaults;
   onReviewClaims?: () => void;
   /** Set while unsaved edits would make the claims review show an older revision. */
   claimsReviewWait?: string | null;
@@ -123,6 +142,7 @@ export function Stage5PublisherMonitor({
   onRecordReceipts,
   onOpenPublishingAdmin,
   viaZernio = false,
+  publishDefaults,
   onReviewClaims,
   claimsReviewWait = null,
   canMarkPublished,
@@ -139,7 +159,7 @@ export function Stage5PublisherMonitor({
   const [diskArtifacts, setDiskArtifacts] = useState<RenderArtifactInfo[]>([]);
   const [publishingPlatform, setPublishingPlatform] = useState<PublishPlatformId | 'all' | null>(null);
   const [checkpointTarget, setCheckpointTarget] = useState<PublishPlatformId | 'all' | null>(null);
-  const [publishFeedback, setPublishFeedback] = useState<{ message: string; error: boolean; correlationId?: string } | null>(null);
+  const [publishFeedback, setPublishFeedback] = useState<{ message: string; error: boolean; correlationId?: string; pending?: PublishReceipt[] } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -203,9 +223,9 @@ export function Stage5PublisherMonitor({
         pushToast('Published, but the studio could not save the receipt. Tell an operator and quote this correlation id.', 'default');
       }
       onRecordReceipts([receipt]);
-      const msg = `${receipt.platform}: ${receipt.message ?? 'Upload completed.'}`;
-      setPublishFeedback({ message: msg, error: false });
-      pushToast(msg, 'success');
+      const { message: msg, pending } = publishSummary([receipt]);
+      setPublishFeedback({ message: msg, error: false, pending });
+      pushToast(msg, pending.length > 0 ? 'default' : 'success');
     } catch (err) {
       settlePublishAttempt(attempt, err);
       const base = toErrorNotice(err, `Could not publish to ${PLATFORM_LABELS[platformId]}.`);
@@ -246,14 +266,15 @@ export function Stage5PublisherMonitor({
         onRecordReceipts(succeeded);
       }
       if (failed.length === 0) {
-        const msg = `Uploaded to all ${succeeded.length} connected platform${succeeded.length === 1 ? '' : 's'}.`;
-        setPublishFeedback({ message: msg, error: false });
-        pushToast(msg, 'success');
+        const { message: msg, pending } = publishSummary(succeeded);
+        setPublishFeedback({ message: msg, error: false, pending });
+        pushToast(msg, pending.length > 0 ? 'default' : 'success');
       } else {
         const failList = failed.map((f) => `${PLATFORM_LABELS[f.platformId]} (${f.error ?? 'failed'})`).join('; ');
-        const msg = `${succeeded.length}/${results.length} uploaded. Failed: ${failList}`;
+        const outcome = publishSummary(succeeded);
+        const msg = `${succeeded.length > 0 ? `${outcome.message} ` : ''}Failed: ${failList}`;
         const reference = failed.find((f) => f.correlationId)?.correlationId;
-        setPublishFeedback({ message: msg, error: true, correlationId: reference });
+        setPublishFeedback({ message: msg, error: true, correlationId: reference, pending: outcome.pending });
         pushToast(msg, succeeded.length > 0 ? 'default' : 'error', { correlationId: reference });
       }
     } catch (err) {
@@ -266,6 +287,8 @@ export function Stage5PublisherMonitor({
       setPublishingPlatform(null);
     }
   };
+
+  const notPublic = notPublicWhenUploaded(stage5?.receipts);
 
   const rates = useMemo(
     () => (stage5?.telemetry ? computeTelemetryRates(stage5.telemetry) : []),
@@ -825,15 +848,21 @@ export function Stage5PublisherMonitor({
             {publishFeedback && (
               <div
                 role={publishFeedback.error ? 'alert' : 'status'}
-                className={`ember-alert ${publishFeedback.error ? 'ember-alert-error' : 'ember-alert-success'}`}
+                data-testid="publish-feedback"
+                className={`ember-alert ${publishFeedback.error ? 'ember-alert-error' : publishFeedback.pending?.length ? 'ember-alert-warning' : 'ember-alert-success'}`}
               >
-                {publishFeedback.error ? (
+                {publishFeedback.error || publishFeedback.pending?.length ? (
                   <AlertTriangle className="size-4 shrink-0 mt-0.5" />
                 ) : (
                   <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
                 )}
                 <div className="min-w-0">
                   <p className="text-sm">{publishFeedback.message}</p>
+                  {publishFeedback.pending && publishFeedback.pending.length > 0 && (
+                    <ul className="mt-2 space-y-1.5">
+                      {publishFeedback.pending.map((receipt) => <PublishNextStep key={receipt.id} receipt={receipt} named />)}
+                    </ul>
+                  )}
                   {publishFeedback.error && (
                     <ErrorReference correlationId={publishFeedback.correlationId} className="mt-1" />
                   )}
@@ -1129,6 +1158,7 @@ export function Stage5PublisherMonitor({
                               {receipt.message}
                             </p>
                           )}
+                          <ul><PublishNextStep receipt={receipt} /></ul>
                         </div>
                         <div className="flex items-center gap-3 shrink-0">
                           <span className="ember-data text-xs text-[var(--color-on-surface-variant)]">
@@ -1292,6 +1322,12 @@ export function Stage5PublisherMonitor({
                     ? `All checks passed — ready to mark Topic #${topic.topicCode} as published.`
                     : 'Complete claims sign-off, measured QA, and unlisted check before marking published.'}
               </p>
+              {topic.status !== 'published' && notPublic.length > 0 && (
+                <p data-testid="not-public-reminder" className="text-xs text-[var(--color-on-surface-variant)]">
+                  {notPublic.map((r) => r.platform).join(' and ')} {notPublic.length === 1 ? 'was' : 'were'} not public when uploaded.
+                  Make {notPublic.length === 1 ? 'it' : 'them'} public first; the studio can&apos;t check this for you.
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               {topic.status === 'published' ? (
@@ -1336,6 +1372,8 @@ export function Stage5PublisherMonitor({
               ? [checkpointTarget]
               : []
         }
+        publishDefaults={publishDefaults}
+        transport={viaZernio ? 'zernio' : 'direct'}
         busy={publishingPlatform !== null}
         onConfirm={() => {
           const target = checkpointTarget;

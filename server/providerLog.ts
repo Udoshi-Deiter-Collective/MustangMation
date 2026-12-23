@@ -4,7 +4,7 @@ import { getLogger, normalizePathForLog } from './logger';
 import { isProviderError, type ProviderFailureCategory } from './providerClient';
 import type { FetchLike } from './publishers/types';
 
-export type ProviderName = 'gemini' | 'claude-cli' | LlmProviderId | 'elevenlabs' | 'deepgram' | 'runway' | 'youtube' | 'tiktok' | 'instagram' | 'facebook' | 'zernio';
+export type ProviderName = 'gemini' | 'omni' | 'claude-cli' | LlmProviderId | 'elevenlabs' | 'deepgram' | 'runway' | 'youtube' | 'tiktok' | 'instagram' | 'facebook' | 'zernio';
 export type ProviderCallCategory = ProviderFailureCategory | 'ok';
 
 export interface ProviderCallMeta {

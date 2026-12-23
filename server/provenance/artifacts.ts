@@ -258,6 +258,23 @@ export async function activeVersion(
   }
 }
 
+/**
+ * The clip each scene uses. A silent Runway or Veo preview made later never takes the place of a paid Omni clip, which
+ * is the one the video is assembled from.
+ */
+export async function listActiveClips(sql: Sql, topicCode: string): Promise<ArtifactVersionRecord[]> {
+  const code = assertSafeTopicCode(topicCode);
+  try {
+    const rows = await sql<Row[]>`select distinct on (scene_number) * from studio.artifact_versions
+      where workspace_id = ${workspaceId()} and topic_code = ${code} and kind = 'clip'
+        and (status = 'active' or (status = 'superseded' and provider = 'omni' and purged_at is null))
+      order by scene_number, coalesce(provider = 'omni', false) desc, (status = 'active') desc, superseded_at desc nulls last, id desc`;
+    return rows.map(toRecord);
+  } catch (err) {
+    throw toStorageError(err);
+  }
+}
+
 export async function listVersions(
   sql: Sql, topicCode: string, opts: { kind?: ArtifactKind; sceneNumber?: number; limit?: number } = {},
 ): Promise<ArtifactVersionRecord[]> {

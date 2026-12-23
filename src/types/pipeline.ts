@@ -1,4 +1,5 @@
 import type { CaptionWord, MasterRenderResult } from './media';
+import type { VisualStyleSnapshot } from './visualStyle';
 
 export type PipelineStage = 'home' | 1 | 2 | 3 | 4 | 5 | 'calendar' | 'catalogue' | 'analytics' | 'playbook';
 
@@ -213,6 +214,10 @@ export interface Stage3StoryboardOutput {
   criticFlags: CriticFlag[];
   /** Critic claim flags, kept apart from criticFlags so storyboard approval never resolves them. */
   claimFlags?: ClaimFlag[];
+  /** The style this storyboard was written for. Absent on storyboards made before styles were selectable. */
+  visualStyle?: VisualStyleSnapshot;
+  /** Who appears in the video; repeated in every clip prompt so characters look the same in each scene. */
+  characters?: string;
 }
 
 export interface AudioDirection {
@@ -265,6 +270,8 @@ export interface Stage4ProducerOutput {
   ttsFingerprint?: string;
   /** The editor chose to go without a separate voiceover take: the video or the render supplies the audio. */
   voiceoverSkipped?: boolean;
+  /** `studio` renders the drawn graphics even though generated video clips exist. Absent = use the clips. */
+  visualSource?: 'clips' | 'studio';
   youtubeUnlistedVerified: boolean;
   exportedVideoUrl?: string;
   masterRender?: MasterRenderResult;

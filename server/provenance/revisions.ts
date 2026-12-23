@@ -118,7 +118,8 @@ export function storyboardApprovalRevision(format: VideoFormat, scenes: readonly
 export type MasterVoiceoverInput =
   | { versionId: number; fingerprint: string }
   | { pending: string }
-  | { local: { provider: 'studio' | 'gemini' | 'elevenlabs' } };
+  | { local: { provider: 'studio' | 'gemini' | 'elevenlabs' } }
+  | { clips: true };
 
 export interface MasterInputs {
   storyboard: string;
@@ -127,6 +128,8 @@ export interface MasterInputs {
   narration: string;
   voiceover: MasterVoiceoverInput;
   captionProvider: 'studio' | 'deepgram' | 'elevenlabs';
+  /** Clip version per scene, only for a master assembled from generated video; absent otherwise so older hashes stand. */
+  clips?: [sceneNumber: number, versionId: number][];
 }
 
 /** A new take of the voiceover (different versionId) invalidates the master even when its fingerprint is unchanged. */

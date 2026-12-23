@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 Phase: 6
 Plan: Not started
 Status: Production runs from immutable release directories. `/srv/mustangmation/current` points at `29b09a5`, which is main with PR #17, PR #18 and the Antigravity navigation commit 0a63167. Data is in `/var/lib/mustangmation`, secrets in `/etc/mustangmation/app.env`. Future deploys use `scripts/deploy.sh [--migrate]`, run from any checkout; builds in the dev checkout no longer reach production. Phase 6 is not planned yet.
-Last activity: 2026-12-22 - Completed quick task 261222-tel: automatic Stage 5 telemetry from Zernio (branch only, not deployed)
+Last activity: 2026-12-23 - Completed quick task 261223-vgn: video generation with Google Omni (branch only, not deployed)
 
 Progress: 5/8 phases merged and deployed (Phase 5 at c645f06). Phase 6-8 UI groundwork landed early in 261220-emb (UI only; no Phase 6-8 requirement is closed by it).
 
@@ -89,6 +89,8 @@ Progress: 5/8 phases merged and deployed (Phase 5 at c645f06). Phase 6-8 UI grou
 | 261222-tel | Automatic Stage 5 telemetry from Zernio (branch only, not deployed) | 2026-12-22 | see branch | [261222-tel-zernio-post-telemetry](./quick/261222-tel-zernio-post-telemetry/) |
 | 261222-slj | Skippable Stage 4A voiceover; restore uploaded masters a run lost (branch only, not deployed) | 2026-12-22 | see branch | [261222-slj-skip-voiceover-restore-upload](./quick/261222-slj-skip-voiceover-restore-upload/) |
 | 261222-vdl | Delete button on each master version in 4C; Saved Disk Renders removed | 2026-12-22 | see branch | [261222-vdl-delete-master-versions](./quick/261222-vdl-delete-master-versions/) |
+| 261222-pub | Publishing says what is live, what is not, and how to finish | 2026-12-22 | see branch | [261222-pub-publish-outcome-clarity](./quick/261222-pub-publish-outcome-clarity/) |
+| 261223-vgn | Generate video from the approved storyboard with Google Omni; visual style registry (branch only, not deployed) | 2026-12-23 | see branch | [261223-vgn-video-generation](./quick/261223-vgn-video-generation/) |
 
 ## Session Continuity
 

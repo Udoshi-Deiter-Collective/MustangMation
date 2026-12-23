@@ -1,3 +1,5 @@
+import { FLAT_STYLE } from '../src/data/visualStyles';
+import { CHARACTERS_MAX, type VisualStyleSnapshot } from '../src/types/visualStyle';
 import { measuredRow } from '../src/utils/telemetryRows';
 import { getLogger } from './logger';
 import { getCorrelationId, newCorrelationId } from './requestContext';
@@ -323,7 +325,9 @@ export async function runStage3StoryboardGeneration(params: {
   topic: Pick<TopicItem, 'topicCode' | 'title'>;
   script: Stage2ScriptOutput;
   learnedTemplates?: { name: string; description: string }[];
+  visualStyle?: VisualStyleSnapshot;
 }): Promise<Stage3StoryboardOutput> {
+  const visualStyle = params.visualStyle ?? FLAT_STYLE;
   const learnedTemplates = params.learnedTemplates ?? [];
   const isLongMaster = params.script.format === 'crosspost-65s';
   const targetShotCount = isLongMaster
@@ -334,13 +338,14 @@ export async function runStage3StoryboardGeneration(params: {
     model: geminiTextModel(),
     system_instruction: `You are Stage 3 (AI Animator) for MustangMation Studio.
 Brand Visual Bible:
-- Style: Crisp flat 2.5D motion graphics (Kurzgesagt meets modern fintech UI).
-- Palette: Deep Charcoal #0E1117 background, Mint Green #00F5A0 for money/growth, Electric Coral #FF4D6D for traps/fees, Pure White #FFFFFF for kinetic typography.
+- Style: ${visualStyle.prompt} The style is applied to every scene automatically: in visualAction describe only what happens in the shot (who, where, what moves), never the art style.
+- Palette for on-screen text and graphics: Deep Charcoal #0E1117 background, Mint Green #00F5A0 for money/growth, Electric Coral #FF4D6D for traps/fees, Pure White #FFFFFF for kinetic typography.
 - Safe Zone: All key text & icons locked strictly inside x 90–990 px, y 270–1250 px (captions at y 950–1250 px, <= 2 lines, <= 6 words per line).
 - Visual Template options (pick the best semantic fit for each scene; use exactly one of these IDs):
 ${describeVisualTemplatesForPrompt()}
 - graphicLabels: fill every required slot of the chosen template with this topic's own figures and terms (each <= ${GRAPHIC_LABEL_MAX_LENGTH} characters, uppercase preferred). Never reuse figures from other topics. If no template's slots fit the scene, use "metric-callout".
-- Ensure at least one non-face diagram/demo shot before 30s (prefer flat 2.5D vector graphics with hasFace: false).
+- Ensure at least one non-face diagram/demo shot before 30s (hasFace: false).
+- characters: describe everyone who appears in more than one scene (2 people at most; new, original people invented for this video) with fixed age, build, hair, clothing and colours, so they look the same in every shot. In visualAction refer to them by the same name. Use an empty string when nobody recurs.
 - Never use real trademarked brand logos (use generic UI like "4x PAY" or "CARD NETWORK").
 ${learnedTemplates.length ? `High-performing visual templates from prior telemetry: ${learnedTemplates.map((t) => `${t.name}: ${t.description}`).join(' | ')}` : ''}`,
     input: `Compile a complete scene-by-scene storyboard for Topic #${params.topic.topicCode}: "${params.topic.title}".
@@ -348,7 +353,7 @@ Target shot count: ${targetShotCount}.
 Script beats:
 ${JSON.stringify(params.script.beats, null, 2)}
 
-Return a JSON object with "scenes" array. Keep kineticText ultra-concise (<= 8 words, high punch) and highlightWords to 1–3 uppercase power words from the voiceover.`,
+Return a JSON object with a "characters" string and a "scenes" array. Keep kineticText ultra-concise (<= 8 words, high punch) and highlightWords to 1–3 uppercase power words from the voiceover.`,
     store: false,
     generation_config: { thinking_level: 'low' },
     response_format: {
@@ -357,6 +362,7 @@ Return a JSON object with "scenes" array. Keep kineticText ultra-concise (<= 8 w
       schema: {
         type: 'object',
         properties: {
+          characters: { type: 'string' },
           scenes: {
             type: 'array',
             items: {
@@ -391,12 +397,12 @@ Return a JSON object with "scenes" array. Keep kineticText ultra-concise (<= 8 w
             },
           },
         },
-        required: ['scenes'],
+        required: ['characters', 'scenes'],
       },
     },
   });
 
-  const parsed = parseJsonSafe<{ scenes: StoryboardScene[] }>(
+  const parsed = parseJsonSafe<{ scenes: StoryboardScene[]; characters?: unknown }>(
     interaction.output_text,
     'Stage 3 Storyboard',
   );
@@ -405,6 +411,8 @@ Return a JSON object with "scenes" array. Keep kineticText ultra-concise (<= 8 w
     verificationStatus: 'draft',
     scenes: sanitizeScenes(parsed.scenes),
     criticFlags: [],
+    visualStyle: { id: visualStyle.id, name: visualStyle.name, prompt: visualStyle.prompt },
+    ...(typeof parsed.characters === 'string' && parsed.characters.trim() ? { characters: parsed.characters.trim().slice(0, CHARACTERS_MAX) } : {}),
   };
 }
 
@@ -413,6 +421,7 @@ export async function runStage3CriticAudit(params: {
   scenes: StoryboardScene[];
   format: VideoFormat;
   banList?: string[];
+  characters?: string;
 }): Promise<{ criticFlags: CriticFlag[]; refinedScenes: StoryboardScene[]; claimFlags: ClaimFlag[] }> {
   const banList = params.banList ?? [];
 
@@ -428,6 +437,8 @@ Audit a 9:16 vertical storyboard for:
 6. On-screen figures: each scene's graphicLabels must state this topic's own figures, agree with its voiceover, and fill the chosen template's required slots. Keep correct labels unchanged in refinedScenes; fix wrong ones. Templates:
 ${describeVisualTemplatesForPrompt()}
 7. Claim integrity: quote verbatim any absolute or over-precise wording (always, never, guaranteed, exactly/precisely on an estimate, false precision) in narration, on-screen text or labels. Do not rewrite it in refinedScenes; report it. Report it in claimFlags with the scene number, the field (voiceover, kineticText or labels) and the exact quote.
+
+8. visualAction describes only what happens in the shot, never the art style. ${params.characters ? `Recurring characters keep these names and looks: ${params.characters}` : ''}
 
 Return 1–3 crisp, actionable critic flags (even minor polish refinements if already clean) AND return the refined "scenes" array with those fixes applied cleanly.`,
     input: `Audit Topic #${params.topic.topicCode ?? '000'}: "${params.topic.title ?? ''}" (${params.format}).
