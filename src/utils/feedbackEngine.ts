@@ -5,23 +5,25 @@ import type {
   TopicItem,
 } from '../types/pipeline';
 
+import { measuredRow } from './telemetryRows';
+
 export interface DerivedTelemetryMetrics {
   platform: PlatformTelemetryRow['platform'];
   savesPer1k: number | null;
-  sharesPer1k: number;
+  sharesPer1k: number | null;
   likesPerReachPct: number;
-  sendsPerReachPct: number;
+  sendsPerReachPct: number | null;
 }
 
 export function computeTelemetryRates(rows: PlatformTelemetryRow[]): DerivedTelemetryMetrics[] {
-  return rows.map((row) => {
+  return rows.map(measuredRow).map((row) => {
     const views = Math.max(row.views48h, 1);
     return {
       platform: row.platform,
       savesPer1k: row.saves === null ? null : Number(((row.saves / views) * 1000).toFixed(1)),
-      sharesPer1k: Number(((row.shares / views) * 1000).toFixed(1)),
+      sharesPer1k: row.shares === null ? null : Number(((row.shares / views) * 1000).toFixed(1)),
       likesPerReachPct: Number(((row.likes / views) * 100).toFixed(2)),
-      sendsPerReachPct: Number(((row.shares / views) * 100).toFixed(2)),
+      sendsPerReachPct: row.shares === null ? null : Number(((row.shares / views) * 100).toFixed(2)),
     };
   });
 }

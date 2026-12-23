@@ -180,3 +180,12 @@ test('SEC-02-02: the audit reproduction cannot produce an item without its title
   ]));
   assert.equal(out.status, 'rejected');
 });
+
+test('telemetry merges per platform and conflicts only on the same platform', () => {
+  const run = (tiktok: number, ig: number) => ({ topicId: 1, stage5: { telemetry: [{ platform: 'TikTok', views48h: tiktok }, { platform: 'IG Reels', views48h: ig }] } });
+  const merged = rebaseItem('run', 1, run(0, 0), run(5, 0), run(0, 1200));
+  assert.deepEqual(merged, { value: run(5, 1200), conflicts: [] });
+  const clash = rebaseItem('run', 1, run(0, 0), run(5, 0), run(9, 1200));
+  assert.equal(clash.conflicts.length, 1);
+  assert.deepEqual(clash.value, run(9, 1200));
+});

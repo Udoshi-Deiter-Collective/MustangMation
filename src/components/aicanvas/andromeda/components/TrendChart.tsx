@@ -242,7 +242,8 @@ const AXIS_TICK = {
  */
 
 type TrendChartProps = ComponentPropsWithoutRef<'div'> & {
-  data: Array<Record<string, string | number>>;
+  /** A null value leaves a gap. */
+  data: Array<Record<string, string | number | null>>;
   series: TrendSeries[];
   xKey?: string;
   modes?: TrendMode[];

@@ -26,6 +26,7 @@ import {
 } from '../utils/catalogueMetrics';
 import { fetchAllTopicArtifacts, type RenderArtifactInfo } from '../utils/apiClient';
 import { pushToast } from '../utils/toast';
+import { applyManualMetric, formatPct } from '../utils/telemetryRows';
 import { CatalogueCharts } from './CatalogueCharts';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
 
@@ -134,7 +135,7 @@ export function AnalyticsView({
     if (sortBy === 'views') {
       sorted.sort((a, b) => b.totalViews48h - a.totalViews48h);
     } else if (sortBy === 'retention') {
-      sorted.sort((a, b) => b.avgHold3sPct - a.avgHold3sPct);
+      sorted.sort((a, b) => (b.avgHold3sPct ?? -1) - (a.avgHold3sPct ?? -1));
     } else if (sortBy === 'topic') {
       sorted.sort((a, b) => a.topic.id - b.topic.id);
     } else {
@@ -164,10 +165,11 @@ export function AnalyticsView({
     entry: CatalogueEntry,
     platform: PlatformTelemetryRow['platform'],
     field: 'views48h' | 'holdRate3sPct' | 'passRate5sPct' | 'avgViewedPct' | 'shares',
-    rawValue: number,
+    raw: string,
   ) => {
     const rows = entry.run.stage5?.telemetry;
     if (!rows) return;
+    const rawValue = Number(raw);
     const clamped = Number.isFinite(rawValue) ? Math.max(0, rawValue) : 0;
     const bounded =
       field === 'holdRate3sPct' || field === 'passRate5sPct'
@@ -177,7 +179,7 @@ export function AnalyticsView({
           : Math.round(clamped);
     const nextRows = rows.map((row) =>
       row.platform === platform
-        ? { ...row, [field]: bounded, simulated: false }
+        ? applyManualMetric(row, field, raw.trim() === '' ? null : bounded)
         : row,
     );
     onUpdateTopicTelemetry(entry.topic.id, nextRows);
@@ -270,10 +272,10 @@ export function AnalyticsView({
             Weighted 3s hold
           </p>
           <p className="mt-2 ember-data-display text-[var(--color-on-surface)]">
-            {summary.avgHold3sPct}%
+            {formatPct(summary.avgHold3sPct)}
           </p>
           <p className="mt-2 text-xs ember-data text-[var(--color-on-surface-variant)]">
-            {summary.avgPass5sPct}% 5s pass · {summary.avgViewedPct}% avg viewed
+            {formatPct(summary.avgPass5sPct)} 5s pass · {formatPct(summary.avgViewedPct)} avg viewed
           </p>
         </div>
 
@@ -363,25 +365,25 @@ export function AnalyticsView({
                   <div>
                     <dt className="text-[var(--color-on-surface-variant)]">3s Hold</dt>
                     <dd className="ember-data font-semibold text-[var(--color-on-surface)]">
-                      {plat.avgHold3sPct}%
+                      {formatPct(plat.avgHold3sPct)}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[var(--color-on-surface-variant)]">5s Pass</dt>
                     <dd className="ember-data font-semibold text-[var(--color-on-surface)]">
-                      {plat.avgPass5sPct}%
+                      {formatPct(plat.avgPass5sPct)}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[var(--color-on-surface-variant)]">Avg Viewed</dt>
                     <dd className="ember-data font-semibold text-[var(--color-on-surface)]">
-                      {plat.avgViewedPct}%
+                      {formatPct(plat.avgViewedPct)}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[var(--color-on-surface-variant)]">Shares / 1K</dt>
                     <dd className="ember-data font-semibold text-[var(--color-primary-strong)]">
-                      {plat.sharesPer1k.toFixed(1)}
+                      {plat.sharesPer1k?.toFixed(1) ?? 'n/a'}
                     </dd>
                   </div>
                 </dl>
@@ -614,7 +616,7 @@ export function AnalyticsView({
                         <div>
                           <p className="text-[11px] text-[var(--color-on-surface-variant)]">3s Hold</p>
                           <p className="ember-data text-sm font-bold text-[var(--color-success)]">
-                            {entry.avgHold3sPct}%
+                            {formatPct(entry.avgHold3sPct)}
                           </p>
                         </div>
                         <div>
@@ -697,7 +699,7 @@ export function AnalyticsView({
                                           entry,
                                           plat.platform,
                                           'views48h',
-                                          Number(e.target.value),
+                                          e.target.value,
                                         )
                                       }
                                       className="field-input ember-data min-h-[30px] py-1 px-2 w-24 text-right text-xs"
@@ -713,19 +715,19 @@ export function AnalyticsView({
                                       min={0}
                                       max={100}
                                       aria-label={`Topic ${entry.topic.topicCode} ${plat.platform} 3s hold percent`}
-                                      value={plat.holdRate3sPct}
+                                      value={plat.holdRate3sPct ?? ''}
                                       onChange={(e) =>
                                         handleInlineMetricChange(
                                           entry,
                                           plat.platform,
                                           'holdRate3sPct',
-                                          Number(e.target.value),
+                                          e.target.value,
                                         )
                                       }
                                       className="field-input ember-data min-h-[30px] py-1 px-2 w-16 text-right text-xs"
                                     />
                                   ) : (
-                                    `${plat.holdRate3sPct}%`
+                                    formatPct(plat.holdRate3sPct)
                                   )}
                                 </td>
                                 <td className="py-2 px-3 text-right text-[var(--color-on-surface)]">
@@ -735,19 +737,19 @@ export function AnalyticsView({
                                       min={0}
                                       max={100}
                                       aria-label={`Topic ${entry.topic.topicCode} ${plat.platform} 5s pass percent`}
-                                      value={plat.passRate5sPct}
+                                      value={plat.passRate5sPct ?? ''}
                                       onChange={(e) =>
                                         handleInlineMetricChange(
                                           entry,
                                           plat.platform,
                                           'passRate5sPct',
-                                          Number(e.target.value),
+                                          e.target.value,
                                         )
                                       }
                                       className="field-input ember-data min-h-[30px] py-1 px-2 w-16 text-right text-xs"
                                     />
                                   ) : (
-                                    `${plat.passRate5sPct}%`
+                                    formatPct(plat.passRate5sPct)
                                   )}
                                 </td>
                                 <td className="py-2 px-3 text-right text-[var(--color-on-surface)]">
@@ -757,19 +759,19 @@ export function AnalyticsView({
                                       min={0}
                                       max={500}
                                       aria-label={`Topic ${entry.topic.topicCode} ${plat.platform} avg viewed percent`}
-                                      value={plat.avgViewedPct}
+                                      value={plat.avgViewedPct ?? ''}
                                       onChange={(e) =>
                                         handleInlineMetricChange(
                                           entry,
                                           plat.platform,
                                           'avgViewedPct',
-                                          Number(e.target.value),
+                                          e.target.value,
                                         )
                                       }
                                       className="field-input ember-data min-h-[30px] py-1 px-2 w-16 text-right text-xs"
                                     />
                                   ) : (
-                                    `${plat.avgViewedPct}%`
+                                    formatPct(plat.avgViewedPct)
                                   )}
                                 </td>
                                 <td className="py-2 px-3 text-right font-semibold text-[var(--color-primary-strong)]">
@@ -778,19 +780,19 @@ export function AnalyticsView({
                                       type="number"
                                       min={0}
                                       aria-label={`Topic ${entry.topic.topicCode} ${plat.platform} shares`}
-                                      value={plat.shares}
+                                      value={plat.shares ?? ''}
                                       onChange={(e) =>
                                         handleInlineMetricChange(
                                           entry,
                                           plat.platform,
                                           'shares',
-                                          Number(e.target.value),
+                                          e.target.value,
                                         )
                                       }
                                       className="field-input ember-data min-h-[30px] py-1 px-2 w-20 text-right text-xs"
                                     />
                                   ) : (
-                                    plat.sharesPer1k.toFixed(1)
+                                    plat.sharesPer1k?.toFixed(1) ?? 'n/a'
                                   )}
                                 </td>
                                 <td className="py-2 pl-3 pr-4 whitespace-nowrap">

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Browser, type Page } from '@playwright/test';
 import { SAMPLE_RUN_TOPIC_13 } from '../../src/data/sampleRun';
-import type { TopicItem } from '../../src/types/pipeline';
+import type { PlatformTelemetryRow, TopicItem } from '../../src/types/pipeline';
 import { openStage, signInFresh } from './studio';
 
 const STUDIO_HEADERS = { 'X-Studio-Request': '1' } as const;
@@ -12,7 +12,7 @@ const STUDIO_HEADERS = { 'X-Studio-Request': '1' } as const;
  * Topic 013 untouched for later specs, and a retry (which re-runs beforeAll) starts again from a clean topic.
  * Returns the new topic code, e.g. "051".
  */
-export async function createSampleCopyTopic(browser: Browser, title: string): Promise<string> {
+export async function createSampleCopyTopic(browser: Browser, title: string, telemetry?: PlatformTelemetryRow[]): Promise<string> {
   const { context, page } = await signInFresh(browser);
   try {
     const reserved = await page.request.post('/api/workspace/ids', {
@@ -35,7 +35,7 @@ export async function createSampleCopyTopic(browser: Browser, title: string): Pr
     const run = {
       ...structuredClone(SAMPLE_RUN_TOPIC_13),
       topicId: id,
-      stage5: { ...structuredClone(SAMPLE_RUN_TOPIC_13.stage5!), feedbackActions: [] },
+      stage5: { ...structuredClone(SAMPLE_RUN_TOPIC_13.stage5!), feedbackActions: [], ...(telemetry ? { telemetry } : {}) },
       updatedAt: new Date().toISOString(),
     };
 

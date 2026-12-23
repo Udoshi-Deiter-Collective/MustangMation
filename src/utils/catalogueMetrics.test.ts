@@ -6,7 +6,7 @@ import {
   INITIAL_MONETIZATION_PROFILE,
   SAMPLE_RUN_TOPIC_13,
 } from '../data/sampleRun';
-import type { ProductionRun } from '../types/pipeline';
+import type { PlatformTelemetryRow, ProductionRun } from '../types/pipeline';
 import {
   buildCatalogueCsv,
   buildCatalogueSummary,
@@ -16,6 +16,7 @@ import {
   formatCurrencyRange,
 } from './catalogueMetrics';
 import { buildStage4ForExternalUpload, canRecordPublication } from './productionRun';
+import { emptyTelemetry, mergeCollected } from './telemetryRows';
 import { parseWorkspacePayload } from './workspaceSchema';
 
 test('buildCatalogueSummary aggregates Topic 013 sample run across all four platforms', () => {
@@ -272,4 +273,28 @@ test('external standalone uploads integrate with catalogue summary, CSV, publica
     monetization: INITIAL_MONETIZATION_PROFILE,
   });
   assert.equal(schemaResult.ok, true);
+});
+
+test('unreported metrics are left out of averages instead of counting as 0', () => {
+  const [tt, ig, yt, fb] = SAMPLE_RUN_TOPIC_13.stage5!.telemetry;
+  const build = (telemetry: PlatformTelemetryRow[]) =>
+    buildCatalogueSummary({
+      topics: createInitialTopics(), pillars: CONTENT_PILLARS, monetization: INITIAL_MONETIZATION_PROFILE, banList: DEFAULT_BAN_LIST,
+      runs: { 13: { ...SAMPLE_RUN_TOPIC_13, stage5: { ...SAMPLE_RUN_TOPIC_13.stage5!, telemetry } } },
+    });
+  const some = build([
+    { ...tt, views48h: 100, passRate5sPct: 60, shares: 10 }, { ...ig, views48h: 900, passRate5sPct: null, shares: null },
+  ]).entries[0];
+  assert.equal(some.avgPass5sPct, 60);
+  assert.equal(some.sharesPer1k, 100);
+  const none = build([yt, fb].map((r) => ({ ...r, passRate5sPct: null, shares: null })));
+  assert.equal(none.avgPass5sPct, null);
+  assert.equal(none.platformAggregates.find((p) => p.platform === 'YT Shorts')?.sharesPer1k, null);
+  assert.equal(none.entries[0].sharesPer1k, null);
+  assert.match(buildCatalogueCsv(none.entries), /n\/a/);
+  // Instagram collected, the other platforms never published: their starting zeros must not become a 0% average.
+  const partial = build(emptyTelemetry().map((r) => (r.platform === 'IG Reels'
+    ? mergeCollected(r, { receiptId: 'zn_1', at: '2026-12-22T00:00:00Z', counts: { views48h: 1200, likes: 1, shares: 12, saves: 3 } }) : r)));
+  assert.deepEqual([partial.avgHold3sPct, partial.avgPass5sPct, partial.avgViewedPct], [null, null, null]);
+  assert.equal(partial.entries[0].sharesPer1k, 10);
 });

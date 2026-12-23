@@ -270,17 +270,26 @@ export interface Stage4ProducerOutput {
   manifest: OutputManifest;
 }
 
+export type TelemetryMetric = 'views48h' | 'holdRate3sPct' | 'passRate5sPct' | 'avgViewedPct' | 'saves' | 'shares' | 'likes';
+
+/** `null` means the platform does not report the metric (or not yet); it is never a stand-in for 0. */
 export interface PlatformTelemetryRow {
   platform: 'TikTok' | 'IG Reels' | 'YT Shorts' | 'FB Reels';
   views48h: number;
-  holdRate3sPct: number;
-  passRate5sPct: number;
-  avgViewedPct: number;
+  holdRate3sPct: number | null;
+  passRate5sPct: number | null;
+  avgViewedPct: number | null;
   saves: number | null;
-  shares: number;
+  shares: number | null;
   likes: number;
   topCommentTheme: string;
   simulated?: boolean;
+  /** Metrics typed in by a person; automatic collection never overwrites them. */
+  manualFields?: TelemetryMetric[];
+  /** Publish receipt the collected figures belong to. */
+  sourceReceiptId?: string;
+  countsCollectedAt?: string;
+  retentionCollectedAt?: string;
 }
 
 export interface FeedbackLoopAction {
@@ -327,6 +336,8 @@ export interface PublishReceipt {
   platform: 'YouTube Shorts' | 'TikTok' | 'Instagram Reels' | 'Facebook Reels';
   platformId: 'youtube' | 'tiktok' | 'instagram' | 'facebook';
   externalPostId: string;
+  /** Zernio's own post id, used to read the post's analytics. */
+  zernioPostId?: string;
   status: 'unlisted_checking' | 'private' | 'draft' | 'published' | 'failed';
   url?: string;
   message?: string;

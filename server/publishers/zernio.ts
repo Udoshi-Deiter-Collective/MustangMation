@@ -240,6 +240,7 @@ export async function publishViaZernio(
     platform: RECEIPT_PLATFORM[platformId],
     platformId,
     externalPostId: target?.platformPostId?.trim() || postId,
+    zernioPostId: postId,
     status: plan.status,
     url: published ? httpsUrlOrUndefined(target?.platformPostUrl) : undefined,
     message,

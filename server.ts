@@ -16,6 +16,7 @@ import { initAdminSettings, stopAdminSettingsRefresh } from './server/adminSetti
 import { assertSettingsKeyForStartup, getCredential } from './server/adminSettings';
 import { assertUserZernioKeysReadable } from './server/userZernio';
 import { startBackupScheduler, startIdempotencySweep } from './server/backupScheduler';
+import { startTelemetryCollector } from './server/analytics/telemetryCollector';
 import { startAutoPublishScheduler } from './server/calendar/autoPublishScheduler';
 import { startCalendarSyncScheduler } from './server/calendar/syncService';
 import { startRetentionScheduler } from './server/retention';
@@ -124,6 +125,7 @@ async function createApp() {
   // Worker instances own maintenance; API-only instances never purge or auto-publish.
   const stopRetention = jobs.workerEnabled ? startRetentionScheduler(sql, dataDir, jobs.retention) : () => {};
   const stopAutoPublish = jobs.workerEnabled ? startAutoPublishScheduler(sql, dataDir) : () => {};
+  const stopTelemetry = jobs.workerEnabled ? startTelemetryCollector(sql) : () => {};
   const stopCalendarSync = jobs.workerEnabled ? startCalendarSyncScheduler(sql) : () => {};
   // Ended sessions are kept for the audit trail for a while, then removed so the table does not grow forever.
   const sessionPurge = setInterval(() => {
@@ -138,6 +140,7 @@ async function createApp() {
     stopBackups();
     stopRetention();
     stopAutoPublish();
+    stopTelemetry();
     stopCalendarSync();
     stopSweep();
     clearInterval(sessionPurge);

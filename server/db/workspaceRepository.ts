@@ -1,12 +1,12 @@
 import { LEGACY_WORKSPACE_ID, workspaceId } from './workspaceScope';
 import type { MasterRenderResult } from '../../src/types/media';
-import type { ClaimAcknowledgement, ProductionRun, PublishReceipt } from '../../src/types/pipeline';
+import type { ClaimAcknowledgement, PlatformTelemetryRow, ProductionRun, PublishReceipt } from '../../src/types/pipeline';
 import {
   SECTION_NAMES, type BatchResponse, type ChangeFeed, type FieldExpectation, type IdReservation, type ItemChange, type ItemId,
   type ItemKind, type ItemVersions, type ItemWrite, type ItemWriteResult, type SectionName, type WorkspaceData,
   type WorkspaceSnapshot,
 } from '../../src/types/storage';
-import { describeItem } from '../../src/utils/itemFields';
+import { canonicalJson, describeItem } from '../../src/utils/itemFields';
 import { mergeItem } from '../../src/utils/itemMerge';
 import { formatTopicCode } from '../../src/utils/taxonomy';
 import { diffWorkspace } from '../../src/utils/workspaceDiff';
@@ -309,6 +309,32 @@ export async function recordPublishReceipts(
         version = rows[0]?.version ?? null;
       }
       return { inserted, version };
+    });
+  } catch (err) {
+    throw toStorageError(err);
+  }
+}
+
+/**
+ * Server write of collected telemetry. `update` sees the rows under the row lock and returns the full next list, or
+ * null to write nothing, so an edit made while the figures were being fetched is never lost.
+ */
+export async function updateRunTelemetry(
+  sql: Sql, topicId: number, update: (rows: PlatformTelemetryRow[]) => PlatformTelemetryRow[] | null,
+): Promise<boolean> {
+  try {
+    return await sql.begin(async (tx) => {
+      await withWriterLock(tx);
+      const locked = await readItem(tx, 'run', topicId, { forUpdate: true });
+      const stage5 = locked && !locked.deleted ? (locked.value as ProductionRun | null)?.stage5 : undefined;
+      if (!stage5) return false;
+      const next = update(stage5.telemetry);
+      if (!next || canonicalJson(next) === canonicalJson(stage5.telemetry)) return false;
+      await writeRunChildren(tx, topicId, next, stage5.feedbackActions);
+      const seq = await nextSeq(tx);
+      await tx`update studio.runs set version = version + 1, change_seq = ${seq}, updated_at = now()
+        where workspace_id = ${workspaceId()} and topic_id = ${topicId}`;
+      return true;
     });
   } catch (err) {
     throw toStorageError(err);
