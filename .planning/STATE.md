@@ -87,6 +87,7 @@ Progress: 5/8 phases merged and deployed (Phase 5 at c645f06). Phase 6-8 UI grou
 | 261220-jdm | Separate production deploy from the dev checkout (cutover applied 2026-12-20 17:48 EST, release 29b09a5) | 2026-12-20 | 62129f4 | [261220-jdm-separate-production-deploy-from-dev-chec](./quick/261220-jdm-separate-production-deploy-from-dev-chec/) |
 | 261222-nlk | Per-user Zernio credentials (deployed 2026-12-22, release 6d76dad) | 2026-12-22 | 5f74882 | [261222-nlk-per-user-zernio-credentials](./quick/261222-nlk-per-user-zernio-credentials/) |
 | 261222-tel | Automatic Stage 5 telemetry from Zernio (branch only, not deployed) | 2026-12-22 | see branch | [261222-tel-zernio-post-telemetry](./quick/261222-tel-zernio-post-telemetry/) |
+| 261222-slj | Skippable Stage 4A voiceover; restore uploaded masters a run lost (branch only, not deployed) | 2026-12-22 | see branch | [261222-slj-skip-voiceover-restore-upload](./quick/261222-slj-skip-voiceover-restore-upload/) |
 
 ## Session Continuity
 
