@@ -20,7 +20,7 @@ import { getProductionSettings } from '../../adminSettings';
 import { logSwallowedError } from '../../logger';
 import { cancelVersion, completeVersion, failVersion, getVersion, reserveVersion, activateVersion, versionFilename } from '../../provenance/artifacts';
 import { isStoryboardApproved } from '../../provenance/chain';
-import { clipContent, clipContentRevision } from '../../provenance/clips';
+import { clipContent, clipContentRevision, videoStylePrompt } from '../../provenance/clips';
 import { jobFingerprint } from '../../provenance/revisions';
 import { probeClip } from '../../clipMedia';
 import { buildOmniPrompt, generateOmniVideo, omniVideoModel, type OmniCreate } from '../../omniVideo';
@@ -47,7 +47,7 @@ const FAILED_MESSAGE = 'Runway could not generate this clip. Adjust the prompt a
 const TIMEOUT_MESSAGE = 'Runway did not finish this clip in time. It may still complete; check again later or start a new take.';
 
 type ClipRouting = 'studio' | 'omni' | 'runway' | 'veo';
-const SCENE_CHANGED = 'The scene changed after this clip was queued, so it was not generated. Generate it again.';
+const SCENE_CHANGED = 'The scene or style changed after this clip was queued, so it was not generated. Generate it again.';
 
 export interface SceneClipHandlerDeps {
   sql: Sql;
@@ -152,12 +152,13 @@ export function createSceneClipHandler(deps: SceneClipHandlerDeps): JobHandler {
     const scene = run?.stage3?.scenes?.find((s) => s.sceneNumber === sceneNumber);
     if (!run || !scene) throw providerError(400, 'Choose a valid storyboard scene.');
     if (!(await isStoryboardApproved(sql, topicId, run))) throw jobError(409, 'VALIDATION', 'Approve the storyboard before generating video.');
-    const content = clipContent(run, scene);
+    const style = await videoStylePrompt(sql, run);
+    const content = clipContent(run, scene, style);
     if (content.seconds === null) {
       throw jobError(400, 'VALIDATION', `Scene ${sceneNumber} is longer than ${CLIP_MAX_SEC} seconds. Split it into shorter scenes, then generate its video.`);
     }
     if (!content.action) throw jobError(400, 'VALIDATION', `Describe the visual action for scene ${sceneNumber} first.`);
-    return { seconds: content.seconds, prompt: buildOmniPrompt(content), revision: clipContentRevision(run, scene) };
+    return { seconds: content.seconds, prompt: buildOmniPrompt(content), revision: clipContentRevision(run, scene, style) };
   }
 
   const omniFingerprint = (scene: number, revision: string, model: string) => ({ scene, provider: 'omni', revision, model });

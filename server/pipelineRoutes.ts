@@ -57,7 +57,6 @@ import { activeVersion, cancelVersion, reserveVersion, versionFilename } from '.
 import { publishClaimedMaster } from './provenance/publishClaim';
 import { assertMasterPublishable } from './provenance/publishGate';
 import { markTopicArtifactsDeleted } from './retention';
-import { resolveVisualStyle } from './visualStyles';
 import { CHARACTERS_MAX } from '../src/types/visualStyle';
 import { readClipMetadata } from './sceneClips';
 import {
@@ -291,17 +290,15 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
   // STAGE 3A: AI Animator Storyboard Generator
   app.post('/api/pipeline/storyboard', idempotent('pipeline.storyboard'), async (req, res) => {
     try {
-      const { topic, script, learnedTemplates = [], styleId } = req.body ?? {};
+      const { topic, script, learnedTemplates = [] } = req.body ?? {};
       if (!topic || !script?.beats?.length) {
         res.status(400).json({ error: 'Missing topic or Stage 2 script beats.' });
         return;
       }
-      const visualStyle = await resolveVisualStyle(getSql(), typeof styleId === 'string' && styleId ? styleId : undefined);
       const result = await d.runStage3StoryboardGeneration({
         topic,
         script,
         learnedTemplates,
-        visualStyle,
       });
       markIdempotencySpent();
       res.json(result);

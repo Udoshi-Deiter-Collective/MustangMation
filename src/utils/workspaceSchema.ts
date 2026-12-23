@@ -166,7 +166,6 @@ const stage3 = z.looseObject({
     resolved: z.boolean(),
   })).max(50),
   claimFlags: z.array(claimFlag).max(50).optional(),
-  visualStyle: z.looseObject({ id: shortText, name: shortText, prompt: text }).optional(),
   characters: text.optional(),
 });
 
@@ -175,6 +174,7 @@ const stage4 = z.looseObject({
   ttsAudioBase64: z.string().optional(),
   ttsMimeType: shortText.optional(),
   visualSource: z.enum(['clips', 'studio']).optional(),
+  videoStyle: z.looseObject({ id: shortText, name: shortText, prompt: text }).optional(),
   ttsGeneratedAt: timestamp.optional(),
   ttsProvider: z.enum(['studio', 'gemini', 'elevenlabs']).optional(),
   ttsFilename: z.string().regex(/^[A-Za-z0-9._-]{1,140}$/).optional(),

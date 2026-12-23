@@ -1,4 +1,4 @@
-/** The account's selectable visual styles: the built-in ones plus its own, and which one new storyboards use. */
+/** The account's selectable visual styles: the built-in ones plus its own, and which one its videos use by default. */
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import { BUILTIN_STYLES, FALLBACK_STYLE_ID, defaultStyleOf } from '../src/data/visualStyles';
@@ -33,7 +33,7 @@ export async function listVisualStyles(sql: Sql): Promise<VisualStyle[]> {
   }
 }
 
-/** The style a new storyboard is written for: the one asked for, else the account's default. */
+/** The style asked for, else the account's default, which a video uses until one is chosen for it. */
 export async function resolveVisualStyle(sql: Sql, styleId?: string): Promise<VisualStyleSnapshot> {
   const styles = await listVisualStyles(sql);
   const chosen = styleId === undefined ? defaultStyleOf(styles) : styles.find((s) => s.id === styleId);

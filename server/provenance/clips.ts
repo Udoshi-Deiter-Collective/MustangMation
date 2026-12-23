@@ -4,20 +4,25 @@
  * A clip is judged on the storyboard content it was made from, not on the exact prompt text or model id: rewording our
  * prompt template or moving to a newer model must not tell editors to pay for every clip again.
  */
-import { FLAT_STYLE } from '../../src/data/visualStyles';
 import type { ProductionRun, StoryboardScene } from '../../src/types/pipeline';
 import type { SceneClipView, VisualsStatus } from '../../src/types/provenance';
 import { clipSeconds } from '../../src/utils/videoClips';
 import type { Sql } from '../db/pool';
+import { resolveVisualStyle } from '../visualStyles';
 import { listActiveClips, toVersionView, type ArtifactVersionRecord } from './artifacts';
 import { normaliseNarration, sha256Canonical } from './revisions';
 
 export const DEFAULT_NARRATOR = 'Conversational, sharp, 24-year-old gender-neutral narrator (a curious peer, not a lecturing professor).';
 
-export function clipContent(run: ProductionRun, scene: StoryboardScene) {
+/** The style chosen for this video, else the account's default. The storyboard's own 2.5D look never applies. */
+export async function videoStylePrompt(sql: Sql, run: ProductionRun): Promise<string> {
+  return run.stage4?.videoStyle?.prompt ?? (await resolveVisualStyle(sql)).prompt;
+}
+
+export function clipContent(run: ProductionRun, scene: StoryboardScene, style: string) {
   return {
     seconds: clipSeconds(scene),
-    style: (run.stage3?.visualStyle?.prompt ?? FLAT_STYLE.prompt).trim(),
+    style: style.trim(),
     characters: (run.stage3?.characters ?? '').trim(),
     narrator: (run.stage4?.audioDirection?.voicePersona ?? DEFAULT_NARRATOR).trim(),
     narration: normaliseNarration(scene.voiceover ?? ''),
@@ -26,8 +31,8 @@ export function clipContent(run: ProductionRun, scene: StoryboardScene) {
   };
 }
 
-export function clipContentRevision(run: ProductionRun, scene: StoryboardScene): string {
-  return sha256Canonical({ v: 'clip-content-1', ...clipContent(run, scene) });
+export function clipContentRevision(run: ProductionRun, scene: StoryboardScene, style: string): string {
+  return sha256Canonical({ v: 'clip-content-1', ...clipContent(run, scene, style) });
 }
 
 export interface ClipSet {
@@ -46,6 +51,7 @@ const isGeneratedVideo = (version: ArtifactVersionRecord): boolean => version.pr
 export async function sceneClipSet(sql: Sql, topicCode: string, run: ProductionRun): Promise<ClipSet> {
   const scenes = [...(run.stage3?.scenes ?? [])].sort((a, b) => a.sceneNumber - b.sceneNumber);
   const active = new Map((await listActiveClips(sql, topicCode)).map((v) => [v.sceneNumber, v]));
+  const style = active.size > 0 ? await videoStylePrompt(sql, run) : '';
   const usable: ClipSet['usable'] = [];
   const missing: number[] = [];
   const stale: number[] = [];
@@ -58,7 +64,7 @@ export async function sceneClipSet(sql: Sql, topicCode: string, run: ProductionR
     }
     let state: SceneClipView['state'] = 'preview';
     if (!isGeneratedVideo(version)) missing.push(scene.sceneNumber);
-    else if (version.inputRevision === clipContentRevision(run, scene)) {
+    else if (version.inputRevision === clipContentRevision(run, scene, style)) {
       state = 'current';
       usable.push({ sceneNumber: scene.sceneNumber, version });
     } else {
@@ -79,7 +85,7 @@ export function clipsBlockedReason(set: ClipSet): string | null {
   if (set.mode !== 'clips' || (set.missing.length === 0 && set.stale.length === 0)) return null;
   const parts = [
     ...(set.missing.length ? [`${sceneList(set.missing)} ${set.missing.length === 1 ? 'has' : 'have'} no video clip`] : []),
-    ...(set.stale.length ? [`${sceneList(set.stale)} changed after the video was made`] : []),
+    ...(set.stale.length ? [`${sceneList(set.stale)} ${set.stale.length === 1 ? 'is' : 'are'} out of date because the scene, style or characters changed`] : []),
   ];
   const text = parts.join(', and ');
   return `${text[0].toUpperCase()}${text.slice(1)}. Generate the video for ${set.missing.length + set.stale.length === 1 ? 'it' : 'them'} in Stage 3, or switch to drawn graphics.`;

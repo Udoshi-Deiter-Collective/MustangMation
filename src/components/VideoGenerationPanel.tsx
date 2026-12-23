@@ -9,7 +9,10 @@ import { submitJobApi } from '../utils/jobsApi';
 import { jobsStore, selectControlJob } from '../utils/jobsStore';
 import { newIdempotencyKey } from '../utils/studioRequest';
 import { CLIP_MAX_SEC, clipSeconds, estimateClipCostUsd, formatUsd } from '../utils/videoClips';
+import type { VisualStyles } from '../hooks/useVisualStyles';
+import type { VisualStyleSnapshot } from '../types/visualStyle';
 import { ErrorReference } from './ErrorReference';
+import { VisualStylePicker } from './VisualStylePicker';
 
 interface VideoGenerationPanelProps {
   topicId: number;
@@ -17,6 +20,10 @@ interface VideoGenerationPanelProps {
   /** Null until the topic's clips are loaded; nothing can be bought before that. */
   clips: SceneClipView[] | null;
   approved: boolean;
+  styles: VisualStyles;
+  /** The style saved on this video; null = the account's default. */
+  style: VisualStyleSnapshot | null;
+  onStyleChange: (style: VisualStyleSnapshot) => void;
   /** Saves pending edits first, so every clip is made from what is on screen. */
   onFlush: () => Promise<void>;
   /** An earlier matching clip was used again, which finishes no job. */
@@ -25,7 +32,7 @@ interface VideoGenerationPanelProps {
 
 const plural = (n: number): string => `${n} scene${n === 1 ? '' : 's'}`;
 
-export function VideoGenerationPanel({ topicId, scenes, clips, approved, onFlush, onReused }: VideoGenerationPanelProps) {
+export function VideoGenerationPanel({ topicId, scenes, clips, approved, styles, style, onStyleChange, onFlush, onReused }: VideoGenerationPanelProps) {
   const jobs = useJobs();
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -74,7 +81,7 @@ export function VideoGenerationPanel({ topicId, scenes, clips, approved, onFlush
         <div className="space-y-1">
           <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">3D. Video generation</h2>
           <p className="text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Google Omni films each scene with its narration. The clips replace the storyboard thumbnails, and Stage 4 joins them into the finished video.
+            Google Omni films each scene with its narration, in the style you choose here. The storyboard stays as it is. The clips replace the storyboard thumbnails, and Stage 4 joins them into the finished video.
           </p>
         </div>
         {todo.length > 0 && !confirming && (
@@ -85,10 +92,12 @@ export function VideoGenerationPanel({ topicId, scenes, clips, approved, onFlush
         )}
       </div>
 
+      <VisualStylePicker library={styles} value={style} onChange={onStyleChange} locked={running > 0 || submitting} />
+
       {clips !== null && (
         <p role="status" className="text-sm text-[var(--color-on-surface)]">
           {ready} of {plural(scenes.length)} ready{running > 0 ? `, ${running} being made` : ''}
-          {rows.some((r) => r.stale) ? `. ${plural(rows.filter((r) => r.stale).length)} changed since the video was made` : ''}.
+          {rows.some((r) => r.stale) ? `. ${plural(rows.filter((r) => r.stale).length)} out of date (the scene, style or characters changed)` : ''}.
         </p>
       )}
       {todo.length > 0 && blocked && <p className="ember-alert ember-alert-info text-sm">{blocked}</p>}

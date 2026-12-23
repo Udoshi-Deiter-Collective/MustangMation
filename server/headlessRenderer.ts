@@ -29,7 +29,7 @@ import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath } from 
 import { markIdempotencySpent } from './idempotencySpend';
 
 // Only these fields feed a render; edits to anything else mid-render must not discard it.
-export const RENDER_INPUT_FIELDS = ['format', 'stage3.scenes', 'stage4.audioDirection', 'stage4.ttsGeneratedAt', 'stage4.ttsProvider', 'stage4.captionTimings', 'stage4.visualSource', 'stage3.visualStyle', 'stage3.characters'];
+export const RENDER_INPUT_FIELDS = ['format', 'stage3.scenes', 'stage4.audioDirection', 'stage4.ttsGeneratedAt', 'stage4.ttsProvider', 'stage4.captionTimings', 'stage4.visualSource', 'stage4.videoStyle', 'stage3.characters'];
 export const RUN_CHANGED_MESSAGE = 'The run changed during rendering. Render the current storyboard to update its QA status.';
 
 const WIDTH = 1080;
