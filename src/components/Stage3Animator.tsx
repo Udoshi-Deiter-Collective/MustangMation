@@ -129,7 +129,8 @@ function SceneThumbnail({
   stillUrl: string | null;
   clip?: SceneClipView;
 }) {
-  if (clip?.downloadUrl) {
+  // Only a clip made from this scene as it is now replaces its drawing; otherwise a new storyboard would show old video.
+  if (clip?.downloadUrl && clip.state === 'current') {
     return (
       <video
         key={clip.versionId}
@@ -139,7 +140,7 @@ function SceneThumbnail({
         preload="metadata"
         data-testid={`scene-video-${scene.sceneNumber}`}
         aria-label={`Video for scene ${scene.sceneNumber}`}
-        className={`w-[152px] h-[270px] rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[#0E1117] object-cover shadow-[var(--shadow-2)] shrink-0 ${clip.state === 'stale' ? 'opacity-60' : ''}`}
+        className={`w-[152px] h-[270px] rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[#0E1117] object-cover shadow-[var(--shadow-2)] shrink-0`}
       />
     );
   }
@@ -588,7 +589,7 @@ export function Stage3Animator({
                         scene={scene}
                         provider={sceneClipProvider}
                         approved={isApproved}
-                        stale={clips?.find((c) => c.sceneNumber === scene.sceneNumber)?.state === 'stale'}
+                        staleClip={clips?.find((c) => c.sceneNumber === scene.sceneNumber && c.state === 'stale')}
                         hasVideo={clips?.some((c) => c.sceneNumber === scene.sceneNumber && c.state !== 'preview')}
                         onFlush={generatesVideo ? prepareVideo : onFlushWorkspace}
                         onReused={onRefreshProvenance}

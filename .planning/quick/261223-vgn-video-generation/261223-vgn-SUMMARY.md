@@ -11,3 +11,5 @@
 
 
 **Correction (fix/style-applies-to-video):** the style first belonged to the storyboard, so choosing one meant regenerating it, and storyboards without a style produced flat 2.5D clips whatever the account default was. The style is now `stage4.videoStyle`, chosen in 3D and applied only to the Omni clips; absent means the account default. The storyboard is always 2.5D. An old `stage3.visualStyle` is ignored.
+
+**Storyboard drawings (fix/storyboard-keeps-drawings):** an out-of-date clip no longer covers a scene's 2.5D drawing, which made a regenerated storyboard look as if Omni had drawn it. Only a current clip takes the drawing's place.

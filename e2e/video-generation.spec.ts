@@ -88,9 +88,13 @@ test('video is bought only after the cost is accepted, one clip per scene', asyn
   blockedReason = `Scene ${sceneNumbers[1]} changed after the video was made.`;
   await page.reload();
   await openStage(page, 'AI Animator');
-  await expect(page.locator('[data-testid^="scene-video-"]')).toHaveCount(sceneNumbers.length);
+  await expect(page.locator('[data-testid^="scene-video-"]')).toHaveCount(sceneNumbers.length - 1);
+  // The out-of-date scene shows its drawing again, not the old video.
+  await expect(page.getByTestId(`scene-video-${sceneNumbers[1]}`)).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Watch the old clip' })).toHaveCount(1);
   await expect(page.getByText('Out of date', { exact: true })).toHaveCount(1);
   await expect(panel).toContainText('1 scene out of date');
+  await page.screenshot({ path: test.info().outputPath('storyboard.png'), fullPage: true });
   await openStage(page, 'Video Producer');
   await expect(page.getByTestId('visual-source')).toContainText('joins your generated clips');
   await expect(page.getByText('The generated video has its own narration, so no voiceover is needed.')).toBeVisible();

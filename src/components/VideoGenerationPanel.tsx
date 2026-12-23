@@ -81,7 +81,7 @@ export function VideoGenerationPanel({ topicId, scenes, clips, approved, styles,
         <div className="space-y-1">
           <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">3D. Video generation</h2>
           <p className="text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Google Omni films each scene with its narration, in the style you choose here. The storyboard stays as it is. The clips replace the storyboard thumbnails, and Stage 4 joins them into the finished video.
+            Google Omni films each scene with its narration, in the style you choose here. The storyboard stays as it is. Finished clips take the place of the storyboard drawings, and Stage 4 joins them into the finished video.
           </p>
         </div>
         {todo.length > 0 && !confirming && (
