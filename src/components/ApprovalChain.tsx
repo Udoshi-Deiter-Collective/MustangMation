@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { AlertTriangle, Check, Circle, Clock, Loader2, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, Check, Circle, Clock, Loader2, Minus, ShieldCheck, X } from 'lucide-react';
 import type { ApprovalNode, ApprovalStage, TopicProvenance } from '../types/provenance';
 import { formatChangedScenes, reapprovalReasonText, selectiveInvalidationSummary } from '../utils/provenanceCopy';
 import { nodeBadge, nodeMeta, stageLabel } from '../utils/provenanceView';
@@ -20,6 +20,7 @@ function BadgeIcon({ state }: { state: ApprovalNode['state'] }) {
   if (state === 'approved') return <Check {...props} />;
   if (state === 'needs_reapproval') return <AlertTriangle {...props} />;
   if (state === 'waiting') return <Clock {...props} />;
+  if (state === 'skipped') return <Minus {...props} />;
   return <Circle {...props} />;
 }
 
@@ -77,7 +78,8 @@ export function ApprovalChain({
 
   const approvedCount = provenance.chain.filter((n) => n.state === 'approved').length;
   const totalCount = provenance.chain.length;
-  const allApproved = totalCount > 0 && approvedCount === totalCount;
+  const skippedCount = provenance.chain.filter((n) => n.state === 'skipped').length;
+  const allApproved = totalCount > 0 && approvedCount + skippedCount === totalCount;
   const hasReapproval = provenance.chain.some((n) => n.state === 'needs_reapproval');
 
   return (
@@ -98,7 +100,7 @@ export function ApprovalChain({
                     : 'ember-badge-neutral'
               }`}
             >
-              {approvedCount}/{totalCount} approved
+              {approvedCount}/{totalCount - skippedCount} approved
             </span>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-[var(--color-on-surface-variant)] max-w-[78ch]">
@@ -133,7 +135,7 @@ export function ApprovalChain({
         {provenance.chain.map((node, index) => {
           const badge = (node.stage === 'claims' ? claimsBadge(node) : null) ?? nodeBadge(node);
           const meta = nodeMeta(node);
-          const showAction = node.state !== 'approved' && (node.stage !== 'storyboard' || showStoryboardAction);
+          const showAction = node.state !== 'approved' && node.state !== 'skipped' && (node.stage !== 'storyboard' || showStoryboardAction);
           const busy = approving === node.stage;
           const actionDisabled =
             (node.stage !== 'claims' && !node.canApprove) ||

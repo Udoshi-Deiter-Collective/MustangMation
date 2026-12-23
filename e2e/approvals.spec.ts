@@ -88,6 +88,21 @@ test.describe('approvals and provenance', () => {
     await expect(primary).toHaveText('Regenerate voiceover, then render');
   });
 
+  test('skipping the voiceover clears the stale take, and can be undone', async ({ page }) => {
+    await signIn(page);
+    await selectTopic013(page);
+    await openStage(page, 'Video Producer');
+    await expect(page.getByTestId('render-master-button')).toBeDisabled();
+    await page.getByTestId('voiceover-skip').click();
+    await expect(chainNode(page, 'Voiceover')).toContainText('Skipped');
+    await expect(page.getByText('Narration is out of date', { exact: true })).toBeHidden();
+    await expect(page.getByTestId('voiceover-skipped-note')).toBeVisible();
+    await expect(page.getByTestId('render-master-button')).toBeEnabled();
+    await page.getByTestId('voiceover-unskip').click();
+    await expect(chainNode(page, 'Voiceover')).toContainText('Needs re-approval');
+    await expect(page.getByTestId('render-master-button')).toBeDisabled();
+  });
+
   test('stale render is refused over the API too', async ({ page }) => {
     await signIn(page);
     const res = await page.request.post('/api/jobs', {

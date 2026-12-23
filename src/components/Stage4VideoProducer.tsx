@@ -19,6 +19,7 @@ import {
   Frame,
   Smartphone,
   Clapperboard,
+  SkipForward,
   Trash2,
   Tv,
 } from 'lucide-react';
@@ -37,10 +38,14 @@ import { PROVIDERS, type ProductionRouting } from '../types/admin';
 import {
   canRecordPublication,
   claimsStateOf,
+  EXTERNAL_FILE_QA_FAILED,
   isExternalRun,
+  lostUploadedMaster,
+  MASTER_FILE_QA_FAILED,
   publicationBlockers,
   recordMasterRender,
   renderBlocker,
+  setBrandMark,
 } from '../utils/productionRun';
 import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { ApprovalChain } from './ApprovalChain';
@@ -59,6 +64,7 @@ import type { JobSubmitResponse } from '../types/jobs';
 import { evaluateQAGate } from '../utils/qaValidator';
 import { ensureBrandFonts } from '../utils/fonts';
 import { FileQaReport } from './FileQaReport';
+import { RestoreUploadAlert } from './RestoreUploadAlert';
 import { WordTimingEditor } from './WordTimingEditor';
 import { renderVideoFrame, type OverlayTemplate } from '../utils/canvasRenderer';
 import { ClaimFreeAudioEngine } from '../utils/audioEngine';
@@ -195,7 +201,9 @@ export function Stage4VideoProducer({
   const storyboardState = provenance?.chain.find((n) => n.stage === 'storyboard')?.state ?? null;
   const renderBlockedReason =
     renderBlocker(run, { storyboardState }) ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
-  const blockers = publicationBlockers(run, banList, { masterCurrent: provenance?.masterCurrent ?? null, claimsState: claimsStateOf(provenance, topic.id) });
+  const lostUpload = lostUploadedMaster(run, provenance);
+  const blockers = publicationBlockers(run, banList, { masterCurrent: provenance?.masterCurrent ?? null, claimsState: claimsStateOf(provenance, topic.id) })
+    .map((blocker) => (lostUpload && (blocker === MASTER_FILE_QA_FAILED || blocker === EXTERNAL_FILE_QA_FAILED) ? 'Restore the uploaded master (button above).' : blocker));
 
   const voiceoverFile = stage4.ttsFilename ?? `VID_${topic.topicCode}_voiceover.wav`;
   const voiceoverUrl = stage4.ttsGeneratedAt
@@ -269,6 +277,10 @@ export function Stage4VideoProducer({
     onRefreshWorkspace?.();
     onRefreshProvenance?.();
   };
+
+  const restoreAlert = lostUpload && (
+    <RestoreUploadAlert topicId={topic.id} version={lostUpload.version} onRestored={handleRequalified} beforeRestore={onFlushWorkspace} />
+  );
 
   const announceMaster = (result: MasterRenderResult) => {
     const narration = result.narration === 'saved-voiceover' ? 'saved voiceover'
@@ -610,6 +622,9 @@ export function Stage4VideoProducer({
   };
 
   const isExternalMaster = isExternalRun(run);
+  const usesUploadedAudio = isExternalMaster || lostUpload !== null;
+  const voiceoverSkipped = stage4.voiceoverSkipped === true;
+  const setVoiceoverSkipped = (skipped: boolean) => onUpdateStage4({ ...stage4, voiceoverSkipped: skipped });
 
   if (!scenes.length) {
     if (isExternalMaster && stage4.masterRender) {
@@ -762,6 +777,8 @@ export function Stage4VideoProducer({
     }
 
     return (
+      <div className="space-y-6">
+      {restoreAlert}
       <div className="ember-card p-12 text-center">
         <h1 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
           No Stage 3 storyboard for Topic <span className="ember-data">#{topic.topicCode}</span>
@@ -789,6 +806,7 @@ export function Stage4VideoProducer({
             </button>
           )}
         </div>
+      </div>
       </div>
     );
   }
@@ -880,6 +898,8 @@ export function Stage4VideoProducer({
           </div>
         </div>
       )}
+
+      {restoreAlert}
 
       {provenance && onApprove && (
         <ApprovalChain
@@ -1154,7 +1174,7 @@ export function Stage4VideoProducer({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {voiceProvider === 'gemini' && (
+                {!voiceoverSkipped && voiceProvider === 'gemini' && (
                   <select
                     aria-label="Gemini TTS voice persona"
                     value={stage4.audioDirection.voiceName}
@@ -1176,7 +1196,29 @@ export function Stage4VideoProducer({
                     ))}
                   </select>
                 )}
-                <button
+                {voiceoverSkipped ? (
+                  <button
+                    type="button"
+                    data-testid="voiceover-unskip"
+                    onClick={() => setVoiceoverSkipped(false)}
+                    className="btn btn-outline"
+                  >
+                    <Mic className="size-4" />
+                    Use a voiceover
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="voiceover-skip"
+                    onClick={() => setVoiceoverSkipped(true)}
+                    disabled={voiceoverBusy}
+                    className="btn btn-outline"
+                  >
+                    <SkipForward className="size-4" />
+                    Skip voiceover
+                  </button>
+                )}
+                {!voiceoverSkipped && <button
                   type="button"
                   onClick={() => void requestVoiceover().catch(() => {})}
                   disabled={voiceoverBusy}
@@ -1189,9 +1231,22 @@ export function Stage4VideoProducer({
                     <Mic className="size-4 text-[var(--color-primary-strong)]" />
                   )}
                   {voiceoverSrc ? 'Regenerate voiceover' : 'Generate voiceover'}
-                </button>
+                </button>}
               </div>
             </div>
+
+            {(voiceoverSkipped || usesUploadedAudio) && (
+              <div role="status" data-testid="voiceover-skipped-note" className="ember-alert ember-alert-info">
+                <Info className="size-4 shrink-0 mt-0.5" />
+                <p>
+                  {usesUploadedAudio
+                    ? 'The uploaded video has its own audio, so no voiceover is needed.'
+                    : voiceProvider && voiceProvider !== 'studio'
+                      ? `Voiceover skipped. Upload a video that already has audio, or render here: a render with no up-to-date voiceover makes the narration with ${providerLabel(voiceProvider)} and uses its credits.`
+                      : 'Voiceover skipped. Upload a video that already has audio, or render here: a render with no up-to-date voiceover makes the narration with the studio voice.'}
+                </p>
+              </div>
+            )}
 
             {ttsJob && (
               <JobControlPanel
@@ -1247,16 +1302,7 @@ export function Stage4VideoProducer({
                   type="checkbox"
                   checked={stage4.audioDirection.includeBrandMark}
                   onChange={(e) =>
-                    onUpdateStage4({
-                      ...stage4,
-                      audioDirection: {
-                        ...stage4.audioDirection,
-                        includeBrandMark: e.target.checked,
-                      },
-                      masterRender: undefined,
-                      youtubeUnlistedVerified: false,
-                      manifest: { ...stage4.manifest, youtube_unlisted_verified: false },
-                    })
+                    onUpdateStage4(setBrandMark(stage4, e.target.checked))
                   }
                   className="size-[18px]"
                 />
@@ -1465,7 +1511,8 @@ export function Stage4VideoProducer({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {!qaResult.readyToPublish && (
+            {/* Rewriting the script and storyboard cannot fix an uploaded file, and would reset its approvals. */}
+            {!qaResult.readyToPublish && !usesUploadedAudio && (
               <UndoDeleteButton
                 label="Auto-regenerate failed run"
                 countingLabel="Undo regenerate"

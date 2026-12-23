@@ -17,7 +17,7 @@ const reasonSchema = z.discriminatedUnion('kind', [
 
 const nodeSchema = z.object({
   stage: stageSchema,
-  state: z.enum(['approved', 'needs_reapproval', 'not_approved', 'waiting']),
+  state: z.enum(['approved', 'needs_reapproval', 'not_approved', 'waiting', 'skipped']),
   currentRevision: z.string().nullable(),
   approvedRevision: z.string().nullable(),
   approvedBy: z.object({ userId: z.string().nullable(), label: z.string() }).nullable(),

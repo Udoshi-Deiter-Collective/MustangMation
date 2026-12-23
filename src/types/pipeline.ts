@@ -263,6 +263,8 @@ export interface Stage4ProducerOutput {
   ttsVersionId?: number;
   /** Fingerprint of the narration and voice settings the voiceover was made from. */
   ttsFingerprint?: string;
+  /** The editor chose to go without a separate voiceover take: the video or the render supplies the audio. */
+  voiceoverSkipped?: boolean;
   youtubeUnlistedVerified: boolean;
   exportedVideoUrl?: string;
   masterRender?: MasterRenderResult;

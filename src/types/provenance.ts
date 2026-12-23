@@ -8,7 +8,7 @@ export const APPROVAL_DISPLAY_ORDER: readonly ApprovalStage[] = ['storyboard', '
 export const STAGE_UPSTREAM: Record<ApprovalStage, readonly ApprovalStage[]> = {
   storyboard: [], voiceover: ['storyboard'], master: ['storyboard', 'voiceover'], claims: [],
 };
-export type ApprovalNodeState = 'approved' | 'needs_reapproval' | 'not_approved' | 'waiting';
+export type ApprovalNodeState = 'approved' | 'needs_reapproval' | 'not_approved' | 'waiting' | 'skipped';
 export type ReapprovalReason =
   | { kind: 'narration_changed'; scenes: number[] }
   | { kind: 'captions_changed' }

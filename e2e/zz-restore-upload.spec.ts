@@ -1,0 +1,65 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { expect, test } from '@playwright/test';
+import { ensureStoryboardApproved, openStage, selectTopic013, signIn } from './support/studio';
+
+// Named to run last: it leaves topic 013 with an uploaded master, which other specs do not expect.
+
+/** A 30 s 1080x1920 clip with speech from the first frame, made locally. */
+function speechClip(): Buffer {
+  const dir = mkdtempSync(path.join(tmpdir(), 'mm-e2e-clip-'));
+  try {
+    const file = path.join(dir, 'clip.mp4');
+    const line = 'Your savings account is losing money every single day, and here is the simple number that proves it. ';
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1080x1920:r=30:d=30',
+      '-f', 'lavfi', '-i', `flite=text='${line.repeat(8).replace(/[,.]/g, '')}':voice=slt`, '-t', '30',
+      '-af', 'acompressor=threshold=0.05:ratio=8:makeup=6,loudnorm=I=-14:TP=-1:LRA=11', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+      '-b:v', '7M', '-minrate', '7M', '-maxrate', '7M', '-bufsize', '7M', '-x264-params', 'nal-hrd=cbr:filler=1',
+      '-c:a', 'aac', '-ar', '48000', '-ac', '2', file]);
+    return readFileSync(file);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('an uploaded master the topic lost can be restored from Stage 4', async ({ page }) => {
+  test.setTimeout(180_000);
+  await signIn(page);
+  await selectTopic013(page);
+  await openStage(page, 'AI Animator');
+  await ensureStoryboardApproved(page);
+  await openStage(page, 'Video Producer');
+  // Changing the emblem drops a studio master from the run; the API-only upload then stores a file the run never records.
+  await page.getByText('Include MustangMation corner emblem').click();
+  await page.waitForTimeout(1500);
+  const res = await page.request.post('/api/media/upload?topicCode=013&filename=clip.mp4&format=rapid-30s', {
+    headers: { 'X-Studio-Request': '1', 'Content-Type': 'video/mp4', 'Idempotency-Key': `upload-${Date.now()}` },
+    data: speechClip(),
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  // Only a passing upload becomes the active master; fail here, not later, if the clip ever misses a check.
+  const uploaded = (await res.json()) as { masterRender: { report: { passedAllHardChecks: boolean; qaChecks: unknown[] } } };
+  expect(uploaded.masterRender.report.passedAllHardChecks, JSON.stringify(uploaded.masterRender.report.qaChecks)).toBe(true);
+
+  await page.reload();
+  await selectTopic013(page);
+  await openStage(page, 'Video Producer');
+  const alert = page.getByTestId('restore-upload-alert');
+  await expect(alert).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Auto-regenerate failed run' })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('before.png'), fullPage: true });
+  await alert.getByRole('button', { name: 'Restore uploaded master' }).click();
+  await expect(alert).toBeHidden({ timeout: 60_000 });
+  await expect(page.getByTestId('file-checks')).toBeVisible();
+  await expect(page.getByTestId('voiceover-skipped-note')).toContainText('has its own audio');
+  await expect(page.getByTestId('publish-blocked-reason')).not.toContainText('Render a master MP4');
+
+  // The emblem never applies to an upload, so toggling it must not lose the master again.
+  await page.getByText('Include MustangMation corner emblem').click();
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId('file-checks')).toBeVisible();
+  await expect(alert).toBeHidden();
+  await page.screenshot({ path: test.info().outputPath('after.png'), fullPage: true });
+});
