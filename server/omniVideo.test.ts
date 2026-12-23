@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import { GoogleGenAI } from '@google/genai';
-import { createWithGoogle, generateOmniVideo } from './omniVideo';
+import { buildOmniPrompt, createWithGoogle, generateOmniVideo } from './omniVideo';
 
 const request = { model: 'm', prompt: 'p', seconds: 4 };
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(32)]);
@@ -43,4 +43,13 @@ test('a paid clip delivered as a link survives a failed download, and the key on
   } finally {
     if (saved === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = saved;
   }
+});
+
+test('brand colour names and codes are not sent, because Omni draws them as text', () => {
+  const prompt = buildOmniPrompt({
+    seconds: 3, style: 'Anime', characters: '', narrator: 'N.', narration: 'Two shadows.', sound: '',
+    action: 'Deep Charcoal #0E1117 canvas opens with an Electric Coral (#FF4D6D) card worth $20,000.',
+  });
+  assert.match(prompt, /: dark charcoal canvas opens with an coral red card worth \$20,000\./);
+  assert.doesNotMatch(prompt, /#|Electric|FF4D6D/);
 });
