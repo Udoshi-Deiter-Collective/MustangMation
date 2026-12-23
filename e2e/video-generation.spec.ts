@@ -13,13 +13,15 @@ test('a style can be added, made the default and deleted', async ({ page }) => {
   await signIn(page);
   await selectTopic(page, topicCode);
   await openStage(page, 'AI Animator');
-  const picker = page.getByLabel('Visual style', { exact: true });
+  const picker = page.getByLabel('Video style', { exact: true });
   await expect(picker).toHaveValue('flat-2-5d');
   await page.getByRole('button', { name: 'Manage styles' }).click();
   const manager = page.getByTestId('style-manager');
   await manager.getByRole('button', { name: 'Make 1990s hand-painted anime the default' }).click();
   await expect(picker.locator('option', { hasText: '1990s hand-painted anime (default)' })).toHaveCount(1);
-  await expect(page.getByTestId('style-differs')).toContainText('Regenerate it to use “1990s hand-painted anime”');
+  // Nothing was chosen for this video, so it follows the default.
+  await expect(picker).toHaveValue('anime-90s');
+  await expect(page.getByText('Regenerate it to use')).toHaveCount(0);
 
   await manager.getByRole('button', { name: 'Add a style' }).click();
   await manager.getByLabel('Style name').fill('Ink wash');
@@ -27,15 +29,16 @@ test('a style can be added, made the default and deleted', async ({ page }) => {
   await manager.getByRole('button', { name: 'Save style' }).click();
   await expect(picker.locator('option', { hasText: 'Ink wash' })).toHaveCount(1);
   await picker.selectOption({ label: 'Ink wash' });
-  await expect(page.getByTestId('style-differs')).toContainText('Ink wash');
+  await expect(picker.locator('option:checked')).toHaveText('Ink wash');
   await page.screenshot({ path: test.info().outputPath('styles.png'), fullPage: true });
 
   await manager.getByRole('button', { name: 'Delete Ink wash' }).click();
   await manager.getByRole('button', { name: 'Delete style' }).click();
-  await expect(picker.locator('option', { hasText: 'Ink wash' })).toHaveCount(0);
-  await expect(picker).toHaveValue('anime-90s');
+  await expect(picker.locator('option:checked')).toHaveText('Ink wash (deleted)');
+  await picker.selectOption('anime-90s');
   await manager.getByRole('button', { name: 'Make Flat 2.5D motion graphics the default' }).click();
-  await expect(picker).toHaveValue('flat-2-5d');
+  await expect(picker.locator('option', { hasText: 'Flat 2.5D motion graphics (default)' })).toHaveCount(1);
+  await expect(picker).toHaveValue('anime-90s');
 });
 
 test('video is bought only after the cost is accepted, one clip per scene', async ({ page }) => {
@@ -73,6 +76,7 @@ test('video is bought only after the cost is accepted, one clip per scene', asyn
   await page.screenshot({ path: test.info().outputPath('confirm.png') });
   await panel.getByRole('button', { name: /^Generate for about/ }).click();
   await expect(panel).toContainText(/, \d+ being made/);
+  await expect(page.getByText('Approved for Stage 4 production').first()).toBeVisible();
   const sceneNumbers = submitted.map((s) => s.sceneNumber);
   expect(new Set(sceneNumbers).size).toBe(sceneNumbers.length);
   expect(submitted.every((s) => s.prompt === undefined)).toBe(true);
@@ -85,8 +89,8 @@ test('video is bought only after the cost is accepted, one clip per scene', asyn
   await page.reload();
   await openStage(page, 'AI Animator');
   await expect(page.locator('[data-testid^="scene-video-"]')).toHaveCount(sceneNumbers.length);
-  await expect(page.getByText('Out of date: the scene changed')).toHaveCount(1);
-  await expect(panel).toContainText('1 scene changed since the video was made');
+  await expect(page.getByText('Out of date', { exact: true })).toHaveCount(1);
+  await expect(panel).toContainText('1 scene out of date');
   await openStage(page, 'Video Producer');
   await expect(page.getByTestId('visual-source')).toContainText('joins your generated clips');
   await expect(page.getByText('The generated video has its own narration, so no voiceover is needed.')).toBeVisible();

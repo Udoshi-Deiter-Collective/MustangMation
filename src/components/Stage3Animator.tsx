@@ -31,9 +31,10 @@ import {
   type PendingCriticProposal,
 } from './CriticDiffReview';
 import type { SceneClipView, TopicProvenance } from '../types/provenance';
-import { CHARACTERS_MAX } from '../types/visualStyle';
+import { CHARACTERS_MAX, type VisualStyleSnapshot } from '../types/visualStyle';
 import { VideoGenerationPanel } from './VideoGenerationPanel';
-import { VisualStylePicker } from './VisualStylePicker';
+import { useVisualStyles } from '../hooks/useVisualStyles';
+import { defaultStyleOf } from '../data/visualStyles';
 
 interface Stage3AnimatorProps {
   sceneClipProvider?: ProductionRouting['sceneClips'];
@@ -44,9 +45,8 @@ interface Stage3AnimatorProps {
   isRunningCritic: boolean;
   error: ErrorNotice | null;
   onGenerateStoryboard: () => void;
-  /** Style for the next storyboard; null = the account's default. */
-  styleId: string | null;
-  onStyleChange: (styleId: string | null) => void;
+  /** Sets the style the video is generated in; the storyboard itself is not affected. */
+  onVideoStyleChange: (style: VisualStyleSnapshot) => void;
   /** Saves pending edits; rejects when the server does not have them. */
   onFlushWorkspace: () => Promise<void>;
   onRefreshProvenance: () => void;
@@ -166,8 +166,7 @@ export function Stage3Animator({
   isRunningCritic,
   error,
   onGenerateStoryboard,
-  styleId,
-  onStyleChange,
+  onVideoStyleChange,
   onFlushWorkspace,
   onRefreshProvenance,
   onRunCriticGate,
@@ -187,6 +186,16 @@ export function Stage3Animator({
   const storyboard = run?.stage3;
   const clips = provenance && run && provenance.topicId === run.topicId ? provenance.visuals?.clips ?? [] : null;
   const generatesVideo = sceneClipProvider === 'omni';
+  const styleLibrary = useVisualStyles();
+  const videoStyle = run?.stage4?.videoStyle ?? null;
+  // Fixes the default style on the video when it is first generated, so changing the default later leaves it alone.
+  const prepareVideo = async () => {
+    if (!videoStyle && styleLibrary.styles) {
+      const { id, name, prompt } = defaultStyleOf(styleLibrary.styles);
+      onVideoStyleChange({ id, name, prompt });
+    }
+    await onFlushWorkspace();
+  };
   const allClipsReady = storyboard !== undefined && storyboard.scenes.every((s) => clips?.some((c) => c.sceneNumber === s.sceneNumber && c.state === 'current'));
   const hasScript = Boolean(run?.stage2?.beats?.length);
   // Shown as approved only when the workspace status (written only by the server's approval route) AND, once loaded,
@@ -240,7 +249,7 @@ export function Stage3Animator({
             Storyboard & Critic Gate
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Turns the Stage 2 script into scenes in your chosen style, checks them with an automated critic, then generates the video.
+            Turns the Stage 2 script into a 2.5D storyboard, checks it with an automated critic, then generates the video in the style you choose.
           </p>
         </div>
 
@@ -294,8 +303,7 @@ export function Stage3Animator({
       </div>
 
       {/* 3A. Isolated 9:16 Video Output Brand Visual Bible Strip */}
-      <section className="ember-card p-6 space-y-5">
-        <VisualStylePicker value={styleId} onChange={onStyleChange} storyboardStyle={storyboard?.visualStyle} hasStoryboard={storyboard !== undefined} />
+      <section className="ember-card p-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-[var(--color-on-surface)]">
@@ -582,7 +590,7 @@ export function Stage3Animator({
                         approved={isApproved}
                         stale={clips?.find((c) => c.sceneNumber === scene.sceneNumber)?.state === 'stale'}
                         hasVideo={clips?.some((c) => c.sceneNumber === scene.sceneNumber && c.state !== 'preview')}
-                        onFlush={onFlushWorkspace}
+                        onFlush={generatesVideo ? prepareVideo : onFlushWorkspace}
                         onReused={onRefreshProvenance}
                       />
                     )}
@@ -697,7 +705,8 @@ export function Stage3Animator({
           )}
 
           {generatesVideo && (
-            <VideoGenerationPanel key={topic.id} topicId={topic.id} scenes={storyboard.scenes} clips={clips} approved={isApproved} onFlush={onFlushWorkspace} onReused={onRefreshProvenance} />
+            <VideoGenerationPanel key={topic.id} topicId={topic.id} scenes={storyboard.scenes} clips={clips} approved={isApproved}
+              styles={styleLibrary} style={videoStyle} onStyleChange={onVideoStyleChange} onFlush={prepareVideo} onReused={onRefreshProvenance} />
           )}
 
           {/* Stage 3 Bottom Next-Action Footer */}

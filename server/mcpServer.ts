@@ -42,7 +42,6 @@ import {
   sanitizeScenes,
 } from './pipelineService';
 import { getLogger } from './logger';
-import { resolveVisualStyle } from './visualStyles';
 import type { JobKind, JobSubmitResponse, JobView } from '../src/types/jobs';
 import { jobConfig } from './jobs/config';
 import { jobServiceFor, type JobService } from './jobs/service';
@@ -142,7 +141,6 @@ export const MCP_TOOLS = [
       properties: {
         idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
         topicId: { type: 'integer' },
-        styleId: { type: 'string', description: 'Optional visual style id (built in: flat-2-5d, anime-90s). Defaults to the account\'s default style.' },
       },
       required: ['topicId'],
     },
@@ -1050,7 +1048,6 @@ async function executeMcpTool(
         topic,
         script: run.stage2,
         learnedTemplates: workspace.learnedTemplates,
-        visualStyle: await resolveVisualStyle(getSql(), typeof args.styleId === 'string' && args.styleId ? args.styleId : undefined),
       });
       markIdempotencySpent();
 
@@ -1382,7 +1379,6 @@ async function executeMcpTool(
         // Carry the critic's claim flags forward (WR-05, D-08): dropping them would close flags nobody fixed or
         // acknowledged. evaluateClaims marks a flag fixed once its quote is gone, so keeping them is always safe.
         ...(existingRun?.stage3?.claimFlags ? { claimFlags: existingRun.stage3.claimFlags } : {}),
-        ...(existingRun?.stage3?.visualStyle ? { visualStyle: existingRun.stage3.visualStyle } : {}),
         ...(existingRun?.stage3?.characters ? { characters: existingRun.stage3.characters } : {}),
       };
 

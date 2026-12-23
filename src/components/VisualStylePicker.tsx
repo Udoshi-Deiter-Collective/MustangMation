@@ -1,71 +1,43 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Loader2, Pencil, Plus, Star, Trash2 } from 'lucide-react';
-import { STYLE_NAME_MAX, STYLE_PROMPT_MAX, type VisualStyle, type VisualStyleSnapshot } from '../types/visualStyle';
-import { FLAT_STYLE, defaultStyleOf } from '../data/visualStyles';
-import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
-import { createVisualStyle, deleteVisualStyle, fetchVisualStyles, setDefaultVisualStyle, updateVisualStyle } from '../utils/visualStylesApi';
+import { STYLE_NAME_MAX, STYLE_PROMPT_MAX, type VisualStyleSnapshot } from '../types/visualStyle';
+import { defaultStyleOf } from '../data/visualStyles';
+import type { VisualStyles } from '../hooks/useVisualStyles';
+import { createVisualStyle, deleteVisualStyle, setDefaultVisualStyle, updateVisualStyle } from '../utils/visualStylesApi';
 import { ErrorReference } from './ErrorReference';
 
 interface VisualStylePickerProps {
-  /** Style id for the next storyboard; null = the account's default. */
-  value: string | null;
-  onChange: (styleId: string | null) => void;
-  /** The style the current storyboard was written for; undefined when there is no storyboard. */
-  storyboardStyle?: VisualStyleSnapshot;
-  hasStoryboard: boolean;
+  library: VisualStyles;
+  /** The style saved on this video; null = the account's default. */
+  value: VisualStyleSnapshot | null;
+  onChange: (style: VisualStyleSnapshot) => void;
+  /** Clips are being made in the current style. */
+  locked: boolean;
 }
 
 interface Draft { id: string | null; name: string; prompt: string }
 
-export function VisualStylePicker({ value, onChange, storyboardStyle, hasStoryboard }: VisualStylePickerProps) {
-  const [styles, setStyles] = useState<VisualStyle[] | null>(null);
+export function VisualStylePicker({ library, value, onChange, locked }: VisualStylePickerProps) {
+  const { styles, busy, error, save } = library;
   const [managing, setManaging] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ErrorNotice | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    fetchVisualStyles().then((next) => { if (active) setStyles(next); })
-      .catch((err: unknown) => { if (active) setError(toErrorNotice(err, 'Could not load your styles.')); });
-    return () => { active = false; };
-  }, []);
-
-  // A style deleted since it was picked falls back to the default, which is also what the list then shows.
-  const missing = styles !== null && value !== null && !styles.some((s) => s.id === value);
-  useEffect(() => {
-    if (missing) onChange(null);
-  }, [missing, onChange]);
-
-  async function save(work: () => Promise<VisualStyle[]>, fallback: string): Promise<boolean> {
-    setBusy(true);
-    setError(null);
-    try {
-      const next = await work();
-      setStyles(next);
-      return true;
-    } catch (err) {
-      setError(toErrorNotice(err, fallback));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
 
   const list = styles ?? [];
-  const selected = list.find((s) => s.id === value) ?? defaultStyleOf(list);
-  const current = hasStoryboard ? storyboardStyle ?? FLAT_STYLE : null;
-  // Compared on the wording too, so editing a style shows that the storyboard still has the old one.
-  const differs = styles !== null && current !== null && (current.id !== selected.id || current.prompt !== selected.prompt);
+  const listed = value ? list.find((s) => s.id === value.id) : undefined;
+  // The video keeps its own copy, so a style edited or deleted later does not change it unasked.
+  const selected = value ?? defaultStyleOf(list);
+  const choose = (style: VisualStyleSnapshot) => onChange({ id: style.id, name: style.name, prompt: style.prompt });
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-[240px]">
-          <label htmlFor="visual-style" className="field-label text-xs mb-1">Visual style</label>
-          <select id="visual-style" className="field-select" value={selected.id} disabled={styles === null} onChange={(e) => onChange(e.target.value)}>
+          <label htmlFor="visual-style" className="field-label text-xs mb-1">Video style</label>
+          <select id="visual-style" className="field-select" value={selected.id} disabled={styles === null || locked}
+            onChange={(e) => { const next = list.find((s) => s.id === e.target.value); if (next) choose(next); }}>
             {styles === null && <option value={selected.id}>Loading styles…</option>}
+            {value && styles !== null && !listed && <option value={value.id}>{value.name} (deleted)</option>}
             {list.map((s) => <option key={s.id} value={s.id}>{s.name}{s.isDefault ? ' (default)' : ''}</option>)}
           </select>
         </div>
@@ -74,10 +46,11 @@ export function VisualStylePicker({ value, onChange, storyboardStyle, hasStorybo
         </button>
       </div>
       {styles !== null && <p className="text-xs text-[var(--color-on-surface-variant)]">{selected.prompt}</p>}
-      {differs && current && (
-        <p role="status" data-testid="style-differs" className="ember-alert ember-alert-info text-sm">
-          This storyboard was written for “{current.name}”. Regenerate it to use “{selected.name}”.
-        </p>
+      {value && listed && listed.prompt !== value.prompt && (
+        <div role="status" data-testid="style-edited" className="ember-alert ember-alert-info flex-wrap items-center justify-between gap-3 text-sm">
+          <p>“{value.name}” was edited after it was chosen for this video.</p>
+          <button type="button" className="btn btn-outline btn-sm" disabled={locked} onClick={() => choose(listed)}>Use the new wording</button>
+        </div>
       )}
       {error && <p role="alert" className="text-xs font-medium text-[var(--color-error)]">{error.message} <ErrorReference correlationId={error.correlationId} /></p>}
 

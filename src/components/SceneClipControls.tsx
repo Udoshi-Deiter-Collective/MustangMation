@@ -95,7 +95,7 @@ export function SceneClipControls({ topicId, topicCode, scene, provider, approve
         >
           {isOmni ? (hasVideo ? 'Redo this scene' : 'Generate this scene') : shownClip ? 'Generate another clip' : 'Generate scene clip'}
         </button>
-        {stale && !jobActive && <span className="ember-badge ember-badge-warning">Out of date: the scene changed</span>}
+        {stale && !jobActive && <span className="ember-badge ember-badge-warning">Out of date</span>}
         {shownClip?.status === 'failed' && !jobActive && (
           <span role="status" className="ember-badge ember-badge-error">
             Provider did not complete this clip

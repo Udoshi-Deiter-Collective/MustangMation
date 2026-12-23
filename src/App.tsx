@@ -586,11 +586,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     }
   };
 
-  // The style picked for one topic's next storyboard (null = the account's default); without a pick it keeps its own.
-  const [storyboardStyle, setStoryboardStyle] = useState<{ topicId: number; styleId: string | null } | null>(null);
-  const styleIdFor = (topicId: number): string | null =>
-    storyboardStyle?.topicId === topicId ? storyboardStyle.styleId : workspace.runs[topicId]?.stage3?.visualStyle?.id ?? null;
-
   // STAGE 3A: Generate Storyboard
   const runStage3Storyboard = async (
     targetTopic = activeTopic,
@@ -605,7 +600,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         topic: targetTopic,
         script,
         learnedTemplates: workspace.learnedTemplates,
-        styleId: styleIdFor(targetTopic.id) ?? undefined,
       });
       upsertRun(targetTopic.id, (prev) => ({
         ...(prev ?? {
@@ -1509,8 +1503,12 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               isGeneratingStoryboard={isGeneratingStoryboard}
               isRunningCritic={isRunningCritic}
               error={stageError}
-              styleId={styleIdFor(activeTopic.id)}
-              onStyleChange={(styleId) => setStoryboardStyle({ topicId: activeTopic.id, styleId })}
+              onVideoStyleChange={(videoStyle) => upsertRun(activeTopic.id, (prev) => {
+                const base = prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() };
+                if (!base.stage3) return base;
+                const stage4 = base.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, base.stage3);
+                return { ...base, stage4: { ...stage4, videoStyle }, updatedAt: new Date().toISOString() };
+              })}
               onFlushWorkspace={() => saveBeforePaying(sync, activeTopic.id)}
               onRefreshProvenance={topicProvenance.refresh}
               onGenerateStoryboard={() => void runStage3Storyboard().catch(() => {})}

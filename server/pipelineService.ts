@@ -1,5 +1,5 @@
 import { FLAT_STYLE } from '../src/data/visualStyles';
-import { CHARACTERS_MAX, type VisualStyleSnapshot } from '../src/types/visualStyle';
+import { CHARACTERS_MAX } from '../src/types/visualStyle';
 import { measuredRow } from '../src/utils/telemetryRows';
 import { getLogger } from './logger';
 import { getCorrelationId, newCorrelationId } from './requestContext';
@@ -325,9 +325,7 @@ export async function runStage3StoryboardGeneration(params: {
   topic: Pick<TopicItem, 'topicCode' | 'title'>;
   script: Stage2ScriptOutput;
   learnedTemplates?: { name: string; description: string }[];
-  visualStyle?: VisualStyleSnapshot;
 }): Promise<Stage3StoryboardOutput> {
-  const visualStyle = params.visualStyle ?? FLAT_STYLE;
   const learnedTemplates = params.learnedTemplates ?? [];
   const isLongMaster = params.script.format === 'crosspost-65s';
   const targetShotCount = isLongMaster
@@ -338,7 +336,7 @@ export async function runStage3StoryboardGeneration(params: {
     model: geminiTextModel(),
     system_instruction: `You are Stage 3 (AI Animator) for MustangMation Studio.
 Brand Visual Bible:
-- Style: ${visualStyle.prompt} The style is applied to every scene automatically: in visualAction describe only what happens in the shot (who, where, what moves), never the art style.
+- Style: ${FLAT_STYLE.prompt} This is how the storyboard itself is drawn. The video made from it may be in any style, so visualAction describes a filmable scene (who, where, what happens and moves), never an art style, colour codes, panels, cards or other interface elements.
 - Palette for on-screen text and graphics: Deep Charcoal #0E1117 background, Mint Green #00F5A0 for money/growth, Electric Coral #FF4D6D for traps/fees, Pure White #FFFFFF for kinetic typography.
 - Safe Zone: All key text & icons locked strictly inside x 90–990 px, y 270–1250 px (captions at y 950–1250 px, <= 2 lines, <= 6 words per line).
 - Visual Template options (pick the best semantic fit for each scene; use exactly one of these IDs):
@@ -411,7 +409,6 @@ Return a JSON object with a "characters" string and a "scenes" array. Keep kinet
     verificationStatus: 'draft',
     scenes: sanitizeScenes(parsed.scenes),
     criticFlags: [],
-    visualStyle: { id: visualStyle.id, name: visualStyle.name, prompt: visualStyle.prompt },
     ...(typeof parsed.characters === 'string' && parsed.characters.trim() ? { characters: parsed.characters.trim().slice(0, CHARACTERS_MAX) } : {}),
   };
 }

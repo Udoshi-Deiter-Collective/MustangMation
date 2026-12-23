@@ -28,7 +28,7 @@ const plainColours = (text: string): string => text
 
 export function buildOmniPrompt(content: ClipContent): string {
   const lines = [
-    `Visual style: ${plainColours(content.style)}`,
+    `Visual style: ${plainColours(content.style)} Keep this style throughout, even where the scene description mentions another one.`,
     `In a single unbroken scene, vertical 9:16: ${plainColours(content.action)}`,
     ...(content.characters ? [`Characters, drawn exactly like this whenever they appear: ${plainColours(content.characters)}`] : []),
     ...(content.narration

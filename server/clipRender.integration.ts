@@ -14,6 +14,7 @@ import { diffItem } from '../src/utils/itemFields';
 import { SERVICE_PRINCIPAL } from './auth/context';
 import { bootstrapStorage } from './db/firstStart';
 import { setSqlForTests } from './db/pool';
+import { LEGACY_WORKSPACE_ID } from './db/workspaceScope';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { applyWriteBatch, readItem } from './db/workspaceRepository';
 import { jobConfig } from './jobs/config';
@@ -101,7 +102,7 @@ before(async () => {
   respond = fakeClip;
   await edit((run) => ({
     ...run,
-    stage3: { ...run.stage3!, visualStyle: { id: 'anime-90s', name: 'Anime', prompt: 'hand-painted cel anime' }, characters: 'Mia, 24, short red hair, green coat.' },
+    stage3: { ...run.stage3!, characters: 'Mia, 24, short red hair, green coat.' },
   }));
 });
 
@@ -117,6 +118,8 @@ test('a storyboard becomes a finished video made of its clips', async () => {
   const { run } = await currentRun();
   const scenes = run.stage3!.scenes;
   assert.equal((await provenance()).visuals!.mode, 'studio');
+  // No style chosen for this video: the account's default applies, not the storyboard's own 2.5D look.
+  await db.sql`insert into studio.visual_style_settings (workspace_id, default_style_id) values (${LEGACY_WORKSPACE_ID}, 'anime-90s')`;
 
   await clip(scenes[0].sceneNumber);
   const partial = await provenance();
@@ -127,7 +130,8 @@ test('a storyboard becomes a finished video made of its clips', async () => {
   for (const scene of scenes.slice(1)) assert.equal((await clip(scene.sceneNumber)).state, 'succeeded');
   assert.equal(requests.length, scenes.length);
   for (const [i, scene] of scenes.entries()) {
-    assert.ok(requests[i].prompt.includes('hand-painted cel anime'));
+    assert.ok(requests[i].prompt.includes('1990s hand-painted cel anime'));
+    assert.ok(!requests[i].prompt.includes('Kurzgesagt'));
     assert.ok(requests[i].prompt.includes('Mia, 24, short red hair'));
     assert.ok(requests[i].prompt.includes(scene.voiceover.replace(/["“”]/g, "'").replace(/\s+/g, ' ').trim()));
     assert.equal(requests[i].seconds, Math.max(3, Math.ceil(scene.endSec - scene.startSec)));
@@ -188,7 +192,7 @@ test('editing a scene puts only its clip out of date, and undoing the edit costs
   const changed = await provenance();
   assert.deepEqual(changed.visuals!.clips.filter((c) => c.state === 'stale').map((c) => c.sceneNumber), [second.sceneNumber]);
   assert.equal(changed.masterCurrent, false);
-  await assert.rejects(service.submit({ kind: 'render', topicId: TOPIC }, principal), /changed after the video was made/);
+  await assert.rejects(service.submit({ kind: 'render', topicId: TOPIC }, principal), /out of date because/);
 
   assert.equal((await clip(second.sceneNumber)).state, 'succeeded');
   assert.equal(requests.length, bought + 1);
@@ -207,6 +211,17 @@ test('editing a scene puts only its clip out of date, and undoing the edit costs
   assert.equal(drawn.masterCurrent, false);
   await edit((r) => ({ ...r, stage4: { ...r.stage4!, visualSource: 'clips' } }));
   assert.equal((await provenance()).masterCurrent, true);
+});
+
+test('choosing another video style leaves the storyboard approved and puts the clips out of date; going back is free', async () => {
+  const bought = requests.length;
+  await edit((r) => ({ ...r, stage4: { ...r.stage4!, videoStyle: { id: 'x', name: 'Ink', prompt: 'ink wash' } } }));
+  const inked = await provenance();
+  assert.ok(inked.visuals!.clips.every((c) => c.state === 'stale'));
+  assert.equal(inked.chain.find((n) => n.stage === 'storyboard')!.state, 'approved');
+  await edit((r) => { const { videoStyle: _drop, ...stage4 } = r.stage4!; return { ...r, stage4 }; });
+  assert.equal((await provenance()).visuals!.blockedReason, null);
+  assert.equal(requests.length, bought);
 });
 
 test('a silent preview made later never replaces a paid clip', async () => {
