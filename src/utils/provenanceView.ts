@@ -1,3 +1,5 @@
+import type { ProductionRun } from '../types/pipeline';
+import { wasCurrentWhenPublished } from './publishedVersion';
 import type { ApprovalNode, ApprovalStage, ArtifactVersionView } from '../types/provenance';
 
 export interface Badge {
@@ -83,11 +85,18 @@ export function builtFromTitle(
   return pieces.join(' · ');
 }
 
-export function purgedText(purgedAt: string | null): string {
+export function purgedText(purgedAt: string | null, deletedBy?: string | null): string {
   const when = validDate(purgedAt);
-  return when
-    ? `This version was removed by the retention policy on ${DAY_FORMAT.format(when)}.`
-    : 'This version was removed by the retention policy.';
+  return `This version was ${deletedBy ? `deleted by ${deletedBy}` : 'removed by the retention policy'}${when ? ` on ${DAY_FORMAT.format(when)}` : ''}.`;
+}
+
+/** Why this version cannot be deleted, or null when it can. The server applies the same rules. */
+export function deleteBlockedReason(
+  v: Pick<ArtifactVersionView, 'status' | 'published' | 'createdAt' | 'supersededAt'>, topicPublished: boolean, run?: ProductionRun,
+): string | null {
+  if (v.published || (v.status === 'active' && topicPublished) || wasCurrentWhenPublished(v, run)) return "Published versions can't be deleted.";
+  if (v.status === 'pending') return 'Still being made.';
+  return null;
 }
 
 export function approveToast(stage: ApprovalStage): string {

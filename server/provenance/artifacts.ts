@@ -336,5 +336,6 @@ export function toVersionView(r: ArtifactVersionRecord): ArtifactVersionView {
     visualRevision: r.visualRevision, provider: r.provider, model: r.model,
     supersededAt: r.supersededAt ? r.supersededAt.toISOString() : null,
     purgedAt: r.purgedAt ? r.purgedAt.toISOString() : null,
+    deletedBy: typeof r.details.deletedBy === 'string' ? r.details.deletedBy : null,
   };
 }

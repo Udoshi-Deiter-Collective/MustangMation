@@ -53,7 +53,8 @@ import { jobError } from './jobs/errors';
 import { requestJobPrincipal } from './jobs/routes';
 import type { JobPrincipal } from './jobs/types';
 import { jobServiceFor, type JobService } from './jobs/service';
-import { activeVersion, cancelVersion, markMasterPublished, reserveVersion, versionFilename } from './provenance/artifacts';
+import { activeVersion, cancelVersion, reserveVersion, versionFilename } from './provenance/artifacts';
+import { publishClaimedMaster } from './provenance/publishClaim';
 import { assertMasterPublishable } from './provenance/publishGate';
 import { markTopicArtifactsDeleted } from './retention';
 import { readClipMetadata } from './sceneClips';
@@ -213,16 +214,6 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
     const abort = new AbortController();
     res.once('close', () => abort.abort());
     return svc.wait(submitted.job.id, jobConfig().compatWaitMs, principal, abort.signal);
-  }
-
-  async function markPublished(topicCode: string, filename: string, receipts: PublishReceipt[]): Promise<void> {
-    if (!receipts.some((r) => r.status !== 'failed')) return;
-    try {
-      await markMasterPublished(getSql(), topicCode, filename);
-    } catch (err) {
-      // The post is already live; losing the retention mark must never fail the publish.
-      getLogger().error({ correlationId: getCorrelationId(), topicCode, code: (err as { code?: unknown }).code }, 'published master could not be marked for retention');
-    }
   }
 
   app.post('/api/pipeline/script-reference', (_req, res, next) => {
@@ -751,10 +742,14 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       const { topicId, ...publishInput } = input;
       // Never post a master that is not the topic's current one (P3 CR-02); refused before any platform is called.
       await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId, postedPackage: publishInput.pkg });
-      const results = await d.publishEpisodeToAll(publishInput);
-      markIdempotencySpent();
-      const receipts = results.flatMap((outcome) => (outcome.ok && outcome.receipt ? [outcome.receipt] : []));
-      await markPublished(publishInput.topicCode, publishInput.filename, receipts);
+      const receiptsOf = (outcomes: Awaited<ReturnType<typeof d.publishEpisodeToAll>>) =>
+        outcomes.flatMap((outcome) => (outcome.ok && outcome.receipt ? [outcome.receipt] : []));
+      const results = await publishClaimedMaster(getSql(), publishInput.topicCode, publishInput.filename, async () => {
+        const outcomes = await d.publishEpisodeToAll(publishInput);
+        markIdempotencySpent();
+        return outcomes;
+      }, receiptsOf);
+      const receipts = receiptsOf(results);
       const body: { results: typeof results; receiptsRecorded?: boolean } = { results };
       if (topicId !== undefined && receipts.length > 0) {
         body.receiptsRecorded = (await recordReceiptsWithRetry(topicId, receipts)).recorded;
@@ -782,9 +777,11 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       const input = parsePublishBody(req.body);
       const { topicId, ...publishInput } = input;
       await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId, postedPackage: publishInput.pkg });
-      const receipt = await d.publishEpisodeToPlatform(platform, publishInput);
-      markIdempotencySpent();
-      await markPublished(publishInput.topicCode, publishInput.filename, [receipt]);
+      const receipt = await publishClaimedMaster(getSql(), publishInput.topicCode, publishInput.filename, async () => {
+        const posted = await d.publishEpisodeToPlatform(platform, publishInput);
+        markIdempotencySpent();
+        return posted;
+      }, (posted) => [posted]);
       const body: { receipt: typeof receipt; receiptsRecorded?: boolean } = { receipt };
       if (topicId !== undefined) {
         body.receiptsRecorded = (await recordReceiptsWithRetry(topicId, [receipt])).recorded;

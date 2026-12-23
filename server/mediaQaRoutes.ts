@@ -397,7 +397,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
           ...(fonts && fonts !== 'not_recorded' ? { fontStatus: fonts } : {}),
         },
       });
-      const restored = source === 'external-upload' && await restoreUploadedMaster(topicId, topicCode, version.filename, report);
+      const restored = source === 'external-upload' && await restoreUploadedMaster(topicId, topicCode, version, report);
       if (!restored) await writeRunReport(topicId, version.filename, report);
       const principal = getPrincipal(res);
       await recordAudit(sql, {
@@ -465,8 +465,9 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
    * records a master, so an existing one is never replaced. The unlisted check stands: it is the same file.
    */
   async function restoreUploadedMaster(
-    topicId: number, topicCode: string, filename: string, report: RequalifyResult['report'],
+    topicId: number, topicCode: string, version: ArtifactVersionRecord, report: RequalifyResult['report'],
   ): Promise<boolean> {
+    const { filename } = version;
     const stored = await readItem(sql, 'run', topicId);
     const run = stored?.value as ProductionRun | undefined;
     if (!stored || !run || run.stage4?.masterRender) return false;
@@ -479,7 +480,15 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
     const next: ProductionRun = { ...run, stage4, updatedAt: now().toISOString() };
     const result = await applyWriteBatch(sql, [{
       op: 'update', kind: 'run', id: topicId, baseVersion: stored.version, changes: diffItem('run', topicId, run, next),
-    }], { atomic: true });
+    }], {
+      atomic: true,
+      // Measuring takes a while: the version may have been deleted or replaced since, and its file with it.
+      onCommit: async (tx) => {
+        const [row] = await tx<{ status: string }[]>`select status from studio.artifact_versions
+          where id = ${version.id} and workspace_id = ${workspaceId()} for update`;
+        if (row?.status !== 'active') throw httpError(409, 'This version was deleted or replaced while it was being checked.', 'RUN_CHANGED');
+      },
+    });
     const outcome = result.results[0];
     if (outcome.status === 'conflict' || outcome.status === 'rejected') {
       throw httpError(409, 'The topic changed while the uploaded master was being restored. Try again.', 'RUN_CHANGED');

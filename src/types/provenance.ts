@@ -58,6 +58,8 @@ export interface ArtifactVersionView {
   model: string | null;
   supersededAt: string | null;
   purgedAt: string | null;
+  /** Who deleted the file by hand; null when the retention policy removed it. */
+  deletedBy?: string | null;
 }
 
 export interface NarrationStatus {

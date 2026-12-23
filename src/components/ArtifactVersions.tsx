@@ -1,7 +1,9 @@
 import { useId, useState } from 'react';
 import { ChevronDown, Download } from 'lucide-react';
+import type { ProductionRun } from '../types/pipeline';
 import type { ArtifactKind, ArtifactVersionView } from '../types/provenance';
-import { builtFromLine, builtFromTitle, purgedText, versionBadges, type BuiltFromPart } from '../utils/provenanceView';
+import { UndoDeleteButton } from './aicanvas/delete-button';
+import { builtFromLine, builtFromTitle, deleteBlockedReason, purgedText, versionBadges, type BuiltFromPart } from '../utils/provenanceView';
 
 const DATE_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const LEGACY_CAPTION = "Made before provenance was tracked. We don't know which storyboard or voiceover produced it.";
@@ -45,26 +47,49 @@ function Notes({ version }: { version: ArtifactVersionView }) {
   return (
     <>
       {version.legacy && <p className="text-xs text-[var(--color-on-surface-variant)]">{LEGACY_CAPTION}</p>}
-      {(version.status === 'purged' || version.purgedAt) && <p className="text-xs text-[var(--color-on-surface-variant)]">{purgedText(version.purgedAt)}</p>}
+      {(version.status === 'purged' || version.purgedAt) && <p className="text-xs text-[var(--color-on-surface-variant)]">{purgedText(version.purgedAt, version.deletedBy)}</p>}
     </>
   );
 }
 
-function Action({ version }: { version: ArtifactVersionView }) {
+type DeleteVersion = (version: ArtifactVersionView) => Promise<void>;
+
+function Actions({ version, topicPublished, run, onDelete }: { version: ArtifactVersionView; topicPublished: boolean; run?: ProductionRun; onDelete?: DeleteVersion }) {
   const removed = version.status === 'purged' || Boolean(version.purgedAt);
-  if (removed || !version.downloadUrl) return null;
+  if (removed) return null;
+  const blocked = deleteBlockedReason(version, topicPublished, run);
   return (
-    <a className="btn btn-outline btn-sm" href={version.downloadUrl} download>
-      <Download size={14} aria-hidden="true" />
-      Download
-    </a>
+    <div className="flex flex-col items-start gap-2">
+      {version.downloadUrl && (
+        <a className="btn btn-outline btn-sm" href={version.downloadUrl} download>
+          <Download size={14} aria-hidden="true" />
+          Download
+        </a>
+      )}
+      {onDelete && (blocked
+        ? <p className="text-xs text-[var(--color-on-surface-variant)]">{blocked}</p>
+        : (
+          <UndoDeleteButton
+            size="sm"
+            label="Delete"
+            ariaLabel={`Delete version ${version.version}`}
+            doneLabel="Deleted"
+            onConfirm={() => onDelete(version)}
+          />
+        ))}
+    </div>
   );
 }
 
-export function ArtifactVersions({ versions, kind = 'master', defaultOpen }: {
+export function ArtifactVersions({ versions, kind = 'master', defaultOpen, topicPublished = false, run, onDelete }: {
   versions: ArtifactVersionView[];
   kind?: ArtifactKind;
   defaultOpen?: boolean;
+  topicPublished?: boolean;
+  /** Its publish history protects the versions that went out. */
+  run?: ProductionRun;
+  /** Rejects when the version was not deleted, so the button returns to its first state. */
+  onDelete?: DeleteVersion;
 }) {
   const rows = versions.filter((v) => v.kind === kind).sort((a, b) => b.version - a.version);
   const [open, setOpen] = useState(() => Boolean(defaultOpen) || rows.some((v) => v.legacy));
@@ -109,7 +134,7 @@ export function ArtifactVersions({ versions, kind = 'master', defaultOpen }: {
                     <td className="py-2 pr-3">{v.createdBy}</td>
                     <td className="py-2 pr-3"><BuiltFrom version={v} /><Notes version={v} /></td>
                     <td className="py-2 pr-3"><Badges version={v} /></td>
-                    <td className="py-2"><Action version={v} /></td>
+                    <td className="py-2"><Actions version={v} topicPublished={topicPublished} run={run} onDelete={onDelete} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -124,11 +149,11 @@ export function ArtifactVersions({ versions, kind = 'master', defaultOpen }: {
                   <p className="text-xs text-[var(--color-on-surface-variant)]">{madeAt(v.createdAt)} · {v.createdBy}</p>
                   <BuiltFrom version={v} />
                   <Notes version={v} />
-                  <Action version={v} />
+                  <Actions version={v} topicPublished={topicPublished} run={run} onDelete={onDelete} />
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-xs text-[var(--color-on-surface-variant)]">Superseded versions are removed after 30 days unless published. Failed versions after 7 days.</p>
+            <p className="mt-3 text-xs text-[var(--color-on-surface-variant)]">Superseded versions are removed after 30 days unless published. Failed versions after 7 days. Deleting a version removes its video file for good.</p>
           </>
         )}
       </div>

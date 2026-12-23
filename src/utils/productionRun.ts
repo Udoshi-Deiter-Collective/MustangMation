@@ -83,6 +83,16 @@ export function recordMasterRender(stage4: Stage4ProducerOutput, result: MasterR
   };
 }
 
+/** Forgets the master, and the unlisted check that was made on that exact file. */
+export function dropMasterRender(stage4: Stage4ProducerOutput): Stage4ProducerOutput {
+  return {
+    ...stage4,
+    masterRender: undefined,
+    youtubeUnlistedVerified: false,
+    manifest: { ...stage4.manifest, youtube_unlisted_verified: false },
+  };
+}
+
 /**
  * Turns the corner emblem on or off. The emblem is drawn by our renderer, so a studio master no longer matches and is
  * dropped; an uploaded master never contained it and must be kept.
@@ -90,13 +100,7 @@ export function recordMasterRender(stage4: Stage4ProducerOutput, result: MasterR
 export function setBrandMark(stage4: Stage4ProducerOutput, includeBrandMark: boolean): Stage4ProducerOutput {
   const audioDirection = { ...stage4.audioDirection, includeBrandMark };
   if (stage4.masterRender?.source === 'external-upload') return { ...stage4, audioDirection };
-  return {
-    ...stage4,
-    audioDirection,
-    masterRender: undefined,
-    youtubeUnlistedVerified: false,
-    manifest: { ...stage4.manifest, youtube_unlisted_verified: false },
-  };
+  return dropMasterRender({ ...stage4, audioDirection });
 }
 
 export type VoiceoverTake = Extract<JobResult, { kind: 'tts' }>;

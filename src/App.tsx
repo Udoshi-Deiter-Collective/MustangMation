@@ -862,6 +862,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           telemetry: prev?.stage5?.telemetry ?? emptyTelemetry(),
           feedbackActions: prev?.stage5?.feedbackActions ?? [],
           receipts: prev?.stage5?.receipts,
+          // New copy does not undo a publication: the version that went out stays protected.
+          ...(prev?.stage5?.publishedAt ? { publishedAt: prev.stage5.publishedAt } : {}),
         },
         updatedAt: new Date().toISOString(),
       }));

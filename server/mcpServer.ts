@@ -1173,6 +1173,7 @@ async function executeMcpTool(
               package: pkg.package,
               telemetry: run.stage5?.telemetry ?? [],
               feedbackActions: run.stage5?.feedbackActions ?? [],
+              ...(run.stage5?.publishedAt ? { publishedAt: run.stage5.publishedAt } : {}),
             },
             updatedAt: new Date().toISOString(),
           },

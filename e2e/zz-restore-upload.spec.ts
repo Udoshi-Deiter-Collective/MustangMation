@@ -24,7 +24,7 @@ function speechClip(): Buffer {
   }
 }
 
-test('an uploaded master the topic lost can be restored from Stage 4', async ({ page }) => {
+test('an uploaded master the topic lost can be restored from Stage 4, then deleted', async ({ page }) => {
   test.setTimeout(180_000);
   await signIn(page);
   await selectTopic013(page);
@@ -62,4 +62,36 @@ test('an uploaded master the topic lost can be restored from Stage 4', async ({ 
   await expect(page.getByTestId('file-checks')).toBeVisible();
   await expect(alert).toBeHidden();
   await page.screenshot({ path: test.info().outputPath('after.png'), fullPage: true });
+
+  // 4C: downloads and deletes live on each version; the separate disk list is gone.
+  await expect(page.getByText('Saved Disk Renders')).toHaveCount(0);
+  const toggle = page.getByRole('button', { name: /^Versions \(/ });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  const row = page.getByRole('row').filter({ hasText: 'Current' });
+  await expect(row.getByRole('link', { name: 'Download' })).toBeVisible();
+  const remove = row.getByRole('button', { name: /^Delete version/ });
+  // The sample topic ships marked published, so its current version is protected until it is not.
+  await expect(row).toContainText("Published versions can't be deleted.");
+  await expect(remove).toHaveCount(0);
+  const reopened = await page.request.patch('/api/workspace/items/topic/13', {
+    headers: { 'X-Studio-Request': '1', 'Idempotency-Key': `reopen-${Date.now()}` },
+    data: { baseVersion: 1, changes: [{ field: 'status', base: 'published', next: 'producing' }] },
+  });
+  expect(reopened.status(), await reopened.text()).toBe(200);
+  await page.reload();
+  await selectTopic013(page);
+  await openStage(page, 'Video Producer');
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await remove.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('versions.png') });
+  await remove.click();
+  await row.getByRole('button', { name: 'Undo delete' }).first().click();
+  await expect(remove).toBeVisible();
+  await remove.click();
+  await expect(page.getByRole('row').filter({ hasText: 'deleted by E2E Admin' })).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByRole('row').filter({ hasText: 'Current' })).toHaveCount(0);
+  await expect(page.getByTestId('file-checks')).toBeHidden();
+  await expect(alert).toBeHidden();
+  await expect(page.locator('video[src*="_external_"]')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('deleted.png') });
 });

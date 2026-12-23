@@ -153,9 +153,10 @@ export function Stage5PublisherMonitor({
 
   const masterMp4Filename = useMemo(() => {
     if (run?.stage4?.masterRender?.filename) return run.stage4.masterRender.filename;
-    const diskMp4 = diskArtifacts.find((a) => /\.mp4$/i.test(a.filename));
+    const replaced = new Set((provenance?.versions ?? []).filter((v) => v.status !== 'active').map((v) => v.filename));
+    const diskMp4 = diskArtifacts.find((a) => /\.mp4$/i.test(a.filename) && !replaced.has(a.filename));
     return diskMp4?.filename ?? null;
-  }, [run?.stage4?.masterRender?.filename, diskArtifacts]);
+  }, [run?.stage4?.masterRender?.filename, diskArtifacts, provenance?.versions]);
 
   const readyPlatforms = useMemo(
     () =>
