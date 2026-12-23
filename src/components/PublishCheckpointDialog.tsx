@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileVideo, Loader2, Lock, Send, ShieldCheck, X } from 'lucide-react';
-import type { PublishPlatformId } from '../types/admin';
+import type { PublishPlatformId, PublishTransport } from '../types/admin';
+import { publishDestination, type PublishDefaults } from '../utils/publishOutcome';
 import { useFocusTrap } from '../utils/useFocusTrap';
 
 export interface PlatformScopeInfo {
@@ -49,6 +50,8 @@ interface PublishCheckpointDialogProps {
   masterFilename: string;
   durationSec?: number;
   platforms: PublishPlatformId[];
+  publishDefaults?: PublishDefaults;
+  transport?: PublishTransport;
   busy: boolean;
   onConfirm: () => void;
   onClose: () => void;
@@ -61,6 +64,8 @@ export function PublishCheckpointDialog({
   masterFilename,
   durationSec,
   platforms,
+  publishDefaults,
+  transport,
   busy,
   onConfirm,
   onClose,
@@ -177,10 +182,11 @@ export function PublishCheckpointDialog({
 
         {/* Target Platforms & Scopes */}
         <div className="space-y-2">
-          <p className="ember-overline text-[10px]">Target API scopes exercised</p>
+          <p className="ember-overline text-[10px]">Where it goes</p>
           <ul className="space-y-1.5">
             {platforms.map((pid) => {
               const info = PLATFORM_SCOPE_INFO[pid];
+              const destination = publishDestination(pid, publishDefaults, transport);
               return (
                 <li
                   key={pid}
@@ -189,7 +195,9 @@ export function PublishCheckpointDialog({
                   <div className="min-w-0">
                     <span className="font-semibold text-[var(--color-on-surface)]">{info.label}</span>
                     <span className="mx-1.5 text-[var(--color-on-surface-variant)]">·</span>
-                    <span className="text-[var(--color-on-surface-variant)]">{info.deliveryMode}</span>
+                    <span className={destination && !destination.isPublic ? 'font-medium text-[var(--color-on-surface)]' : 'text-[var(--color-on-surface-variant)]'}>
+                      {destination?.label ?? info.deliveryMode}
+                    </span>
                   </div>
                   <span className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] bg-[var(--color-surface-container)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--color-on-surface-variant)]">
                     <Lock className="size-2.5 shrink-0" aria-hidden="true" />

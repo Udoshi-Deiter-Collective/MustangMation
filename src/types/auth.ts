@@ -1,3 +1,4 @@
+import type { PublishDefaults } from '../utils/publishOutcome';
 import type { ProductionRouting, PublishPlatformId, PublishTransport } from './admin';
 import type { ViewState } from './storage';
 
@@ -277,6 +278,8 @@ export interface SettingsSummary {
   /** The caller's own readiness when publishing goes through Zernio. */
   platformReadiness: Record<PublishPlatformId, boolean>;
   publishTransport: PublishTransport;
+  /** Where YouTube and TikTok uploads land by default. */
+  publishDefaults: PublishDefaults;
 }
 export const OIDC_RESULT_CODES = ['not_invited', 'email_unverified', 'disabled', 'failed'] as const;
 export type OidcResultCode = (typeof OIDC_RESULT_CODES)[number];

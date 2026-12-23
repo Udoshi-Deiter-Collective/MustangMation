@@ -1291,7 +1291,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         initialSection={adminSection}
         onClose={() => setAdminOpen(false)}
         onSignOut={onSignOut}
-        onSettingsUpdated={(next) => setSettings({ routing: next.routing, platformReadiness: next.platformReadiness, publishTransport: next.publishing.transport })}
+        onSettingsUpdated={(next) => setSettings({ routing: next.routing, platformReadiness: next.platformReadiness, publishTransport: next.publishing.transport, publishDefaults: { youtube: next.publishing.youtubeDefaultPrivacy, tiktok: next.publishing.tiktokDefaultMode } })}
         workspace={workspace}
         onUpdateWorkspace={setWorkspace}
         syncNotice={syncNotice}
@@ -1577,6 +1577,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 5 && (
             <Stage5PublisherMonitor
+              publishDefaults={settings?.publishDefaults}
               viaZernio={settings?.publishTransport === 'zernio'}
               provenance={topicProvenance.provenance}
               topic={activeTopic}
