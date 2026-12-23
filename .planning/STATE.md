@@ -5,7 +5,7 @@ milestone_name: milestone
 status: phase-complete
 stopped_at: Production cut over to release directories (29b09a5); Phase 6 next
 last_updated: "2026-12-22T22:40:00.000Z"
-last_activity: 2026-12-22 -- Automatic Zernio telemetry built on feature/zernio-telemetry (not deployed)
+last_activity: 2026-12-22 -- Automatic Zernio telemetry deployed (release 23dd58e)
 progress:
   total_phases: 8
   completed_phases: 5
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 Phase: 6
 Plan: Not started
 Status: Production runs from immutable release directories. `/srv/mustangmation/current` points at `29b09a5`, which is main with PR #17, PR #18 and the Antigravity navigation commit 0a63167. Data is in `/var/lib/mustangmation`, secrets in `/etc/mustangmation/app.env`. Future deploys use `scripts/deploy.sh [--migrate]`, run from any checkout; builds in the dev checkout no longer reach production. Phase 6 is not planned yet.
-Last activity: 2026-12-22 - Completed quick task 261222-tel: automatic Stage 5 telemetry from Zernio (branch only, not deployed)
+Last activity: 2026-12-22 - Completed quick task 261222-tel: automatic Stage 5 telemetry from Zernio (deployed, release 23dd58e)
 
 Progress: 5/8 phases merged and deployed (Phase 5 at c645f06). Phase 6-8 UI groundwork landed early in 261220-emb (UI only; no Phase 6-8 requirement is closed by it).
 
@@ -86,7 +86,7 @@ Progress: 5/8 phases merged and deployed (Phase 5 at c645f06). Phase 6-8 UI grou
 | 261220-emb | Emberline UX upgrades, Waves 0-4 (Antigravity agent, recorded after the fact) | 2026-12-20 | 17412f2 | [261220-emb-emberline-ux-waves-0-4](./quick/261220-emb-emberline-ux-waves-0-4/) |
 | 261220-jdm | Separate production deploy from the dev checkout (cutover applied 2026-12-20 17:48 EST, release 29b09a5) | 2026-12-20 | 62129f4 | [261220-jdm-separate-production-deploy-from-dev-chec](./quick/261220-jdm-separate-production-deploy-from-dev-chec/) |
 | 261222-nlk | Per-user Zernio credentials (deployed 2026-12-22, release 6d76dad) | 2026-12-22 | 5f74882 | [261222-nlk-per-user-zernio-credentials](./quick/261222-nlk-per-user-zernio-credentials/) |
-| 261222-tel | Automatic Stage 5 telemetry from Zernio (branch only, not deployed) | 2026-12-22 | see branch | [261222-tel-zernio-post-telemetry](./quick/261222-tel-zernio-post-telemetry/) |
+| 261222-tel | Automatic Stage 5 telemetry from Zernio (deployed 2026-12-22, release 23dd58e) | 2026-12-22 | 6c5bfb0 | [261222-tel-zernio-post-telemetry](./quick/261222-tel-zernio-post-telemetry/) |
 
 ## Session Continuity
 
