@@ -9,6 +9,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { StoryboardScene } from '../src/types/pipeline';
+import { measureSpeechOnset } from './fileQa';
 
 const run = promisify(execFile);
 const SAMPLE_RATE = 48000;
@@ -23,7 +24,9 @@ export const MAX_CLIP_SPEEDUP = 1.15;
 const LEAD_PREROLL_SEC = 0.1;
 const TAIL_SEC = 0.1;
 /** The opening line must start within 0.33 s, so the first scene may hold its last frame this long to make room. */
-const FIRST_SCENE_HOLD_SEC = 0.6;
+const FIRST_SCENE_HOLD_SEC = 0.8;
+/** Where the opening line lands: inside 0.33 s with margin, holding the last frame no longer than that needs. */
+const FIRST_LINE_SEC = 0.2;
 /** An overrun shorter than this is a breath, not a word. */
 const CUT_NOTE_SEC = 0.15;
 const WINDOW_SAMPLES = SAMPLE_RATE / 50;
@@ -77,7 +80,7 @@ export function fitClip(input: { clipSec: number; slotSec: number; speech: { sta
   const { clipSec, slotSec, speech, first } = input;
   if (!speech) return { startSec: 0, speed: 1, cutSec: 0 };
   const spare = Math.max(0, clipSec - slotSec) + (first ? FIRST_SCENE_HOLD_SEC : 0);
-  const startSec = Math.min(Math.max(0, speech.startSec - LEAD_PREROLL_SEC), spare);
+  const startSec = Math.min(Math.max(0, speech.startSec - (first ? FIRST_LINE_SEC : LEAD_PREROLL_SEC)), spare);
   const needed = Math.min(clipSec, speech.endSec + TAIL_SEC) - startSec;
   const speed = Math.min(MAX_CLIP_SPEEDUP, Math.max(1, needed / slotSec));
   return { startSec, speed, cutSec: Math.max(0, (speech.endSec - startSec) / speed - slotSec) };
@@ -130,7 +133,10 @@ export async function placeClipNarration(input: {
     const slotSec = (to - from) / FPS;
     const media = await probeClip(file, signal);
     const source = media.hasAudio ? await decode(file, [], signal) : new Float32Array(0);
-    const speech = scene.voiceover.trim() ? speechSpan(source) : null;
+    const heard = scene.voiceover.trim() ? speechSpan(source) : null;
+    // Wind or a crowd can be as loud as quiet speech. The opening line is timed by QA, so find it the way QA does.
+    const onset = heard && index === 0 ? await measureSpeechOnset(file, { signal }) : null;
+    const speech = heard && onset !== null && onset > heard.startSec && onset < heard.endSec ? { ...heard, startSec: onset } : heard;
     const fit = fitClip({ clipSec: media.durationSec, slotSec, speech, first: index === 0 });
     placed.push({ sceneNumber: scene.sceneNumber, path: file, from, to, fit });
     if (scene.voiceover.trim() && !speech) notes.push(`Scene ${scene.sceneNumber}: no narration was heard in its clip. Listen to it, and generate it again if the line is missing.`);
@@ -146,6 +152,12 @@ export async function placeClipNarration(input: {
       // A few milliseconds of fade at each join, so cuts do not click.
       const edge = Math.min(1, (i + 1) / EDGE_FADE_SAMPLES, (length - i) / EDGE_FADE_SAMPLES);
       voice[at + i] = audio[i] * edge;
+    }
+    // While the last frame is held, the background sound trimmed from the start carries on under it.
+    const slotEnd = Math.min(at + Math.round(slotSec * SAMPLE_RATE), voice.length);
+    const lead = index === 0 ? Math.min(slotEnd - at - length, Math.round(fit.startSec * SAMPLE_RATE)) : 0;
+    for (let i = 0; i < lead; i++) {
+      voice[at + length + i] = source[i] * Math.min(1, (i + 1) / EDGE_FADE_SAMPLES, (lead - i) / EDGE_FADE_SAMPLES);
     }
     if (speech) {
       const onMaster = (sec: number): number => from / FPS + Math.min(slotSec, Math.max(0, (sec - fit.startSec) / fit.speed));

@@ -9,12 +9,13 @@ import express from 'express';
 import type { AddressInfo } from 'node:net';
 import type { JobView } from '../src/types/jobs';
 import type { MasterRenderResult } from '../src/types/media';
-import type { ProductionRun } from '../src/types/pipeline';
+import type { ProductionRun, StoryboardScene } from '../src/types/pipeline';
 import { diffItem } from '../src/utils/itemFields';
 import { SERVICE_PRINCIPAL } from './auth/context';
 import { bootstrapStorage } from './db/firstStart';
 import { setSqlForTests } from './db/pool';
 import { LEGACY_WORKSPACE_ID } from './db/workspaceScope';
+import { placeClipNarration } from './clipMedia';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { applyWriteBatch, readItem } from './db/workspaceRepository';
 import { jobConfig } from './jobs/config';
@@ -43,12 +44,12 @@ const requests: { prompt: string; seconds: number }[] = [];
 let respond: (seconds: number) => Promise<{ data?: string } | undefined>;
 
 /** A flat blue 720p clip whose narrator starts 0.4 s in, over quiet background noise, as generated clips do. */
-async function fakeClip(seconds: number): Promise<{ data: string }> {
+async function fakeClip(seconds: number, noise = 'color=pink:amplitude=0.02', delayMs = 400): Promise<{ data: string }> {
   const file = path.join(dataDir, `fake-${seconds}-${requests.length}.mp4`);
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=0x2040C0:s=720x1280:r=24:d=${seconds}`,
-    '-f', 'lavfi', '-i', `anoisesrc=color=pink:amplitude=0.02:d=${seconds}:seed=1`,
+    '-f', 'lavfi', '-i', `anoisesrc=${noise}:d=${seconds}:seed=1`,
     '-f', 'lavfi', '-i', "flite=text='This is the narrator speaking now':voice=slt",
-    '-filter_complex', `[2:a]aresample=48000,adelay=400:all=1[v];[1:a]aresample=48000[n];[n][v]amix=inputs=2:duration=first:normalize=0[a]`,
+    '-filter_complex', `[2:a]aresample=48000,adelay=${delayMs}:all=1[v];[1:a]aresample=48000[n];[n][v]amix=inputs=2:duration=first:normalize=0[a]`,
     '-map', '0:v', '-map', '[a]', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-t', String(seconds), file]);
   return { data: (await readFile(file)).toString('base64') };
 }
@@ -273,4 +274,15 @@ test('requests that should not be paid for are refused first', async () => {
   await edit((r) => ({ ...r, stage3: { ...r.stage3!, verificationStatus: 'draft' } }));
   await assert.rejects(service.submit({ kind: 'scene_clip', topicId: TOPIC, sceneNumber: scene }, principal), /Approve the storyboard before generating video/);
   assert.equal(requests.length, before);
+});
+
+test('an opening line that starts late under loud wind is still moved to the start, with the wind carried to the end', async () => {
+  const file = path.join(dataDir, 'windy.mp4');
+  await writeFile(file, Buffer.from((await fakeClip(3, 'color=brown:amplitude=0.2', 600)).data, 'base64'));
+  const scene = { sceneNumber: 1, startSec: 0, endSec: 3, voiceover: 'This is the narrator speaking now' } as StoryboardScene;
+  const { voice, voiced, placed } = await placeClipNarration({ scenes: [scene], clips: [{ sceneNumber: 1, path: file }], frameCount: 90 });
+  assert.ok(placed[0].fit.startSec > 0.4 && placed[0].fit.startSec <= 0.8, String(placed[0].fit.startSec));
+  assert.ok(voiced[0].startSec <= 0.33, String(voiced[0].startSec));
+  const tail = voice.slice(-24_000);
+  assert.ok(Math.sqrt(tail.reduce((sum, v) => sum + v * v, 0) / tail.length) > 0.005, 'the held frame is not silent');
 });
