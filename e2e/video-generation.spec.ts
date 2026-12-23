@@ -80,7 +80,7 @@ test('video is bought only after the cost is accepted, one clip per scene', asyn
   const sceneNumbers = submitted.map((s) => s.sceneNumber);
   expect(new Set(sceneNumbers).size).toBe(sceneNumbers.length);
   expect(submitted.every((s) => s.prompt === undefined)).toBe(true);
-  await expect(panel.getByRole('button', { name: /^Generate/ })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Generate video' })).toHaveCount(0);
 
   clips = sceneNumbers.map((sceneNumber, i) => ({
     sceneNumber, versionId: 900 + i, downloadUrl: `/api/media/download/${topicCode}/clip-${sceneNumber}.mp4`, provider: 'omni', state: i === 1 ? 'stale' : 'current',
@@ -89,8 +89,13 @@ test('video is bought only after the cost is accepted, one clip per scene', asyn
   await page.reload();
   await openStage(page, 'AI Animator');
   await expect(page.locator('[data-testid^="scene-video-"]')).toHaveCount(sceneNumbers.length);
+  // The clips have their own row; the storyboard keeps its drawings.
+  await expect(panel.locator('video')).toHaveCount(sceneNumbers.length);
+  await expect(page.locator('main video')).toHaveCount(sceneNumbers.length);
+  await expect(page.locator('main canvas')).toHaveCount(sceneNumbers.length);
   await expect(page.getByText('Out of date', { exact: true })).toHaveCount(1);
   await expect(panel).toContainText('1 scene out of date');
+  await page.screenshot({ path: test.info().outputPath('storyboard.png'), fullPage: true });
   await openStage(page, 'Video Producer');
   await expect(page.getByTestId('visual-source')).toContainText('joins your generated clips');
   await expect(page.getByText('The generated video has its own narration, so no voiceover is needed.')).toBeVisible();

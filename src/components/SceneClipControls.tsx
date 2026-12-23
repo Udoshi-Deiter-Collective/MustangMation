@@ -12,15 +12,13 @@ import { estimateClipCostUsd, formatUsd } from '../utils/videoClips';
 import { newIdempotencyKey, studioRequest } from '../utils/studioRequest';
 import { pushToast } from '../utils/toast';
 
-export function SceneClipControls({ topicId, topicCode, scene, provider, approved = true, stale = false, hasVideo = false, onFlush, onReused }: {
+export function SceneClipControls({ topicId, topicCode, scene, provider, approved = true, hasVideo = false, onFlush, onReused }: {
   topicId: number;
   topicCode: string;
   scene: StoryboardScene;
   provider: SceneClip['provider'];
   approved?: boolean;
-  /** The scene changed after its clip was made. */
-  stale?: boolean;
-  /** A generated video for this scene exists (shown as its thumbnail). */
+  /** A generated video for this scene exists . */
   hasVideo?: boolean;
   onFlush?: () => Promise<void>;
   onReused?: () => void;
@@ -95,7 +93,6 @@ export function SceneClipControls({ topicId, topicCode, scene, provider, approve
         >
           {isOmni ? (hasVideo ? 'Redo this scene' : 'Generate this scene') : shownClip ? 'Generate another clip' : 'Generate scene clip'}
         </button>
-        {stale && !jobActive && <span className="ember-badge ember-badge-warning">Out of date</span>}
         {shownClip?.status === 'failed' && !jobActive && (
           <span role="status" className="ember-badge ember-badge-error">
             Provider did not complete this clip

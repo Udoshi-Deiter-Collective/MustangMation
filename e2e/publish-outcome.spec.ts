@@ -39,9 +39,11 @@ test('publishing says what is live and how to finish the rest', async ({ page })
     const chain = body.chain.map((n) => (n.stage === 'claims' ? { ...n, state: 'approved' as const } : n));
     await route.fulfill({ json: { ...body, masterCurrent: true, chain } });
   });
-  await page.route('**/api/publish/**', (route) => route.fulfill({
-    json: { results: RECEIPTS.map((r) => ({ platformId: r.platformId, ok: true, receipt: r })), receiptsRecorded: true },
-  }));
+  await page.route('**/api/publish/**', async (route) => {
+    // The real server stores receipts before it answers. This fake cannot, so later refreshes, which would drop them, wait.
+    await page.route('**/api/workspace/changes**', () => undefined);
+    await route.fulfill({ json: { results: RECEIPTS.map((r) => ({ platformId: r.platformId, ok: true, receipt: r })), receiptsRecorded: true } });
+  });
 
   await signIn(page);
   const saved = await page.request.patch(`/api/workspace/items/run/${Number(topicCode)}`, {

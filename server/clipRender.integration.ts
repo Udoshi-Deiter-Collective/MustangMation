@@ -243,6 +243,7 @@ test('a clip that may have been charged is never submitted twice on its own', as
     { reply: async () => undefined, calls: 1, spent: true, message: /without returning a video/ },
     { reply: async () => ({ data: Buffer.from('not a video at all').toString('base64') }), calls: 1, spent: true, message: /did not return an MP4/ },
     { reply: () => Promise.reject(Object.assign(new Error('bad key'), { status: 403 })), calls: 1, spent: false, message: /Check the Google Gemini key/ },
+    { reply: () => Promise.reject(Object.assign(new Error('bad request'), { status: 400 })), calls: 1, spent: true, message: /refused this scene and may have charged/ },
     // Refused before any work: safe to try again automatically.
     { reply: () => Promise.reject(Object.assign(new Error('slow down'), { status: 429 })), calls: 3, spent: false, message: /Rate limited/ },
   ];

@@ -20,7 +20,6 @@ import type {
 } from '../types/pipeline';
 import { renderVideoFrame } from '../utils/canvasRenderer';
 import { ensureBrandFonts } from '../utils/fonts';
-import { externalMasterStillUrl } from '../utils/productionRun';
 import { SceneLabelFields } from './SceneLabelFields';
 import type { ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
@@ -30,7 +29,7 @@ import {
   type AppliedCriticReceipt,
   type PendingCriticProposal,
 } from './CriticDiffReview';
-import type { SceneClipView, TopicProvenance } from '../types/provenance';
+import type { TopicProvenance } from '../types/provenance';
 import { CHARACTERS_MAX, type VisualStyleSnapshot } from '../types/visualStyle';
 import { VideoGenerationPanel } from './VideoGenerationPanel';
 import { useVisualStyles } from '../hooks/useVisualStyles';
@@ -114,45 +113,6 @@ function SceneThumbnailCanvas({ scene, topicTitle }: { scene: StoryboardScene; t
       width={270}
       height={480}
       className="w-[152px] h-[270px] rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-2)] shrink-0"
-    />
-  );
-}
-
-function SceneThumbnail({
-  scene,
-  topicTitle,
-  stillUrl,
-  clip,
-}: {
-  scene: StoryboardScene;
-  topicTitle: string;
-  stillUrl: string | null;
-  clip?: SceneClipView;
-}) {
-  if (clip?.downloadUrl) {
-    return (
-      <video
-        key={clip.versionId}
-        src={`${clip.downloadUrl}#t=0.5`}
-        controls
-        playsInline
-        preload="metadata"
-        data-testid={`scene-video-${scene.sceneNumber}`}
-        aria-label={`Video for scene ${scene.sceneNumber}`}
-        className={`w-[152px] h-[270px] rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[#0E1117] object-cover shadow-[var(--shadow-2)] shrink-0 ${clip.state === 'stale' ? 'opacity-60' : ''}`}
-      />
-    );
-  }
-  if (!stillUrl) return <SceneThumbnailCanvas scene={scene} topicTitle={topicTitle} />;
-  return (
-    <video
-      key={stillUrl}
-      src={stillUrl}
-      muted
-      playsInline
-      preload="metadata"
-      aria-label={`Scene ${scene.sceneNumber} from the uploaded video`}
-      className="w-[152px] h-[270px] rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[#0E1117] object-cover shadow-[var(--shadow-2)] shrink-0"
     />
   );
 }
@@ -438,17 +398,7 @@ export function Stage3Animator({
                   className="ember-card p-6 flex flex-col md:flex-row gap-6"
                 >
                   <div className="flex flex-col items-center gap-2 shrink-0">
-                    <SceneThumbnail
-                      scene={scene}
-                      topicTitle={topic.title}
-                      stillUrl={externalMasterStillUrl(
-                        run,
-                        scene.startSec + (scene.endSec - scene.startSec) * 0.65,
-                        storyboard.scenes,
-                        provenance,
-                      )}
-                      clip={clips?.find((c) => c.sceneNumber === scene.sceneNumber)}
-                    />
+                    <SceneThumbnailCanvas scene={scene} topicTitle={topic.title} />
                     <span className="ember-data text-xs text-[var(--color-on-surface-variant)]">
                       Scene {scene.sceneNumber} · 0:{String(Math.floor(scene.startSec)).padStart(2, '0')}–0:
                       {String(Math.floor(scene.endSec)).padStart(2, '0')}
@@ -580,18 +530,14 @@ export function Stage3Animator({
                       }}
                     />
 
-                    {sceneClipProvider && sceneClipProvider !== 'studio' && (
+                    {sceneClipProvider && sceneClipProvider !== 'studio' && !generatesVideo && (
                       <SceneClipControls
                         key={`${topic.topicCode}-${scene.sceneNumber}`}
                         topicId={topic.id}
                         topicCode={topic.topicCode}
                         scene={scene}
                         provider={sceneClipProvider}
-                        approved={isApproved}
-                        stale={clips?.find((c) => c.sceneNumber === scene.sceneNumber)?.state === 'stale'}
-                        hasVideo={clips?.some((c) => c.sceneNumber === scene.sceneNumber && c.state !== 'preview')}
-                        onFlush={generatesVideo ? prepareVideo : onFlushWorkspace}
-                        onReused={onRefreshProvenance}
+                        onFlush={onFlushWorkspace}
                       />
                     )}
 
@@ -705,7 +651,7 @@ export function Stage3Animator({
           )}
 
           {generatesVideo && (
-            <VideoGenerationPanel key={topic.id} topicId={topic.id} scenes={storyboard.scenes} clips={clips} approved={isApproved}
+            <VideoGenerationPanel key={topic.id} topicId={topic.id} topicCode={topic.topicCode} scenes={storyboard.scenes} clips={clips} approved={isApproved}
               styles={styleLibrary} style={videoStyle} onStyleChange={onVideoStyleChange} onFlush={prepareVideo} onReused={onRefreshProvenance} />
           )}
 
