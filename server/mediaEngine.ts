@@ -214,6 +214,8 @@ export interface MeasureRequest {
   layout?: LayoutSample[] | null;
   fonts?: FontStatus | 'not_recorded' | null;
   signal?: AbortSignal;
+  /** The master is generated video with captions laid over it. */
+  footage?: boolean;
 }
 
 /** Appends the measured checks to the six format checks; any fail or not_measured fails the master (D-13). */
@@ -273,8 +275,8 @@ export async function probeMediaFile(params: {
     format: params.format,
   });
   if (!params.measure) return formatReport;
-  const { source, layout, fonts, signal } = params.measure;
-  const measured = await measureMaster(params.filePath, { source, layout: layout ?? null, fonts: fonts ?? null, signal });
+  const { source, layout, fonts, signal, footage } = params.measure;
+  const measured = await measureMaster(params.filePath, { source, layout: layout ?? null, fonts: fonts ?? null, signal, footage });
   return combineReport(formatReport, measured);
 }
 

@@ -99,6 +99,8 @@ export function generateStage3Storyboard(params: {
   topic: TopicItem;
   script: Stage2ScriptOutput;
   learnedTemplates: { name: string; description: string }[];
+  /** Omit to use the account's default style. */
+  styleId?: string;
 }, options?: IdempotencyOptions) {
   return postJson<Stage3StoryboardOutput>('/api/pipeline/storyboard', params, options?.idempotencyKey);
 }
@@ -108,6 +110,7 @@ export function runStage3CriticGate(params: {
   scenes: StoryboardScene[];
   format: VideoFormat;
   banList: string[];
+  characters?: string;
 }, options?: IdempotencyOptions) {
   return postJson<{
     criticFlags: CriticFlag[];

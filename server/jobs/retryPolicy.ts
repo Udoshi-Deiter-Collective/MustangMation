@@ -4,6 +4,7 @@
  */
 import { isProviderError, type ProviderFailureCategory } from '../providerClient';
 import type { RetryPolicy } from './config';
+import { JobServiceError } from './errors';
 
 export type JobFailureCategory = ProviderFailureCategory | 'validation' | 'stale_input' | 'cancelled' | 'local_failed' | 'unknown';
 
@@ -24,6 +25,9 @@ export interface RetryDecision {
 
 const GENERIC_MESSAGE = 'The job failed. Details are in the server log.';
 const SAFE_LOCAL_MESSAGES = new Set(['The render failed in FFmpeg. Details are in the server log.']);
+/** Messages written for editors: job service refusals, and errors whose author marked the text `safeMessage`. */
+const isSafeMessage = (err: unknown): boolean =>
+  err instanceof JobServiceError || (err as { safeMessage?: unknown } | null)?.safeMessage === true;
 const PRESERVED_CODES = new Set(['NARRATION_STALE', 'RUN_CHANGED', 'TIMED_OUT', 'VALIDATION', 'CANCELLED', 'LOCAL_FAILED', 'PROVIDER_FAILED']);
 
 function fail(partial: Omit<JobFailure, 'retryAfterMs'> & { retryAfterMs?: number | null }): JobFailure {
@@ -54,7 +58,7 @@ export function classifyJobFailure(err: unknown): JobFailure {
     return fail({ code, category: 'timed_out', status: 504, retryable: true, message: 'The job timed out. Try again.' });
   }
   if (status !== undefined && status >= 400 && status < 500) {
-    return fail({ code: 'VALIDATION', category: 'validation', status, retryable: false, message: GENERIC_MESSAGE });
+    return fail({ code: 'VALIDATION', category: 'validation', status, retryable: false, message: isSafeMessage(err) ? message : GENERIC_MESSAGE });
   }
   if (status !== undefined && status >= 500 && SAFE_LOCAL_MESSAGES.has(message)) {
     return fail({ code: 'LOCAL_FAILED', category: 'local_failed', status, retryable: true, message });

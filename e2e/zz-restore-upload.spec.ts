@@ -27,6 +27,13 @@ function speechClip(): Buffer {
 test('an uploaded master the topic lost can be restored from Stage 4, then deleted', async ({ page }) => {
   test.setTimeout(180_000);
   await signIn(page);
+  // The sample ships marked published, but an earlier spec that makes a voiceover on it marks it producing.
+  const marked = await page.request.patch('/api/workspace/items/topic/13', {
+    headers: { 'X-Studio-Request': '1', 'Idempotency-Key': `published-${Date.now()}` },
+    data: { baseVersion: 1, changes: [{ field: 'status', base: 'producing', next: 'published' }] },
+  });
+  expect(marked.status(), await marked.text()).toBe(200);
+  await page.reload();
   await selectTopic013(page);
   await openStage(page, 'AI Animator');
   await ensureStoryboardApproved(page);

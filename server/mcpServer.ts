@@ -42,6 +42,7 @@ import {
   sanitizeScenes,
 } from './pipelineService';
 import { getLogger } from './logger';
+import { resolveVisualStyle } from './visualStyles';
 import type { JobKind, JobSubmitResponse, JobView } from '../src/types/jobs';
 import { jobConfig } from './jobs/config';
 import { jobServiceFor, type JobService } from './jobs/service';
@@ -141,6 +142,7 @@ export const MCP_TOOLS = [
       properties: {
         idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
         topicId: { type: 'integer' },
+        styleId: { type: 'string', description: 'Optional visual style id (built in: flat-2-5d, anime-90s). Defaults to the account\'s default style.' },
       },
       required: ['topicId'],
     },
@@ -195,14 +197,14 @@ export const MCP_TOOLS = [
   {
     name: 'generate_scene_clip',
     description:
-      'Start a paid AI scene clip for one scene as a durable job. Returns the queued job by default; pass waitSeconds to wait, or follow it with get_job.',
+      'Start a paid AI video clip for one storyboard scene as a durable job. With Google Omni the clip includes the narration and is used in the rendered master. Returns the queued job by default; pass waitSeconds to wait, or follow it with get_job.',
     inputSchema: {
       type: 'object',
       properties: {
         idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
         topicId: { type: 'integer' },
         sceneNumber: { type: 'integer', minimum: 1 },
-        prompt: { type: 'string', description: 'Optional. Overrides the scene visual prompt (max 1000 characters).' },
+        prompt: { type: 'string', description: 'Optional, Runway and Veo only (max 1000 characters). Google Omni clips are made from the approved storyboard; edit the scene instead.' },
         force: { type: 'boolean', description: 'Make a new take even if the same inputs were already rendered. Paid providers charge again; recorded in the audit trail.' },
         waitSeconds: { type: 'integer', minimum: 0, maximum: 900, description: 'How long to wait for the job (default 0). 0 returns the queued job immediately.' },
       },
@@ -1048,6 +1050,7 @@ async function executeMcpTool(
         topic,
         script: run.stage2,
         learnedTemplates: workspace.learnedTemplates,
+        visualStyle: await resolveVisualStyle(getSql(), typeof args.styleId === 'string' && args.styleId ? args.styleId : undefined),
       });
       markIdempotencySpent();
 
@@ -1086,6 +1089,7 @@ async function executeMcpTool(
         scenes: run.stage3.scenes,
         format: run.format,
         banList: workspace.banList,
+        ...(run.stage3.characters ? { characters: run.stage3.characters } : {}),
       });
       markIdempotencySpent();
 
@@ -1378,6 +1382,8 @@ async function executeMcpTool(
         // Carry the critic's claim flags forward (WR-05, D-08): dropping them would close flags nobody fixed or
         // acknowledged. evaluateClaims marks a flag fixed once its quote is gone, so keeping them is always safe.
         ...(existingRun?.stage3?.claimFlags ? { claimFlags: existingRun.stage3.claimFlags } : {}),
+        ...(existingRun?.stage3?.visualStyle ? { visualStyle: existingRun.stage3.visualStyle } : {}),
+        ...(existingRun?.stage3?.characters ? { characters: existingRun.stage3.characters } : {}),
       };
 
       const stage4 = buildStage4FromStoryboard(topic.topicCode, storyboard, existingRun?.stage4);

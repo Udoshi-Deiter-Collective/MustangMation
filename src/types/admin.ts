@@ -112,6 +112,7 @@ export const PROVIDERS = {
   deepgram: { label: 'Deepgram', key: 'deepgram' },
   runway: { label: 'Runway Gen-4.5', key: 'runway' },
   veo: { label: 'Google Veo 3.1 Fast via Runway', key: 'runway' },
+  omni: { label: 'Google Omni', key: 'gemini' },
 } as const satisfies Record<string, { label: string; key: CredentialId | null }>;
 
 export const TEXT_PROVIDER_CHOICES = [
@@ -144,9 +145,9 @@ export const ROUTES = {
     choices: TEXT_PROVIDER_CHOICES,
   },
   sceneClips: {
-    label: 'Scene clips',
-    detail: 'Optional cloud clips for review and download',
-    choices: ['studio', 'runway', 'veo'],
+    label: 'Video generation',
+    detail: 'Turns the approved storyboard into video. Google Omni includes the narration; Runway and Veo make silent previews',
+    choices: ['omni', 'runway', 'veo', 'studio'],
   },
   voiceover: {
     label: 'Voiceover',

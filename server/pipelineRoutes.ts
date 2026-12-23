@@ -57,6 +57,8 @@ import { activeVersion, cancelVersion, reserveVersion, versionFilename } from '.
 import { publishClaimedMaster } from './provenance/publishClaim';
 import { assertMasterPublishable } from './provenance/publishGate';
 import { markTopicArtifactsDeleted } from './retention';
+import { resolveVisualStyle } from './visualStyles';
+import { CHARACTERS_MAX } from '../src/types/visualStyle';
 import { readClipMetadata } from './sceneClips';
 import {
   assertSafeFilename,
@@ -289,15 +291,17 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
   // STAGE 3A: AI Animator Storyboard Generator
   app.post('/api/pipeline/storyboard', idempotent('pipeline.storyboard'), async (req, res) => {
     try {
-      const { topic, script, learnedTemplates = [] } = req.body ?? {};
+      const { topic, script, learnedTemplates = [], styleId } = req.body ?? {};
       if (!topic || !script?.beats?.length) {
         res.status(400).json({ error: 'Missing topic or Stage 2 script beats.' });
         return;
       }
+      const visualStyle = await resolveVisualStyle(getSql(), typeof styleId === 'string' && styleId ? styleId : undefined);
       const result = await d.runStage3StoryboardGeneration({
         topic,
         script,
         learnedTemplates,
+        visualStyle,
       });
       markIdempotencySpent();
       res.json(result);
@@ -310,7 +314,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
   // STAGE 3B: Critic Verification & Refinement Gate
   app.post('/api/pipeline/critic', idempotent('pipeline.critic'), async (req, res) => {
     try {
-      const { topic, scenes, format = 'crosspost-65s', banList = [] } = req.body ?? {};
+      const { topic, scenes, format = 'crosspost-65s', banList = [], characters } = req.body ?? {};
       if (!scenes?.length) {
         res.status(400).json({ error: 'Missing storyboard scenes to audit.' });
         return;
@@ -320,6 +324,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         scenes,
         format,
         banList,
+        ...(typeof characters === 'string' ? { characters: characters.slice(0, CHARACTERS_MAX) } : {}),
       });
       markIdempotencySpent();
       res.json(result);
@@ -493,17 +498,19 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
 
   const clipUrl = (code: string, filename: string) => `/api/media/download/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`;
 
+  const clipProvider = (provider: string | null): SceneClip['provider'] => (provider === 'omni' || provider === 'veo' ? provider : 'runway');
+
   async function clipStatus(topicCode: string, sceneNumber: number): Promise<SceneClip | null> {
     const code = assertSafeTopicCode(topicCode);
     const sql = getSql();
     const active = await activeVersion(sql, code, 'clip', sceneNumber);
     if (active) {
-      return { sceneNumber, provider: active.provider === 'veo' ? 'veo' : 'runway', status: 'ready', downloadUrl: clipUrl(code, active.filename) };
+      return { sceneNumber, provider: clipProvider(active.provider), status: 'ready', downloadUrl: clipUrl(code, active.filename) };
     }
-    const [newest] = await sql<{ state: string }[]>`select state from studio.jobs
+    const [newest] = await sql<{ state: string; provider: string | null }[]>`select state, provider from studio.jobs
       where workspace_id = ${workspaceId()} and kind = 'scene_clip' and topic_code = ${code} and scene_number = ${sceneNumber} order by created_at desc, id desc limit 1`;
-    if (newest?.state === 'queued' || newest?.state === 'running') return { sceneNumber, provider: 'runway', status: 'pending' };
-    if (newest?.state === 'failed' || newest?.state === 'interrupted') return { sceneNumber, provider: 'runway', status: 'failed' };
+    if (newest?.state === 'queued' || newest?.state === 'running') return { sceneNumber, provider: clipProvider(newest.provider), status: 'pending' };
+    if (newest?.state === 'failed' || newest?.state === 'interrupted') return { sceneNumber, provider: clipProvider(newest.provider), status: 'failed' };
     const stored = await readClipMetadata(code, sceneNumber);
     if (!stored) return null;
     return { sceneNumber: stored.sceneNumber, provider: stored.provider, status: stored.status, ...(stored.downloadUrl ? { downloadUrl: stored.downloadUrl } : {}) };
@@ -542,7 +549,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         res.json({ ...result.clip, jobId: submitted.job.id });
         return;
       }
-      res.json({ sceneNumber, provider: submitted.job.provider === 'veo' ? 'veo' : 'runway', status: 'pending', jobId: submitted.job.id });
+      res.json({ sceneNumber, provider: clipProvider(submitted.job.provider), status: 'pending', jobId: submitted.job.id });
     } catch (error) {
       const { status, ...body } = formatApiError(error);
       res.status(status).json(body);

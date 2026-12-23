@@ -82,6 +82,8 @@ interface Stage4VideoProducerProps {
   isGeneratingTts: boolean;
   voiceProvider?: ProductionRouting['voiceover'];
   captionProvider?: ProductionRouting['captions'];
+  videoProvider?: ProductionRouting['sceneClips'];
+  onOpenStage3?: () => void;
   error: ErrorNotice | null;
   /** Resolves once the server has the job (or rejects); the voiceover controls stay busy until then. */
   onGenerateVoiceover: (voice: AudioDirection['voiceName'], opts?: { force?: boolean; then?: 'render' }) => Promise<void>;
@@ -123,6 +125,8 @@ export function Stage4VideoProducer({
   isGeneratingTts,
   voiceProvider,
   captionProvider,
+  videoProvider,
+  onOpenStage3,
   error,
   onGenerateVoiceover,
   onFlushWorkspace,
@@ -200,8 +204,11 @@ export function Stage4VideoProducer({
   const readyToPublish = canRecordPublication(run, banList, { masterCurrent: provenance?.masterCurrent ?? null, claimsState: claimsStateOf(provenance, topic.id) });
   const narrationStale = provenance !== null && !provenance.narration.current;
   const storyboardState = provenance?.chain.find((n) => n.stage === 'storyboard')?.state ?? null;
+  const visuals = provenance?.visuals;
+  const usesClips = visuals?.mode === 'clips';
+  const hasVideoClips = visuals?.clips.some((c) => c.state !== 'preview') === true;
   const renderBlockedReason =
-    renderBlocker(run, { storyboardState }) ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
+    renderBlocker(run, { storyboardState }) ?? visuals?.blockedReason ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
   const lostUpload = lostUploadedMaster(run, provenance);
   const blockers = publicationBlockers(run, banList, { masterCurrent: provenance?.masterCurrent ?? null, claimsState: claimsStateOf(provenance, topic.id) })
     .map((blocker) => (lostUpload && (blocker === MASTER_FILE_QA_FAILED || blocker === EXTERNAL_FILE_QA_FAILED) ? 'Restore the uploaded master (button above).' : blocker));
@@ -644,7 +651,7 @@ export function Stage4VideoProducer({
 
   const isExternalMaster = isExternalRun(run);
   const usesUploadedAudio = isExternalMaster || lostUpload !== null;
-  const voiceoverSkipped = stage4.voiceoverSkipped === true;
+  const voiceoverSkipped = usesClips || stage4.voiceoverSkipped === true;
   const setVoiceoverSkipped = (skipped: boolean) => onUpdateStage4({ ...stage4, voiceoverSkipped: skipped });
 
   if (!scenes.length) {
@@ -833,7 +840,7 @@ export function Stage4VideoProducer({
             9:16 Master Assembly
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Preview the 2.5D motion graphics master against TikTok, Reels, and Shorts safe zones, generate narration, check file QA, and export a master.
+            Preview the master against TikTok, Reels, and Shorts safe zones, generate narration, check file QA, and export a master.
           </p>
         </div>
 
@@ -942,6 +949,31 @@ export function Stage4VideoProducer({
           onRegenerateThenRender={() => void requestVoiceover({ then: 'render' }).catch(() => {})}
         />
       )}
+
+      {!isExternalMaster && hasVideoClips && (
+        <div data-testid="visual-source" className="ember-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-sm text-[var(--color-on-surface)]">
+            {usesClips
+              ? 'The finished video joins your generated clips, with their own narration, and adds captions and the brand mark.'
+              : 'The finished video uses the drawn storyboard graphics. Your generated clips are kept.'}
+          </p>
+          <button type="button" className="btn btn-outline btn-sm shrink-0" onClick={() => onUpdateStage4({ ...stage4, visualSource: usesClips ? 'studio' : 'clips' })}>
+            {usesClips ? 'Use drawn graphics instead' : 'Use the generated video'}
+          </button>
+        </div>
+      )}
+      {!isExternalMaster && videoProvider === 'omni' && visuals && !hasVideoClips && (
+        <div data-testid="no-video-note" role="status" className="ember-alert ember-alert-info flex-wrap items-center justify-between gap-3">
+          <p>No video has been generated for this storyboard. Rendering now makes a video from the drawn graphics.</p>
+          {onOpenStage3 && <button type="button" className="btn btn-outline btn-sm" onClick={onOpenStage3}>Generate video in Stage 3</button>}
+        </div>
+      )}
+      {stage4.masterRender?.clipNotes?.length ? (
+        <div data-testid="clip-notes" role="status" className="ember-alert ember-alert-warning">
+          <Info className="size-4 shrink-0 mt-0.5" />
+          <ul className="space-y-1">{stage4.masterRender.clipNotes.map((note) => <li key={note}>{note}</li>)}</ul>
+        </div>
+      ) : null}
 
       {renderJob && (
         <JobControlPanel
@@ -1205,7 +1237,7 @@ export function Stage4VideoProducer({
                     ))}
                   </select>
                 )}
-                {voiceoverSkipped ? (
+                {usesClips ? null : voiceoverSkipped ? (
                   <button
                     type="button"
                     data-testid="voiceover-unskip"
@@ -1248,7 +1280,9 @@ export function Stage4VideoProducer({
               <div role="status" data-testid="voiceover-skipped-note" className="ember-alert ember-alert-info">
                 <Info className="size-4 shrink-0 mt-0.5" />
                 <p>
-                  {usesUploadedAudio
+                  {usesClips
+                    ? 'The generated video has its own narration, so no voiceover is needed.'
+                    : usesUploadedAudio
                     ? 'The uploaded video has its own audio, so no voiceover is needed.'
                     : voiceProvider && voiceProvider !== 'studio'
                       ? `Voiceover skipped. Upload a video that already has audio, or render here: a render with no up-to-date voiceover makes the narration with ${providerLabel(voiceProvider)} and uses its credits.`

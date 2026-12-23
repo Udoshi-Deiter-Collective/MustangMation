@@ -68,6 +68,11 @@ const PROVIDER_PROFILES: Record<string, ProviderProfile> = {
     cost: '$',
     strength: 'Nova-3 word-accurate timestamps',
   },
+  omni: {
+    speed: 'Deep',
+    cost: '$$',
+    strength: 'Omni video with narration · 1080p 9:16 scenes',
+  },
   runway: {
     speed: 'Deep',
     cost: '$$$',

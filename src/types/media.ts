@@ -34,7 +34,7 @@ export interface MasterRenderResult {
   filename: string;
   downloadUrl: string;
   report: MediaProbeReport;
-  narration: 'saved-voiceover' | 'local-synthesis' | 'generated-voiceover' | 'external-upload';
+  narration: 'saved-voiceover' | 'local-synthesis' | 'generated-voiceover' | 'generated-clips' | 'external-upload';
   source?: 'studio-render' | 'external-upload' | 'browser-transcode';
   originalFilename?: string;
   externalSourceTool?: string;
@@ -43,6 +43,8 @@ export interface MasterRenderResult {
   voiceoverProvider?: 'studio' | 'gemini' | 'elevenlabs';
   /** Present when a saved or generated voiceover was used. speed > 1 means it was sped up to fit. */
   narrationTiming?: { sourceSec: number; speed: number; leadTrimSec?: number };
+  /** Things the editor should check by ear or eye in a master made from generated clips. */
+  clipNotes?: string[];
 }
 
 export interface RequalifyResult {
@@ -54,7 +56,7 @@ export interface CaptionWord { text: string; start: number; end: number; }
 
 export interface SceneClip {
   sceneNumber: number;
-  provider: 'runway' | 'veo';
+  provider: 'omni' | 'runway' | 'veo';
   status: 'pending' | 'ready' | 'failed';
   downloadUrl?: string;
 }

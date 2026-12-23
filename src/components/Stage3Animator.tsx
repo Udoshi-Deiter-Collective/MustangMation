@@ -30,7 +30,10 @@ import {
   type AppliedCriticReceipt,
   type PendingCriticProposal,
 } from './CriticDiffReview';
-import type { TopicProvenance } from '../types/provenance';
+import type { SceneClipView, TopicProvenance } from '../types/provenance';
+import { CHARACTERS_MAX } from '../types/visualStyle';
+import { VideoGenerationPanel } from './VideoGenerationPanel';
+import { VisualStylePicker } from './VisualStylePicker';
 
 interface Stage3AnimatorProps {
   sceneClipProvider?: ProductionRouting['sceneClips'];
@@ -41,6 +44,12 @@ interface Stage3AnimatorProps {
   isRunningCritic: boolean;
   error: ErrorNotice | null;
   onGenerateStoryboard: () => void;
+  /** Style for the next storyboard; null = the account's default. */
+  styleId: string | null;
+  onStyleChange: (styleId: string | null) => void;
+  /** Saves pending edits; rejects when the server does not have them. */
+  onFlushWorkspace: () => Promise<void>;
+  onRefreshProvenance: () => void;
   onRunCriticGate: () => void;
   onApproveStoryboard: () => void;
   provenance?: TopicProvenance | null;
@@ -113,11 +122,27 @@ function SceneThumbnail({
   scene,
   topicTitle,
   stillUrl,
+  clip,
 }: {
   scene: StoryboardScene;
   topicTitle: string;
   stillUrl: string | null;
+  clip?: SceneClipView;
 }) {
+  if (clip?.downloadUrl) {
+    return (
+      <video
+        key={clip.versionId}
+        src={`${clip.downloadUrl}#t=0.5`}
+        controls
+        playsInline
+        preload="metadata"
+        data-testid={`scene-video-${scene.sceneNumber}`}
+        aria-label={`Video for scene ${scene.sceneNumber}`}
+        className={`w-[152px] h-[270px] rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[#0E1117] object-cover shadow-[var(--shadow-2)] shrink-0 ${clip.state === 'stale' ? 'opacity-60' : ''}`}
+      />
+    );
+  }
   if (!stillUrl) return <SceneThumbnailCanvas scene={scene} topicTitle={topicTitle} />;
   return (
     <video
@@ -141,6 +166,10 @@ export function Stage3Animator({
   isRunningCritic,
   error,
   onGenerateStoryboard,
+  styleId,
+  onStyleChange,
+  onFlushWorkspace,
+  onRefreshProvenance,
   onRunCriticGate,
   onApproveStoryboard,
   provenance = null,
@@ -156,6 +185,9 @@ export function Stage3Animator({
   onDeleteTopic,
 }: Stage3AnimatorProps) {
   const storyboard = run?.stage3;
+  const clips = provenance && run && provenance.topicId === run.topicId ? provenance.visuals?.clips ?? [] : null;
+  const generatesVideo = sceneClipProvider === 'omni';
+  const allClipsReady = storyboard !== undefined && storyboard.scenes.every((s) => clips?.some((c) => c.sceneNumber === s.sceneNumber && c.state === 'current'));
   const hasScript = Boolean(run?.stage2?.beats?.length);
   // Shown as approved only when the workspace status (written only by the server's approval route) AND, once loaded,
   // this topic's approval ledger agree (P3 CR-01). Either one saying otherwise offers the approve action again.
@@ -208,7 +240,7 @@ export function Stage3Animator({
             Storyboard & Critic Gate
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Compiles Stage 2 beats into flat 2.5D motion-graphics frames locked inside the central 70% safe zone, then runs an automated Critic Gate before rendering.
+            Turns the Stage 2 script into scenes in your chosen style, checks them with an automated critic, then generates the video.
           </p>
         </div>
 
@@ -262,7 +294,8 @@ export function Stage3Animator({
       </div>
 
       {/* 3A. Isolated 9:16 Video Output Brand Visual Bible Strip */}
-      <section className="ember-card p-6">
+      <section className="ember-card p-6 space-y-5">
+        <VisualStylePicker value={styleId} onChange={onStyleChange} storyboardStyle={storyboard?.visualStyle} hasStoryboard={storyboard !== undefined} />
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-[var(--color-on-surface)]">
@@ -317,7 +350,7 @@ export function Stage3Animator({
       {hasScript && !storyboard && !isGeneratingStoryboard && (
         <div className="ember-card p-12 text-center">
           <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-            Ready to compile 2.5D storyboard
+            Ready to compile the storyboard
           </h2>
           <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[56ch] mx-auto">
             AI Animator will map each script beat to Brand Visual Bible vector templates, kinetic overlays, SFX cues, and asset prompts.
@@ -338,7 +371,7 @@ export function Stage3Animator({
           <p className="text-base font-semibold text-[var(--color-on-surface)]">
             {isRunningCritic
               ? 'Critic Agent auditing mobile legibility, trademarks, and safe zones…'
-              : 'Compiling flat 2.5D scenes and kinetic overlays…'}
+              : 'Compiling scenes and on-screen text…'}
           </p>
         </div>
       )}
@@ -372,6 +405,24 @@ export function Stage3Animator({
               </span>
             </div>
 
+            {generatesVideo && (
+              <div className="ember-card p-6">
+                <label htmlFor="storyboard-characters" className="field-label text-xs mb-1">Characters</label>
+                <textarea
+                  id="storyboard-characters"
+                  rows={3}
+                  maxLength={CHARACTERS_MAX}
+                  value={storyboard.characters ?? ''}
+                  onChange={(e) => onUpdateStoryboard({ ...storyboard, characters: e.target.value })}
+                  placeholder="Nobody appears in more than one scene."
+                  className="field-textarea text-sm"
+                />
+                <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
+                  New for each video. Sent with every scene so people look the same throughout; changing it puts all of this video&apos;s clips out of date.
+                </p>
+              </div>
+            )}
+
             <div className="space-y-4">
               {storyboard.scenes.map((scene) => (
                 <article
@@ -388,6 +439,7 @@ export function Stage3Animator({
                         storyboard.scenes,
                         provenance,
                       )}
+                      clip={clips?.find((c) => c.sceneNumber === scene.sceneNumber)}
                     />
                     <span className="ember-data text-xs text-[var(--color-on-surface-variant)]">
                       Scene {scene.sceneNumber} · 0:{String(Math.floor(scene.startSec)).padStart(2, '0')}–0:
@@ -527,6 +579,11 @@ export function Stage3Animator({
                         topicCode={topic.topicCode}
                         scene={scene}
                         provider={sceneClipProvider}
+                        approved={isApproved}
+                        stale={clips?.find((c) => c.sceneNumber === scene.sceneNumber)?.state === 'stale'}
+                        hasVideo={clips?.some((c) => c.sceneNumber === scene.sceneNumber && c.state !== 'preview')}
+                        onFlush={onFlushWorkspace}
+                        onReused={onRefreshProvenance}
                       />
                     )}
 
@@ -639,6 +696,10 @@ export function Stage3Animator({
             </section>
           )}
 
+          {generatesVideo && (
+            <VideoGenerationPanel key={topic.id} topicId={topic.id} scenes={storyboard.scenes} clips={clips} approved={isApproved} onFlush={onFlushWorkspace} onReused={onRefreshProvenance} />
+          )}
+
           {/* Stage 3 Bottom Next-Action Footer */}
           <footer
             data-testid="stage3-next-bar"
@@ -682,7 +743,7 @@ export function Stage3Animator({
               <button
                 type="button"
                 onClick={onProceedToStage4}
-                className={isApproved ? 'btn btn-primary' : 'btn btn-secondary'}
+                className={isApproved && (!generatesVideo || allClipsReady) ? 'btn btn-primary' : 'btn btn-secondary'}
               >
                 Open Stage 4 Producer
                 <ArrowRight className="size-4" />

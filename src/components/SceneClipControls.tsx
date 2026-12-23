@@ -8,15 +8,24 @@ import { JobControlPanel } from './JobControlPanel';
 import { useControlJob, useJobTransitions } from '../hooks/useJobs';
 import { submitJobApi } from '../utils/jobsApi';
 import { jobsStore } from '../utils/jobsStore';
+import { estimateClipCostUsd, formatUsd } from '../utils/videoClips';
 import { newIdempotencyKey, studioRequest } from '../utils/studioRequest';
 import { pushToast } from '../utils/toast';
 
-export function SceneClipControls({ topicId, topicCode, scene, provider }: {
+export function SceneClipControls({ topicId, topicCode, scene, provider, approved = true, stale = false, hasVideo = false, onFlush, onReused }: {
   topicId: number;
   topicCode: string;
   scene: StoryboardScene;
   provider: SceneClip['provider'];
+  approved?: boolean;
+  /** The scene changed after its clip was made. */
+  stale?: boolean;
+  /** A generated video for this scene exists (shown as its thumbnail). */
+  hasVideo?: boolean;
+  onFlush?: () => Promise<void>;
+  onReused?: () => void;
 }) {
+  const isOmni = provider === 'omni';
   const [clip, setClip] = useState<SceneClip | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [dedup, setDedup] = useState<'running' | 'succeeded' | null>(null);
@@ -41,12 +50,14 @@ export function SceneClipControls({ topicId, topicCode, scene, provider }: {
   });
 
   async function generate(force: boolean) {
+    await onFlush?.();
     await submitJobApi(
-      { kind: 'scene_clip', topicId, sceneNumber: scene.sceneNumber, prompt: scene.visualAction?.trim() || scene.assetPrompt, force: force || undefined },
+      { kind: 'scene_clip', topicId, sceneNumber: scene.sceneNumber, ...(isOmni ? {} : { prompt: scene.visualAction?.trim() || scene.assetPrompt }), force: force || undefined },
       newIdempotencyKey(),
     ).then((response) => {
       jobsStore.track(response.job);
       setDedup(response.deduplicated);
+      if (response.deduplicated === 'succeeded') onReused?.();
     });
   }
 
@@ -67,21 +78,24 @@ export function SceneClipControls({ topicId, topicCode, scene, provider }: {
   return (
     <div className="mt-2 space-y-2 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-4">
       <p className="text-xs font-semibold text-[var(--color-on-surface)]">
-        Scene clip · {PROVIDERS[shownClip?.provider ?? provider].label}
+        Video clip · {PROVIDERS[shownClip?.provider ?? provider].label}
       </p>
       <p className="text-xs text-[var(--color-on-surface-variant)]">
-        Preview or download this clip separately from the master. Generation uses provider credits.
+        {isOmni
+          ? `Makes only this scene, with its narration, for about ${formatUsd(estimateClipCostUsd([scene]))}.`
+          : 'A silent preview to watch or download. It is not used in the finished video. Generation uses provider credits.'}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={submitting || jobActive}
+          disabled={submitting || jobActive || (isOmni && !approved)}
           aria-busy={submitting || jobActive}
           onClick={() => void start()}
           className="btn btn-outline btn-sm"
         >
-          {shownClip ? 'Generate another clip' : 'Generate scene clip'}
+          {isOmni ? (hasVideo ? 'Redo this scene' : 'Generate this scene') : shownClip ? 'Generate another clip' : 'Generate scene clip'}
         </button>
+        {stale && !jobActive && <span className="ember-badge ember-badge-warning">Out of date: the scene changed</span>}
         {shownClip?.status === 'failed' && !jobActive && (
           <span role="status" className="ember-badge ember-badge-error">
             Provider did not complete this clip
@@ -99,7 +113,7 @@ export function SceneClipControls({ topicId, topicCode, scene, provider }: {
           }}
         />
       )}
-      {shownClip?.downloadUrl && (
+      {!isOmni && shownClip?.downloadUrl && (
         <div className="space-y-2">
           <video
             controls
@@ -119,14 +133,14 @@ export function SceneClipControls({ topicId, topicCode, scene, provider }: {
           <ErrorReference correlationId={error.correlationId} />
         </p>
       )}
-      <a
+      {!isOmni && <a
         href="https://runwayml.com"
         target="_blank"
         rel="noreferrer"
         className="inline-block text-xs text-[var(--color-on-surface-variant)] underline underline-offset-2 hover:text-[var(--color-on-surface)]"
       >
         Powered by Runway
-      </a>
+      </a>}
     </div>
   );
 }

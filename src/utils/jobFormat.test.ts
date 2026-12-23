@@ -28,7 +28,7 @@ test('queueLabel, formatElapsed, kindLabel, providerLabel', () => {
   assert.equal(formatElapsed(3723000), '1:02:03');
   assert.equal(kindLabel('render'), 'Master render');
   assert.equal(kindLabel('tts'), 'Voiceover');
-  assert.equal(kindLabel('scene_clip', 3), 'Scene clip 3');
+  assert.equal(kindLabel('scene_clip', 3), 'Video clip 3');
   assert.equal(providerLabel('runway'), 'Runway');
   assert.equal(providerLabel('elevenlabs'), 'ElevenLabs');
   assert.equal(providerLabel('studio'), 'Studio');
@@ -99,5 +99,5 @@ test('announcementText', () => {
   assert.equal(announcementText(makeJob({ state: 'succeeded' })), 'Master render for 013 is done.');
   const failed = makeJob({ kind: 'tts', state: 'failed', error: { code: 'X', message: 'Out of quota.', status: null, retryable: false, correlationId: null, attempts: 1 } });
   assert.equal(announcementText(failed), 'Voiceover for 013 failed. Out of quota.');
-  assert.equal(announcementText(makeJob({ kind: 'scene_clip', sceneNumber: 2, state: 'cancelled' })), 'Scene clip 2 for 013 was cancelled.');
+  assert.equal(announcementText(makeJob({ kind: 'scene_clip', sceneNumber: 2, state: 'cancelled' })), 'Video clip 2 for 013 was cancelled.');
 });

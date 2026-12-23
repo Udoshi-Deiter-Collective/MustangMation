@@ -67,6 +67,17 @@ export const topicProvenanceSchema = z.object({
     legacy: z.boolean(),
   }),
   masterCurrent: z.boolean().nullable(),
+  visuals: z.object({
+    mode: z.enum(['clips', 'studio']),
+    clips: z.array(z.object({
+      sceneNumber: z.number().int(),
+      versionId: z.number().int(),
+      downloadUrl: z.string().nullable(),
+      provider: z.string().nullable(),
+      state: z.enum(['current', 'stale', 'preview']),
+    })),
+    blockedReason: z.string().nullable(),
+  }).optional(),
   revisions: z
     .object({
       storyboard: z.string(),

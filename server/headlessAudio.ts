@@ -29,6 +29,8 @@ export interface NarrationTiming {
 
 export type AudioPlacement =
   | { kind: 'per-scene'; scenes: { sceneNumber: number; startSec: number; speechSec: number; speed: number }[] }
+  /** Generated clips: where the narrator speaks in each scene, already on the master timeline. */
+  | { kind: 'clips'; scenes: { sceneNumber: number; startSec: number; endSec: number }[] }
   | { kind: 'saved'; leadTrimSec: number; speed: number; voicedStartSec: number; voicedEndSec: number };
 
 /** Atempo factor renderSceneVoice applies: 1 when the speech fits its slot, otherwise a 2% overshoot so it does. */
@@ -100,7 +102,8 @@ export async function measureLeadTrim(file: string, signal?: AbortSignal): Promi
 }
 
 function audioError(statusCode: number, message: string) {
-  return Object.assign(new Error(message), { statusCode });
+  // Fixed text with no paths or provider output, so the job may show it instead of "see the server log".
+  return Object.assign(new Error(message), { statusCode, safeMessage: true });
 }
 
 /**
@@ -183,15 +186,20 @@ export async function renderMasterAudio(params: {
   durationSec: number;
   workDir: string;
   savedVoiceover?: string;
+  /** Narration already placed on the master timeline (generated clips); used instead of a voiceover. */
+  clipNarration?: { voice: Float32Array; voiced: { sceneNumber: number; startSec: number; endSec: number }[] };
   needDryNarration?: boolean;
   signal?: AbortSignal;
 }): Promise<{ audioPath: string; dryNarration?: Buffer; narrationTiming?: NarrationTiming; placement: AudioPlacement }> {
   const { scenes, durationSec, workDir, savedVoiceover, signal } = params;
   const sampleCount = Math.round(durationSec * SAMPLE_RATE);
-  const voice = new Float32Array(sampleCount);
+  const { clipNarration } = params;
+  const voice = clipNarration ? clipNarration.voice.slice(0, sampleCount) : new Float32Array(sampleCount);
   let narrationTiming: NarrationTiming | undefined;
   const sceneSlots: Extract<AudioPlacement, { kind: 'per-scene' }>['scenes'] = [];
-  if (savedVoiceover) {
+  if (clipNarration) {
+    // Already placed.
+  } else if (savedVoiceover) {
     const fitted = await fitVoiceover(savedVoiceover, durationSec, signal);
     narrationTiming = fitted.timing;
     for (let sample = 0; sample < Math.min(sampleCount, fitted.pcm.length / 2); sample++) {
@@ -211,7 +219,9 @@ export async function renderMasterAudio(params: {
   }
 
   const span = voicedSpan(voice);
-  const placement: AudioPlacement = narrationTiming
+  const placement: AudioPlacement = clipNarration
+    ? { kind: 'clips', scenes: clipNarration.voiced }
+    : narrationTiming
     ? { kind: 'saved', leadTrimSec: narrationTiming.leadTrimSec, speed: narrationTiming.speed, voicedStartSec: span.startSec, voicedEndSec: span.endSec }
     : { kind: 'per-scene', scenes: sceneSlots };
   const mixed = Buffer.allocUnsafe(sampleCount * 2);
@@ -220,7 +230,7 @@ export async function renderMasterAudio(params: {
   const ducked = Math.pow(10, -18 / 20);
   let envelope = 0;
   for (let sample = 0; sample < sampleCount; sample++) {
-    const speech = voice[sample];
+    const speech = voice[sample] ?? 0;
     dry?.writeInt16LE(Math.round(speech * 32767), sample * 2);
     envelope = Math.max(Math.abs(speech), envelope * 0.99985);
     const step = Math.floor(sample / stepSamples);

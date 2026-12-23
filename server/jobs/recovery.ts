@@ -14,7 +14,7 @@ export const JOB_IDEMPOTENCY_SCOPES = ['jobs.submit', 'jobs.retry', 'mcp.render_
 
 const DEFAULT_MAX_RECOVERIES = 2;
 
-const PROVIDER_LABELS: Record<string, string> = { runway: 'Runway', gemini: 'Gemini', elevenlabs: 'ElevenLabs', deepgram: 'Deepgram' };
+const PROVIDER_LABELS: Record<string, string> = { runway: 'Runway', veo: 'Veo', omni: 'Google Omni', gemini: 'Gemini', elevenlabs: 'ElevenLabs', deepgram: 'Deepgram' };
 
 export function providerDisplayName(provider: string | null): string {
   return (provider && PROVIDER_LABELS[provider.toLowerCase()]) || 'The provider';

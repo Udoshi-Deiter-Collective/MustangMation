@@ -56,6 +56,7 @@ const EXTRA_PROVIDER_ENV = [
   'FB_PAGE_ID',
   'GEMINI_TEXT_MODEL',
   'GEMINI_TTS_MODEL',
+  'GEMINI_VIDEO_MODEL',
   CLAUDE_CLI_MODEL.env,
   ...Object.values(LLM_PROVIDERS).map((provider) => provider.env),
 ];

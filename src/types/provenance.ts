@@ -69,6 +69,22 @@ export interface NarrationStatus {
   legacy: boolean;
 }
 
+/** `current` matches the storyboard; `stale` was made from an earlier version of the scene; `preview` is silent and never used in the master. */
+export interface SceneClipView {
+  sceneNumber: number;
+  versionId: number;
+  downloadUrl: string | null;
+  provider: string | null;
+  state: 'current' | 'stale' | 'preview';
+}
+
+export interface VisualsStatus {
+  mode: 'clips' | 'studio';
+  clips: SceneClipView[];
+  /** Why the video cannot be assembled from clips yet. */
+  blockedReason: string | null;
+}
+
 export interface TopicProvenance {
   topicId: number;
   topicCode: string;
@@ -76,6 +92,7 @@ export interface TopicProvenance {
   versions: ArtifactVersionView[];
   narration: NarrationStatus;
   masterCurrent: boolean | null;
+  visuals?: VisualsStatus;
   revisions: {
     storyboard: string;
     storyboardApproval: string;
