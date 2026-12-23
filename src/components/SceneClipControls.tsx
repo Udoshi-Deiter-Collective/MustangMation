@@ -9,19 +9,16 @@ import { useControlJob, useJobTransitions } from '../hooks/useJobs';
 import { submitJobApi } from '../utils/jobsApi';
 import { jobsStore } from '../utils/jobsStore';
 import { estimateClipCostUsd, formatUsd } from '../utils/videoClips';
-import type { SceneClipView } from '../types/provenance';
 import { newIdempotencyKey, studioRequest } from '../utils/studioRequest';
 import { pushToast } from '../utils/toast';
 
-export function SceneClipControls({ topicId, topicCode, scene, provider, approved = true, staleClip, hasVideo = false, onFlush, onReused }: {
+export function SceneClipControls({ topicId, topicCode, scene, provider, approved = true, hasVideo = false, onFlush, onReused }: {
   topicId: number;
   topicCode: string;
   scene: StoryboardScene;
   provider: SceneClip['provider'];
   approved?: boolean;
-  /** The scene changed after its clip was made. */
-  staleClip?: SceneClipView;
-  /** A generated video for this scene exists (shown as its thumbnail). */
+  /** A generated video for this scene exists . */
   hasVideo?: boolean;
   onFlush?: () => Promise<void>;
   onReused?: () => void;
@@ -96,12 +93,6 @@ export function SceneClipControls({ topicId, topicCode, scene, provider, approve
         >
           {isOmni ? (hasVideo ? 'Redo this scene' : 'Generate this scene') : shownClip ? 'Generate another clip' : 'Generate scene clip'}
         </button>
-        {staleClip && !jobActive && (
-          <>
-            <span className="ember-badge ember-badge-warning">Out of date</span>
-            {staleClip.downloadUrl && <a className="ember-link text-xs font-semibold" href={staleClip.downloadUrl} target="_blank" rel="noreferrer">Watch the old clip</a>}
-          </>
-        )}
         {shownClip?.status === 'failed' && !jobActive && (
           <span role="status" className="ember-badge ember-badge-error">
             Provider did not complete this clip

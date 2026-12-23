@@ -4,7 +4,6 @@ import type { StoryboardScene } from '../types/pipeline';
 import type { SceneClipView } from '../types/provenance';
 import { useJobs } from '../hooks/useJobs';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
-import { failureText } from '../utils/jobFormat';
 import { submitJobApi } from '../utils/jobsApi';
 import { jobsStore, selectControlJob } from '../utils/jobsStore';
 import { newIdempotencyKey } from '../utils/studioRequest';
@@ -12,10 +11,12 @@ import { CLIP_MAX_SEC, clipSeconds, estimateClipCostUsd, formatUsd } from '../ut
 import type { VisualStyles } from '../hooks/useVisualStyles';
 import type { VisualStyleSnapshot } from '../types/visualStyle';
 import { ErrorReference } from './ErrorReference';
+import { SceneClipControls } from './SceneClipControls';
 import { VisualStylePicker } from './VisualStylePicker';
 
 interface VideoGenerationPanelProps {
   topicId: number;
+  topicCode: string;
   scenes: StoryboardScene[];
   /** Null until the topic's clips are loaded; nothing can be bought before that. */
   clips: SceneClipView[] | null;
@@ -32,7 +33,7 @@ interface VideoGenerationPanelProps {
 
 const plural = (n: number): string => `${n} scene${n === 1 ? '' : 's'}`;
 
-export function VideoGenerationPanel({ topicId, scenes, clips, approved, styles, style, onStyleChange, onFlush, onReused }: VideoGenerationPanelProps) {
+export function VideoGenerationPanel({ topicId, topicCode, scenes, clips, approved, styles, style, onStyleChange, onFlush, onReused }: VideoGenerationPanelProps) {
   const jobs = useJobs();
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -42,13 +43,12 @@ export function VideoGenerationPanel({ topicId, scenes, clips, approved, styles,
     const job = selectControlJob(jobs, { topicId, kind: 'scene_clip', sceneNumber: scene.sceneNumber });
     const running = job !== null && (job.state === 'queued' || job.state === 'running');
     const clip = clips?.find((c) => c.sceneNumber === scene.sceneNumber);
-    return { scene, job, running, ready: clip?.state === 'current', stale: clip?.state === 'stale' };
+    return { scene, clip, running, ready: clip?.state === 'current', stale: clip?.state === 'stale' };
   });
   const ready = rows.filter((r) => r.ready).length;
   const running = rows.filter((r) => r.running).length;
   const todo = rows.filter((r) => !r.ready && !r.running).map((r) => r.scene);
   const tooLong = todo.filter((s) => clipSeconds(s) === null);
-  const failures = rows.filter((r) => !r.ready && (r.job?.state === 'failed' || r.job?.state === 'interrupted'));
   const cost = formatUsd(estimateClipCostUsd(todo));
   const blocked = !approved
     ? 'Approve the storyboard to generate its video.'
@@ -81,7 +81,7 @@ export function VideoGenerationPanel({ topicId, scenes, clips, approved, styles,
         <div className="space-y-1">
           <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">3D. Video generation</h2>
           <p className="text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Google Omni films each scene with its narration, in the style you choose here. The storyboard stays as it is. Finished clips take the place of the storyboard drawings, and Stage 4 joins them into the finished video.
+            Google Omni films each scene with its narration, in the style you choose here. The storyboard stays as it is. Stage 4 joins the clips into the finished video.
           </p>
         </div>
         {todo.length > 0 && !confirming && (
@@ -116,9 +116,42 @@ export function VideoGenerationPanel({ topicId, scenes, clips, approved, styles,
       )}
 
       {error && <p role="alert" className="ember-alert ember-alert-error text-sm">{error.message} <ErrorReference correlationId={error.correlationId} /></p>}
-      {failures.map(({ scene, job }) => job && (
-        <p key={scene.sceneNumber} role="alert" className="text-sm text-[var(--color-error)]">Scene {scene.sceneNumber}: {failureText(job)}</p>
-      ))}
+
+      <ul className="grid gap-4 lg:grid-cols-2">
+        {rows.map(({ scene, clip, ready: current, stale }) => (
+          <li key={scene.sceneNumber} data-testid={`clip-${scene.sceneNumber}`} className="flex gap-4 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] p-4">
+            {clip?.downloadUrl && clip.state !== 'preview' ? (
+              <video
+                key={clip.versionId}
+                src={`${clip.downloadUrl}#t=0.5`}
+                controls
+                playsInline
+                preload="metadata"
+                data-testid={`scene-video-${scene.sceneNumber}`}
+                aria-label={`Video for scene ${scene.sceneNumber}`}
+                className={`w-[152px] h-[270px] shrink-0 rounded-[var(--radius-xl)] border border-[var(--color-outline-variant)] bg-[#0E1117] object-cover ${stale ? 'opacity-60' : ''}`}
+              />
+            ) : (
+              <div className="w-[152px] h-[270px] shrink-0 rounded-[var(--radius-xl)] border border-dashed border-[var(--color-outline-variant)] flex items-center justify-center text-xs text-[var(--color-on-surface-variant)]">
+                No video yet
+              </div>
+            )}
+            <div className="min-w-0 flex-1 space-y-2">
+              <p className="text-sm font-semibold text-[var(--color-on-surface)]">
+                Scene {scene.sceneNumber}
+                {current && <span className="ember-badge ember-badge-success ml-2">Ready</span>}
+                {stale && <span className="ember-badge ember-badge-warning ml-2">Out of date</span>}
+              </p>
+              <p className="text-xs text-[var(--color-on-surface-variant)] line-clamp-3">{scene.voiceover}</p>
+              <SceneClipControls
+                key={`${topicCode}-${scene.sceneNumber}`}
+                topicId={topicId} topicCode={topicCode} scene={scene} provider="omni" approved={approved}
+                hasVideo={current || stale} onFlush={onFlush} onReused={onReused}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

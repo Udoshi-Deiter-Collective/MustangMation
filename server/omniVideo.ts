@@ -8,6 +8,7 @@ export const DEFAULT_VIDEO_MODEL = 'gemini-omni-1.2-flash';
 export const MAX_VIDEO_BYTES = 48 * 1024 * 1024;
 const DOWNLOAD_ATTEMPTS = 4;
 const DOWNLOAD_HOST = 'generativelanguage.googleapis.com';
+const REFUSED = 'Google Omni refused this scene and may have charged for it, so it was not retried automatically. Generate it again to retry, or reword its visual action first.';
 const NO_VIDEO = 'Google Omni finished without returning a video, usually because the scene was blocked by its safety rules. It may still have been charged. Reword the scene\'s visual action and try again.';
 
 export function omniVideoModel(): string {
@@ -84,10 +85,15 @@ function httpStatusOf(error: unknown): number | undefined {
   return [e?.status, e?.statusCode, e?.httpMeta?.response?.status].find((v): v is number => typeof v === 'number');
 }
 
-/** Google answered and refused, so nothing was made or billed. Anything else (a lost connection, a 5xx) might have been. */
+/**
+ * Refused before any work: a bad key, no access, an unknown model, a rate limit, or no capacity. Anything else may have
+ * been billed, including a 400: Google has answered 400 after 48 seconds of work on a scene.
+ */
 function refusedUnbilled(error: unknown): boolean {
   const status = httpStatusOf(error);
-  return status === 503 || (status !== undefined && status >= 400 && status < 500 && status !== 408);
+  // Google answers 400 to an invalid key.
+  if (status === 400 && /api key/i.test(error instanceof Error ? error.message : '')) return true;
+  return status !== undefined && [401, 403, 404, 429, 503].includes(status);
 }
 
 /**
@@ -107,6 +113,7 @@ export async function generateOmniVideo(
     if (!signal.aborted && refusedUnbilled(error)) throw geminiError(error, request.model);
     await markSpent();
     if (signal.aborted) throw Object.assign(new Error('The job was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
+    if (httpStatusOf(error) === 400) throw providerError(502, REFUSED, { category: 'rejected', retryable: false, possiblyAccepted: true });
     throw providerError(504, 'Google Omni did not answer, and may have charged for this clip, so it was not retried automatically. Try again when you are ready.', {
       category: 'timed_out', retryable: false, possiblyAccepted: true,
     });
