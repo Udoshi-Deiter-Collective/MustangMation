@@ -7,6 +7,7 @@
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import { APPROVAL_STAGES } from '../../src/types/provenance';
+import { principalToActor } from '../auth/audit';
 import { getPrincipal } from '../auth/context';
 import { toStorageError } from '../db/errors';
 import type { Sql } from '../db/pool';
@@ -19,6 +20,7 @@ import { approverOf, grantApprovalIn } from './approvals';
 import { activeVersion } from './artifacts';
 import { computeProvenance, masterApprovalRevision, voiceoverApprovalRevision } from './chain';
 import { acknowledgementRecords, citationUrls, evaluateClaims, type ClaimsEvaluation } from './claims';
+import { deleteMasterVersion } from './deleteVersion';
 import { linkChecker, type LinkChecker } from '../linkCheck';
 import { getLogger } from '../logger';
 import { REVISION_RE, sceneNarrationHashes, storyboardApprovalRevision } from './revisions';
@@ -67,6 +69,21 @@ export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir
       const provenance = await computeProvenance(sql, topicIdOf(req), { dataDir });
       if (!provenance) throw httpError(404, NO_RUN);
       res.json(provenance);
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  app.delete('/api/topics/:topicId/versions/:versionId', async (req, res) => {
+    try {
+      const topicId = topicIdOf(req);
+      if (!/^\d{1,15}$/.test(req.params.versionId ?? '')) throw httpError(400, 'Choose a valid version.');
+      const principal = getPrincipal(res);
+      await deleteMasterVersion(sql, {
+        topicId, versionId: Number(req.params.versionId), actor: principalToActor(principal),
+        method: principal?.method ?? null, correlationId: getCorrelationId() ?? null, dataDir,
+      });
+      res.json({ ok: true });
     } catch (err) {
       fail(res, err);
     }

@@ -344,6 +344,8 @@ async function dueSlot(sql: Sql, user: { id: string; displayName: string }, crea
       workspaceId, userId: createdBy, topicId: topic.id, platformId,
       estimatedPublishAt: new Date(Date.now() - 60_000).toISOString(), autoPublish: true, timezone: 'UTC',
     });
+    await sql`insert into studio.artifact_versions (workspace_id, topic_code, kind, version, filename, status, created_by_label)
+      values (${workspaceId}, ${code}, 'master', 1, ${filename}, 'active', 'T')`;
     return { workspaceId, slotId: slot.id };
   });
 }
@@ -365,6 +367,8 @@ test('auto-publish uses the library owner, not whoever created the slot', async 
   assert.equal(res.published, 1, JSON.stringify(res));
   assert.ok(fake.calls.some((c) => c.url === `${API}/posts`));
   assert.ok(fake.calls.filter((c) => c.auth).every((c) => c.auth === `Bearer ${KEY_A}`));
+  const [master] = await sql<{ published: boolean }[]>`select published_at is not null as published from studio.artifact_versions where kind = 'master'`;
+  assert.equal(master.published, true, 'an auto-published master is protected from deletion and retention');
 });
 
 test('auto-publish fails the slot when the owner has no key or is disabled', async (t) => {

@@ -8,6 +8,7 @@ import { LEGACY_WORKSPACE_ID, workspaceId } from './db/workspaceScope';
 import { deleteFinishedJobsBefore } from './jobs/repository';
 import { jobConfig, type JobConfig } from './jobs/config';
 import { getLogger, logSwallowedError } from './logger';
+import { hasLivePublishClaim } from './provenance/publishClaim';
 import { getCorrelationId, newCorrelationId, runWithContext } from './requestContext';
 import {
   assertSafeFilename,
@@ -226,11 +227,16 @@ export async function markTopicArtifactsDeleted(
   const scope = workspaceId();
   try {
     return await sql.begin(async (tx) => {
-      const rows = await tx<{ id: string; published_at: Date | null }[]>`select id, published_at from studio.artifact_versions
+      const rows = await tx<{ id: string; published_at: Date | null; details: Record<string, unknown> }[]>`select id, published_at, details from studio.artifact_versions
         where workspace_id = ${scope} and topic_code = ${code} and status <> 'purged' order by id for update`;
       if (rows.some((r) => r.published_at !== null)) {
         throw Object.assign(new Error('This topic has a published master, so its files cannot be deleted.'), {
           statusCode: 409, code: 'ARTIFACTS_PUBLISHED',
+        });
+      }
+      if (rows.some((r) => hasLivePublishClaim(r.details))) {
+        throw Object.assign(new Error('This topic is being published right now. Try again when it finishes.'), {
+          statusCode: 409, code: 'VERSION_PUBLISHING',
         });
       }
       const [{ live }] = await tx<{ live: number }[]>`select count(*)::int as live from studio.jobs

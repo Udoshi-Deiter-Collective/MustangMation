@@ -6,6 +6,7 @@ import { SCHEDULE_PUBLISH_LOCK } from '../db/locks';
 import type { Sql } from '../db/pool';
 import { readItem, recordPublishReceipts } from '../db/workspaceRepository';
 import { getLogger, logSwallowedError } from '../logger';
+import { publishClaimedMaster } from '../provenance/publishClaim';
 import { assertMasterPublishable } from '../provenance/publishGate';
 import {
   PUBLISH_PLATFORM_IDS,
@@ -219,7 +220,8 @@ export async function runAutoPublishSweep(
               return;
             }
             const platformId = slot.platform_id;
-            const receipt = await asPublisher(ownerId, () => pubSingle(platformId, publishInput));
+            const receipt = await publishClaimedMaster(sql, safeCode, safeFilename,
+              () => asPublisher(ownerId, () => pubSingle(platformId, publishInput)), (r) => [r]);
             receipts = [receipt];
           } else {
             // Exclude platforms that already have their own dedicated active staggered slot for this topic
@@ -234,8 +236,10 @@ export async function runAutoPublishSweep(
               summary.blocked += 1;
               return;
             }
-            const outcomes: PublishAllOutcome[] = await asPublisher(ownerId, () => pubAll({ ...publishInput, platforms: targetPlatforms }));
-            receipts = outcomes.flatMap((o) => (o.ok && o.receipt ? [o.receipt] : []));
+            const receiptsOf = (all: PublishAllOutcome[]) => all.flatMap((o) => (o.ok && o.receipt ? [o.receipt] : []));
+            const outcomes = await publishClaimedMaster(sql, safeCode, safeFilename,
+              () => asPublisher(ownerId, () => pubAll({ ...publishInput, platforms: targetPlatforms })), receiptsOf);
+            receipts = receiptsOf(outcomes);
             // A platform the owner uses but that is not ready (account gone, or several with none chosen) must be visible.
             const skipped = ownerId ? (await platformsNeedingAttention(ownerId)).filter((p) => !staggeredSet.has(p)) : [];
             failures = [

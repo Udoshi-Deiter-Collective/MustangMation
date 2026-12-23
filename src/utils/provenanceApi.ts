@@ -52,6 +52,7 @@ const versionSchema = z.object({
   model: z.string().nullable(),
   supersededAt: z.string().nullable(),
   purgedAt: z.string().nullable(),
+  deletedBy: z.string().nullable().optional(),
 });
 
 export const topicProvenanceSchema = z.object({
@@ -107,4 +108,11 @@ export async function approveStageApi(
   assertTopicId(topicId);
   const data = await studioRequest<unknown>(`/api/topics/${topicId}/approvals`, 'POST', request, { ...options, idempotencyKey });
   return parseOrThrow(approvalResponseSchema, data).provenance;
+}
+
+/** Deletes one master version's file for good. Its row stays in the version history. */
+export async function deleteVersionApi(topicId: number, versionId: number, options: StudioRequestOptions = {}): Promise<void> {
+  assertTopicId(topicId);
+  if (!Number.isInteger(versionId)) throw new TypeError('versionId must be an integer');
+  await studioRequest<unknown>(`/api/topics/${topicId}/versions/${versionId}`, 'DELETE', undefined, options);
 }

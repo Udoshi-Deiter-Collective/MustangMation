@@ -410,3 +410,17 @@ test('Re-run QA does not attach a studio render the run no longer records', asyn
     assert.equal((await storedRun(db)).stage4!.masterRender, undefined);
   });
 });
+
+test('a version deleted while it is being re-checked is not put back on the run', async () => {
+  await withApp(async ({ base, db, spies }) => {
+    const filename = await lostUpload(db);
+    let release = () => {};
+    spies.hold = new Promise<void>((resolve) => { release = resolve; });
+    const pending = requalify(base);
+    while (spies.probes === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    await db.sql`update studio.artifact_versions set status = 'purged', purged_at = now() where filename = ${filename}`;
+    release();
+    assert.equal((await pending).status, 409);
+    assert.equal((await storedRun(db)).stage4!.masterRender, undefined);
+  });
+});

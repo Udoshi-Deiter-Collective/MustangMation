@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ApprovalNode, ArtifactVersionView } from '../types/provenance';
+import type { ProductionRun } from '../types/pipeline';
 import {
   approveToast,
   builtFromLine,
@@ -9,6 +10,7 @@ import {
   nodeBadge,
   nodeMeta,
   provenanceForTopic,
+  deleteBlockedReason,
   purgedText,
   stageLabel,
   versionBadges,
@@ -67,6 +69,18 @@ test('builtFrom', () => {
 
 test('misc copy', () => {
   assert.equal(purgedText('2026-12-17T00:00:00Z'), 'This version was removed by the retention policy on Dec 17, 2026.');
+  assert.equal(purgedText('2026-12-17T00:00:00Z', 'Ed'), 'This version was deleted by Ed on Dec 17, 2026.');
+  const made = { createdAt: '2026-12-01T00:00:00Z', supersededAt: null };
+  assert.equal(deleteBlockedReason({ ...made, status: 'active', published: false }, false), null);
+  assert.equal(deleteBlockedReason({ ...made, status: 'superseded', published: false }, true), null);
+  assert.match(deleteBlockedReason({ ...made, status: 'active', published: false }, true) ?? '', /Published/);
+  assert.match(deleteBlockedReason({ ...made, status: 'superseded', published: true }, false) ?? '', /Published/);
+  assert.match(deleteBlockedReason({ ...made, status: 'pending', published: false }, false) ?? '', /being made/);
+  // Marked published by hand on Dec 5: the version current then is protected even after it is replaced; a later one is not.
+  const run = { stage5: { publishedAt: '2026-12-05T00:00:00Z' } } as ProductionRun;
+  assert.match(deleteBlockedReason({ status: 'superseded', published: false, createdAt: '2026-12-01T00:00:00Z', supersededAt: '2026-12-09T00:00:00Z' }, false, run) ?? '', /Published/);
+  assert.equal(deleteBlockedReason({ status: 'superseded', published: false, createdAt: '2026-12-01T00:00:00Z', supersededAt: '2026-12-03T00:00:00Z' }, false, run), null);
+  assert.equal(deleteBlockedReason({ status: 'active', published: false, createdAt: '2026-12-09T00:00:00Z', supersededAt: null }, false, run), null);
   assert.equal(approveToast('voiceover'), 'Voiceover approved.');
   assert.equal(stageLabel('master'), 'Master');
 });

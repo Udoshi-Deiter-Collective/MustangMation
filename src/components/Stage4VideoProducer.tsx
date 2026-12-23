@@ -52,13 +52,14 @@ import { ApprovalChain } from './ApprovalChain';
 import { ArtifactVersions } from './ArtifactVersions';
 import { StaleNarrationAlert } from './StaleNarrationAlert';
 import { providerLabel } from '../utils/jobFormat';
-import type { ApprovalStage, TopicProvenance } from '../types/provenance';
+import type { ApprovalStage, ArtifactVersionView, TopicProvenance } from '../types/provenance';
 import { ErrorReference } from './ErrorReference';
 import { JobControlPanel } from './JobControlPanel';
 import { useControlJob, useJobTransitions } from '../hooks/useJobs';
 import { submitJobApi } from '../utils/jobsApi';
 import { jobsStore } from '../utils/jobsStore';
-import { pushToast } from '../utils/toast';
+import { deleteVersionApi } from '../utils/provenanceApi';
+import { pushErrorToast, pushToast } from '../utils/toast';
 import { newIdempotencyKey } from '../utils/studioRequest';
 import type { JobSubmitResponse } from '../types/jobs';
 import { evaluateQAGate } from '../utils/qaValidator';
@@ -226,6 +227,8 @@ export function Stage4VideoProducer({
   }, [stage4.ttsAudioBase64, voiceoverUrl]);
 
   const masterVersions = (provenance?.versions ?? []).filter((v) => v.kind === 'master');
+  /** Changes when a version's file is removed, so the preview never falls back to a deleted file. */
+  const storedMasters = masterVersions.filter((v) => v.status !== 'purged').map((v) => v.id).join(',');
   const masterVersionLabel = masterVersions.length > 0 ? String(Math.max(...masterVersions.map((v) => v.version))) : null;
 
   const activeMasterVideo = useMemo(() => {
@@ -254,7 +257,8 @@ export function Stage4VideoProducer({
         sourceLabel: isExt ? 'External upload' : 'Rendered master',
       };
     }
-    const diskVideo = savedArtifacts.find((a) => /\.(mp4|webm|mov|m4v|mkv)$/i.test(a.filename));
+    // A known version that is not active was replaced or failed; showing it here would pass it off as the master.
+    const diskVideo = savedArtifacts.find((a) => /\.(mp4|webm|mov|m4v|mkv)$/i.test(a.filename) && !masterVersions.some((v) => v.filename === a.filename));
     if (diskVideo) {
       const isExt = /_external_/i.test(diskVideo.filename);
       return {
@@ -280,6 +284,23 @@ export function Stage4VideoProducer({
 
   const restoreAlert = lostUpload && (
     <RestoreUploadAlert topicId={topic.id} version={lostUpload.version} onRestored={handleRequalified} beforeRestore={onFlushWorkspace} />
+  );
+
+  const deleteVersion = async (version: ArtifactVersionView) => {
+    try {
+      await onFlushWorkspace();
+      await deleteVersionApi(topic.id, version.id);
+      pushToast(`Version ${version.version} deleted.`, 'success');
+    } catch (err) {
+      pushErrorToast(err, `Could not delete version ${version.version}.`);
+      throw err;
+    } finally {
+      // Refreshed on failure too: a refusal usually means the version changed since this list was loaded.
+      handleRequalified();
+    }
+  };
+  const versionsPanel = provenance && (
+    <ArtifactVersions versions={masterVersions} topicPublished={topic.status === 'published'} run={run} onDelete={deleteVersion} />
   );
 
   const announceMaster = (result: MasterRenderResult) => {
@@ -317,7 +338,7 @@ export function Stage4VideoProducer({
     return () => {
       active = false;
     };
-  }, [topic.topicCode, stage4.ttsGeneratedAt, stage4.masterRender?.filename]);
+  }, [topic.topicCode, stage4.ttsGeneratedAt, stage4.masterRender?.filename, storedMasters]);
 
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
   const audioEngineRef = useRef<ClaimFreeAudioEngine | null>(null);
@@ -733,22 +754,10 @@ export function Stage4VideoProducer({
 
               <section className="ember-card p-6 space-y-4">
                 <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                  Output Manifest &amp; Saved Renders
+                  Output Manifest
                 </h2>
                 <pre className="ember-code">{JSON.stringify(stage4.manifest, null, 2)}</pre>
-                {savedArtifacts.length > 0 && (
-                  <ul className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)] pt-2">
-                    {savedArtifacts.map((art) => (
-                      <li key={art.filename} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                        <code className="font-mono text-[var(--color-on-surface)] truncate">{art.filename}</code>
-                        <a href={art.downloadUrl} download={art.filename} className="btn btn-outline btn-sm ember-data shrink-0">
-                          <Download className="size-3.5" />
-                          {(art.sizeBytes / (1024 * 1024)).toFixed(2)} MB
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                {versionsPanel}
               </section>
             </div>
           </div>
@@ -1454,35 +1463,7 @@ export function Stage4VideoProducer({
 
             {provenance && (
               <div className="pt-4 border-t border-[var(--color-outline-variant)]">
-                <ArtifactVersions versions={provenance.versions.filter((v) => v.kind === 'master')} kind="master" />
-              </div>
-            )}
-
-            {savedArtifacts.length > 0 && (
-              <div className="pt-4 border-t border-[var(--color-outline-variant)] space-y-3">
-                <p className="text-sm font-semibold text-[var(--color-on-surface)]">
-                  Saved Disk Renders
-                </p>
-                <ul className="divide-y divide-[var(--color-outline-variant)]">
-                  {savedArtifacts.map((art) => (
-                    <li
-                      key={art.filename}
-                      className="py-2.5 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <code className="font-mono text-[var(--color-on-surface)] truncate">
-                        {art.filename}
-                      </code>
-                      <a
-                        href={art.downloadUrl}
-                        download={art.filename}
-                        className="btn btn-outline btn-sm ember-data shrink-0"
-                      >
-                        <Download className="size-3.5" />
-                        {(art.sizeBytes / (1024 * 1024)).toFixed(2)} MB
-                      </a>
-                    </li>
-                  ))}
-                </ul>
+                {versionsPanel}
               </div>
             )}
           </section>
