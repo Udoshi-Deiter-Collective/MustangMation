@@ -17,10 +17,12 @@ import {
   MASTER_CHECK_PENDING,
   MASTER_QA_NOT_MEASURED,
   MASTER_NOT_CURRENT,
+  lostUploadedMaster,
   masterPublishState,
   publicationBlockers,
   recordVoiceoverTake,
   renderBlocker,
+  setBrandMark,
   STORYBOARD_NEEDS_REAPPROVAL,
   STORYBOARD_NOT_APPROVED,
 } from './productionRun';
@@ -390,4 +392,33 @@ test('externalMasterStillUrl falls back to an active external-upload master in p
     externalMasterStillUrl(withoutMaster, 4.25, run.stage3!.scenes, provenance),
     '/api/media/download/014/VID_014_external_c02316e2.mp4#t=4.25',
   );
+});
+
+test('the voiceover skip survives a storyboard rebuild', () => {
+  const run = readyRun();
+  const next = buildStage4FromStoryboard('013', run.stage3!, { ...run.stage4!, voiceoverSkipped: true });
+  assert.equal(next.voiceoverSkipped, true);
+  assert.equal('voiceoverSkipped' in buildStage4FromStoryboard('013', run.stage3!, run.stage4!), false);
+});
+
+test('the corner emblem invalidates a studio render but never an uploaded master', () => {
+  const stage4 = { ...readyRun().stage4!, youtubeUnlistedVerified: true };
+  const studio = setBrandMark(stage4, false);
+  assert.deepEqual([studio.masterRender, studio.youtubeUnlistedVerified, studio.audioDirection.includeBrandMark], [undefined, false, false]);
+  const uploaded = { ...stage4, masterRender: { ...stage4.masterRender!, source: 'external-upload' as const } };
+  const kept = setBrandMark(uploaded, false);
+  assert.equal(kept.masterRender, uploaded.masterRender);
+  assert.equal(kept.youtubeUnlistedVerified, true);
+});
+
+test('lostUploadedMaster names the active upload only when the run records no master', () => {
+  const run = readyRun();
+  const lost = { ...run, stage4: { ...run.stage4!, masterRender: undefined } };
+  const version = (over: object) => ({ kind: 'master', status: 'active', provider: 'external-upload', version: 2, downloadUrl: '/x', ...over });
+  const prov = (over: object) => ({ topicId: run.topicId, versions: [version(over)] }) as unknown as TopicProvenance;
+  assert.equal(lostUploadedMaster(lost, prov({}))?.version, 2);
+  assert.equal(lostUploadedMaster(run, prov({})), null);
+  assert.equal(lostUploadedMaster(lost, prov({ status: 'superseded' })), null);
+  assert.equal(lostUploadedMaster(lost, prov({ provider: 'studio-render' })), null);
+  assert.equal(lostUploadedMaster(lost, null), null);
 });

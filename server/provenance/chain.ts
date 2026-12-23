@@ -22,7 +22,7 @@ import { geminiTtsModel } from '../pipelineService';
 import { adoptTopicIfNeeded } from './adoption';
 import { latestApprovals, type ApprovalRecord } from './approvals';
 import { claimsApprovalCurrent, evaluateClaims } from './claims';
-import { activeVersion, listVersions, toVersionView, type ArtifactVersionRecord } from './artifacts';
+import { activeVersion, isUploadedVersion, listVersions, toVersionView, type ArtifactVersionRecord } from './artifacts';
 import {
   changedNarrationScenes, masterInputRevision, REVISION_RE, narrationRevision, runRevisions, sha256Canonical, voiceoverFingerprint,
   type MasterInputs, type SceneNarrationHash, type VoiceoverSettings,
@@ -120,6 +120,15 @@ export function narrationCheck(run: ProductionRun, voiceover: ArtifactVersionRec
   return { activeVoiceoverVersionId: voiceover.id, current: changed.length === 0, changedScenes: changed, legacy: voiceover.legacy };
 }
 
+/**
+ * The take a render and the staleness check should use. When the editor skipped the voiceover, an out-of-date take is
+ * ignored instead of blocking the render. A take that still matches is kept, so skipping never pays for narration twice.
+ */
+export function usableVoiceover(run: ProductionRun, voiceover: ArtifactVersionRecord | null): ArtifactVersionRecord | null {
+  if (!voiceover || run.stage4?.voiceoverSkipped !== true) return voiceover;
+  return narrationCheck(run, voiceover).current ? voiceover : null;
+}
+
 function captionProviderOf(master: ArtifactVersionRecord | null, run: ProductionRun): CaptionProvider {
   const fromMaster = master?.details.captionProvider;
   if (typeof fromMaster === 'string' && (CAPTION_PROVIDERS as readonly string[]).includes(fromMaster)) return fromMaster as CaptionProvider;
@@ -170,13 +179,17 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
     activeVersion(sql, topicCode, 'master'),
     listVersions(sql, topicCode, { limit: 200 }),
   ]);
-  const narration = narrationCheck(run, voiceover);
+  const renderVoiceover = usableVoiceover(run, voiceover);
+  const narration = narrationCheck(run, renderVoiceover);
 
+  const uploaded = master !== null && isUploadedVersion(master);
   let masterCurrent: boolean | null = null;
   if (master) {
-    if (!revs || !master.inputRevision) masterCurrent = false;
+    // An upload was not built from the storyboard, so "current" means it is the active file (as in publishGate).
+    if (uploaded) masterCurrent = true;
+    else if (!revs || !master.inputRevision) masterCurrent = false;
     else {
-      const inputs = currentMasterInputs(run, title, voiceover, captionProviderOf(master, run));
+      const inputs = currentMasterInputs(run, title, renderVoiceover, captionProviderOf(master, run));
       masterCurrent = master.inputRevision === masterInputRevision(inputs);
     }
   }
@@ -191,10 +204,13 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
   // An approval only stands while everything upstream of it stands too (chain order, D-13).
   const voMatch = voCurrent !== null && approvals.voiceover?.revision === voCurrent;
   const maMatch = maCurrent !== null && approvals.master?.revision === maCurrent && masterCurrent === true;
+  const voApproved = sb.approved && voMatch;
+  // An uploaded video brings its own audio; otherwise the editor may choose to go without a separate take.
+  const voSkipped = !voApproved && (uploaded || run.stage4?.voiceoverSkipped === true);
   const approvedNow: Record<ApprovalStage, boolean> = {
     storyboard: sb.approved,
-    voiceover: sb.approved && voMatch,
-    master: sb.approved && voMatch && maMatch,
+    voiceover: voApproved,
+    master: sb.approved && (voApproved || voSkipped) && maMatch,
     // Claims sign-off is independent of every other stage (D-16). Flags are not in the revision, so a flag that opens
     // after sign-off (a critic re-run over unchanged text, a wider lint list) un-currents it until resolved (WR-03, D-08).
     claims: claimsApprovalCurrent(claims, approvals.claims),
@@ -233,9 +249,10 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
   const chain: ApprovalNode[] = APPROVAL_DISPLAY_ORDER.map((stage) => {
     const row = approvals[stage];
     const upstream = STAGE_UPSTREAM[stage];
-    const blocker = upstream.find((s) => !approvedNow[s]) ?? null;
+    const blocker = upstream.find((s) => !approvedNow[s] && !(s === 'voiceover' && voSkipped)) ?? null;
     let state: ApprovalNode['state'];
     if (approvedNow[stage]) state = 'approved';
+    else if (stage === 'voiceover' && voSkipped) state = 'skipped';
     else if (blocker) state = 'waiting';
     else if (row) state = 'needs_reapproval';
     else state = 'not_approved';
@@ -246,11 +263,13 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
     } else if (stage === 'voiceover') {
       if (!voiceover) blockedReason = 'Generate a voiceover first.';
       else if (!approvedNow.storyboard) blockedReason = 'Approve the storyboard first.';
-      else if (!narration.current) blockedReason = 'Regenerate the voiceover first.';
+      // Judged on the real take: skipping hides a stale take from renders but must never let it be approved.
+      else if (!narrationCheck(run, voiceover).current) blockedReason = 'Regenerate the voiceover first.';
     } else if (stage === 'claims') {
       if (!claims.hasContent) blockedReason = 'Write the script and run research first.';
       else if (claims.openFlagCount > 0) blockedReason = `Resolve ${claims.openFlagCount} claim flag(s) before signing off.`;
-    } else if (!approvedNow.voiceover) blockedReason = 'Approve the voiceover first.';
+    } else if (voSkipped && !approvedNow.storyboard) blockedReason = 'Approve the storyboard first.';
+    else if (!approvedNow.voiceover && !voSkipped) blockedReason = 'Approve the voiceover first.';
     else if (!master || masterCurrent !== true || master.details.passedAllHardChecks === false) blockedReason = 'Render a current master first.';
 
     return {

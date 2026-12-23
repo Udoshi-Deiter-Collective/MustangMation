@@ -12,13 +12,13 @@ import type { CaptionWord, MasterRenderResult } from '../src/types/media';
 import type { RequalifyResult } from '../src/types/media';
 import type { CaptionTimings, CaptionTimingsView, ProductionRun, StoryboardScene } from '../src/types/pipeline';
 import { diffItem, fieldsOf } from '../src/utils/itemFields';
-import { buildStage4FromStoryboard, recordMasterRender } from '../src/utils/productionRun';
+import { buildStage4ForExternalUpload, buildStage4FromStoryboard, recordMasterRender } from '../src/utils/productionRun';
 import { renderVideoFrame } from '../src/utils/canvasRenderer';
 import { getProductionSettings } from './adminSettings';
 import { principalToActor, recordAudit } from './auth/audit';
 import { getPrincipal } from './auth/context';
 import type { Sql } from './db/pool';
-import { applyWriteBatch, readItem } from './db/workspaceRepository';
+import { applyWriteBatch, latestRenderArtifact, readItem } from './db/workspaceRepository';
 import { workspaceId } from './db/workspaceScope';
 import { registerBrandFonts } from './brandFonts';
 import {
@@ -33,7 +33,7 @@ import { idempotent } from './idempotency';
 import { getLogger } from './logger';
 import { probeMediaFile } from './mediaEngine';
 import { activeVersion, completeVersion, type ArtifactVersionRecord } from './provenance/artifacts';
-import { computeProvenance } from './provenance/chain';
+import { computeProvenance, usableVoiceover } from './provenance/chain';
 import { fail, httpError, topicIdOf } from './provenance/routes';
 import { getCorrelationId } from './requestContext';
 import { resolveArtifactFilePath } from './storage';
@@ -240,7 +240,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
   async function timingsFor(topicId: number, loaded: Loaded, captionsRoute?: string, signal?: AbortSignal) {
     const { topicCode, run } = loaded;
     const scenes = sortedScenes(run);
-    const voiceover = await activeVersion(sql, topicCode, 'voiceover');
+    const voiceover = usableVoiceover(run, await activeVersion(sql, topicCode, 'voiceover'));
     const routing = { ...getProductionSettings().routing, ...(captionsRoute ? { captions: captionsRoute } : {}) } as { voiceover: string; captions: string };
     const basis = renderCaptionBasis({
       scenes,
@@ -397,13 +397,14 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
           ...(fonts && fonts !== 'not_recorded' ? { fontStatus: fonts } : {}),
         },
       });
-      await writeRunReport(topicId, version.filename, report);
+      const restored = source === 'external-upload' && await restoreUploadedMaster(topicId, topicCode, version.filename, report);
+      if (!restored) await writeRunReport(topicId, version.filename, report);
       const principal = getPrincipal(res);
       await recordAudit(sql, {
         action: 'master.requalified', outcome: 'success', actor: principalToActor(principal),
         target: { type: 'topic', id: String(topicId), label: topicCode }, method: principal && principal.kind === 'user' ? principal.method : 'service',
         correlationId: getCorrelationId() ?? null,
-        details: { versionId: version.id, passed: report.passedAllHardChecks },
+        details: { versionId: version.id, passed: report.passedAllHardChecks, ...(restored ? { restored: true } : {}) },
       });
       const body: RequalifyResult = { report, versionId: version.id };
       res.json(body);
@@ -456,6 +457,34 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       if (++drawn % 25 === 0) await new Promise<void>((resolve) => setImmediate(resolve));
     }
     return layout;
+  }
+
+  /**
+   * Puts the active upload back on a run that no longer records any master. The record comes from the server's own
+   * artifact row, with the report just measured; nothing is taken from the client. Returns false when the run already
+   * records a master, so an existing one is never replaced. The unlisted check stands: it is the same file.
+   */
+  async function restoreUploadedMaster(
+    topicId: number, topicCode: string, filename: string, report: RequalifyResult['report'],
+  ): Promise<boolean> {
+    const stored = await readItem(sql, 'run', topicId);
+    const run = stored?.value as ProductionRun | undefined;
+    if (!stored || !run || run.stage4?.masterRender) return false;
+    const render: MasterRenderResult = {
+      ...(await latestRenderArtifact(sql, topicCode, filename)),
+      filename, downloadUrl: `/api/media/download/${topicCode}/${filename}`,
+      narration: 'external-upload', source: 'external-upload', report,
+    };
+    const stage4 = run.stage4 ? recordMasterRender(run.stage4, render) : buildStage4ForExternalUpload(topicCode, render);
+    const next: ProductionRun = { ...run, stage4, updatedAt: now().toISOString() };
+    const result = await applyWriteBatch(sql, [{
+      op: 'update', kind: 'run', id: topicId, baseVersion: stored.version, changes: diffItem('run', topicId, run, next),
+    }], { atomic: true });
+    const outcome = result.results[0];
+    if (outcome.status === 'conflict' || outcome.status === 'rejected') {
+      throw httpError(409, 'The topic changed while the uploaded master was being restored. Try again.', 'RUN_CHANGED');
+    }
+    return true;
   }
 
   async function writeRunReport(topicId: number, filename: string, report: RequalifyResult['report']): Promise<void> {

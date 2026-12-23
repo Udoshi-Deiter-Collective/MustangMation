@@ -22,7 +22,7 @@ import { assertSafeFilename, assertSafeTopicCode } from '../storage';
 import { MEASURED_QA_SCHEMA } from '../../src/types/media';
 import { latestApprovals } from './approvals';
 import { adoptTopicIfNeeded } from './adoption';
-import { activeVersion, type ArtifactVersionRecord } from './artifacts';
+import { activeVersion, isUploadedVersion } from './artifacts';
 import { computeProvenance } from './chain';
 import { claimsApprovalCurrent, claimsRevision, evaluateClaims } from './claims';
 
@@ -51,11 +51,6 @@ async function topicIdFor(sql: Sql, topicCode: string, topicId: number | undefin
   const rows = await sql<{ id: number }[]>`select id from studio.topics
     where workspace_id = ${workspaceId()} and value->>'topicCode' = ${topicCode} and deleted_at is null order by id limit 1`;
   return rows[0]?.id ?? null;
-}
-
-/** Server-owned: the source recorded when the version was written (as mediaQaRoutes.sourceOf), never the run's fields. */
-function isUploadedVersion(version: ArtifactVersionRecord): boolean {
-  return (version.details.source ?? version.provider) === 'external-upload';
 }
 
 /** Client-writable, so it only chooses the wording of a refusal; it never lets a file through. */

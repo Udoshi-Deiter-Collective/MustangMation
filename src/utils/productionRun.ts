@@ -1,7 +1,7 @@
 import type { JobResult } from '../types/jobs';
 import type { ClaimPart } from '../types/claims';
 import { MEASURED_QA_SCHEMA, type MasterRenderResult } from '../types/media';
-import type { ApprovalNodeState, ApprovalStage, TopicProvenance } from '../types/provenance';
+import type { ApprovalNodeState, ApprovalStage, ArtifactVersionView, TopicProvenance } from '../types/provenance';
 import type { ProductionRun, Stage3StoryboardOutput, Stage4ProducerOutput, StoryboardScene } from '../types/pipeline';
 import { evaluateQAGate } from './qaValidator';
 
@@ -33,6 +33,7 @@ export function buildStage4FromStoryboard(
   if (existing?.ttsVersionId !== undefined) voiceover.ttsVersionId = existing.ttsVersionId;
   if (existing?.ttsFingerprint !== undefined) voiceover.ttsFingerprint = existing.ttsFingerprint;
   if (existing?.ttsAudioBase64 !== undefined) voiceover.ttsAudioBase64 = existing.ttsAudioBase64;
+  if (existing?.voiceoverSkipped !== undefined) voiceover.voiceoverSkipped = existing.voiceoverSkipped;
   // Editor caption timings are keyed by their own basis hash and discarded by the server only when that basis moves,
   // so a storyboard edit must not drop them.
   if (existing?.captionTimings !== undefined) voiceover.captionTimings = existing.captionTimings;
@@ -79,6 +80,22 @@ export function recordMasterRender(stage4: Stage4ProducerOutput, result: MasterR
       duration_sec: result.report.durationSec,
       bitrate_mbps: result.report.videoBitrateMbps,
     } : stage4.manifest,
+  };
+}
+
+/**
+ * Turns the corner emblem on or off. The emblem is drawn by our renderer, so a studio master no longer matches and is
+ * dropped; an uploaded master never contained it and must be kept.
+ */
+export function setBrandMark(stage4: Stage4ProducerOutput, includeBrandMark: boolean): Stage4ProducerOutput {
+  const audioDirection = { ...stage4.audioDirection, includeBrandMark };
+  if (stage4.masterRender?.source === 'external-upload') return { ...stage4, audioDirection };
+  return {
+    ...stage4,
+    audioDirection,
+    masterRender: undefined,
+    youtubeUnlistedVerified: false,
+    manifest: { ...stage4.manifest, youtube_unlisted_verified: false },
   };
 }
 
@@ -160,6 +177,20 @@ export function isExternalRun(run: ProductionRun | undefined): boolean {
   return Boolean(
     run?.origin === 'external' || run?.stage4?.masterRender?.source === 'external-upload',
   );
+}
+
+/**
+ * The active uploaded master when the run no longer records any master, or null. Earlier versions of the studio dropped
+ * the run's record on a storyboard edit while the file and its version stayed; Re-run QA on the server puts it back.
+ */
+export function lostUploadedMaster(
+  run: ProductionRun | undefined,
+  provenance: TopicProvenance | null | undefined,
+): ArtifactVersionView | null {
+  if (!run || run.stage4?.masterRender || provenance?.topicId !== run.topicId) return null;
+  return provenance.versions.find(
+    (v) => v.kind === 'master' && v.status === 'active' && v.provider === 'external-upload',
+  ) ?? null;
 }
 
 /** How far the storyboard may differ from an uploaded master and still describe its shots. */

@@ -33,6 +33,7 @@ function version(over: Partial<ArtifactVersionView>): ArtifactVersionView {
 test('nodeBadge', () => {
   assert.deepEqual(nodeBadge(node({ state: 'approved' })), { label: 'Approved', tone: 'success' });
   assert.deepEqual(nodeBadge(node({ state: 'needs_reapproval' })), { label: 'Needs re-approval', tone: 'warning' });
+  assert.deepEqual(nodeBadge(node({ state: 'skipped' })), { label: 'Skipped', tone: 'neutral' });
   assert.deepEqual(nodeBadge(node({ state: 'not_approved' })), { label: 'Not approved', tone: 'neutral' });
   assert.deepEqual(nodeBadge(node({ stage: 'master', state: 'waiting', waitingOn: 'voiceover' })), { label: 'Waiting on voiceover', tone: 'neutral' });
 });

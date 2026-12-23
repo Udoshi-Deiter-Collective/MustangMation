@@ -177,6 +177,7 @@ const stage4 = z.looseObject({
   ttsFilename: z.string().regex(/^[A-Za-z0-9._-]{1,140}$/).optional(),
   ttsVersionId: z.number().int().positive().optional(),
   ttsFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  voiceoverSkipped: z.boolean().optional(),
   youtubeUnlistedVerified: z.boolean(),
   exportedVideoUrl: z.string().max(2_048).optional(),
   masterRender: z.looseObject({ filename: shortText, downloadUrl: z.string().max(2_048) }).optional(),

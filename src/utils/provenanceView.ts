@@ -30,11 +30,13 @@ export function nodeBadge(node: Pick<ApprovalNode, 'state' | 'waitingOn'>): Badg
     case 'approved': return { label: 'Approved', tone: 'success' };
     case 'needs_reapproval': return { label: 'Needs re-approval', tone: 'warning' };
     case 'not_approved': return { label: 'Not approved', tone: 'neutral' };
+    case 'skipped': return { label: 'Skipped', tone: 'neutral' };
     case 'waiting': return { label: node.waitingOn ? `Waiting on ${node.waitingOn}` : 'Waiting', tone: 'neutral' };
   }
 }
 
 export function nodeMeta(node: Pick<ApprovalNode, 'state' | 'legacy' | 'approvedBy' | 'approvedAt' | 'approvedRevision'>): string | null {
+  if (node.state === 'skipped') return 'Not needed. Audio comes from the video itself or is made during the render.';
   if (node.legacy) return 'Approved before approvals were tracked';
   if (!node.approvedBy && !node.approvedAt) return null;
   const parts: string[] = [node.approvedBy ? `Approved by ${node.approvedBy.label}` : 'Approved'];

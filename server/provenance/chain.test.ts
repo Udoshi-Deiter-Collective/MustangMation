@@ -15,9 +15,9 @@ import { adoptLegacyArtifacts } from './adoption';
 import { claimFlagKey } from '../../src/utils/claimLint';
 import { acknowledgementRecords, claimParts } from './claims';
 import { grantApproval } from './approvals';
-import { activateVersion, completeVersion, reserveVersion } from './artifacts';
+import { activateVersion, completeVersion, recordImportedMasterVersion, reserveVersion } from './artifacts';
 import {
-  computeProvenance, currentMasterInputs, isStoryboardApproved, masterApprovalRevision, narrationCheck, voiceoverApprovalRevision,
+  computeProvenance, currentMasterInputs, isStoryboardApproved, masterApprovalRevision, narrationCheck, usableVoiceover, voiceoverApprovalRevision,
 } from './chain';
 import { masterInputRevision, runRevisions, sceneNarrationHashes, voiceoverFingerprint } from './revisions';
 import { activeVersion } from './artifacts';
@@ -413,5 +413,68 @@ test('claims cannot be signed off without claim content', async () => {
     const c = node(await prov(f), 'claims');
     assert.equal(c.canApprove, false);
     assert.equal(c.blockedReason, 'Write the script and run research first.');
+  } finally { await cleanup(f); }
+});
+
+const uploadMaster = (f: F, passed = true) => recordImportedMasterVersion(f.db.sql, '013', 'VID_013_external_abcd1234.mp4', {
+  source: 'external-upload', passed, createdBy: null, createdByLabel: 'Test', details: { qaSchema: 'measured-1' },
+});
+
+test('skipping the voiceover lets the master be approved without a take', async () => {
+  const f = await fixture();
+  try {
+    await addMaster(f);
+    await approve(f, 'storyboard');
+    assert.equal(node(await prov(f), 'master').state, 'waiting');
+    await editRun(f, (run) => { run.stage4!.voiceoverSkipped = true; });
+    const skipped = await prov(f);
+    assert.equal(node(skipped, 'voiceover').state, 'skipped');
+    assert.equal(node(skipped, 'master').state, 'not_approved');
+    assert.equal(node(skipped, 'master').canApprove, true);
+    await approve(f, 'master');
+    assert.equal(node(await prov(f), 'master').state, 'approved');
+  } finally { await cleanup(f); }
+});
+
+test('skipping the voiceover never skips the storyboard approval', async () => {
+  const f = await fixture();
+  try {
+    await addMaster(f);
+    await editRun(f, (run) => { run.stage4!.voiceoverSkipped = true; });
+    const master = node(await prov(f), 'master');
+    assert.deepEqual([master.state, master.waitingOn, master.canApprove, master.blockedReason],
+      ['waiting', 'storyboard', false, 'Approve the storyboard first.']);
+  } finally { await cleanup(f); }
+});
+
+test('a skipped, stale take no longer blocks the render; a current take is still used', async () => {
+  const f = await fixture();
+  try {
+    await addVoiceover(f);
+    await editRun(f, (run) => { run.stage4!.voiceoverSkipped = true; });
+    const take = await activeVersion(f.db.sql, '013', 'voiceover');
+    assert.equal(usableVoiceover(await getRun(f), take)?.id, take!.id);
+    await editRun(f, (run) => { run.stage3!.scenes[0].voiceover += ' Edited.'; });
+    const run = await getRun(f);
+    assert.equal(usableVoiceover(run, take), null);
+    await approve(f, 'storyboard');
+    const p = await prov(f);
+    assert.equal(p.narration.current, true);
+    assert.deepEqual([node(p, 'voiceover').canApprove, node(p, 'voiceover').blockedReason], [false, 'Regenerate the voiceover first.']);
+    assert.equal(usableVoiceover({ ...run, stage4: { ...run.stage4!, voiceoverSkipped: false } }, take)?.id, take!.id);
+  } finally { await cleanup(f); }
+});
+
+test('an uploaded master needs no voiceover and counts as current', async () => {
+  const f = await fixture();
+  try {
+    await uploadMaster(f);
+    await approve(f, 'storyboard');
+    const p = await prov(f);
+    assert.equal(p.masterCurrent, true);
+    assert.equal(node(p, 'voiceover').state, 'skipped');
+    assert.equal(node(p, 'master').canApprove, true);
+    await approve(f, 'master');
+    assert.equal(node(await prov(f), 'master').state, 'approved');
   } finally { await cleanup(f); }
 });

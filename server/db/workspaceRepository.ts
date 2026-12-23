@@ -397,6 +397,18 @@ export async function recordRenderArtifact(
   }
 }
 
+/** The newest stored render record for a file in this workspace, or null. */
+export async function latestRenderArtifact(sql: Sql, topicCode: string, filename: string): Promise<MasterRenderResult | null> {
+  try {
+    const rows = await sql<{ value: MasterRenderResult }[]>`select value from studio.render_artifacts
+      where workspace_id = ${workspaceId()} and topic_code = ${assertSafeTopicCode(topicCode)} and filename = ${assertSafeFilename(filename)}
+      order by id desc limit 1`;
+    return rows[0]?.value ?? null;
+  } catch (err) {
+    throw toStorageError(err);
+  }
+}
+
 export async function commitWorkspaceEdit(
   sql: Sql,
   before: WorkspaceSnapshot,

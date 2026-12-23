@@ -26,7 +26,7 @@ import {
   activateVersion, activeVersion, cancelVersion, completeVersion, failVersion, getVersion, reserveVersion, versionFilename,
   type ArtifactVersionRecord,
 } from '../../provenance/artifacts';
-import { currentMasterInputs, isStoryboardApproved, narrationCheck } from '../../provenance/chain';
+import { currentMasterInputs, isStoryboardApproved, narrationCheck, usableVoiceover } from '../../provenance/chain';
 import { jobFingerprint, masterInputRevision, runRevisions } from '../../provenance/revisions';
 import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath, resolveConfinedPath } from '../../storage';
 import type { JobConfig } from '../config';
@@ -118,7 +118,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       const code = assertSafeTopicCode(loaded.topicCode);
       // Legacy voiceovers must be versions before the staleness check can judge them.
       await adoptTopicIfNeeded(sql, input.topicId, { dataDir });
-      const voiceover = await activeVersion(sql, code, 'voiceover');
+      const voiceover = usableVoiceover(loaded.run, await activeVersion(sql, code, 'voiceover'));
       await validateAndCheck(sql, input.topicId, loaded, voiceover, !opts.afterVoiceover);
 
       const { routing: current } = getProductionSettings();
@@ -180,7 +180,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       removeStaleWorkDirs(code, dataDir);
 
       const loaded = await loadRun(sql, ctx.job.topicId);
-      const voiceover = await activeVersion(sql, code, 'voiceover');
+      const voiceover = usableVoiceover(loaded.run, await activeVersion(sql, code, 'voiceover'));
       // Enforced again here: a chained render sees the voiceover its predecessor made, and every submit path is covered (D-15).
       await validateAndCheck(sql, ctx.job.topicId, loaded, voiceover, true);
 

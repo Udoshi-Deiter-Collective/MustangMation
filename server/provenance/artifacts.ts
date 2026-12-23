@@ -319,6 +319,11 @@ export async function settleImportedMasterVersion(
   return (await activateVersion(sql, reserved.id)).activated;
 }
 
+/** Server-owned: the source recorded when the version was written, never the run's client-writable fields. */
+export function isUploadedVersion(version: Pick<ArtifactVersionRecord, 'details' | 'provider'>): boolean {
+  return (version.details.source ?? version.provider) === 'external-upload';
+}
+
 export function toVersionView(r: ArtifactVersionRecord): ArtifactVersionView {
   const passed = r.details.passedAllHardChecks;
   return {

@@ -9,7 +9,7 @@ import { createTestUser, principalFor, withPrincipal } from './testSupport/authH
 import { setSqlForTests } from './db/pool';
 import { replaceWorkspaceData } from './db/replaceWorkspace';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
-import { readItem } from './db/workspaceRepository';
+import { readItem, recordRenderArtifact } from './db/workspaceRepository';
 import { apiErrorHandler } from './errorHandler';
 import { captionTokens } from './captionAlign';
 import { recordedFontStatus, registerMediaQaRoutes, validateTimingEdit } from './mediaQaRoutes';
@@ -360,5 +360,53 @@ test('an abandoned GET cancels its baseline work', async () => {
     // A later request starts a fresh computation instead of joining the cancelled one.
     spies.alignDelayMs = 0;
     assert.equal((await getView(base)).available, true);
+  });
+});
+
+async function lostUpload(db: TestDatabase, withArtifact = true): Promise<string> {
+  const filename = await addMaster(db, { passedAllHardChecks: true, qaSchema: 'measured-1', source: 'external-upload' }, 'external-upload');
+  if (withArtifact) {
+    await recordRenderArtifact(db.sql, { topicCode: '013', source: 'external-upload', result: {
+      filename, downloadUrl: `/api/media/download/013/${filename}`, narration: 'external-upload', source: 'external-upload',
+      originalFilename: 'my-video.mp4', externalSourceTool: 'Veo', report: report(true),
+    } });
+  }
+  await db.sql`update studio.runs set value = value #- '{stage4,masterRender}' where topic_id = 13`;
+  return filename;
+}
+const requalify = (base: string) => fetch(`${base}/api/topics/13/master/requalify`, { method: 'POST', headers: J, body: '{}' });
+const storedRun = async (db: TestDatabase) => (await readItem(db.sql, 'run', 13))!.value as ProductionRun;
+
+test('Re-run QA restores an uploaded master the run lost', async () => {
+  await withApp(async ({ base, db }) => {
+    const filename = await lostUpload(db);
+    const ticked = (await storedRun(db)).stage4!.youtubeUnlistedVerified;
+    assert.equal((await requalify(base)).status, 200);
+    const stage4 = (await storedRun(db)).stage4!;
+    assert.equal(stage4.masterRender?.filename, filename);
+    assert.equal(stage4.masterRender?.source, 'external-upload');
+    assert.equal(stage4.masterRender?.originalFilename, 'my-video.mp4');
+    assert.equal(stage4.masterRender?.report.qaSchema, 'measured-1');
+    assert.equal(stage4.youtubeUnlistedVerified, ticked, 'same file, so the unlisted check stands');
+  });
+});
+
+test('a lost upload is restored even without its artifact record, and a failing file stays failing', async () => {
+  await withApp(async ({ base, db, spies }) => {
+    const filename = await lostUpload(db, false);
+    spies.passed = false;
+    assert.equal((await requalify(base)).status, 200);
+    const render = (await storedRun(db)).stage4!.masterRender!;
+    assert.deepEqual([render.filename, render.source, render.report.passedAllHardChecks], [filename, 'external-upload', false]);
+    assert.equal(render.downloadUrl, `/api/media/download/013/${filename}`);
+  });
+});
+
+test('Re-run QA does not attach a studio render the run no longer records', async () => {
+  await withApp(async ({ base, db }) => {
+    await addMaster(db, { passedAllHardChecks: true, qaSchema: 'measured-1' });
+    await db.sql`update studio.runs set value = value #- '{stage4,masterRender}' where topic_id = 13`;
+    assert.equal((await requalify(base)).status, 200);
+    assert.equal((await storedRun(db)).stage4!.masterRender, undefined);
   });
 });
