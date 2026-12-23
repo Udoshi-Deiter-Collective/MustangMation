@@ -20,11 +20,17 @@ type ClipContent = ReturnType<typeof clipContent>;
 /** Double quotes delimit the spoken line, so quotes inside it become single ones. */
 const spoken = (text: string): string => text.replace(/["“”]/g, "'");
 
+/** Omni draws colour codes and capitalised brand colour names as text on screen, so only the plain colour is sent. */
+const plainColours = (text: string): string => text
+  .replace(/\s*\(?#[0-9a-f]{6}\b\)?/gi, '')
+  .replace(/\bDeep Charcoal\b/gi, 'dark charcoal').replace(/\bMint Green\b/gi, 'mint green')
+  .replace(/\bElectric Coral\b/gi, 'coral red').replace(/\bPure White\b/gi, 'white');
+
 export function buildOmniPrompt(content: ClipContent): string {
   const lines = [
-    `Visual style: ${content.style}`,
-    `In a single unbroken scene, vertical 9:16: ${content.action}`,
-    ...(content.characters ? [`Characters, drawn exactly like this whenever they appear: ${content.characters}`] : []),
+    `Visual style: ${plainColours(content.style)}`,
+    `In a single unbroken scene, vertical 9:16: ${plainColours(content.action)}`,
+    ...(content.characters ? [`Characters, drawn exactly like this whenever they appear: ${plainColours(content.characters)}`] : []),
     ...(content.narration
       ? [
         `An off-screen narrator speaks this line word for word, starting immediately and finishing before the clip ends: "${spoken(content.narration)}"`,

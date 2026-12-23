@@ -1,6 +1,6 @@
 # 261223-vgn: generate the video from the approved storyboard
 
-**Status:** complete on `feature/video-generation` (stacked on 261222-pub). Not deployed. No live Google Omni call has been made.
+**Status:** deployed 2026-12-23 (PR #31, release 36a36a7). Production routing is Google Omni and the owner's default style is `anime-90s`. One live clip (#015 scene 1, 3 s) came back inline at 1080x1920, 24 fps, in 33 s. It drew "Electric Coral #FF4D6D" on screen, so brand colour names and codes are now stripped from the prompt (fix/omni-colour-names).
 
 - Migration 0011 adds `visual_styles` and `visual_style_settings`. `GEMINI_VIDEO_MODEL` is optional.
 - A clip is judged on storyboard content, not prompt wording or model, so prompt changes do not make clips stale (`server/provenance/clips.ts`).
@@ -9,4 +9,3 @@
 - With Omni selected, autopilot does not buy a separate voiceover.
 - Editor-facing 4xx job errors now show their text (the failed #015 render hid it).
 
-**At rollout:** the saved production routing is `runway`; switch it to Google Omni. Set the owner's default style to `anime-90s`. Confirm with one paid clip that the key has Omni access and 1080p arrives.
