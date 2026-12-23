@@ -39,7 +39,7 @@ export function buildOmniPrompt(content: ClipContent): string {
       ]
       : ['No one speaks.']),
     `Sound: ${content.sound ? `${content.sound}, kept quiet under the voice, with` : ''} soft continuous background ambience and no silent gaps. No music.`,
-    'Keep the lower third of the frame simple and uncluttered. Do not show any text, captions, subtitles, numbers, logos, brand names or watermarks.',
+    'One continuous picture fills the whole frame, edge to edge and down to the bottom: no blank strip, border, split screen or repeated image. Do not show any text, captions, subtitles, numbers, logos, brand names or watermarks.',
   ];
   return lines.join('\n');
 }

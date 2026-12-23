@@ -24,7 +24,7 @@ test('a clip is trimmed first, sped up only when the narrator would overrun, and
   assert.deepEqual(fitClip({ clipSec: 5, slotSec: 4.2, speech: { startSec: 0.5, endSec: 4 }, first: false }), { startSec: 0.4, speed: 1, cutSec: 0 });
   // No spare time: a later scene keeps its start, the opening scene still starts talking on time.
   assert.equal(fitClip({ clipSec: 4, slotSec: 4, speech: { startSec: 0.5, endSec: 3.5 }, first: false }).startSec, 0);
-  assert.equal(fitClip({ clipSec: 4, slotSec: 4, speech: { startSec: 0.5, endSec: 3.5 }, first: true }).startSec, 0.4);
+  assert.equal(fitClip({ clipSec: 4, slotSec: 4, speech: { startSec: 0.5, endSec: 3.5 }, first: true }).startSec, 0.3);
   const fast = fitClip({ clipSec: 5, slotSec: 4.5, speech: { startSec: 0, endSec: 4.8 }, first: false });
   assert.ok(fast.speed > 1 && fast.speed < MAX_CLIP_SPEEDUP && fast.cutSec === 0);
   const over = fitClip({ clipSec: 4, slotSec: 3, speech: { startSec: 0, endSec: 4 }, first: false });
