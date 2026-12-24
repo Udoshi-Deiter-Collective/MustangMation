@@ -32,7 +32,7 @@ test('claim warnings can be skipped or reviewed, and never block publishing', as
   await ensureStoryboardApproved(page);
 
   await openStage(page, 'Publisher & Monitor');
-  await expect(page.getByTestId('publish-blocked-reason')).not.toContainText(/claim/i);
+  await expect(page.getByTestId('stage5-next-bar').getByTestId('stage-status')).not.toContainText(/claim/i);
   await panel.getByRole('button', { name: 'Review' }).click();
   await expect(panel).toContainText(QUOTE);
   await expectNoSeriousViolations(page, testInfo, { label: 'claims check open' });
