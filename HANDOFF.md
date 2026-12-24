@@ -544,7 +544,7 @@ Phase 5 adds one migration, one system package, one optional env flag, new route
 
 ### Systemd ordering (PostgreSQL before the studio)
 
-Incident: on the 2026-12-18 21:44 reboot the studio crash-looped 4 times with `CONNECT_TIMEOUT` / "the database system is starting up" before PostgreSQL was ready; a slower start would have hit systemd's start limit. The unit only had `After=network-online.target`. The fix is a drop-in, `deploy/systemd/mustangmation.service.d/40-postgresql-order.conf`:
+Incident: on the 2026-12-18 21:44 reboot the studio crash-looped 4 times with `CONNECT_TIMEOUT` / "the database system is starting up" before PostgreSQL was ready; a slower start would have hit systemd's start limit. The unit only had `After=network-online.target`. The fix is a drop-in, `deploy/systemd/mustangmation.service.d/40-postgresql-order.conf`: **Installed in production on 2026-12-24;** it has not been through a reboot yet.
 
 ```ini
 [Unit]

@@ -5,7 +5,7 @@ milestone_name: milestone
 status: phase-complete
 stopped_at: Everything reconciled on main; next is checkpoint 06-12
 last_updated: "2026-12-22T22:40:00.000Z"
-last_activity: 2026-12-24 -- Phase 6 plans 01-11 merged; optional claims check added (not deployed)
+last_activity: 2026-12-24 -- Phase 6 plans 01-11 merged; optional claims check added (deployed, release d2a3711)
 progress:
   total_phases: 8
   completed_phases: 5
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 Phase: 6
 Plan: 06-12 (checkpoint)
 Status: Production runs from immutable release directories. `/srv/mustangmation/current` points at `29b09a5`, which is main with PR #17, PR #18 and the Antigravity navigation commit 0a63167. Data is in `/var/lib/mustangmation`, secrets in `/etc/mustangmation/app.env`. Future deploys use `scripts/deploy.sh [--migrate]`, run from any checkout; builds in the dev checkout no longer reach production. Phase 6 plans 01-11 are merged; 06-12 to 06-17 are live checkpoints that need the operator.
-Last activity: 2026-12-24 - Reconciled every branch onto main: Phase 6 plans 01-11 (accessibility, startup checks), the optional claims check (Review / Skip claims). Release 62a3e8b is live; this is not deployed yet.
+Last activity: 2026-12-24 - Reconciled every branch onto main: Phase 6 plans 01-11 (accessibility, startup checks), the optional claims check (Review / Skip claims). Deployed as release d2a3711; the PostgreSQL startup-order drop-in is installed.
 
 Progress: 5/8 phases merged and deployed (Phase 5 at c645f06). Phase 6-8 UI groundwork landed early in 261220-emb (UI only; no Phase 6-8 requirement is closed by it).
 
@@ -94,7 +94,7 @@ Progress: 5/8 phases merged and deployed (Phase 5 at c645f06). Phase 6-8 UI grou
 | 261223-x9a | Stage 3 makes the whole video in one model pass (branch only, not deployed; no live provider call yet) | 2026-12-24 | see branch | [261223-x9a-generate-whole-video-in-one-pass](./quick/261223-x9a-generate-whole-video-in-one-pass/) |
 | 261224-1vp | Whole videos from Higgsfield, fal.ai, Google Omni and OpenArt as well as Runway (no live provider call yet) | 2026-12-24 | see branch | [261224-1vp-more-video-providers](./quick/261224-1vp-more-video-providers/) |
 | 261224-eoe | Remove the claims gate and extra approvals; auto-publish confirmation; topics publish themselves; Find sources; one action bar on every stage; Stage 5 reordered | 2026-12-24 | see branch | [261224-eoe-remove-claims-gate-and-simplify-publish](./quick/261224-eoe-remove-claims-gate-and-simplify-publish/) |
-| 261224-rec | Reconcile all branches onto main; optional claims check with Review and Skip claims (not deployed) | 2026-12-24 | see branch | [261224-eoe-remove-claims-gate-and-simplify-publish](./quick/261224-eoe-remove-claims-gate-and-simplify-publish/) |
+| 261224-rec | Reconcile all branches onto main; optional claims check with Review and Skip claims (deployed 2026-12-24, release d2a3711) | 2026-12-24 | d2a3711 | [261224-eoe-remove-claims-gate-and-simplify-publish](./quick/261224-eoe-remove-claims-gate-and-simplify-publish/) |
 
 ## Session Continuity
 
