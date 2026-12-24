@@ -18,7 +18,7 @@ import {
 } from '../utils/wholeVideo';
 import { ErrorReference } from './ErrorReference';
 import { JobControlPanel } from './JobControlPanel';
-import { VisualStylePicker } from './VisualStylePicker';
+import { VideoStyleSummary } from './VideoStyleSummary';
 
 interface WholeVideoPanelProps {
   topicId: number;
@@ -34,7 +34,8 @@ interface WholeVideoPanelProps {
   styles: VisualStyles;
   /** The style saved on this video; null = the account's default. */
   style: VisualStyleSnapshot | null;
-  onStyleChange: (style: VisualStyleSnapshot) => void;
+  /** Opens Stage 2D, where the style is chosen. */
+  onChangeStyleInStage2: () => void;
   /** Saves pending edits first, so the video is made from what is on screen. */
   onFlush: () => Promise<void>;
   /** The selected video changed without a job finishing. */
@@ -50,7 +51,7 @@ const priceOf = (model: VideoModelId, seconds: number): string | null => {
 };
 const takeTime = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export function WholeVideoPanel({ topicId, providers, scenes, characters, takes, inUse, approved, styles, style, onStyleChange, onFlush, onChanged }: WholeVideoPanelProps) {
+export function WholeVideoPanel({ topicId, providers, scenes, characters, takes, inUse, approved, styles, style, onChangeStyleInStage2, onFlush, onChanged }: WholeVideoPanelProps) {
   const [chosen, setChosen] = useState<VideoModelId | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -108,7 +109,7 @@ export function WholeVideoPanel({ topicId, providers, scenes, characters, takes,
         </p>
       </div>
 
-      <VisualStylePicker library={styles} value={style} onChange={onStyleChange} locked={running || busy} />
+      <VideoStyleSummary styles={styles.styles} style={style} disabled={running || busy} onChange={onChangeStyleInStage2} />
 
       <div className="space-y-1">
         <label htmlFor="video-model" className="field-label text-xs">Video model</label>

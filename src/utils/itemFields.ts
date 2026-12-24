@@ -315,6 +315,8 @@ const FIELD_LABELS: Record<string, string> = {
   code: 'Code',
   weight: 'Weight',
   format: 'Video format',
+  videoStyle: 'Video style',
+  'stage4.videoStyle': 'Video style',
   'stage2.beats': 'Script beats',
   'stage2.hookVariants': 'Hook variants',
   'stage2.selectedHookId': 'Selected hook',

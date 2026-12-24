@@ -237,6 +237,7 @@ export const runSchema = z.looseObject({
   origin: z.enum(['pipeline', 'external']).optional(),
   externalSourceTool: shortText.optional(),
   externalNotes: text.optional(),
+  videoStyle: z.looseObject({ id: shortText, name: shortText, prompt: text }).optional(),
   stage2: stage2.optional(),
   stage3: stage3.optional(),
   stage4: stage4.optional(),

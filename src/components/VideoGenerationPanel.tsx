@@ -12,7 +12,7 @@ import type { VisualStyles } from '../hooks/useVisualStyles';
 import type { VisualStyleSnapshot } from '../types/visualStyle';
 import { ErrorReference } from './ErrorReference';
 import { SceneClipControls } from './SceneClipControls';
-import { VisualStylePicker } from './VisualStylePicker';
+import { VideoStyleSummary } from './VideoStyleSummary';
 
 interface VideoGenerationPanelProps {
   topicId: number;
@@ -24,7 +24,8 @@ interface VideoGenerationPanelProps {
   styles: VisualStyles;
   /** The style saved on this video; null = the account's default. */
   style: VisualStyleSnapshot | null;
-  onStyleChange: (style: VisualStyleSnapshot) => void;
+  /** Jumps back to Stage 2D where the video style is selected. */
+  onChangeStyleInStage2: () => void;
   /** Saves pending edits first, so every clip is made from what is on screen. */
   onFlush: () => Promise<void>;
   /** An earlier matching clip was used again, which finishes no job. */
@@ -33,7 +34,7 @@ interface VideoGenerationPanelProps {
 
 const plural = (n: number): string => `${n} scene${n === 1 ? '' : 's'}`;
 
-export function VideoGenerationPanel({ topicId, topicCode, scenes, clips, approved, styles, style, onStyleChange, onFlush, onReused }: VideoGenerationPanelProps) {
+export function VideoGenerationPanel({ topicId, topicCode, scenes, clips, approved, styles, style, onChangeStyleInStage2, onFlush, onReused }: VideoGenerationPanelProps) {
   const jobs = useJobs();
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -81,7 +82,7 @@ export function VideoGenerationPanel({ topicId, topicCode, scenes, clips, approv
         <div className="space-y-1">
           <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">3D. Video generation</h2>
           <p className="text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Google Omni films each scene with its narration, in the style you choose here. The storyboard stays as it is. Stage 4 joins the clips into the finished video.
+            Google Omni films each scene with its narration, in the style chosen in Stage 2D. The storyboard stays as it is. Stage 4 joins the clips into the finished video.
           </p>
         </div>
         {todo.length > 0 && !confirming && (
@@ -92,7 +93,7 @@ export function VideoGenerationPanel({ topicId, topicCode, scenes, clips, approv
         )}
       </div>
 
-      <VisualStylePicker library={styles} value={style} onChange={onStyleChange} locked={running > 0 || submitting} />
+      <VideoStyleSummary styles={styles.styles} style={style} disabled={running > 0 || submitting} onChange={onChangeStyleInStage2} />
 
       {clips !== null && (
         <p role="status" className="text-sm text-[var(--color-on-surface)]">

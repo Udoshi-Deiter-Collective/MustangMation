@@ -34,8 +34,9 @@ import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness } from '../utils/wholeV
 import { CHARACTERS_MAX, type VisualStyleSnapshot } from '../types/visualStyle';
 import { VideoGenerationPanel } from './VideoGenerationPanel';
 import { WholeVideoPanel } from './WholeVideoPanel';
-import { useVisualStyles } from '../hooks/useVisualStyles';
+import type { VisualStyles } from '../hooks/useVisualStyles';
 import { defaultStyleOf } from '../data/visualStyles';
+import { runVideoStyle } from '../utils/productionRun';
 
 interface Stage3AnimatorProps {
   sceneClipProvider?: ProductionRouting['sceneClips'];
@@ -48,10 +49,13 @@ interface Stage3AnimatorProps {
   isRunningCritic: boolean;
   error: ErrorNotice | null;
   onGenerateStoryboard: () => void;
+  styleLibrary: VisualStyles;
   /** Sets the style the video is generated in; the storyboard itself is not affected. */
   onVideoStyleChange: (style: VisualStyleSnapshot) => void;
   /** Chooses between scene clips and the whole video when a storyboard has both. */
   onUseSceneClipsChange: (useSceneClips: boolean) => void;
+  /** Opens Stage 2D scrolled to the Video Style selector. */
+  onOpenStage2Style: () => void;
   /** Saves pending edits; rejects when the server does not have them. */
   onFlushWorkspace: () => Promise<void>;
   onRefreshProvenance: () => void;
@@ -133,8 +137,10 @@ export function Stage3Animator({
   isRunningCritic,
   error,
   onGenerateStoryboard,
+  styleLibrary,
   onVideoStyleChange,
   onUseSceneClipsChange,
+  onOpenStage2Style,
   onFlushWorkspace,
   onRefreshProvenance,
   onRunCriticGate,
@@ -157,8 +163,7 @@ export function Stage3Animator({
   const videoTakes = clips === null ? null : topicVisuals?.videoTakes ?? [];
   const onePass = sceneClipProvider === 'one-pass';
   const generatesVideo = onePass || sceneClipProvider === 'omni';
-  const styleLibrary = useVisualStyles();
-  const videoStyle = run?.stage4?.videoStyle ?? null;
+  const videoStyle = runVideoStyle(run);
   // Fixes the default style on the video when it is first generated, so changing the default later leaves it alone.
   const prepareVideo = async () => {
     if (!videoStyle && styleLibrary.styles) {
@@ -667,12 +672,23 @@ export function Stage3Animator({
 
           {onePass && (
             <WholeVideoPanel key={topic.id} topicId={topic.id} providers={videoProviders} scenes={storyboard.scenes} characters={storyboard.characters ?? ''} takes={videoTakes} inUse={topicVisuals?.mode === 'video'} approved={isApproved}
-              styles={styleLibrary} style={videoStyle} onStyleChange={onVideoStyleChange} onFlush={prepareVideo} onChanged={onRefreshProvenance} />
+              styles={styleLibrary} style={videoStyle} onChangeStyleInStage2={onOpenStage2Style} onFlush={prepareVideo} onChanged={onRefreshProvenance} />
           )}
 
           {sceneClipProvider === 'omni' && (
-            <VideoGenerationPanel key={topic.id} topicId={topic.id} topicCode={topic.topicCode} scenes={storyboard.scenes} clips={clips} approved={isApproved}
-              styles={styleLibrary} style={videoStyle} onStyleChange={onVideoStyleChange} onFlush={prepareVideo} onReused={onRefreshProvenance} />
+            <VideoGenerationPanel
+              key={topic.id}
+              topicId={topic.id}
+              topicCode={topic.topicCode}
+              scenes={storyboard.scenes}
+              clips={clips}
+              approved={isApproved}
+              styles={styleLibrary}
+              style={videoStyle}
+              onChangeStyleInStage2={onOpenStage2Style}
+              onFlush={prepareVideo}
+              onReused={onRefreshProvenance}
+            />
           )}
 
           {/* Stage 3 Bottom Next-Action Footer */}
