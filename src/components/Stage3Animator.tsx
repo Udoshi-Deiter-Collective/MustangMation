@@ -1,4 +1,5 @@
 import { SceneClipControls } from './SceneClipControls';
+import { ClaimsCheck } from './ClaimsCheck';
 import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
 import { StageMenu } from './StageMenu';
 import { stage3Action } from '../utils/stageActions';
@@ -31,7 +32,7 @@ import {
   type AppliedCriticReceipt,
   type PendingCriticProposal,
 } from './CriticDiffReview';
-import type { TopicProvenance } from '../types/provenance';
+import type { ClaimsDecision, TopicProvenance } from '../types/provenance';
 import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness } from '../utils/wholeVideo';
 import { CHARACTERS_MAX, type VisualStyleSnapshot } from '../types/visualStyle';
 import { VideoGenerationPanel } from './VideoGenerationPanel';
@@ -65,6 +66,7 @@ interface Stage3AnimatorProps {
   /** `thenContinue` opens Stage 4 once the server has recorded the approval. */
   onApproveStoryboard: (opts?: { thenContinue?: boolean }) => void;
   provenance?: TopicProvenance | null;
+  onDecideClaims: (decision: ClaimsDecision, revision: string) => Promise<void>;
   approving?: boolean;
   onUpdateStoryboard: (storyboard: Stage3StoryboardOutput) => void;
   onProceedToStage4: () => void;
@@ -150,6 +152,7 @@ export function Stage3Animator({
   onRunCriticGate,
   onApproveStoryboard,
   provenance = null,
+  onDecideClaims,
   approving = false,
   onUpdateStoryboard,
   onProceedToStage4,
@@ -648,6 +651,8 @@ export function Stage3Animator({
               </div>
             )}
           </section>
+
+          <ClaimsCheck claims={provenance?.claims} onDecide={onDecideClaims} />
 
           {/* Learned Visual Templates from Stage 5 */}
           {learnedTemplates.length > 0 && (

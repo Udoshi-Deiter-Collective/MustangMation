@@ -7,11 +7,12 @@ import test from 'node:test';
 import express from 'express';
 import type { ProductionRun } from '../../src/types/pipeline';
 import type { TopicProvenance } from '../../src/types/provenance';
+import { claimFlagKey } from '../../src/utils/claimLint';
 import { stripView } from '../../src/utils/workspaceDiff';
 import { principalFor, createTestUser, withPrincipal } from '../testSupport/authHarness';
 import { setSqlForTests } from '../db/pool';
 import { replaceWorkspaceData } from '../db/replaceWorkspace';
-import { readItem } from '../db/workspaceRepository';
+import { applyWriteBatch, readItem } from '../db/workspaceRepository';
 import { createTestDatabase } from '../db/testDb';
 import { apiErrorHandler } from '../errorHandler';
 import { correlationMiddleware } from '../requestContext';
@@ -136,4 +137,57 @@ test('a storyboard approval whose ledger row cannot be written leaves the run un
     const [{ n }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.approvals`;
     assert.equal(n, 0);
   });
+});
+
+async function flagSceneOne(db: Awaited<ReturnType<typeof createTestDatabase>>): Promise<void> {
+  const stored = await readItem(db.sql, 'run', 13);
+  const stage3 = (stored!.value as ProductionRun).stage3!;
+  const quote = stage3.scenes.find((s) => s.sceneNumber === 1)!.voiceover.slice(0, 20).trim();
+  const location = { kind: 'scene' as const, ref: 'scene:1:voiceover' };
+  const claimFlags = [{ key: claimFlagKey('critic', location, quote), source: 'critic' as const, location, quote, issue: 'Too certain.' }];
+  const { results } = await applyWriteBatch(db.sql, [{
+    op: 'update', kind: 'run', id: 13, baseVersion: stored!.version, changes: [{ field: 'stage3.claimFlags', base: stage3.claimFlags, next: claimFlags }],
+  }]);
+  assert.equal(results[0].status, 'applied');
+}
+
+const claims = (base: string, action: 'review' | 'skip', body: unknown) =>
+  fetch(`${base}/api/topics/13/claims/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+test('claims check: review and skip are recorded with who and when, and leave the approval chain alone', async () => {
+  await withApp(async (base, db) => {
+    await flagSceneOne(db);
+    const before = (await (await fetch(`${base}/api/topics/13/provenance`)).json()) as TopicProvenance;
+    const revision = before.claims!.revision!;
+    assert.equal(before.claims!.warnings.length, 1);
+    assert.equal(before.claims!.decision, null);
+
+    assert.equal((await claims(base, 'skip', {})).status, 400);
+    const stale = await claims(base, 'skip', { revision: 'a'.repeat(64) });
+    assert.equal(stale.status, 409);
+    assert.equal(((await stale.json()) as { code: string }).code, 'APPROVAL_STALE');
+
+    for (const [action, kind] of [['skip', 'skipped'], ['review', 'reviewed']] as const) {
+      const res = await claims(base, action, { revision });
+      assert.equal(res.status, 201);
+      const { provenance } = (await res.json()) as { provenance: TopicProvenance };
+      assert.equal(provenance.claims!.decision?.kind, kind);
+      assert.ok(provenance.claims!.decision?.byLabel);
+      assert.deepEqual(provenance.chain, before.chain);
+    }
+    const rows = await db.sql<{ stage: string; approved_by: string | null; details: { skipped: boolean } }[]>`
+      select stage, approved_by, details from studio.approvals where topic_id = 13 and stage = 'claims' order by id`;
+    assert.deepEqual(rows.map((r) => r.details.skipped), [true, false]);
+    assert.ok(rows.every((r) => r.approved_by));
+  });
+});
+
+test('claims check: a decision needs a named person', async () => {
+  await withApp(async (base, db) => {
+    await flagSceneOne(db);
+    const { claims: view } = (await (await fetch(`${base}/api/topics/13/provenance`)).json()) as TopicProvenance;
+    const res = await claims(base, 'skip', { revision: view!.revision });
+    assert.equal(res.status, 403);
+    assert.equal(((await res.json()) as { code: string }).code, 'APPROVER_REQUIRED');
+  }, false);
 });

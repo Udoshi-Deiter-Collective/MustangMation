@@ -47,7 +47,8 @@ import type { VisualStyleSnapshot } from './types/visualStyle';
 import type { PublicationScheduleSlot } from './types/calendar';
 import { classifyScheduleSlot } from './utils/timelinessMetrics';
 import { createInFlightLock, VOICEOVER_IN_FLIGHT } from './utils/inFlightLock';
-import { approveStageApi } from './utils/provenanceApi';
+import type { ClaimsDecision } from './types/provenance';
+import { approveStageApi, decideClaimsApi } from './utils/provenanceApi';
 import {
   buildStage4ForExternalUpload,
   buildStage4FromStoryboard,
@@ -1014,6 +1015,20 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     })();
   };
 
+  /** Records the optional claims check. Nothing waits for it, so a failure only needs saying. */
+  const decideClaims = async (decision: ClaimsDecision, revision: string): Promise<void> => {
+    try {
+      await sync.flush();
+      await decideClaimsApi(activeTopic.id, decision, revision);
+      pushToast(decision === 'skipped' ? 'Claims check skipped.' : 'Claim warnings reviewed.', 'success');
+    } catch (err) {
+      const notice = toErrorNotice(err, 'Please try again.');
+      pushToast(`Could not save that. ${notice.message}`, 'error', { correlationId: notice.correlationId });
+    } finally {
+      topicProvenance.refresh();
+    }
+  };
+
   // FULL PIPELINE AUTOPILOT (Stages 2 -> 3A -> 3B -> 4 -> 5A)
   const handleRunFullPipeline = async () => {
     if (isAutopilotRunning) return;
@@ -1627,6 +1642,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               provenance={topicProvenance.provenance}
               approving={storyboardApproving}
               onApproveStoryboard={approveStoryboard}
+              onDecideClaims={decideClaims}
               onUpdateStoryboard={(storyboard) => {
                 upsertRun(activeTopic.id, (prev) => ({
                   ...(prev ?? {
@@ -1688,6 +1704,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               publishDefaults={settings?.publishDefaults}
               viaZernio={settings?.publishTransport === 'zernio'}
               provenance={topicProvenance.provenance}
+              onDecideClaims={decideClaims}
               topic={activeTopic}
               run={activeRun}
               platformReadiness={settings?.platformReadiness}

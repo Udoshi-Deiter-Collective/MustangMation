@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ApprovalRequest, TopicProvenance } from '../types/provenance';
+import type { ApprovalRequest, ClaimsDecision, TopicProvenance } from '../types/provenance';
 import { StudioApiError } from './apiError';
 import { newIdempotencyKey, studioRequest, type StudioRequestOptions } from './studioRequest';
 
@@ -75,6 +75,13 @@ export const topicProvenanceSchema = z.object({
     })),
     blockedReason: z.string().nullable(),
   }).optional(),
+  claims: z.object({
+    revision: z.string().nullable(),
+    warnings: z.array(z.object({
+      key: z.string(), locationLabel: z.string(), quote: z.string(), issue: z.string(), suggestion: z.string().nullable(),
+    })),
+    decision: z.object({ kind: z.enum(['reviewed', 'skipped']), byLabel: z.string(), at: z.string() }).nullable(),
+  }).optional(),
   revisions: z
     .object({
       storyboard: z.string(),
@@ -115,6 +122,16 @@ export async function approveStageApi(
 ): Promise<TopicProvenance> {
   assertTopicId(topicId);
   const data = await studioRequest<unknown>(`/api/topics/${topicId}/approvals`, 'POST', request, { ...options, idempotencyKey });
+  return parseOrThrow(approvalResponseSchema, data).provenance;
+}
+
+/** Records that the claim warnings were reviewed or skipped. Publishing never depends on it. */
+export async function decideClaimsApi(
+  topicId: number, decision: ClaimsDecision, revision: string, options: StudioRequestOptions = {},
+): Promise<TopicProvenance> {
+  assertTopicId(topicId);
+  const path = decision === 'skipped' ? 'skip' : 'review';
+  const data = await studioRequest<unknown>(`/api/topics/${topicId}/claims/${path}`, 'POST', { revision }, { ...options, idempotencyKey: newIdempotencyKey() });
   return parseOrThrow(approvalResponseSchema, data).provenance;
 }
 

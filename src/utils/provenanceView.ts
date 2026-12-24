@@ -1,6 +1,6 @@
 import type { ProductionRun } from '../types/pipeline';
 import { postedVersionUnknown, wasCurrentWhenPublished } from './publishedVersion';
-import type { ApprovalNode, ArtifactVersionView } from '../types/provenance';
+import type { ApprovalNode, ArtifactVersionView, ClaimsCheckView } from '../types/provenance';
 
 export interface Badge {
   label: string;
@@ -38,6 +38,16 @@ export function nodeMeta(node: Pick<ApprovalNode, 'state' | 'legacy' | 'approved
   if (when) parts.push(META_FORMAT.format(when).replace(/ /g, ' '));
   if (node.approvedRevision) parts.push(`revision ${shortHash(node.approvedRevision)}`);
   return parts.join(' · ');
+}
+
+export function claimsWarningCount(count: number): string {
+  return count === 1 ? '1 claim warning' : `${count} claim warnings`;
+}
+
+export function claimsDecisionLine(decision: NonNullable<ClaimsCheckView['decision']>): string {
+  const when = validDate(decision.at);
+  const line = `${decision.kind === 'skipped' ? 'Skipped' : 'Reviewed'} by ${decision.byLabel}`;
+  return when ? `${line} · ${META_FORMAT.format(when).replace(/\u202f/g, ' ')}` : line;
 }
 
 export function versionBadges(v: Pick<ArtifactVersionView, 'status' | 'published' | 'legacy' | 'purgedAt'>): Badge[] {

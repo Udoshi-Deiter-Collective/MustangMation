@@ -18,7 +18,8 @@ import { readItem } from '../db/workspaceRepository';
 import { getProductionSettings } from '../adminSettings';
 import { geminiTtsModel } from '../pipelineService';
 import { adoptTopicIfNeeded } from './adoption';
-import { latestApprovals, type ApprovalRecord } from './approvals';
+import { latestApprovals, latestClaimsDecision, type ApprovalRecord } from './approvals';
+import { claimsCheckView } from './claims';
 import { visualsFor, visualsStatus, type Visuals } from './visuals';
 import { activeVersion, isUploadedVersion, listVersions, toVersionView, type ArtifactVersionRecord } from './artifacts';
 import {
@@ -156,8 +157,9 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
   const { run, title, topicCode } = loaded;
   const scenes = run.stage3?.scenes ?? [];
   const revs = scenes.length > 0 ? runRevisions(run, title) : null;
-  const [approvals, voiceover, master, listed, picture] = await Promise.all([
+  const [approvals, claimsDecision, voiceover, master, listed, picture] = await Promise.all([
     latestApprovals(sql, topicId),
+    latestClaimsDecision(sql, topicId),
     activeVersion(sql, topicCode, 'voiceover'),
     activeVersion(sql, topicCode, 'master'),
     listVersions(sql, topicCode, { limit: 200 }),
@@ -197,6 +199,7 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
     topicId, topicCode, chain: [storyboard],
     versions: listed.filter((v) => v.kind === 'master' || v.kind === 'voiceover' || v.kind === 'clip' || v.kind === 'video').slice(0, MAX_VERSIONS).map(toVersionView),
     narration, masterCurrent, visuals: visualsStatus(picture),
+    claims: claimsCheckView(run, claimsDecision),
     revisions: revs
       ? {
           storyboard: revs.storyboard, storyboardApproval: revs.storyboardApproval, narration: revs.narration,

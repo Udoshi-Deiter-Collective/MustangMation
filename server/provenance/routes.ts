@@ -13,8 +13,9 @@ import { applyWriteBatch, readItem } from '../db/workspaceRepository';
 import { idempotent } from '../idempotency';
 import { formatApiError } from '../pipelineService';
 import { getCorrelationId } from '../requestContext';
-import { grantApprovalIn } from './approvals';
+import { grantApproval, grantApprovalIn } from './approvals';
 import { computeProvenance } from './chain';
+import { claimsWarningsRevision, coveredWarnings } from './claims';
 import { deleteMasterVersion } from './deleteVersion';
 import { selectVideoTake } from './wholeVideo';
 import { REVISION_RE, storyboardApprovalRevision } from './revisions';
@@ -25,6 +26,8 @@ const bodySchema = z.strictObject({
   stage: z.literal('storyboard'),
   revision: z.string().regex(REVISION_RE),
 });
+
+const claimsBodySchema = z.strictObject({ revision: z.string().regex(REVISION_RE) });
 
 const STALE_MESSAGE = 'This changed since you looked at it. Review the latest version, then approve again.';
 
@@ -84,6 +87,32 @@ export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir
       fail(res, err);
     }
   });
+
+  // The optional claims check. Both answers are only recorded: neither one opens or closes a publish gate.
+  for (const [action, skipped] of [['review', false], ['skip', true]] as const) {
+    app.post(`/api/topics/:topicId/claims/${action}`, idempotent(`claims.${action}`), async (req, res) => {
+      try {
+        const topicId = topicIdOf(req);
+        const parsed = claimsBodySchema.safeParse(req.body ?? {});
+        if (!parsed.success) throw httpError(400, 'Choose the claim warnings to answer.');
+        const topic = await readItem(sql, 'topic', topicId);
+        const stored = await readItem(sql, 'run', topicId);
+        if (!topic?.value || topic.deleted || !stored?.value || stored.deleted) throw httpError(404, NO_RUN);
+        const run = stored.value as ProductionRun;
+        if (claimsWarningsRevision(run) !== parsed.data.revision) {
+          throw httpError(409, 'The claim warnings changed since you looked at them. Check the latest ones, then try again.', 'APPROVAL_STALE');
+        }
+        await grantApproval(sql, {
+          topicId, topicCode: (topic.value as { topicCode: string }).topicCode, stage: 'claims', revision: parsed.data.revision,
+          artifactVersionId: null, details: { skipped, warnings: coveredWarnings(run) },
+          principal: getPrincipal(res), source: 'user', correlationId: getCorrelationId() ?? null,
+        });
+        res.status(201).json({ provenance: await computeProvenance(sql, topicId, { dataDir }) });
+      } catch (err) {
+        fail(res, err);
+      }
+    });
+  }
 
   app.post('/api/topics/:topicId/approvals', idempotent('provenance.approve', { settings: { lockSeconds: 30 } }), async (req, res) => {
     try {

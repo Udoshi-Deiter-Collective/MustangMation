@@ -1,9 +1,10 @@
 /**
- * The approvals the studio asks for. Older ledger rows can hold 'voiceover', 'master' and 'claims'; they stay as history
- * and are ignored.
+ * The approvals the studio asks for. Older ledger rows can hold 'voiceover' and 'master'; they stay as history and are
+ * ignored. 'claims' rows record the optional claims check (ClaimsCheckView), which approves nothing.
  */
 export type ApprovalStage = 'storyboard';
 export const APPROVAL_STAGES: readonly ApprovalStage[] = ['storyboard'];
+export type LedgerStage = ApprovalStage | 'claims';
 export type ApprovalNodeState = 'approved' | 'needs_reapproval' | 'not_approved';
 
 export interface ApprovalNode {
@@ -86,6 +87,25 @@ export interface VisualsStatus {
   blockedReason: string | null;
 }
 
+export interface ClaimWarningView {
+  key: string;
+  locationLabel: string;
+  quote: string;
+  issue: string;
+  suggestion: string | null;
+}
+
+/** The optional claims check. It never blocks publishing. */
+export interface ClaimsCheckView {
+  /** Identifies the warnings shown; null when there are none. */
+  revision: string | null;
+  warnings: ClaimWarningView[];
+  /** The latest review or skip, while it still covers every current warning. */
+  decision: { kind: ClaimsDecision; byLabel: string; at: string } | null;
+}
+
+export type ClaimsDecision = 'reviewed' | 'skipped';
+
 export interface TopicProvenance {
   topicId: number;
   topicCode: string;
@@ -94,6 +114,7 @@ export interface TopicProvenance {
   narration: NarrationStatus;
   masterCurrent: boolean | null;
   visuals?: VisualsStatus;
+  claims?: ClaimsCheckView;
   revisions: {
     storyboard: string;
     storyboardApproval: string;

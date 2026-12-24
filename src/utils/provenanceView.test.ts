@@ -11,8 +11,7 @@ import {
   provenanceForTopic,
   deleteBlockedReason,
   purgedText,
-  versionBadges,
-} from './provenanceView';
+  versionBadges, claimsDecisionLine, claimsWarningCount } from './provenanceView';
 
 function node(over: Partial<ApprovalNode>): ApprovalNode {
   return {
@@ -100,4 +99,11 @@ test('createResponseOrder drops a response that started before one already appli
   const later = order.start();
   assert.equal(order.accept(later), true);
   assert.equal(order.accept(later), true);
+});
+
+test('claims check copy names the count, the person and the time', () => {
+  assert.equal(claimsWarningCount(1), '1 claim warning');
+  assert.equal(claimsWarningCount(3), '3 claim warnings');
+  assert.equal(claimsDecisionLine({ kind: 'skipped', byLabel: 'Ana', at: '2026-12-24T15:05:00.000Z' }), 'Skipped by Ana · Dec 24, 2026, 3:05 PM');
+  assert.equal(claimsDecisionLine({ kind: 'reviewed', byLabel: 'Ana', at: 'bad' }), 'Reviewed by Ana');
 });

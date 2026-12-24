@@ -38,9 +38,10 @@ import {
   masterPublishState,
 } from '../utils/productionRun';
 import { applyManualMetric, formatRetention, telemetrySource } from '../utils/telemetryRows';
-import type { TopicProvenance } from '../types/provenance';
+import type { ClaimsDecision, TopicProvenance } from '../types/provenance';
 import { notPublicWhenUploaded, publishSummary, type PublishDefaults } from '../utils/publishOutcome';
 import { PlatformPublishCards, PublishNextStep, RECEIPT_STATUS_META } from './PlatformPublishCards';
+import { ClaimsCheck } from './ClaimsCheck';
 import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
 import { StageMenu } from './StageMenu';
 import { NO_VIDEO, platformsLeft, stage5Action } from '../utils/stageActions';
@@ -57,6 +58,7 @@ const PLATFORM_LABELS: Record<PublishPlatformId, string> = {
 
 interface Stage5PublisherMonitorProps {
   provenance?: TopicProvenance | null;
+  onDecideClaims: (decision: ClaimsDecision, revision: string) => Promise<void>;
   topic: TopicItem;
   run?: ProductionRun;
   platformReadiness?: Record<PublishPlatformId, boolean>;
@@ -88,6 +90,7 @@ interface Stage5PublisherMonitorProps {
 
 export function Stage5PublisherMonitor({
   provenance = null,
+  onDecideClaims,
   topic,
   run,
   platformReadiness,
@@ -504,6 +507,8 @@ export function Stage5PublisherMonitor({
           </section>
         </>
       )}
+
+      <ClaimsCheck claims={provenance?.claims} onDecide={onDecideClaims} />
 
       {/* Publication Schedule & Timeliness Card */}
       {onOpenScheduleTopic && (

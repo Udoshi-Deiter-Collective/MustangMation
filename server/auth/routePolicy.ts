@@ -47,6 +47,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = [
   { method: 'POST', path: '/api/topics/import/commit', access: 'editor' },
   { method: 'GET', path: '/api/topics/:topicId/provenance', access: 'editor' },
   { method: 'POST', path: '/api/topics/:topicId/approvals', access: 'editor' },
+  { method: 'POST', path: '/api/topics/:topicId/claims/review', access: 'editor' },
+  { method: 'POST', path: '/api/topics/:topicId/claims/skip', access: 'editor' },
   { method: 'POST', path: '/api/topics/:topicId/citations/find', access: 'editor' },
   { method: 'DELETE', path: '/api/topics/:topicId/versions/:versionId', access: 'editor' },
   { method: 'POST', path: '/api/topics/:topicId/video-takes/:versionId/select', access: 'editor' },
