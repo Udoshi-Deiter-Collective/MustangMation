@@ -59,6 +59,7 @@ import {
   recordVoiceoverTake,
 } from './utils/productionRun';
 import { patchStatCitations } from './utils/citations';
+import { findCitations, findCitationsMessage, type FindCitationsMode } from './utils/citationsApi';
 import { CREDENTIALS, type CredentialId } from './types/admin';
 import type { SettingsSummary } from './types/auth';
 import type { CommitTopicImportResponse } from './types/topicImport';
@@ -319,6 +320,23 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     `${activeRun?.updatedAt ?? ''}|${syncState.lastSyncedAt ?? ''}|${finishedJobCount}`,
   );
   const [storyboardApproving, setStoryboardApproving] = useState(false);
+  const [findingCitationsFor, setFindingCitationsFor] = useState<number | null>(null);
+  const handleFindCitations = async (topicId: number, mode: FindCitationsMode) => {
+    if (findingCitationsFor !== null) return;
+    setFindingCitationsFor(topicId);
+    try {
+      // The server searches for the stats it has stored, so unsaved edits go first.
+      await sync.flush();
+      const result = await findCitations(topicId, mode);
+      await sync.refresh();
+      pushToast(findCitationsMessage(result), result.addedCount > 0 ? 'success' : 'default');
+    } catch (err) {
+      const notice = toErrorNotice(err, 'Could not search for sources.');
+      pushToast(notice.message, 'error', { correlationId: notice.correlationId });
+    } finally {
+      setFindingCitationsFor(null);
+    }
+  };
   const [ttsSubmitLock] = useState(() => createInFlightLock<number>());
 
   const publishedCount = useMemo(
@@ -1457,6 +1475,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                   updatedAt: new Date().toISOString(),
                 }))
               }
+              isFindingCitations={findingCitationsFor === activeTopic.id}
+              onFindCitations={(mode) => void handleFindCitations(activeTopic.id, mode)}
               onEditResearchCitations={(statIndex, expected, edit) => {
                 // Citation edits touch only the research stats: the storyboard approval stays.
                 // Checked against the latest committed state, then re-applied to `prev` inside the updater so a

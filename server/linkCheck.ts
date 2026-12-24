@@ -4,8 +4,6 @@ import https from 'node:https';
 import net from 'node:net';
 import { getLogger } from './logger';
 
-// Structurally identical to LinkCheckVerdict / LinkCheckView in src/types/claims.ts (plan 05-01);
-// plan 05-09 switches to that import and pins the two together with `satisfies`.
 export type LinkVerdict =
   | 'ok'
   | 'http_error'

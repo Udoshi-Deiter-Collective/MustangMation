@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReferenceDraft } from '../utils/scriptReferences';
-import { Loader2, RefreshCw, ArrowRight, AlertTriangle, Trash2, FileText } from 'lucide-react';
+import { Loader2, RefreshCw, ArrowRight, AlertTriangle, SearchCheck, Trash2, FileText } from 'lucide-react';
 import { CitationEditor } from './CitationEditor';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { sourcedSummary, type CitationEdit } from '../utils/citations';
+import type { FindCitationsMode } from '../utils/citationsApi';
 import { pushToast } from '../utils/toast';
 import { defaultStyleOf } from '../data/visualStyles';
 import { useJobs } from '../hooks/useJobs';
@@ -57,6 +58,8 @@ interface Stage2ScriptWriterProps {
   onVideoStyleChange: (style: VisualStyleSnapshot) => void;
   scrollToVideoStyle?: boolean;
   onScrolledToVideoStyle?: () => void;
+  isFindingCitations: boolean;
+  onFindCitations: (mode: FindCitationsMode) => void;
   onProceedToStage3: () => void;
   onDeleteTopic?: (topic: TopicItem) => void;
 }
@@ -84,6 +87,8 @@ export function Stage2ScriptWriter({
   draft, onDraftChange, scriptProvider, onGenerateScript,
   onUpdateScript,
   onEditResearchCitations,
+  isFindingCitations,
+  onFindCitations,
   styleLibrary,
   onVideoStyleChange,
   scrollToVideoStyle = false,
@@ -116,6 +121,7 @@ export function Stage2ScriptWriter({
   }, [scrollToVideoStyle, script, onScrolledToVideoStyle]);
   const sessionUser = useOptionalSessionUser();
   const summary = script ? sourcedSummary(script.researchStats) : null;
+  const hasUnsourced = script?.researchStats.some((s) => (s.citations?.length ?? 0) === 0) ?? false;
 
   const metrics = script ? estimateScriptMetrics(script.beats, script.targetWpm) : null;
   const bannedHits = script
@@ -297,11 +303,25 @@ export function Stage2ScriptWriter({
               </span>
             </div>
 
-            {summary && (
-              <p>
-                <span className={`ember-badge ember-badge-${summary.tone}`}>{summary.text}</span>
-              </p>
-            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {summary && <span className={`ember-badge ember-badge-${summary.tone}`}>{summary.text}</span>}
+              {script.researchStats.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="find-citations"
+                  title="Searches the web with your AI provider. Uses a small amount of its credit"
+                  disabled={isFindingCitations || isGenerating}
+                  aria-busy={isFindingCitations}
+                  onClick={() => onFindCitations(hasUnsourced ? 'unsourced' : 'all')}
+                  className="btn btn-outline btn-sm"
+                >
+                  {isFindingCitations
+                    ? <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    : <SearchCheck className="size-4" aria-hidden="true" />}
+                  {isFindingCitations ? 'Finding sources…' : hasUnsourced ? 'Find sources' : 'Find more sources'}
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {script.researchStats.map((stat, idx) => (
                 <div key={idx} className="ember-card p-6">

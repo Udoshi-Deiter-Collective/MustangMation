@@ -1,6 +1,8 @@
 import { LEGACY_WORKSPACE_ID, workspaceId } from './workspaceScope';
 import type { MasterRenderResult } from '../../src/types/media';
-import type { PlatformTelemetryRow, ProductionRun, PublishReceipt, TopicItem } from '../../src/types/pipeline';
+import type {
+  GroundingSource, PlatformTelemetryRow, ProductionRun, PublishReceipt, ResearchCitation, ResearchGrounding, TopicItem,
+} from '../../src/types/pipeline';
 import {
   SECTION_NAMES, type BatchResponse, type ChangeFeed, type FieldExpectation, type IdReservation, type ItemChange, type ItemId,
   type ItemKind, type ItemVersions, type ItemWrite, type ItemWriteResult, type SectionName, type WorkspaceData,
@@ -346,6 +348,93 @@ export async function updateRunTelemetry(
       await tx`update studio.runs set version = version + 1, change_seq = ${seq}, updated_at = now()
         where workspace_id = ${workspaceId()} and topic_id = ${topicId}`;
       return true;
+    });
+  } catch (err) {
+    throw toStorageError(err);
+  }
+}
+
+export interface MergeStatCitationsInput {
+  /** Expected value + label per stat index so concurrent stat edits are never overwritten with mismatched citations. */
+  targets: Array<{ index: number; value: string; label: string }>;
+  byStatIndex: Map<number, ResearchCitation[]>;
+  grounding: {
+    status: ResearchGrounding['status'];
+    provider: string;
+    queriedAt: string;
+    sources: GroundingSource[];
+  };
+}
+
+/**
+ * Merges newly discovered grounded citations onto `stage2.researchStats` under the run lock,
+ * deduplicating by URL, capping at 10 citations per stat, and updating `stage2.grounding` without
+ * touching script text or storyboard approval.
+ */
+export async function mergeStatCitations(
+  sql: Sql,
+  topicId: number,
+  input: MergeStatCitationsInput,
+): Promise<{ version: number; addedCount: number; matchedStats: number }> {
+  const MAX_CITATIONS = 10;
+  const MAX_POOL = 40;
+  try {
+    return await sql.begin(async (tx) => {
+      await withWriterLock(tx);
+      const locked = await readItem(tx, 'run', topicId, { forUpdate: true });
+      const run = locked && !locked.deleted ? (locked.value as ProductionRun | null) : null;
+      if (!run?.stage2) throw Object.assign(new Error('No production run found for this topic.'), { statusCode: 404 });
+
+      const targetByIndex = new Map(input.targets.map((t) => [t.index, t]));
+      let addedCount = 0;
+      let matchedStats = 0;
+
+      const nextStats = (run.stage2.researchStats ?? []).map((stat, idx) => {
+        const expected = targetByIndex.get(idx);
+        const incoming = input.byStatIndex.get(idx);
+        if (!expected || !incoming || incoming.length === 0) return stat;
+        if (stat.value !== expected.value || stat.label !== expected.label) return stat;
+
+        const existing = stat.citations ?? [];
+        const seen = new Set(existing.map((c) => c.url));
+        const toAdd: ResearchCitation[] = [];
+        for (const c of incoming) {
+          if (existing.length + toAdd.length >= MAX_CITATIONS) break;
+          if (seen.has(c.url)) continue;
+          seen.add(c.url);
+          toAdd.push(c);
+        }
+        if (toAdd.length === 0) return stat;
+        addedCount += toAdd.length;
+        matchedStats += 1;
+        return { ...stat, citations: [...existing, ...toAdd] };
+      });
+
+      const poolMap = new Map<string, string>();
+      for (const s of input.grounding.sources) {
+        if (poolMap.size >= MAX_POOL) break;
+        if (!poolMap.has(s.url)) poolMap.set(s.url, s.title);
+      }
+      for (const s of run.stage2.grounding?.sources ?? []) {
+        if (poolMap.size >= MAX_POOL) break;
+        if (!poolMap.has(s.url)) poolMap.set(s.url, s.title);
+      }
+      const nextGrounding: ResearchGrounding = {
+        status: input.grounding.status === 'grounded' || run.stage2.grounding?.status === 'grounded' ? 'grounded' : input.grounding.status,
+        provider: input.grounding.provider,
+        queriedAt: input.grounding.queriedAt,
+        sources: [...poolMap].map(([url, title]) => ({ url, title })),
+      };
+
+      const nextStage2 = { ...run.stage2, researchStats: nextStats, grounding: nextGrounding };
+      const nowIso = new Date().toISOString();
+      const seq = await nextSeq(tx);
+      const rows = await tx<{ version: number }[]>`update studio.runs set
+          value = jsonb_set(jsonb_set(value, '{stage2}', ${json(tx, nextStage2)}::jsonb, true), '{updatedAt}', ${json(tx, nowIso)}::jsonb, true),
+          version = version + 1, change_seq = ${seq}, updated_at = now()
+        where workspace_id = ${workspaceId()} and topic_id = ${topicId} and deleted_at is null returning version`;
+      if (rows.length === 0) throw Object.assign(new Error('No production run found for this topic.'), { statusCode: 404 });
+      return { version: Number(rows[0].version), addedCount, matchedStats };
     });
   } catch (err) {
     throw toStorageError(err);

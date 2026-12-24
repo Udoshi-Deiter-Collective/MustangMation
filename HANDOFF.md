@@ -107,6 +107,7 @@
 | `POST /api/jobs/:jobId/retry` | Retry a failed or interrupted job. Paid work needs `{ "confirmPaid": true }` (cost confirmation). |
 | `GET /api/topics/:topicId/provenance` | Storyboard approval, active versions, and whether the narration and the master still match the storyboard. |
 | `POST /api/topics/:topicId/approvals` | Body `{ stage: "storyboard", revision }`: approves the storyboard at the revision the client saw (`APPROVAL_STALE` if it moved, `APPROVAL_BLOCKED` if there is no storyboard yet). Append-only; source `user` (or `mcp` / `migrated`). Role editor. Older `voiceover`, `master` and `claims` rows stay as history and are ignored. |
+| `POST /api/topics/:topicId/citations/find` | "Find sources" in Stage 2. Body `{ mode: "unsourced"\|"all" }`: one paid web search with the configured AI provider, link-checked, stored on the stats. Free when nothing needs a source. Role editor. |
 | `GET /api/topics/:topicId/caption-timings`, `PUT .../caption-timings` | Read the caption word-timing basis, baseline and editor edits / write corrected timings (`TIMINGS_STALE` 409 if the basis moved, `RUN_CHANGED` 409; a reset drops edits). An edit stales the master only. |
 | `POST /api/topics/:topicId/master/requalify` | Re-measure the stored active master with no render and no provider call ("Re-run QA"); studio masters must be current (`MASTER_NOT_CURRENT`); one at a time per topic (`REQUALIFY_IN_PROGRESS`). |
 | `POST /api/media/probe` | Runs FFprobe + FFmpeg `silencedetect` on an existing artifact on disk. |
