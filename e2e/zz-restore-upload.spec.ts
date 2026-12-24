@@ -61,7 +61,7 @@ test('an uploaded master the topic lost can be restored from Stage 4, then delet
   await expect(alert).toBeHidden({ timeout: 60_000 });
   await expect(page.getByTestId('file-checks')).toBeVisible();
   await expect(page.getByTestId('voiceover-skipped-note')).toContainText('has its own audio');
-  await expect(page.getByTestId('publish-blocked-reason')).not.toContainText('Render a master MP4');
+  await expect(page.getByTestId('publish-blocked-reason')).toHaveCount(0);
 
   // The emblem never applies to an upload, so toggling it must not lose the master again.
   await page.getByText('Include MustangMation corner emblem').click();

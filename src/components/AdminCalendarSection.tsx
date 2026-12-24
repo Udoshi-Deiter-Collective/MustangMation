@@ -715,7 +715,7 @@ export function AdminCalendarSection({
                   Allow scheduled auto-publish
                 </span>
                 <p className="text-[var(--color-on-surface-variant)]">
-                  Editors can opt individual slots into automatic publishing at their scheduled time. Server-side File QA and Claims sign-off gates are always enforced fail-closed.
+                  Editors can opt individual slots into automatic publishing at their scheduled time. Each one needs a confirmation when it is scheduled, and only a current video that passes its file checks is posted.
                 </p>
               </div>
             </label>

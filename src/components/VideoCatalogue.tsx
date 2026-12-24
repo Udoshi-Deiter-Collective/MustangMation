@@ -650,12 +650,6 @@ export function VideoCatalogue({
                                 : 'File missing',
                               ok: Boolean(playable && entry.masterQaPassed),
                             },
-                            {
-                              label: entry.run.stage4?.youtubeUnlistedVerified
-                                ? 'Unlisted verified'
-                                : 'Unlisted check pending',
-                              ok: Boolean(entry.run.stage4?.youtubeUnlistedVerified),
-                            },
                             { label: 'Publish package', ok: entry.hasPublishPackage },
                           ]
                         : [

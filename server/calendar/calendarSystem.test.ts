@@ -116,6 +116,26 @@ test('HTTP schedule CRUD, blackout enforcement, manual actual-time tracking, ana
     });
     assert.equal(blockedRes.status, 409);
 
+    // An automatic post needs an explicit yes, on the server as well as in the dialog
+    const send = (method: 'POST' | 'PATCH', path: string, body: unknown) => fetch(`${base}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-Studio-Request': '1', Cookie: editor.cookie },
+      body: JSON.stringify(body),
+    });
+    const at = '2026-12-26T17:00:00.000Z';
+    const unconfirmed = await send('POST', '/api/schedule', { topicId: 13, platformId: 'tiktok', estimatedPublishAt: at, autoPublish: true });
+    assert.equal(unconfirmed.status, 409);
+    assert.equal(((await unconfirmed.json()) as { code: string }).code, 'AUTO_PUBLISH_NOT_CONFIRMED');
+    const manual = await send('POST', '/api/schedule', { topicId: 13, platformId: 'tiktok', estimatedPublishAt: at });
+    assert.equal(manual.status, 201);
+    const slotPath = `/api/schedule/${((await manual.json()) as { slot: { id: string } }).slot.id}`;
+    assert.equal((await send('PATCH', slotPath, { autoPublish: true })).status, 409);
+    assert.equal((await send('PATCH', slotPath, { autoPublish: true, confirmAutoPublish: true })).status, 200);
+    assert.equal((await send('PATCH', slotPath, { estimatedPublishAt: '2026-12-27T17:00:00.000Z' })).status, 200, 'moving the time keeps the yes');
+    assert.equal((await send('PATCH', slotPath, { publishMode: 'publish' })).status, 409, 'posting somewhere else needs a new yes');
+    assert.equal((await send('PATCH', slotPath, { autoPublish: false, publishMode: 'publish' })).status, 200);
+    assert.equal((await fetch(`${base}${slotPath}`, { method: 'DELETE', headers: { 'X-Studio-Request': '1', Cookie: editor.cookie } })).status, 200);
+
     // Editor schedules Topic 13 on non-blackout day + staggered YouTube slot
     const createRes = await fetch(`${base}/api/schedule`, {
       method: 'POST',
@@ -125,6 +145,7 @@ test('HTTP schedule CRUD, blackout enforcement, manual actual-time tracking, ana
         platformId: 'youtube',
         estimatedPublishAt: '2026-12-26T17:00:00.000Z',
         autoPublish: true,
+        confirmAutoPublish: true,
         publishMode: 'unlisted',
         notes: 'YouTube unlisted check first',
       }),
@@ -284,7 +305,7 @@ test('autoPublishScheduler enforces publish gates (fail-closed) and records actu
   const { user } = await createTestUser(sql, { role: 'admin' });
   const wsId = LEGACY_WORKSPACE_ID;
 
-  // Due slot that fails the publish gate (e.g. missing claims sign-off)
+  // Due slot that fails the publish gate (e.g. a master that is not current)
   const blockedSlot = await createOrUpsertSchedule(sql, {
     workspaceId: wsId,
     userId: user.id,
@@ -297,7 +318,7 @@ test('autoPublishScheduler enforces publish gates (fail-closed) and records actu
 
   const sweepBlocked = await runAutoPublishSweep(sql, dataDir, {
     assertMasterPublishable: async () => {
-      throw Object.assign(new Error('Claims haven\'t been signed off.'), { statusCode: 409 });
+      throw Object.assign(new Error('Render a current master first.'), { statusCode: 409 });
     },
     pushCalendarUpdate: async () => undefined,
   });
@@ -307,7 +328,7 @@ test('autoPublishScheduler enforces publish gates (fail-closed) and records actu
 
   const afterBlocked = await getScheduleById(sql, blockedSlot.id, wsId);
   assert.equal(afterBlocked?.status, 'blocked');
-  assert.match(afterBlocked?.autoPublishError ?? '', /master MP4|Claims/i);
+  assert.match(afterBlocked?.autoPublishError ?? '', /master/i);
 
   // Now simulate a passing gate + successful platform publish on a seeded run with stage4/stage5
   // Ensure Topic 13 run has a masterRender filename & stage5 package in DB

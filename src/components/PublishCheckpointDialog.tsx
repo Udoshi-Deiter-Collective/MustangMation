@@ -171,11 +171,7 @@ export function PublishCheckpointDialog({
             </span>
             <span className="ember-badge ember-badge-success min-h-[20px] px-1.5 text-[11px]">
               <CheckCircle2 className="size-3" aria-hidden="true" />
-              QA measured
-            </span>
-            <span className="ember-badge ember-badge-success min-h-[20px] px-1.5 text-[11px]">
-              <CheckCircle2 className="size-3" aria-hidden="true" />
-              Claims signed off
+              File checks passed
             </span>
           </div>
         </div>

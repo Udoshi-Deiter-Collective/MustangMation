@@ -66,7 +66,7 @@
 
 - [x] **EDIT-01**: Stage 2 research returns source citations for each stat, and the editor can view them
 - [x] **EDIT-02**: The Stage 5 prompt and the critic flag absolute or over-precise claims (for example "exactly" applied to an approximation) before publishing
-- [x] **EDIT-03**: An editor must sign off on research and claims before the publish action is enabled
+- [x] ~~**EDIT-03**: An editor must sign off on research and claims before the publish action is enabled~~ Withdrawn 2026-12-24 (quick 261224-eoe). Publishing needs a current video that passes its measured file checks.
 
 ### File QA & Render Parity
 

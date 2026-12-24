@@ -200,7 +200,7 @@ export function CitationEditor({ stat, index, groundingStatus, onEdit, byLabel }
             <TriangleAlert className="size-3" aria-hidden="true" /> Unsourced
           </span>
           <p className="text-xs text-[var(--color-on-surface-variant)]">
-            No source yet. You can still sign off, and the sign-off will record that this was accepted without one.
+            No source yet. This is a note for you; it does not stop you from publishing.
           </p>
           {groundingStatus === 'no_sources' && (
             <p className="text-xs text-[var(--color-on-surface-variant)]">

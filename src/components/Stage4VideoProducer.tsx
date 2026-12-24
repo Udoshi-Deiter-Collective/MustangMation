@@ -37,7 +37,6 @@ import type { MasterRenderResult } from '../types/media';
 import { PROVIDERS, type ProductionRouting } from '../types/admin';
 import {
   canRecordPublication,
-  claimsStateOf,
   EXTERNAL_FILE_QA_FAILED,
   isExternalRun,
   lostUploadedMaster,
@@ -48,11 +47,11 @@ import {
   setBrandMark,
 } from '../utils/productionRun';
 import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
-import { ApprovalChain } from './ApprovalChain';
+import { StoryboardApproval } from './StoryboardApproval';
 import { ArtifactVersions } from './ArtifactVersions';
 import { StaleNarrationAlert } from './StaleNarrationAlert';
 import { providerLabel } from '../utils/jobFormat';
-import type { ApprovalStage, ArtifactVersionView, TopicProvenance, VisualsStatus } from '../types/provenance';
+import type { ArtifactVersionView, TopicProvenance, VisualsStatus } from '../types/provenance';
 import { ErrorReference } from './ErrorReference';
 import { JobControlPanel } from './JobControlPanel';
 import { useControlJob, useJobTransitions } from '../hooks/useJobs';
@@ -88,15 +87,12 @@ interface Stage4VideoProducerProps {
   /** Resolves once the server has the job (or rejects); the voiceover controls stay busy until then. */
   onGenerateVoiceover: (voice: AudioDirection['voiceName'], opts?: { force?: boolean; then?: 'render' }) => Promise<void>;
   provenance?: TopicProvenance | null;
-  approving?: ApprovalStage | null;
-  onApprove?: (stage: ApprovalStage) => void;
+  /** True while the storyboard approval is being saved. */
+  approving?: boolean;
+  onApproveStoryboard?: () => void;
   onRefreshProvenance?: () => void;
-  /** Set while unsaved edits would make the claims review show an older revision. */
-  claimsReviewWait?: string | null;
-  /** Set when this topic's provenance could not be loaded; the chain is then hidden, never another topic's. */
+  /** Set when this topic's provenance could not be loaded; the approval is then hidden, never another topic's. */
   provenanceError?: unknown | null;
-  invalidation?: { reset: ApprovalStage[]; cause: 'narration' | 'captions' | 'visuals' | 'storyboard' } | null;
-  onDismissInvalidation?: () => void;
   /** Flushes pending workspace edits so the server renders from the stored run. */
   onFlushWorkspace: () => Promise<void>;
   /** Pulls server-side run changes (e.g. the report Re-run QA stored) into the local workspace. */
@@ -136,13 +132,10 @@ export function Stage4VideoProducer({
   onProceedToStage5,
   onOpenExternalUpload,
   provenance = null,
-  approving = null,
-  onApprove,
+  approving = false,
+  onApproveStoryboard,
   onRefreshProvenance,
-  claimsReviewWait = null,
   provenanceError = null,
-  invalidation = null,
-  onDismissInvalidation,
   onDeleteTopic,
 }: Stage4VideoProducerProps) {
   const scenes = run?.stage3?.scenes ?? [];
@@ -201,7 +194,7 @@ export function Stage4VideoProducer({
   const ttsJob = useControlJob({ topicId: topic.id, kind: 'tts' });
   const renderJobActive = renderJob !== null && (renderJob.state === 'queued' || renderJob.state === 'running');
   const binaryReport = stage4.masterRender?.report;
-  const readyToPublish = canRecordPublication(run, banList, { masterCurrent: provenance?.masterCurrent ?? null, claimsState: claimsStateOf(provenance, topic.id) });
+  const readyToPublish = canRecordPublication(run, banList, { masterCurrent: provenance?.masterCurrent ?? null });
   const narrationStale = provenance !== null && !provenance.narration.current;
   const storyboardState = provenance?.chain.find((n) => n.stage === 'storyboard')?.state ?? null;
   const visuals = provenance?.visuals;
@@ -217,7 +210,7 @@ export function Stage4VideoProducer({
   const renderBlockedReason =
     renderBlocker(run, { storyboardState }) ?? visuals?.blockedReason ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
   const lostUpload = lostUploadedMaster(run, provenance);
-  const blockers = publicationBlockers(run, banList, { masterCurrent: provenance?.masterCurrent ?? null, claimsState: claimsStateOf(provenance, topic.id) })
+  const blockers = publicationBlockers(run, banList, { masterCurrent: provenance?.masterCurrent ?? null })
     .map((blocker) => (lostUpload && (blocker === MASTER_FILE_QA_FAILED || blocker === EXTERNAL_FILE_QA_FAILED) ? 'Restore the uploaded master (button above).' : blocker));
 
   const voiceoverFile = stage4.ttsFilename ?? `VID_${topic.topicCode}_voiceover.wav`;
@@ -677,7 +670,7 @@ export function Stage4VideoProducer({
               </h1>
               <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
                 Uploaded outside the studio pipeline
-                {extMaster.externalSourceTool ? ` (${extMaster.externalSourceTool})` : ''}. Verify FFprobe binary checks and YouTube unlisted claim clearance before publishing.
+                {extMaster.externalSourceTool ? ` (${extMaster.externalSourceTool})` : ''}. It can be published once the file checks below pass.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -741,30 +734,6 @@ export function Stage4VideoProducer({
                 versionLabel={masterVersionLabel}
                 onRequalified={handleRequalified}
               />
-
-              <section className="ember-card p-6 space-y-4">
-                <div>
-                  <label className="inline-flex items-center gap-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={stage4.youtubeUnlistedVerified}
-                  data-testid="youtube-unlisted-checkbox"
-                      onChange={(e) =>
-                        onUpdateStage4({
-                          ...stage4,
-                          youtubeUnlistedVerified: e.target.checked,
-                          manifest: {
-                            ...stage4.manifest,
-                            youtube_unlisted_verified: e.target.checked,
-                          },
-                        })
-                      }
-                      className="size-[18px]"
-                    />
-                    YouTube unlisted upload verified (0 copyright claims)
-                  </label>
-                </div>
-              </section>
 
               <section className="ember-card p-6 space-y-4">
                 <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
@@ -911,7 +880,7 @@ export function Stage4VideoProducer({
         <div role="alert" data-testid="provenance-error" className="ember-alert ember-alert-error">
           <AlertTriangle className="size-4 shrink-0 mt-0.5" />
           <div className="min-w-0 space-y-2">
-            <p>Could not load the approvals for this topic. {toErrorNotice(provenanceError, 'Please try again.').message}</p>
+            <p>Could not load the approval for this topic. {toErrorNotice(provenanceError, 'Please try again.').message}</p>
             <ErrorReference correlationId={toErrorNotice(provenanceError, '').correlationId} />
             {onRefreshProvenance && (
               <button type="button" className="btn btn-outline btn-sm" onClick={onRefreshProvenance}>
@@ -924,16 +893,8 @@ export function Stage4VideoProducer({
 
       {restoreAlert}
 
-      {provenance && onApprove && (
-        <ApprovalChain
-          provenance={provenance}
-          approving={approving}
-          onApprove={onApprove}
-          showStoryboardAction
-          claimsReviewWait={claimsReviewWait}
-          invalidation={invalidation}
-          onDismissInvalidation={onDismissInvalidation}
-        />
+      {provenance && onApproveStoryboard && (
+        <StoryboardApproval provenance={provenance} approving={approving} onApprove={onApproveStoryboard} />
       )}
 
       {renderBlockedReason && (
@@ -1362,26 +1323,6 @@ export function Stage4VideoProducer({
                 />
                 Include MustangMation corner emblem (own brand logo permitted)
               </label>
-
-              <label className="inline-flex items-center gap-2 text-[var(--color-on-surface)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={stage4.youtubeUnlistedVerified}
-                  data-testid="youtube-unlisted-checkbox"
-                  onChange={(e) =>
-                    onUpdateStage4({
-                      ...stage4,
-                      youtubeUnlistedVerified: e.target.checked,
-                      manifest: {
-                        ...stage4.manifest,
-                        youtube_unlisted_verified: e.target.checked,
-                      },
-                    })
-                  }
-                  className="size-[18px]"
-                />
-                YouTube unlisted upload verified (0 copyright claims)
-              </label>
             </div>
 
             {run?.stage3 && scenes.length > 0 && (
@@ -1537,7 +1478,7 @@ export function Stage4VideoProducer({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* Rewriting the script and storyboard cannot fix an uploaded file, and would reset its approvals. */}
+            {/* Rewriting the script and storyboard cannot fix an uploaded file, and would reset the storyboard approval. */}
             {!qaResult.readyToPublish && !usesUploadedAudio && (
               <UndoDeleteButton
                 label="Auto-regenerate failed run"

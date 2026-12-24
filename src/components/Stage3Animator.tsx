@@ -23,7 +23,7 @@ import { ensureBrandFonts } from '../utils/fonts';
 import { SceneLabelFields } from './SceneLabelFields';
 import type { ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
-import { ApprovalChainSummary } from './ApprovalChain';
+import { StoryboardApprovalSummary } from './StoryboardApproval';
 import {
   CriticDiffReview,
   type AppliedCriticReceipt,
@@ -596,7 +596,7 @@ export function Stage3Animator({
                       : 'Draft — pending critic audit'}
                 </span>
               </div>
-              {provenance && <ApprovalChainSummary provenance={provenance} />}
+              {provenance && <StoryboardApprovalSummary provenance={provenance} />}
             </div>
 
             {storyboard.criticFlags.length > 0 && (

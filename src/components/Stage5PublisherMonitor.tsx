@@ -38,14 +38,9 @@ import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { publishAttemptId, publishAttemptKey, publishPendingMessage, settlePublishAttempt } from '../utils/publishAttempts';
 import { ErrorReference } from './ErrorReference';
 import {
-  CLAIMS_NEED_RESIGN,
-  CLAIMS_NOT_SIGNED_OFF,
-  CLAIMS_STATE_UNKNOWN,
   MASTER_NOT_CURRENT,
-  MASTER_QA_NOT_MEASURED,
   masterPublishState,
 } from '../utils/productionRun';
-import { reapprovalReasonText } from '../utils/provenanceCopy';
 import { applyManualMetric, formatRetention, telemetrySource } from '../utils/telemetryRows';
 import type { TopicProvenance } from '../types/provenance';
 import { MonetizationProfileModal } from './MonetizationProfileModal';
@@ -111,9 +106,8 @@ interface Stage5PublisherMonitorProps {
   /** Publishing uses the signed-in user's own Zernio connection. */
   viaZernio?: boolean;
   publishDefaults?: PublishDefaults;
-  onReviewClaims?: () => void;
-  /** Set while unsaved edits would make the claims review show an older revision. */
-  claimsReviewWait?: string | null;
+  /** Records that the YouTube copyright check was done. A note only: it never blocks publishing. */
+  onSetYoutubeChecked: (checked: boolean) => void;
   canMarkPublished: boolean;
   onMarkPublished: () => void;
   topicSchedules?: PublicationScheduleSlot[];
@@ -143,8 +137,7 @@ export function Stage5PublisherMonitor({
   onOpenPublishingAdmin,
   viaZernio = false,
   publishDefaults,
-  onReviewClaims,
-  claimsReviewWait = null,
+  onSetYoutubeChecked,
   canMarkPublished,
   onMarkPublished,
   topicSchedules = [],
@@ -190,12 +183,6 @@ export function Stage5PublisherMonitor({
   const publishState = masterPublishState(run, topic.id, provenance);
   const masterIsCurrent = publishState.publishable;
   const masterBlockedTitle = publishState.reason ?? MASTER_NOT_CURRENT;
-  const claimsNode = provenance?.chain.find((node) => node.stage === 'claims');
-  const claimsBlocked = publishState.claimsState !== 'approved';
-  const claimsUnknown = provenance == null || publishState.claimsState === null;
-  const claimsStaleReason = claimsNode?.state === 'needs_reapproval'
-    ? claimsNode.reasons.map((reason) => reapprovalReasonText(reason, { stage: 'claims', approvedBy: claimsNode.approvedBy?.label ?? null, approvedAt: claimsNode.approvedAt })).join(' ')
-    : null;
   const showBlockers = topic.status !== 'published';
 
   // Publish keys live in a shared per-tab store (also used by the Catalogue) and survive remounts; a key is kept
@@ -289,6 +276,7 @@ export function Stage5PublisherMonitor({
   };
 
   const notPublic = notPublicWhenUploaded(stage5?.receipts);
+  const onYoutube = (stage5?.receipts ?? []).some((r) => r.platformId === 'youtube' && r.status !== 'failed');
 
   const rates = useMemo(
     () => (stage5?.telemetry ? computeTelemetryRates(stage5.telemetry) : []),
@@ -370,40 +358,16 @@ export function Stage5PublisherMonitor({
         </div>
       </div>
 
-      {showBlockers && claimsBlocked && (
-        <div role="status" data-testid="claims-blocker" className="ember-alert ember-alert-warning">
-          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-          <div className="space-y-2">
-            <p>{claimsUnknown ? CLAIMS_STATE_UNKNOWN : publishState.claimsState === 'needs_reapproval' ? CLAIMS_NEED_RESIGN : CLAIMS_NOT_SIGNED_OFF}</p>
-            {claimsStaleReason && <p className="text-xs">{claimsStaleReason}</p>}
-            {!claimsUnknown && onReviewClaims && (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={claimsReviewWait !== null}
-                  aria-describedby={claimsReviewWait ? 'claims-review-wait-stage5' : undefined}
-                  onClick={onReviewClaims}
-                >
-                  Review and sign off claims
-                </button>
-                {claimsReviewWait && <p id="claims-review-wait-stage5" className="text-xs">{claimsReviewWait}</p>}
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {showBlockers && !claimsBlocked && !publishState.qaMeasured && (
+      {showBlockers && provenance !== null && publishState.reason !== null && publishState.reason !== MASTER_NOT_CURRENT && (
         <div role="status" data-testid="qa-blocker" className="ember-alert ember-alert-warning">
           <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-          <p>{MASTER_QA_NOT_MEASURED}</p>
+          <p>{publishState.reason}</p>
         </div>
       )}
 
       {showBlockers && !masterIsCurrent && (
         <p id="publish-blocked-help" className="text-xs text-[var(--color-on-surface-variant)]">
-          Publishing is blocked. See the notes above.
+          {provenance === null ? masterBlockedTitle : 'Publishing is blocked. See the note on this page.'}
         </p>
       )}
 
@@ -1320,13 +1284,25 @@ export function Stage5PublisherMonitor({
                   ? `Topic #${topic.topicCode} is marked published.`
                   : canMarkPublished
                     ? `All checks passed — ready to mark Topic #${topic.topicCode} as published.`
-                    : 'Complete claims sign-off, measured QA, and unlisted check before marking published.'}
+                    : 'Needs a current video that passes its file checks.'}
               </p>
-              {topic.status !== 'published' && notPublic.length > 0 && (
+              {notPublic.length > 0 && (
                 <p data-testid="not-public-reminder" className="text-xs text-[var(--color-on-surface-variant)]">
                   {notPublic.map((r) => r.platform).join(' and ')} {notPublic.length === 1 ? 'was' : 'were'} not public when uploaded.
-                  Make {notPublic.length === 1 ? 'it' : 'them'} public first; the studio can&apos;t check this for you.
+                  Make {notPublic.length === 1 ? 'it' : 'them'} public there; the studio can&apos;t check this for you.
                 </p>
+              )}
+              {onYoutube && (
+                <label className="inline-flex items-center gap-2 text-xs text-[var(--color-on-surface)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    data-testid="youtube-checked"
+                    checked={run?.stage4?.youtubeUnlistedVerified ?? false}
+                    onChange={(e) => onSetYoutubeChecked(e.target.checked)}
+                    className="size-4"
+                  />
+                  YouTube shows no copyright claims
+                </label>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1340,9 +1316,9 @@ export function Stage5PublisherMonitor({
                   type="button"
                   onClick={onMarkPublished}
                   disabled={!canMarkPublished}
-                  title="Requires publishing metadata, passed QA, and an unlisted claim check"
+                  title="For a video posted outside the studio. Posts made here that go live are marked by themselves"
                   aria-describedby={showBlockers && !masterIsCurrent ? 'publish-blocked-help' : undefined}
-                  className={claimsBlocked ? 'btn btn-outline' : 'btn btn-primary'}
+                  className="btn btn-outline"
                 >
                   Mark published
                 </button>

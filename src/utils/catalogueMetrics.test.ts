@@ -238,19 +238,14 @@ test('external standalone uploads integrate with catalogue summary, CSV, publica
     stage4,
   };
 
-  // Blocked until YouTube unlisted verification checkbox is checked
-  assert.equal(canRecordPublication(externalRun, DEFAULT_BAN_LIST, { claimsState: 'approved' }), false);
-  const verifiedRun: ProductionRun = {
-    ...externalRun,
-    stage4: { ...stage4, youtubeUnlistedVerified: true },
-  };
-  assert.equal(canRecordPublication(verifiedRun, DEFAULT_BAN_LIST, { claimsState: 'approved' }), true)
-  assert.equal(canRecordPublication(verifiedRun, DEFAULT_BAN_LIST), false);;
+  // Nothing to sign or tick first: the YouTube copyright check happens after the upload.
+  assert.equal(stage4.youtubeUnlistedVerified, false);
+  assert.equal(canRecordPublication(externalRun, DEFAULT_BAN_LIST), true);
 
   const summary = buildCatalogueSummary({
     topics,
     pillars: CONTENT_PILLARS,
-    runs: { 145: verifiedRun },
+    runs: { 145: externalRun },
     monetization: INITIAL_MONETIZATION_PROFILE,
     banList: DEFAULT_BAN_LIST,
   });
@@ -263,7 +258,7 @@ test('external standalone uploads integrate with catalogue summary, CSV, publica
   const schemaResult = parseWorkspacePayload({
     topics,
     pillars: CONTENT_PILLARS,
-    runs: { 145: verifiedRun },
+    runs: { 145: externalRun },
     activeTopicId: 145,
     activeStage: 'catalogue',
     learnedHooks: [],

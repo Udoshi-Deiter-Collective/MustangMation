@@ -1,7 +1,6 @@
 import type { JobResult } from '../types/jobs';
-import type { ClaimPart } from '../types/claims';
 import { MEASURED_QA_SCHEMA, type MasterRenderResult } from '../types/media';
-import type { ApprovalNodeState, ApprovalStage, ArtifactVersionView, TopicProvenance } from '../types/provenance';
+import type { ApprovalNodeState, ArtifactVersionView, TopicProvenance } from '../types/provenance';
 import type { ProductionRun, Stage3StoryboardOutput, Stage4ProducerOutput, StoryboardScene } from '../types/pipeline';
 import type { VisualStyleSnapshot } from '../types/visualStyle';
 import { evaluateQAGate } from './qaValidator';
@@ -242,32 +241,11 @@ export function externalMasterStillUrl(
   return null;
 }
 
-export const CLAIMS_NOT_SIGNED_OFF =
-  "Claims haven't been signed off. A named editor needs to review the sources and wording first.";
-export const CLAIMS_NEED_RESIGN = 'Claims need re-sign-off.';
-export const CLAIMS_STATE_UNKNOWN = 'Could not confirm sign-off status. Reload to check.';
 export const MASTER_QA_NOT_MEASURED =
   'This master was checked before measured QA. Use Re-run QA in Stage 4, then publish.';
 export const MASTER_QA_REMEASURE = 'Use Re-run QA in Stage 4 to measure this master.';
 export const MASTER_FILE_QA_FAILED = 'Render a master MP4 that passes every file check.';
 export const EXTERNAL_FILE_QA_FAILED = 'Upload a master that passes every file check.';
-
-/** Why the claims node blocks publishing; null only when it is approved. Unknown state fails closed. */
-export function claimsBlocker(claimsState: ApprovalNodeState | null | undefined): string | null {
-  if (claimsState === 'approved') return null;
-  if (claimsState === 'needs_reapproval') return CLAIMS_NEED_RESIGN;
-  if (claimsState === 'not_approved' || claimsState === 'waiting') return CLAIMS_NOT_SIGNED_OFF;
-  return CLAIMS_STATE_UNKNOWN;
-}
-
-/** The claims node's standing for this topic; null when provenance is missing, for another topic, or lacks the node. */
-export function claimsStateOf(
-  provenance: TopicProvenance | null | undefined,
-  topicId: number,
-): ApprovalNodeState | null {
-  if (!provenance || provenance.topicId !== topicId) return null;
-  return provenance.chain.find((node) => node.stage === 'claims')?.state ?? null;
-}
 
 /** True only for a master whose report came from the measured QA engine; legacy reports fail closed (D-18). */
 export function isMeasuredMaster(run: ProductionRun | undefined): boolean {
@@ -277,16 +255,14 @@ export function isMeasuredMaster(run: ProductionRun | undefined): boolean {
 export function canRecordPublication(
   run: ProductionRun | undefined,
   banList: string[],
-  opts?: { masterCurrent?: boolean | null; claimsState?: ApprovalNodeState | null },
+  opts?: { masterCurrent?: boolean | null },
 ): boolean {
   if (opts?.masterCurrent === false) return false;
-  if (opts?.claimsState !== 'approved') return false;
   if (!isMeasuredMaster(run)) return false;
   if (isExternalRun(run)) {
     return Boolean(
       run?.stage4?.masterRender?.downloadUrl &&
-        run.stage4.masterRender.report.passedAllHardChecks &&
-        run.stage4.youtubeUnlistedVerified,
+        run.stage4.masterRender.report.passedAllHardChecks,
     );
   }
   return Boolean(run?.stage3?.verificationStatus === 'approved' &&
@@ -305,8 +281,8 @@ export function invalidateDownstreamApproval(run: ProductionRun, topicCode: stri
 }
 
 export const STORYBOARD_NEEDS_REAPPROVAL =
-  'The storyboard changed after it was approved. Re-approve it under Approvals before rendering the master MP4.';
-export const STORYBOARD_NOT_APPROVED = 'Approve the storyboard under Approvals before rendering the master MP4.';
+  'The storyboard changed after it was approved. Approve it again before rendering the master MP4.';
+export const STORYBOARD_NOT_APPROVED = 'Approve the storyboard before rendering the master MP4.';
 
 /**
  * Why a master render would be refused. Once this topic's approval chain is loaded, its storyboard node decides (P3
@@ -333,24 +309,21 @@ export const MASTER_NOT_CURRENT = 'Render a master MP4 from the current storyboa
 export const MASTER_CHECK_PENDING = 'Checking that the master is current…';
 
 export interface MasterPublishState {
-  /** True only when provenance is loaded, claims are signed off, and the master is current, measured and passing. */
+  /** True only when provenance is loaded and the master is current, measured and passing. */
   publishable: boolean;
   /** Why publishing is blocked, for a button title; null when publishable. */
   reason: string | null;
   /** The value to pass to canRecordPublication/publicationBlockers: false while provenance is missing. */
   masterCurrent: boolean | null;
-  /** The claims node's state; null while provenance is missing or lacks the node. Pass it on to the helpers. */
-  claimsState: ApprovalNodeState | null;
   /** Whether the master's report came from the measured QA engine. */
   qaMeasured: boolean;
 }
 
 /**
- * Fail-closed publish gate (P3 CR-02, P5 D-16/D-18) shared by Stage 5, the Catalogue and "Mark published".
+ * Fail-closed publish gate (P3 CR-02, P5 D-18) shared by Stage 5, the Catalogue and "Mark published".
  * Provenance that is still loading, failed to load, or belongs to another topic never lets a master through. Publishing
- * also needs the Claims node approved and a measured, passing master. Uploaded masters carry no input provenance, so
- * for them the server checks that the file is the active upload; the claims and measured-QA rules still apply. The
- * server enforces the same rules on every publish route; this only keeps the buttons honest.
+ * also needs a measured, passing master. Uploaded masters carry no input provenance, so for them the server checks that
+ * the file is the active upload; the measured-QA rule still applies. The server enforces the same rules on every publish route; this only keeps the buttons honest.
  */
 export function masterPublishState(
   run: ProductionRun | undefined,
@@ -360,27 +333,24 @@ export function masterPublishState(
   const qaMeasured = isMeasuredMaster(run);
   const shown = provenance && provenance.topicId === topicId ? provenance : null;
   if (shown === null) {
-    return { publishable: false, reason: MASTER_CHECK_PENDING, masterCurrent: false, claimsState: null, qaMeasured };
+    return { publishable: false, reason: MASTER_CHECK_PENDING, masterCurrent: false, qaMeasured };
   }
-  const claimsState = claimsStateOf(shown, topicId);
   const blocked = (reason: string): MasterPublishState => ({
-    publishable: false, reason, masterCurrent: shown.masterCurrent, claimsState, qaMeasured,
+    publishable: false, reason, masterCurrent: shown.masterCurrent, qaMeasured,
   });
-  const claims = claimsBlocker(claimsState);
-  if (claims !== null) return blocked(claims);
   if (shown.masterCurrent !== true && !isExternalRun(run)) return blocked(MASTER_NOT_CURRENT);
   const report = run?.stage4?.masterRender?.report;
   if (!report || !report.passedAllHardChecks) {
     return blocked(isExternalRun(run) ? EXTERNAL_FILE_QA_FAILED : MASTER_FILE_QA_FAILED);
   }
   if (!qaMeasured) return blocked(MASTER_QA_NOT_MEASURED);
-  return { publishable: true, reason: null, masterCurrent: shown.masterCurrent, claimsState, qaMeasured };
+  return { publishable: true, reason: null, masterCurrent: shown.masterCurrent, qaMeasured };
 }
 
 export function publicationBlockers(
   run: ProductionRun | undefined,
   banList: string[],
-  opts?: { masterCurrent?: boolean | null; claimsState?: ApprovalNodeState | null },
+  opts?: { masterCurrent?: boolean | null },
 ): string[] {
   const blockers: string[] = [];
   const master = run?.stage4?.masterRender;
@@ -389,77 +359,11 @@ export function publicationBlockers(
   const filePasses = Boolean(master && (!external || master.downloadUrl) && master.report.passedAllHardChecks);
   if (!filePasses) blockers.push(external ? EXTERNAL_FILE_QA_FAILED : MASTER_FILE_QA_FAILED);
   else if (!isMeasuredMaster(run)) blockers.push(MASTER_QA_REMEASURE);
-  if (external && !run?.stage4?.youtubeUnlistedVerified) blockers.push('YouTube Unlisted Copyright Pre-Check');
   if (opts?.masterCurrent === false) blockers.push(MASTER_NOT_CURRENT);
-  const claims = claimsBlocker(opts?.claimsState);
-  if (claims !== null) blockers.push(claims);
   if (!external && run) {
     for (const check of evaluateQAGate(run, banList).checks) {
       if (check.severity === 'hard' && !check.passed && !blockers.includes(check.label)) blockers.push(check.label);
     }
   }
   return blockers;
-}
-
-export type InvalidationCause = 'narration' | 'captions' | 'visuals' | 'storyboard';
-
-function labelsKey(labels: Record<string, string | undefined> | undefined): string {
-  return JSON.stringify(Object.entries(labels ?? {}).filter(([, v]) => v !== undefined).sort(([x], [y]) => (x < y ? -1 : 1)));
-}
-
-const CAUSE_RANK: Record<InvalidationCause, number> = { visuals: 1, captions: 2, narration: 3, storyboard: 4 };
-
-/**
- * Which approvals an edit resets (D-14, D-07). Narration resets voiceover, claims and master; on-screen text (kinetic
- * text, graphic labels) resets claims and master; visuals and timing-only edits reset only the master and never the
- * claims. A changed scene count resets everything. Only approvals that currently stand are listed; null means nothing
- * worth announcing.
- */
-export function describeInvalidation(
-  before: Stage3StoryboardOutput,
-  after: Stage3StoryboardOutput,
-  provenance: TopicProvenance | null,
-): { reset: ApprovalStage[]; cause: InvalidationCause } | null {
-  let rank = 0;
-  const raise = (next: InvalidationCause): void => {
-    rank = Math.max(rank, CAUSE_RANK[next]);
-  };
-  const prev = new Map(before.scenes.map((s) => [s.sceneNumber, s]));
-  if (before.scenes.length !== after.scenes.length) raise('storyboard');
-  for (const scene of after.scenes) {
-    const old = prev.get(scene.sceneNumber);
-    if (!old) { raise('storyboard'); continue; }
-    if (old.voiceover !== scene.voiceover) raise('narration');
-    if (old.kineticText !== scene.kineticText || labelsKey(old.graphicLabels) !== labelsKey(scene.graphicLabels)) {
-      raise('captions');
-    }
-    if (
-      old.visualAction !== scene.visualAction || old.visualTemplate !== scene.visualTemplate ||
-      old.assetPrompt !== scene.assetPrompt || old.hasFace !== scene.hasFace
-    ) raise('visuals');
-  }
-  const cause = (Object.keys(CAUSE_RANK) as InvalidationCause[]).find((c) => CAUSE_RANK[c] === rank);
-  if (cause === undefined) return null;
-  const downstream: Record<InvalidationCause, ApprovalStage[]> = {
-    narration: ['voiceover', 'claims', 'master'],
-    captions: ['claims', 'master'],
-    visuals: ['master'],
-    storyboard: ['storyboard', 'voiceover', 'claims', 'master'],
-  };
-  const standing = new Set(provenance?.chain.filter((n) => n.state === 'approved').map((n) => n.stage));
-  const reset = downstream[cause].filter((stage) => standing.has(stage));
-  return reset.length === 0 ? null : { reset, cause };
-}
-
-const CLAIMS_RESET_NOTICES: Record<ClaimPart, string> = {
-  script: 'Script text changed. Claims need re-sign-off. The storyboard and voiceover approvals are handled separately.',
-  research: 'Research sources changed. Claims need re-sign-off.',
-  package: 'Publish copy changed. Claims need re-sign-off.',
-  labels: 'On-screen labels changed. Claims need re-sign-off.',
-};
-
-/** The notice shown when editing a claim-bearing part; null when no claims sign-off currently stands to be reset. */
-export function claimsResetNotice(provenance: TopicProvenance | null | undefined, part: ClaimPart): string | null {
-  const standing = provenance?.chain.find((node) => node.stage === 'claims')?.state === 'approved';
-  return standing ? CLAIMS_RESET_NOTICES[part] : null;
 }

@@ -103,9 +103,6 @@ export function evaluateQAGate(
   // 7. Non-face demo/visual shot before 30s [TEST]
   const hasNonFaceBefore30s = scenes.some((s) => s.startSec < 30 && !s.hasFace);
 
-  // 8. YouTube Unlisted Zero-Claim Pre-Check
-  const ytVerified = Boolean(run.stage4?.youtubeUnlistedVerified);
-
   const checks: QAGateCheck[] = [
     {
       id: 'qa-duration',
@@ -167,14 +164,6 @@ export function evaluateQAGate(
       measured: hasNonFaceBefore30s ? '2.5D visual demo present' : 'Face-only before 30 s',
       passed: hasNonFaceBefore30s,
       severity: 'test',
-    },
-    {
-      id: 'qa-yt-unlisted',
-      label: 'YouTube Unlisted Copyright Pre-Check',
-      requirement: 'Upload unlisted first; confirm 0 Content ID claims before publishing',
-      measured: ytVerified ? 'Verified 0 claims' : 'Pending unlisted verification',
-      passed: ytVerified,
-      severity: 'hard',
     },
   ];
 

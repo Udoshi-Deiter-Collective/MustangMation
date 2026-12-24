@@ -114,7 +114,6 @@ test('one generated film becomes the finished video, with the normal voiceover a
   assert.equal(submits, 1);
   const visuals = (await provenance()).visuals!;
   assert.equal(visuals.mode, 'video');
-  assert.notEqual((await provenance()).chain.find((n) => n.stage === 'voiceover')!.state, 'skipped');
 
   const rendered = await job({ kind: 'render', topicId: TOPIC });
   assert.equal(rendered.state, 'succeeded', JSON.stringify(rendered.error));
@@ -167,17 +166,10 @@ test('Re-run QA treats the master as footage', async () => {
 
 test('another take, an edited scene and drawn graphics each put the master out of date', async () => {
   const first = (await provenance()).visuals!.videoTakes[0].versionId;
-  // Reasons are only given for a master that had been approved.
   await edit((r) => ({ ...r, stage4: { ...r.stage4!, voiceoverSkipped: true } }));
-  const approved = await provenance();
-  const versionId = approved.versions.find((v) => v.kind === 'master' && v.status === 'active')!.id;
-  await db.sql`insert into studio.approvals (topic_id, stage, revision, artifact_version_id, approved_by_label, source, details)
-    values (${TOPIC}, 'master', ${approved.chain.find((n) => n.stage === 'master')!.currentRevision}, ${versionId}, 'Test', 'migrated', ${db.sql.json({ versionId })})`;
   assert.equal((await job({ kind: 'video', topicId: TOPIC, force: true })).state, 'succeeded');
   const replaced = await provenance();
   assert.equal(replaced.masterCurrent, false);
-  const stale = replaced.chain.find((n) => n.stage === 'master')!;
-  assert.deepEqual([stale.state, stale.waitingOn, stale.reasons], ['needs_reapproval', null, [{ kind: 'visuals_changed' }]]);
   await selectVideoTake(db.sql, TOPIC, first, dataDir);
   assert.equal((await provenance()).masterCurrent, true, 'the take it was made from is selected again');
 

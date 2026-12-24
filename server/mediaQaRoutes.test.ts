@@ -136,13 +136,12 @@ test('GET reports why timings are unavailable', async () => {
   });
 });
 
-test('PUT saves edits, refuses bad input, resets, stales the master and leaves claims alone', async () => {
+test('PUT saves edits, refuses bad input, resets and stales the master', async () => {
   await withApp(async ({ base, db }) => {
     const view = await getView(base);
     const masterName = await addMaster(db);
     const before = (await (await fetch(`${base}/api/topics/13/provenance`)).json()) as TopicProvenance;
     assert.equal(before.masterCurrent, true);
-    const claimsBefore = before.chain.find((n) => n.stage === 'claims')!.currentRevision;
 
     assert.equal((await put(base, { basis: 'a'.repeat(64), words: times(view) })).status, 409);
     const stale = await put(base, { basis: 'a'.repeat(64), words: times(view) });
@@ -168,7 +167,6 @@ test('PUT saves edits, refuses bad input, resets, stales the master and leaves c
 
     const after = (await (await fetch(`${base}/api/topics/13/provenance`)).json()) as TopicProvenance;
     assert.equal(after.masterCurrent, false, 'the master is stale');
-    assert.equal(after.chain.find((n) => n.stage === 'claims')!.currentRevision, claimsBefore, 'claims revision unchanged');
     assert.ok(masterName);
 
     const reset = await put(base, { basis: view.basis, reset: true });
@@ -218,8 +216,7 @@ test('requalify makes a legacy master publishable, redraws with the edited words
     for (const words of spies.drawn) assert.deepEqual(words, expected);
     const [{ n }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.audit_events where action = 'master.requalified'`;
     assert.equal(n, 1);
-    // Publishing now stops at claims sign-off, not at the QA gate.
-    await assert.rejects(gate(), (e: Error & { code?: string }) => e.code === 'CLAIMS_NOT_APPROVED');
+    await gate();
   });
 });
 

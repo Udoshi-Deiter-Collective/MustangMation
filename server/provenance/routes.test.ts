@@ -16,8 +16,6 @@ import { createTestDatabase } from '../db/testDb';
 import { apiErrorHandler } from '../errorHandler';
 import { correlationMiddleware } from '../requestContext';
 import { createSeedWorkspace } from '../storage';
-import { activateVersion, completeVersion, reserveVersion } from './artifacts';
-import { sceneNarrationHashes, voiceoverFingerprint } from './revisions';
 import { registerProvenanceRoutes } from './routes';
 
 async function withApp(run: (base: string, db: Awaited<ReturnType<typeof createTestDatabase>>, auth: boolean) => Promise<void>, signedIn = true): Promise<void> {
@@ -56,7 +54,7 @@ test('GET provenance: 200, 404 for unknown topic, 400 for a bad id', async () =>
     assert.equal(ok.status, 200);
     const body = (await ok.json()) as TopicProvenance;
     assert.equal(body.topicCode, '013');
-    assert.equal(body.chain.length, 4);
+    assert.equal(body.chain.length, 1);
     const missing = await fetch(`${base}/api/topics/99999/provenance`);
     assert.equal(missing.status, 404);
     assert.equal(((await missing.json()) as { error: string }).error, 'No production run found for this topic.');
@@ -66,7 +64,7 @@ test('GET provenance: 200, 404 for unknown topic, 400 for a bad id', async () =>
   });
 });
 
-test('POST approvals: storyboard approval, stale revision, blocked master, bad body, idempotent replay', async () => {
+test('POST approvals: storyboard approval, stale revision, retired stages, bad body, idempotent replay', async () => {
   await withApp(async (base, db) => {
     const before = (await (await fetch(`${base}/api/topics/13/provenance`)).json()) as TopicProvenance;
     const rev = before.chain[0].currentRevision!;
@@ -77,11 +75,9 @@ test('POST approvals: storyboard approval, stale revision, blocked master, bad b
     assert.equal(staleBody.code, 'APPROVAL_STALE');
     assert.equal(staleBody.error, 'This changed since you looked at it. Review the latest version, then approve again.');
 
-    const blocked = await post(base, { stage: 'master', revision: rev });
-    assert.equal(blocked.status, 409);
-    const blockedBody = (await blocked.json()) as { code: string; error: string };
-    assert.equal(blockedBody.code, 'APPROVAL_BLOCKED');
-    assert.equal(blockedBody.error, 'Approve the voiceover first.');
+    for (const stage of ['voiceover', 'master', 'claims']) {
+      assert.equal((await post(base, { stage, revision: rev })).status, 400, `${stage} is no longer approved`);
+    }
 
     const invalid = await post(base, { stage: 'editorial', revision: 'xyz' });
     assert.equal(invalid.status, 400);
@@ -139,50 +135,5 @@ test('a storyboard approval whose ledger row cannot be written leaves the run un
     assert.equal(run.stage3!.verificationStatus, 'draft', 'the status write rolled back with the approval');
     const [{ n }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.approvals`;
     assert.equal(n, 0);
-  });
-});
-
-async function addVoiceover(db: Awaited<ReturnType<typeof createTestDatabase>>): Promise<number> {
-  const run = (await readItem(db.sql, 'run', 13))!.value as ProductionRun;
-  const scenes = run.stage3!.scenes;
-  const rec = await reserveVersion(db.sql, {
-    topicCode: '013', kind: 'voiceover', sceneNumber: null,
-    fingerprint: voiceoverFingerprint(scenes, { provider: 'studio', voice: 'Kore', style: '', model: null, elevenLabsVoiceId: null }),
-    revisions: {}, jobId: null, provider: 'studio', model: null, createdBy: null, createdByLabel: 'Test',
-  });
-  await completeVersion(db.sql, rec.id, { details: { sceneNarration: sceneNarrationHashes(scenes) } });
-  await activateVersion(db.sql, rec.id);
-  return rec.id;
-}
-
-test('a voiceover approval names the version the editor saw, or is refused with 409 (P2/P3 WR-02)', async () => {
-  await withApp(async (base, db) => {
-    const p0 = (await (await fetch(`${base}/api/topics/13/provenance`)).json()) as TopicProvenance;
-    assert.equal((await post(base, { stage: 'storyboard', revision: p0.chain[0].currentRevision! })).status, 201);
-    const first = await addVoiceover(db);
-    const seen = (await (await fetch(`${base}/api/topics/13/provenance`)).json()) as TopicProvenance;
-    const seenRevision = seen.chain[1].currentRevision!;
-    assert.equal(seen.narration.activeVoiceoverVersionId, first);
-
-    // Right revision, but a version id the server is not approving: refused.
-    const wrongId = await post(base, { stage: 'voiceover', revision: seenRevision, versionId: first + 1000 });
-    assert.equal(wrongId.status, 409);
-    assert.equal(((await wrongId.json()) as { code: string }).code, 'APPROVAL_STALE');
-
-    // A new take became current after the editor looked: what they saw can no longer be approved.
-    const second = await addVoiceover(db);
-    const stale = await post(base, { stage: 'voiceover', revision: seenRevision, versionId: first });
-    assert.equal(stale.status, 409);
-    assert.equal(((await stale.json()) as { code: string }).code, 'APPROVAL_STALE');
-    const [{ n }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.approvals where stage = 'voiceover'`;
-    assert.equal(n, 0);
-
-    const fresh = (await (await fetch(`${base}/api/topics/13/provenance`)).json()) as TopicProvenance;
-    const ok = await post(base, { stage: 'voiceover', revision: fresh.chain[1].currentRevision!, versionId: second });
-    assert.equal(ok.status, 201);
-    const [row] = await db.sql<{ artifact_version_id: string; details: { versionId: number } }[]>`
-      select artifact_version_id, details from studio.approvals where stage = 'voiceover'`;
-    assert.equal(Number(row.artifact_version_id), second);
-    assert.equal(row.details.versionId, second);
   });
 });

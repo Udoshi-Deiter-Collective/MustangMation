@@ -48,7 +48,17 @@ test.describe('Calendar, Scheduling & Timeliness Analytics', () => {
     const estLocal = `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(future.getDate())}T${pad(future.getHours())}:00`;
     await dialog.locator('#slot-estimated').fill(estLocal);
     await dialog.locator('#slot-notes').fill('E2E planned drop');
-    await dialog.getByRole('button', { name: /Save schedule/i }).click();
+    // Turning auto-publish on asks for an explicit yes; this run then leaves it off so nothing can post
+    const save = dialog.getByRole('button', { name: /Save schedule/i });
+    const auto = dialog.getByRole('checkbox', { name: /Auto-publish/i }).first();
+    await auto.check();
+    await expect(dialog.getByTestId('confirm-auto-publish')).toBeVisible();
+    await expect(save).toBeDisabled();
+    await dialog.getByTestId('confirm-auto-publish').check();
+    await expect(save).toBeEnabled();
+    await auto.uncheck();
+    await expect(dialog.getByTestId('confirm-auto-publish')).toHaveCount(0);
+    await save.click();
     await expect(dialog).toBeHidden();
 
     // Switch to Agenda view and verify our scheduled item appears

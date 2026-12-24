@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { MasterRenderResult } from '../src/types/media';
 import type { PublishReceipt } from '../src/types/pipeline';
 import type { TopicProvenance } from '../src/types/provenance';
-import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/claims';
+import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/sampleTopic';
 import { openStage, signIn } from './support/studio';
 
 const receipt = (over: Pick<PublishReceipt, 'platform' | 'platformId' | 'status' | 'externalPostId'>): PublishReceipt => ({
@@ -36,8 +36,7 @@ test('publishing says what is live and how to finish the rest', async ({ page })
   });
   await page.route('**/api/topics/*/provenance', async (route) => {
     const body = (await (await route.fetch()).json()) as TopicProvenance;
-    const chain = body.chain.map((n) => (n.stage === 'claims' ? { ...n, state: 'approved' as const } : n));
-    await route.fulfill({ json: { ...body, masterCurrent: true, chain } });
+    await route.fulfill({ json: { ...body, masterCurrent: true } });
   });
   await page.route('**/api/publish/**', async (route) => {
     // The real server stores receipts before it answers. This fake cannot, so later refreshes, which would drop them, wait.
@@ -69,6 +68,9 @@ test('publishing says what is live and how to finish the rest', async ({ page })
   await expect(feedback.getByRole('link', { name: 'Open in YouTube Studio' })).toHaveAttribute('href', 'https://studio.youtube.com/video/abcdefghijk/edit');
   await expect(page.getByText('To make it public:')).toHaveCount(2);
   await expect(page.getByTestId('not-public-reminder')).toContainText('were not public when uploaded');
+  // Two posts are live, so the topic is published without a second step; the reminder for the others stays.
+  await expect(page.getByTestId('stage5-next-bar')).toContainText('is marked published');
+  await expect(page.getByTestId('youtube-checked')).toBeVisible();
   await feedback.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('feedback.png') });
   await page.getByText('Platform Upload Receipts').scrollIntoViewIfNeeded();

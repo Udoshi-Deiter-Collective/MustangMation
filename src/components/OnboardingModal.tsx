@@ -599,8 +599,8 @@ export function OnboardingModal({
                 <p className="text-xs text-[var(--color-on-surface-variant)] leading-relaxed">
                   Keep key visuals inside the 9:16 safe zone (<span className="ember-data">x 90&ndash;990, y 270&ndash;1250</span>)
                   and captions at <span className="ember-data">y 950&ndash;1250</span> (&le;2 lines). Every episode is checked for
-                  duration window, frame-1 speech, proof &lt;5s, shot count, caption length, ban-list matches, a non-face 2.5D
-                  shot before 30s, and YouTube Unlisted copyright check (verified after upload).
+                  duration window, frame-1 speech, proof &lt;5s, shot count, caption length, ban-list matches, and a non-face
+                  2.5D shot before 30s. After a YouTube upload, check there for copyright claims before making it public.
                 </p>
               </div>
 

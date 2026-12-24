@@ -249,6 +249,32 @@ test('publish receipts are append-only, deduplicated and bump the run once', asy
   } finally { await done(db); }
 });
 
+test('a live receipt marks its topic published; an upload that is not public yet does not', async () => {
+  const db = await seeded();
+  try {
+    const status = async () => ((await readItem(db.sql, 'topic', 12))!.value as { status: string }).status;
+    const before = await status();
+    assert.notEqual(before, 'published');
+    const at = new Date().toISOString();
+    const make = (id: string, over: Partial<PublishReceipt>): PublishReceipt => ({
+      id, platform: 'YouTube Shorts', platformId: 'youtube', externalPostId: id, status: 'unlisted_checking', publishedAt: at, ...over,
+    });
+    await recordPublishReceipts(db.sql, 12, [make('r-1', {}), make('r-2', { status: 'draft' }), make('r-3', { status: 'private' }), make('r-4', { status: 'failed' })]);
+    assert.equal(await status(), before);
+
+    const { cursor } = await readSnapshot(db.sql);
+    const live = make('r-5', { platform: 'Instagram Reels', platformId: 'instagram', status: 'published' });
+    await recordPublishReceipts(db.sql, 12, [live]);
+    assert.equal(await status(), 'published');
+    const feed = await listChangesSince(db.sql, cursor);
+    assert.ok(feed.changes.some((c) => c.kind === 'topic' && c.id === 12), 'open browsers are told');
+
+    const version = (await readItem(db.sql, 'topic', 12))!.version;
+    await recordPublishReceipts(db.sql, 12, [live]);
+    assert.equal((await readItem(db.sql, 'topic', 12))!.version, version, 'the same receipt again changes nothing');
+  } finally { await done(db); }
+});
+
 test('recordRenderArtifact stores metadata with the generated pass flag', async () => {
   const db = await seeded();
   try {

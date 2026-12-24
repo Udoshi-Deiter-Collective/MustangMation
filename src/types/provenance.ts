@@ -1,22 +1,10 @@
-import type { ClaimPart } from './claims';
-
-export type ApprovalStage = 'storyboard' | 'voiceover' | 'master' | 'claims';
-/** Ledger stages. 'claims' is appended last (D-16); it is displayed between voiceover and master via APPROVAL_DISPLAY_ORDER. */
-export const APPROVAL_STAGES: readonly ApprovalStage[] = ['storyboard', 'voiceover', 'master', 'claims'];
-export const APPROVAL_DISPLAY_ORDER: readonly ApprovalStage[] = ['storyboard', 'voiceover', 'claims', 'master'];
-/** Claims has no upstream dependency and nothing depends on it (D-16). */
-export const STAGE_UPSTREAM: Record<ApprovalStage, readonly ApprovalStage[]> = {
-  storyboard: [], voiceover: ['storyboard'], master: ['storyboard', 'voiceover'], claims: [],
-};
-export type ApprovalNodeState = 'approved' | 'needs_reapproval' | 'not_approved' | 'waiting' | 'skipped';
-export type ReapprovalReason =
-  | { kind: 'narration_changed'; scenes: number[] }
-  | { kind: 'captions_changed' }
-  | { kind: 'visuals_changed' }
-  | { kind: 'storyboard_changed' }
-  | { kind: 'voiceover_replaced' }
-  | { kind: 'master_replaced' }
-  | { kind: 'claims_changed'; parts: ClaimPart[] };
+/**
+ * The approvals the studio asks for. Older ledger rows can hold 'voiceover', 'master' and 'claims'; they stay as history
+ * and are ignored.
+ */
+export type ApprovalStage = 'storyboard';
+export const APPROVAL_STAGES: readonly ApprovalStage[] = ['storyboard'];
+export type ApprovalNodeState = 'approved' | 'needs_reapproval' | 'not_approved';
 
 export interface ApprovalNode {
   stage: ApprovalStage;
@@ -26,8 +14,6 @@ export interface ApprovalNode {
   approvedBy: { userId: string | null; label: string } | null;
   approvedAt: string | null;
   legacy: boolean;
-  reasons: ReapprovalReason[];
-  waitingOn: ApprovalStage | null;
   canApprove: boolean;
   blockedReason: string | null;
 }
@@ -121,6 +107,4 @@ export interface TopicProvenance {
 export interface ApprovalRequest {
   stage: ApprovalStage;
   revision: string;
-  /** The voiceover or master version on screen; the server refuses with 409 when another one is current. */
-  versionId?: number;
 }

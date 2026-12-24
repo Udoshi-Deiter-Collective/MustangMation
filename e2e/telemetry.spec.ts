@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { PlatformTelemetryRow } from '../src/types/pipeline';
 import { emptyTelemetry, mergeCollected } from '../src/utils/telemetryRows';
-import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/claims';
+import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/sampleTopic';
 import { openStage, signIn } from './support/studio';
 
 const at = new Date().toISOString();

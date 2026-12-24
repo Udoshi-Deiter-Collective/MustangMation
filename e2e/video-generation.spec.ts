@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import type { SceneClipView, TopicProvenance, VideoTakeView } from '../src/types/provenance';
 import { makeJob } from '../src/utils/jobFixture';
-import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/claims';
+import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/sampleTopic';
 import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness } from '../src/utils/wholeVideo';
 import { openAdminFromMenu, openStage, signIn } from './support/studio';
 
