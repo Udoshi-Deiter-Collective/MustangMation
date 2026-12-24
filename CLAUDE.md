@@ -14,6 +14,7 @@ A studio for producing short educational finance videos for Gen Z (ages 17–27)
 - **Compatibility:** New persistence must migrate existing `workspace.json` (including older workspaces) without loss; unknown keys tolerated on import.
 - **Tooling:** npm only (Docker + docs); TypeScript strict; `npm run lint`, `npm test`, `npm run build`, `npm run test:render` must stay green; CI is the merge gate.
 - **Cost:** Live provider tests spend real credits; no duplicate paid calls on retry.
+- **Work folders:** create git worktrees inside `work_folder/` at the project root (ignored by git), never beside the project: `git worktree add work_folder/<name> -b <branch> origin/main`. Remove the worktree and its branch once merged.
 <!-- GSD:project-end -->
 
 <!-- GSD:stack-start source:STACK.md -->
