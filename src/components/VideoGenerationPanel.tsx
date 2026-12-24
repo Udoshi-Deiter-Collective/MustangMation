@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Clapperboard, Loader2 } from 'lucide-react';
+import { ArrowLeft, Clapperboard, Loader2 } from 'lucide-react';
 import type { StoryboardScene } from '../types/pipeline';
 import type { SceneClipView } from '../types/provenance';
+import { defaultStyleOf } from '../data/visualStyles';
 import { useJobs } from '../hooks/useJobs';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { submitJobApi } from '../utils/jobsApi';
@@ -12,7 +13,6 @@ import type { VisualStyles } from '../hooks/useVisualStyles';
 import type { VisualStyleSnapshot } from '../types/visualStyle';
 import { ErrorReference } from './ErrorReference';
 import { SceneClipControls } from './SceneClipControls';
-import { VisualStylePicker } from './VisualStylePicker';
 
 interface VideoGenerationPanelProps {
   topicId: number;
@@ -24,7 +24,8 @@ interface VideoGenerationPanelProps {
   styles: VisualStyles;
   /** The style saved on this video; null = the account's default. */
   style: VisualStyleSnapshot | null;
-  onStyleChange: (style: VisualStyleSnapshot) => void;
+  /** Jumps back to Stage 2D where the video style is selected. */
+  onChangeStyleInStage2: () => void;
   /** Saves pending edits first, so every clip is made from what is on screen. */
   onFlush: () => Promise<void>;
   /** An earlier matching clip was used again, which finishes no job. */
@@ -33,7 +34,7 @@ interface VideoGenerationPanelProps {
 
 const plural = (n: number): string => `${n} scene${n === 1 ? '' : 's'}`;
 
-export function VideoGenerationPanel({ topicId, topicCode, scenes, clips, approved, styles, style, onStyleChange, onFlush, onReused }: VideoGenerationPanelProps) {
+export function VideoGenerationPanel({ topicId, topicCode, scenes, clips, approved, styles, style, onChangeStyleInStage2, onFlush, onReused }: VideoGenerationPanelProps) {
   const jobs = useJobs();
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -75,13 +76,18 @@ export function VideoGenerationPanel({ topicId, topicCode, scenes, clips, approv
     }
   }
 
+  const list = styles.styles ?? [];
+  const listed = style ? list.find((s) => s.id === style.id) : undefined;
+  const activeStyle = style ?? defaultStyleOf(list);
+  const usingDefault = style === null;
+
   return (
     <section data-testid="video-generation" className="ember-card p-6 space-y-4">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">3D. Video generation</h2>
           <p className="text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Google Omni films each scene with its narration, in the style you choose here. The storyboard stays as it is. Stage 4 joins the clips into the finished video.
+            Google Omni films each scene with its narration, in the style chosen in Stage 2D. The storyboard stays as it is. Stage 4 joins the clips into the finished video.
           </p>
         </div>
         {todo.length > 0 && !confirming && (
@@ -92,7 +98,41 @@ export function VideoGenerationPanel({ topicId, topicCode, scenes, clips, approv
         )}
       </div>
 
-      <VisualStylePicker library={styles} value={style} onChange={onStyleChange} locked={running > 0 || submitting} />
+      <div
+        data-testid="stage3-video-style"
+        className="rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)]/60 p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+      >
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-[var(--color-on-surface-variant)]">
+              Video style
+            </span>
+            <span className="ember-badge ember-badge-brand">
+              {styles.styles === null ? 'Loading style…' : activeStyle.name}
+            </span>
+            {styles.styles !== null && usingDefault && (
+              <span className="ember-badge ember-badge-neutral">Default</span>
+            )}
+            {styles.styles !== null && style !== null && !listed && (
+              <span className="ember-badge ember-badge-warning">Deleted from library</span>
+            )}
+          </div>
+          {styles.styles !== null && (
+            <p className="text-xs text-[var(--color-on-surface-variant)] leading-5">
+              {activeStyle.prompt}
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onChangeStyleInStage2}
+          disabled={running > 0 || submitting}
+          className="btn btn-outline btn-sm shrink-0"
+        >
+          <ArrowLeft className="size-3.5" aria-hidden="true" />
+          Change in Stage 2D
+        </button>
+      </div>
 
       {clips !== null && (
         <p role="status" className="text-sm text-[var(--color-on-surface)]">

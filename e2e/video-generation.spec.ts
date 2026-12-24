@@ -9,12 +9,12 @@ let topicCode = '';
 test.beforeAll(async ({ browser }) => { topicCode = await createSampleCopyTopic(browser, 'Video generation e2e'); });
 test.afterAll(async ({ browser }) => { await removeSampleCopyTopic(browser, topicCode); });
 
-test('a style can be added, made the default and deleted', async ({ page }) => {
+test('a style can be chosen in Stage 2D, exported in the manifest, shown in Stage 3D, and managed', async ({ page }) => {
   await signIn(page);
   await selectTopic(page, topicCode);
-  await openStage(page, 'AI Animator');
+  await openStage(page, 'AI Script Writer');
   const picker = page.getByLabel('Video style', { exact: true });
-  await expect(picker).toHaveValue('flat-2-5d');
+  await expect(picker).toHaveValue('cut-paper-shadowbox');
   await page.getByRole('button', { name: 'Manage styles' }).click();
   const manager = page.getByTestId('style-manager');
   await manager.getByRole('button', { name: 'Make 1990s hand-painted anime the default' }).click();
@@ -30,14 +30,30 @@ test('a style can be added, made the default and deleted', async ({ page }) => {
   await expect(picker.locator('option', { hasText: 'Ink wash' })).toHaveCount(1);
   await picker.selectOption({ label: 'Ink wash' });
   await expect(picker.locator('option:checked')).toHaveText('Ink wash');
+
+  // Export Manifest reflects the chosen style from Section 2D.
+  await page.getByTestId('stage2-export-manifest').click();
+  await expect(page.getByTestId('stage2-manifest-style-badge')).toContainText('Style: Ink wash');
+  await expect(page.getByTestId('stage2-manifest-textarea')).toHaveValue(/Video Style: Ink wash/);
+  await expect(page.getByTestId('stage2-manifest-textarea')).toHaveValue(/Loose ink wash on rice paper/);
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+  // Section 3D shows a read-only summary with a jump back to Stage 2D.
+  await openStage(page, 'AI Animator');
+  const summary3d = page.getByTestId('stage3-video-style');
+  await expect(summary3d).toContainText('Ink wash');
+  await expect(summary3d).toContainText('Loose ink wash on rice paper');
+  await summary3d.getByRole('button', { name: 'Change in Stage 2D' }).click();
+  await expect(page.getByTestId('stage2-video-style')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('styles.png'), fullPage: true });
 
+  await page.getByRole('button', { name: 'Manage styles' }).click();
   await manager.getByRole('button', { name: 'Delete Ink wash' }).click();
   await manager.getByRole('button', { name: 'Delete style' }).click();
   await expect(picker.locator('option:checked')).toHaveText('Ink wash (deleted)');
   await picker.selectOption('anime-90s');
-  await manager.getByRole('button', { name: 'Make Flat 2.5D motion graphics the default' }).click();
-  await expect(picker.locator('option', { hasText: 'Flat 2.5D motion graphics (default)' })).toHaveCount(1);
+  await manager.getByRole('button', { name: 'Make Backlit Cut-Paper Shadowbox the default' }).click();
+  await expect(picker.locator('option', { hasText: 'Backlit Cut-Paper Shadowbox (default)' })).toHaveCount(1);
   await expect(picker).toHaveValue('anime-90s');
 });
 

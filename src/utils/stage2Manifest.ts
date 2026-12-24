@@ -6,6 +6,8 @@ import type {
   TopicItem,
   VideoFormat,
 } from '../types/pipeline';
+import type { VisualStyleSnapshot } from '../types/visualStyle';
+import { CUT_PAPER_SHADOWBOX_STYLE } from '../data/visualStyles';
 import { estimateScriptMetrics, findBannedTerms } from './qaValidator';
 import {
   classifyReferenceFile,
@@ -20,6 +22,7 @@ export interface Stage2ManifestInput {
   pillar: ContentPillar;
   format: VideoFormat;
   script: Stage2ScriptOutput;
+  videoStyle?: VisualStyleSnapshot;
   draft?: ReferenceDraft;
   learnedHooks?: LearnedHookFormula[];
   banList?: string[];
@@ -75,10 +78,12 @@ export function buildStage2VideoManifest({
   pillar,
   format,
   script,
+  videoStyle,
   draft,
   learnedHooks = [],
   banList = [],
 }: Stage2ManifestInput): string {
+  const activeStyle = videoStyle ?? CUT_PAPER_SHADOWBOX_STYLE;
   const spec = formatSpecFor(format);
   const metrics = estimateScriptMetrics(script.beats, script.targetWpm);
   const activeHook =
@@ -118,6 +123,8 @@ export function buildStage2VideoManifest({
   }
   lines.push(`- Target Runtime: ${spec.durationWindow} (Script timeline: ${metrics.timelineDurationSec}s · Est. spoken: ~${metrics.spokenDurationSec}s · ${metrics.totalWords} words at ${script.targetWpm} WPM)`);
   lines.push(`- Aspect Ratio & Output: 9:16 vertical (1080×1920), 30 fps, H.264 video / AAC audio`);
+  lines.push(`- Video Style: ${activeStyle.name}`);
+  lines.push(`- Visual Direction: ${activeStyle.prompt}`);
   lines.push(`- Shot Pacing: ${spec.shotPacing}`);
   lines.push(`- Core Learning Pearl: ${topic.learningPearl}`);
   lines.push('');
@@ -259,7 +266,8 @@ export function buildStage2VideoManifest({
 
   // 8. Visual Style, Audio & Compliance Guardrails (Runway / Higgsfield Ready)
   lines.push('## VISUAL STYLE, AUDIO & COMPLIANCE GUARDRAILS');
-  lines.push('- Visual Aesthetic: Crisp, modern high-contrast 9:16 motion graphics / cinematic visual metaphors designed for instant mobile legibility (clean dark charcoal backdrop #0E1117, crisp white typography, mint #00F5A0 & coral #FF4D6D data accents, or match attached style references above).');
+  lines.push(`- Primary Visual Style: ${activeStyle.name} — ${activeStyle.prompt}`);
+  lines.push(`- Visual Consistency & Legibility: Maintain the "${activeStyle.name}" aesthetic consistently across every beat and transition (incorporating any attached style references above), designed for instant 9:16 mobile legibility with strong figure-ground contrast.`);
   lines.push('- Framing & Safe Zone: Keep ALL critical subjects, numbers, charts, and graphics inside the central 70% safe zone (x 90–990 px, y 270–1250 px on a 1080×1920 frame) so platform UI buttons do not obscure them.');
   lines.push('- Burned-In Captions: Bold sans-serif captions placed in y 950–1250 px, maximum 2 lines (5–7 words per line), highlighting power numbers and keywords.');
   lines.push('- Opening & Retention Rules: Speech begins on frame 1 (<=0.33s, zero silent intro). State the promise and primary keyword within 3 seconds. Show concrete visual proof or a number before 5 seconds. Include non-face visual demos/diagrams before 30 seconds.');

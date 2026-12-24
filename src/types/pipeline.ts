@@ -370,6 +370,8 @@ export interface ProductionRun {
   origin?: 'pipeline' | 'external';
   externalSourceTool?: string;
   externalNotes?: string;
+  /** Video style chosen for this run (selected in Stage 2D); absent = the account's default. */
+  videoStyle?: VisualStyleSnapshot;
   stage2?: Stage2ScriptOutput;
   stage3?: Stage3StoryboardOutput;
   stage4?: Stage4ProducerOutput;
