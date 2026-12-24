@@ -1050,7 +1050,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       setWorkspace((prev) => ({ ...prev, activeStage: 5 }));
       setAutopilotLabel(`Stage 5/5 · Compiling Cross-Platform Package`);
       await runStage5Package(targetTopic, script);
-      updateStep('package', 'done', omniNarrates ? '4 platforms compiled. Next: approve the storyboard and generate its video in Stage 3' : '4 platforms compiled', Date.now() - stepStartedAt);
+      updateStep('package', 'done', omniNarrates || settings?.routing.sceneClips === 'one-pass' ? '4 platforms compiled. Next: approve the storyboard and generate its video in Stage 3' : '4 platforms compiled', Date.now() - stepStartedAt);
 
       setAutopilotRun((prev) => (prev ? { ...prev, status: 'done' } : prev));
       setAutopilotLabel('');
@@ -1508,6 +1508,12 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 if (!base.stage3) return base;
                 const stage4 = base.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, base.stage3);
                 return { ...base, stage4: { ...stage4, videoStyle }, updatedAt: new Date().toISOString() };
+              })}
+              onUseSceneClipsChange={(useSceneClips) => upsertRun(activeTopic.id, (prev) => {
+                const base = prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() };
+                if (!base.stage3) return base;
+                const stage4 = base.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, base.stage3);
+                return { ...base, stage4: { ...stage4, useSceneClips }, updatedAt: new Date().toISOString() };
               })}
               onFlushWorkspace={() => saveBeforePaying(sync, activeTopic.id)}
               onRefreshProvenance={topicProvenance.refresh}

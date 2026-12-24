@@ -12,7 +12,7 @@ import type {
 
 type CallOptions = Pick<StudioRequestOptions, 'fetchImpl' | 'signal'>;
 
-const jobKind = z.enum(['render', 'tts', 'scene_clip']);
+const jobKind = z.enum(['render', 'tts', 'scene_clip', 'video']);
 const jobState = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted']);
 const jobStep = z.enum([
   'waiting_dependency',
@@ -43,7 +43,7 @@ const jobResultSchema = z.custom<JobResult>(
   (value) =>
     typeof value === 'object' &&
     value !== null &&
-    ['render', 'tts', 'scene_clip'].includes((value as { kind?: unknown }).kind as string),
+    ['render', 'tts', 'scene_clip', 'video'].includes((value as { kind?: unknown }).kind as string),
   'invalid job result',
 );
 

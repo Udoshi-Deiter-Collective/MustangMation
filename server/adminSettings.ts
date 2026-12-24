@@ -22,7 +22,7 @@ import { mutateAdminSettings, readAdminSnapshot, writeCredentialCiphertext } fro
 import { ensureDirSync, getDataDir } from './storage';
 
 const DEFAULT_ROUTING: ProductionRouting = {
-  parser: 'gemini', script: 'gemini', storyboard: 'gemini', sceneClips: 'omni', voiceover: 'studio', captions: 'studio', publishing: 'gemini',
+  parser: 'gemini', script: 'gemini', storyboard: 'gemini', sceneClips: 'one-pass', voiceover: 'studio', captions: 'studio', publishing: 'gemini',
 };
 const DEFAULT_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
 

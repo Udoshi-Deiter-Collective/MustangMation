@@ -159,9 +159,9 @@ const AI_MEDIA_SERVICES: AiMediaServiceEntry[] = [
     service: 'runway',
     credentialId: 'runway',
     group: 'media',
-    badgeLabel: 'Video Clips',
-    name: 'Runway (Gen-4.5 & Veo 3.1 Fast)',
-    role: 'Optional cloud video clip generation per storyboard scene in Stage 3.',
+    badgeLabel: 'Video',
+    name: 'Runway (Muse Video 2, PixVerse V7, HappyWan, Gen-4.5 & Veo 3.1 Fast)',
+    role: 'Makes the whole Stage 3 video in one pass, or optional preview clips per scene.',
     endpointNote: 'Verifies organization access and checks live credit balance via api.dev.runwayml.com/v1/organization.',
   },
 ];
@@ -180,7 +180,7 @@ const AI_SERVICE_GROUP_META: Array<{ id: AiServiceGroup; title: string; subtitle
   {
     id: 'media',
     title: 'Voice, Captions & Video Media',
-    subtitle: 'Neural narration, word-level caption alignment, and optional cloud scene clip generation.',
+    subtitle: 'Neural narration, word-level caption alignment, and cloud video generation.',
   },
 ];
 

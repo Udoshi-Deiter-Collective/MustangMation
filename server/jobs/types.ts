@@ -8,6 +8,7 @@
  */
 import type { Logger } from 'pino';
 import type { JobKind, JobStepId } from '../../src/types/jobs';
+import type { VideoModelId } from '../../src/utils/wholeVideo';
 import type { Sql } from '../db/pool';
 import type { JobRecord } from './repository';
 
@@ -36,6 +37,7 @@ export interface JobSubmitInput {
   topicId: number;
   sceneNumber?: number;
   prompt?: string;
+  model?: VideoModelId;
   voice?: string;
   force?: boolean;
   then?: 'render';

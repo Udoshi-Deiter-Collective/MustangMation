@@ -42,6 +42,7 @@ export function formatElapsed(ms: number): string {
 export function kindLabel(kind: JobKind, sceneNumber?: number | null): string {
   if (kind === 'render') return 'Master render';
   if (kind === 'tts') return 'Voiceover';
+  if (kind === 'video') return 'Generated video';
   return sceneNumber != null ? `Video clip ${sceneNumber}` : 'Video clip';
 }
 
@@ -87,7 +88,7 @@ export function stepLabel(step: JobStepId, job: StepContext): string {
     case 'processing':
       return `Processing at ${providerLabel(job.provider)}`;
     case 'downloading':
-      return 'Downloading clip';
+      return 'Downloading video';
   }
 }
 

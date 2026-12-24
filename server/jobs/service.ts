@@ -1,4 +1,5 @@
 import type { JobKind, JobListResponse, JobSubmitResponse, JobView } from '../../src/types/jobs';
+import { VIDEO_MODEL_IDS, isVideoModelId } from '../../src/utils/wholeVideo';
 import { recordAudit, type AuditActor } from '../auth/audit';
 import type { Sql, TxSql } from '../db/pool';
 import { workspaceId } from '../db/workspaceScope';
@@ -23,7 +24,8 @@ export interface JobService {
   wait(jobId: string, timeoutMs: number, viewer: JobPrincipal | null, signal?: AbortSignal): Promise<JobView>;
 }
 
-const KINDS: readonly JobKind[] = ['render', 'tts', 'scene_clip'];
+const KINDS: readonly JobKind[] = ['render', 'tts', 'scene_clip', 'video'];
+const CHOOSE_KIND = 'Choose a job kind: render, tts, scene_clip or video.';
 const VOICES = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr'] as const;
 const PROMPT_MAX = 1000;
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
@@ -35,9 +37,9 @@ function bad(message: string): never {
 }
 
 function parseInput(raw: unknown): JobSubmitInput {
-  if (typeof raw !== 'object' || raw === null) return bad('Choose a job kind: render, tts or scene_clip.');
+  if (typeof raw !== 'object' || raw === null) return bad(CHOOSE_KIND);
   const o = raw as Record<string, unknown>;
-  if (typeof o.kind !== 'string' || !(KINDS as readonly string[]).includes(o.kind)) return bad('Choose a job kind: render, tts or scene_clip.');
+  if (typeof o.kind !== 'string' || !(KINDS as readonly string[]).includes(o.kind)) return bad(CHOOSE_KIND);
   if (typeof o.topicId !== 'number' || !Number.isInteger(o.topicId) || o.topicId < 0) return bad('Choose a valid topic.');
   const input: JobSubmitInput = { kind: o.kind as JobKind, topicId: o.topicId };
   if (o.sceneNumber !== undefined) {
@@ -47,6 +49,10 @@ function parseInput(raw: unknown): JobSubmitInput {
   if (o.prompt !== undefined) {
     if (typeof o.prompt !== 'string' || o.prompt.length > PROMPT_MAX) return bad(`The prompt must be at most ${PROMPT_MAX} characters.`);
     input.prompt = o.prompt;
+  }
+  if (o.model !== undefined) {
+    if (input.kind !== 'video' || !isVideoModelId(o.model)) return bad(`Choose a video model: ${VIDEO_MODEL_IDS.join(', ')}.`);
+    input.model = o.model;
   }
   if (o.voice !== undefined) {
     if (typeof o.voice !== 'string' || !(VOICES as readonly string[]).includes(o.voice)) return bad(`Choose a voice: ${VOICES.join(', ')}.`);
@@ -77,7 +83,7 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
 
   const handlerFor = (kind: JobKind): JobHandler => {
     const h = handlers[kind];
-    if (!h) throw jobError(400, 'VALIDATION', 'Choose a job kind: render, tts or scene_clip.');
+    if (!h) throw jobError(400, 'VALIDATION', CHOOSE_KIND);
     return h;
   };
 

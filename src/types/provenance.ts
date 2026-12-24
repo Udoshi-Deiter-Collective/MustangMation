@@ -32,7 +32,7 @@ export interface ApprovalNode {
   blockedReason: string | null;
 }
 
-export type ArtifactKind = 'master' | 'voiceover' | 'clip';
+export type ArtifactKind = 'master' | 'voiceover' | 'clip' | 'video';
 export type ArtifactVersionStatus = 'pending' | 'active' | 'superseded' | 'failed' | 'cancelled' | 'purged';
 
 export interface ArtifactVersionView {
@@ -78,10 +78,25 @@ export interface SceneClipView {
   state: 'current' | 'stale' | 'preview';
 }
 
+/** One generated film of the whole storyboard. `stale` was made from an earlier version of it. */
+export interface VideoTakeView {
+  versionId: number;
+  version: number;
+  downloadUrl: string | null;
+  model: string | null;
+  createdAt: string;
+  /** The take the finished video uses. */
+  selected: boolean;
+  state: 'current' | 'stale';
+}
+
 export interface VisualsStatus {
-  mode: 'clips' | 'studio';
+  /** `video` = one generated film; `clips` = joined scene clips; `studio` = drawn graphics. */
+  mode: 'video' | 'clips' | 'studio';
   clips: SceneClipView[];
-  /** Why the video cannot be assembled from clips yet. */
+  /** Newest first. */
+  videoTakes: VideoTakeView[];
+  /** Why the generated picture cannot be used yet. */
   blockedReason: string | null;
 }
 

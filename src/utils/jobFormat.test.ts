@@ -46,7 +46,7 @@ test('stepLabel covers every step', () => {
   assert.equal(stepLabel('saving', base), 'Saving voiceover');
   assert.equal(stepLabel('submitted', { ...base, provider: 'runway' }), 'Submitted to Runway');
   assert.equal(stepLabel('processing', { ...base, provider: 'runway' }), 'Processing at Runway');
-  assert.equal(stepLabel('downloading', base), 'Downloading clip');
+  assert.equal(stepLabel('downloading', base), 'Downloading video');
   assert.equal(stepLabel('waiting_dependency', base), 'Waiting for voiceover');
   assert.equal(stepLabel('queued', { ...base, queuePosition: 2 }), 'Queued (2nd)');
 });

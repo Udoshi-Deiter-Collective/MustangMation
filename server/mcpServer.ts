@@ -42,6 +42,7 @@ import {
   sanitizeScenes,
 } from './pipelineService';
 import { getLogger } from './logger';
+import { VIDEO_MODEL_IDS } from '../src/utils/wholeVideo';
 import type { JobKind, JobSubmitResponse, JobView } from '../src/types/jobs';
 import { jobConfig } from './jobs/config';
 import { jobServiceFor, type JobService } from './jobs/service';
@@ -207,6 +208,22 @@ export const MCP_TOOLS = [
         waitSeconds: { type: 'integer', minimum: 0, maximum: 900, description: 'How long to wait for the job (default 0). 0 returns the queued job immediately.' },
       },
       required: ['topicId', 'sceneNumber'],
+    },
+  },
+  {
+    name: 'generate_video',
+    description:
+      'Start one paid AI video of the whole approved storyboard as a durable job. It supplies the picture; the rendered master adds the voiceover, captions and brand mark. Needs "Full video in one pass" as the video generation route in Admin. Returns the queued job by default; pass waitSeconds to wait, or follow it with get_job.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        idempotencyKey: { type: 'string', description: 'Optional. Reuse the same value when retrying this exact call so it is not executed (or charged) twice. 8-128 characters: letters, digits, . _ : -' },
+        topicId: { type: 'integer' },
+        model: { type: 'string', enum: [...VIDEO_MODEL_IDS], description: 'Optional. Defaults to the preferred model that can make the storyboard in one pass.' },
+        force: { type: 'boolean', description: 'Make a new take even if the same storyboard was already generated. Charges again; recorded in the audit trail.' },
+        waitSeconds: { type: 'integer', minimum: 0, maximum: 900, description: 'How long to wait for the job (default 0). 0 returns the queued job immediately.' },
+      },
+      required: ['topicId'],
     },
   },
   {
@@ -504,6 +521,7 @@ export const MCP_TOOL_ROLES = {
   list_jobs: 'editor',
   cancel_job: 'editor',
   generate_scene_clip: 'editor',
+  generate_video: 'editor',
 } as const satisfies Record<string, RequiredRole>;
 
 export interface McpJsonRpcError {
@@ -834,8 +852,11 @@ async function auditToolCall(identity: Principal, toolName: string, failed: bool
   });
 }
 
-const JOB_TOOLS = new Set(['render_master_mp4', 'synthesize_voiceover', 'generate_scene_clip', 'get_job', 'list_jobs', 'cancel_job']);
-const JOB_LABEL: Record<JobKind, string> = { render: 'render', tts: 'voiceover', scene_clip: 'scene clip' };
+const JOB_TOOLS = new Set(['render_master_mp4', 'synthesize_voiceover', 'generate_scene_clip', 'generate_video', 'get_job', 'list_jobs', 'cancel_job']);
+const JOB_LABEL: Record<JobKind, string> = { render: 'render', tts: 'voiceover', scene_clip: 'scene clip', video: 'video' };
+const TOOL_KIND: Record<string, JobKind> = {
+  render_master_mp4: 'render', synthesize_voiceover: 'tts', generate_scene_clip: 'scene_clip', generate_video: 'video',
+};
 
 function jobWaitMs(raw: unknown, defaultMs: number): number {
   const { mcpWaitMaxMs } = jobConfig();
@@ -861,6 +882,7 @@ function formatJobToolResult(view: JobView, opts: { noRuntime?: boolean } = {}) 
         generatedAt: r.generatedAt, ...ids, artifactVersionId: r.artifactVersionId,
       });
     }
+    if (r.kind === 'video') return textResult({ topicCode: view.topicCode, downloadUrl: r.downloadUrl, model: r.model, durationSec: r.durationSec, ...ids, artifactVersionId: r.artifactVersionId });
     return textResult({ ...r.clip, ...ids, artifactVersionId: r.artifactVersionId });
   }
   if (view.state === 'failed' || view.state === 'interrupted' || view.state === 'cancelled') {
@@ -906,13 +928,14 @@ async function executeJobTool(
     return textResult({ job: outcome.job, effect: outcome.effect });
   }
 
-  const kind: JobKind = toolName === 'render_master_mp4' ? 'render' : toolName === 'synthesize_voiceover' ? 'tts' : 'scene_clip';
+  const kind = TOOL_KIND[toolName];
   const input: Record<string, unknown> = { kind, topicId: args.topicId, force: args.force === true };
   if (kind === 'tts' && typeof args.voice === 'string') input.voice = args.voice;
   if (kind === 'scene_clip') {
     input.sceneNumber = args.sceneNumber;
     if (typeof args.prompt === 'string') input.prompt = args.prompt;
   }
+  if (kind === 'video' && args.model !== undefined) input.model = args.model;
   // The submission is the idempotent, paid part: a retried call with the same key returns the same job. Waiting is not
   // stored, so a long wait never holds the key and a retry just re-follows the same job. Refusals are returned as
   // markers (not thrown) so they are released rather than stored under the key.
@@ -933,7 +956,7 @@ async function executeJobTool(
   }, { settings: { lockSeconds: 30 }, store: (value) => !('refused' in value) });
   if ('refused' in submitted) return textResult(submitted.refused, true);
 
-  const waitMs = noRuntime ? 0 : jobWaitMs(args.waitSeconds, kind === 'scene_clip' ? 0 : cfg.mcpWaitDefaultMs);
+  const waitMs = noRuntime ? 0 : jobWaitMs(args.waitSeconds, kind === 'scene_clip' || kind === 'video' ? 0 : cfg.mcpWaitDefaultMs);
   const view = await service.wait(submitted.job.id, waitMs, principal);
   return formatJobToolResult(view, { noRuntime });
 }

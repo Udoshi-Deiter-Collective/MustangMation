@@ -113,6 +113,7 @@ export const PROVIDERS = {
   runway: { label: 'Runway Gen-4.5', key: 'runway' },
   veo: { label: 'Google Veo 3.1 Fast via Runway', key: 'runway' },
   omni: { label: 'Google Omni', key: 'gemini' },
+  'one-pass': { label: 'Full video in one pass (Runway)', key: 'runway' },
 } as const satisfies Record<string, { label: string; key: CredentialId | null }>;
 
 export const TEXT_PROVIDER_CHOICES = [
@@ -146,8 +147,8 @@ export const ROUTES = {
   },
   sceneClips: {
     label: 'Video generation',
-    detail: 'Turns the approved storyboard into video. Google Omni includes the narration; Runway and Veo make silent previews',
-    choices: ['omni', 'runway', 'veo', 'studio'],
+    detail: 'Turns the approved storyboard into video. One pass makes the whole film at once; Google Omni makes a clip per scene and joins them; Runway Gen-4.5 and Veo make silent previews',
+    choices: ['one-pass', 'omni', 'runway', 'veo', 'studio'],
   },
   voiceover: {
     label: 'Voiceover',

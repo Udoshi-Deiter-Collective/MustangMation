@@ -100,6 +100,8 @@ export function versionFilename(
     name = `VID_${code}_1080x1920_30fps_master_v${version}${opts.failed ? '_failed' : ''}.mp4`;
   } else if (kind === 'voiceover') {
     name = `VID_${code}_voiceover_v${version}.wav`;
+  } else if (kind === 'video') {
+    name = `VID_${code}_video_v${version}.mp4`;
   } else {
     if (!Number.isInteger(opts.sceneNumber) || (opts.sceneNumber as number) < 1) throw new Error('A scene clip needs a scene number.');
     const suffix = opts.taskId ? `_${opts.taskId}` : `_v${version}`;

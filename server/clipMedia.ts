@@ -9,6 +9,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { StoryboardScene } from '../src/types/pipeline';
+import { MAX_VIDEO_STRETCH } from '../src/utils/wholeVideo';
 import { measureSpeechOnset } from './fileQa';
 
 const run = promisify(execFile);
@@ -19,6 +20,9 @@ const HEIGHT = 1920;
 const DECODE_BUFFER = 16 * 1024 * 1024;
 const PROBE_TIMEOUT_MS = 20_000;
 const ENCODE_TIMEOUT_MS = 90_000;
+const FILM_ENCODE_TIMEOUT_MS = 180_000;
+/** A held last frame or a cut ending shorter than this is not noticeable. */
+const LENGTH_NOTE_SEC = 0.5;
 /** Above ~15% faster, speech starts to sound rushed (same limit as a saved voiceover). */
 export const MAX_CLIP_SPEEDUP = 1.15;
 const LEAD_PREROLL_SEC = 0.1;
@@ -48,7 +52,7 @@ export async function probeClip(file: string, signal?: AbortSignal): Promise<Cli
     return { durationSec, hasAudio: info.streams.some((s) => s.codec_type === 'audio') };
   } catch (err) {
     if (signal?.aborted) throw err;
-    throw clipError(422, 'The studio could not read the generated video. Generate the scene again.');
+    throw clipError(422, 'The studio could not read the generated video. Generate it again.');
   }
 }
 
@@ -189,4 +193,28 @@ export async function assembleClipVideo(placed: readonly PlacedClip[], workDir: 
   const output = path.join(workDir, 'clips.mp4');
   await run('ffmpeg', ['-v', 'error', '-f', 'concat', '-safe', '1', '-i', list, '-c', 'copy', output], { timeout: ENCODE_TIMEOUT_MS, signal });
   return output;
+}
+
+/** How a generated film is retimed to the storyboard: one even change of speed, so every shot moves by the same proportion. */
+export function fitFilm(filmSec: number, targetSec: number): { stretch: number; note: string | null } {
+  const stretch = Math.min(MAX_VIDEO_STRETCH, Math.max(1 / MAX_VIDEO_STRETCH, targetSec / filmSec));
+  const gap = targetSec - filmSec * stretch;
+  if (gap > LENGTH_NOTE_SEC) return { stretch, note: `The generated video is ${gap.toFixed(1)} s too short for the storyboard, so its last frame is held at the end.` };
+  if (gap < -LENGTH_NOTE_SEC) return { stretch, note: `The generated video is ${(-gap).toFixed(1)} s too long for the storyboard, so its ending was cut.` };
+  return { stretch, note: null };
+}
+
+/** One silent 1080x1920, 30 fps picture track from a generated film, exactly as many frames as the storyboard. */
+export async function filmPictureTrack(film: string, frameCount: number, workDir: string, signal?: AbortSignal): Promise<{ path: string; note: string | null }> {
+  const targetSec = frameCount / FPS;
+  const { stretch, note } = fitFilm((await probeClip(film, signal)).durationSec, targetSec);
+  const output = path.join(workDir, 'film.mp4');
+  const filter = [
+    `setpts=(PTS-STARTPTS)*${stretch.toFixed(6)}`, `fps=${FPS}`,
+    `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase:flags=lanczos`, `crop=${WIDTH}:${HEIGHT}`, 'setsar=1', 'format=yuv420p',
+    `tpad=stop_mode=clone:stop_duration=${Math.ceil(targetSec)}`,
+  ].join(',');
+  await run('ffmpeg', ['-v', 'error', '-i', film, '-map', '0:v:0', '-an', '-vf', filter, '-frames:v', String(frameCount),
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '14', '-threads', '4', output], { timeout: FILM_ENCODE_TIMEOUT_MS, signal });
+  return { path: output, note };
 }

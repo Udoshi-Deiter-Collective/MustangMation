@@ -68,6 +68,11 @@ const PROVIDER_PROFILES: Record<string, ProviderProfile> = {
     cost: '$',
     strength: 'Nova-3 word-accurate timestamps',
   },
+  'one-pass': {
+    speed: 'Deep',
+    cost: '$$',
+    strength: 'Whole 30 to 65 s film from one request · Muse, PixVerse or HappyWan',
+  },
   omni: {
     speed: 'Deep',
     cost: '$$',

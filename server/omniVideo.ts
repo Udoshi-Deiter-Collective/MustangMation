@@ -2,6 +2,7 @@
 import { isProviderError, geminiClient, geminiError, providerError, providerFetch, requireCredential } from './providerClient';
 import { VIDEO_TIMEOUT_MS, geminiRequestOptions } from './geminiPolicy';
 import { trackProviderCall } from './providerLog';
+import { plainColours } from '../src/utils/videoClips';
 import type { clipContent } from './provenance/clips';
 
 export const DEFAULT_VIDEO_MODEL = 'gemini-omni-1.2-flash';
@@ -20,12 +21,6 @@ type ClipContent = ReturnType<typeof clipContent>;
 
 /** Double quotes delimit the spoken line, so quotes inside it become single ones. */
 const spoken = (text: string): string => text.replace(/["“”]/g, "'");
-
-/** Omni draws colour codes and capitalised brand colour names as text on screen, so only the plain colour is sent. */
-const plainColours = (text: string): string => text
-  .replace(/\s*\(?#[0-9a-f]{6}\b\)?/gi, '')
-  .replace(/\bDeep Charcoal\b/gi, 'dark charcoal').replace(/\bMint Green\b/gi, 'mint green')
-  .replace(/\bElectric Coral\b/gi, 'coral red').replace(/\bPure White\b/gi, 'white');
 
 export function buildOmniPrompt(content: ClipContent): string {
   const lines = [

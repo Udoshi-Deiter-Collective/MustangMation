@@ -21,6 +21,7 @@ import { activeVersion } from './artifacts';
 import { computeProvenance, masterApprovalRevision, voiceoverApprovalRevision } from './chain';
 import { acknowledgementRecords, citationUrls, evaluateClaims, type ClaimsEvaluation } from './claims';
 import { deleteMasterVersion } from './deleteVersion';
+import { selectVideoTake } from './wholeVideo';
 import { linkChecker, type LinkChecker } from '../linkCheck';
 import { getLogger } from '../logger';
 import { REVISION_RE, sceneNarrationHashes, storyboardApprovalRevision } from './revisions';
@@ -84,6 +85,19 @@ export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir
         method: principal?.method ?? null, correlationId: getCorrelationId() ?? null, dataDir,
       });
       res.json({ ok: true });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  app.post('/api/topics/:topicId/video-takes/:versionId/select', async (req, res) => {
+    try {
+      const topicId = topicIdOf(req);
+      if (!/^\d{1,15}$/.test(req.params.versionId ?? '')) throw httpError(400, 'Choose a valid video.');
+      await selectVideoTake(sql, topicId, Number(req.params.versionId), dataDir);
+      const provenance = await computeProvenance(sql, topicId, { dataDir });
+      if (!provenance) throw httpError(404, NO_RUN);
+      res.json({ provenance });
     } catch (err) {
       fail(res, err);
     }

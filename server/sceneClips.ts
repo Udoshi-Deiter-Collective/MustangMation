@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { SceneClip } from '../src/types/media';
 import { providerError, providerFetch, requireCredential } from './providerClient';
@@ -14,6 +14,7 @@ export interface StoredClip extends SceneClip {
 export const RUNWAY_API = 'https://api.dev.runwayml.com/v1';
 
 const MAX_CLIP_BYTES = 48 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT_MS = 90_000;
 
 function identity(topicCode: string, sceneNumber: number, dataDir?: string) {
   if (!Number.isInteger(sceneNumber) || sceneNumber < 1 || sceneNumber > 32) {
@@ -59,38 +60,50 @@ export async function writeClipMetadata(topicCode: string, sceneNumber: number, 
   await saveClip(identity(topicCode, sceneNumber, dataDir).file, clip);
 }
 
+/** The paid result is still at Runway when its delivery breaks off, so fetching it again is safe and free. */
+async function readChunk(reader: ReadableStreamDefaultReader<Uint8Array>, signal?: AbortSignal) {
+  try {
+    return await reader.read();
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw providerError(502, 'The download from Runway was interrupted. Retry to download it again; it is not charged again.', { category: 'failed', retryable: true });
+  }
+}
+
 export async function downloadClipOutput(
   output: string, filename: string, code: string, taskId: string,
-  opts: { signal?: AbortSignal; fetchImpl?: typeof fetch; dataDir?: string } = {},
+  opts: { signal?: AbortSignal; fetchImpl?: typeof fetch; dataDir?: string; maxBytes?: number; timeoutMs?: number } = {},
 ) {
+  const { maxBytes = MAX_CLIP_BYTES, timeoutMs = DOWNLOAD_TIMEOUT_MS } = opts;
   const source = new URL(output);
   if (source.protocol !== 'https:' || source.username || source.password || source.port ||
       !/(?:^|\.)(?:cloudfront\.net|runwayml\.com|runwaycdn\.com)$/i.test(source.hostname)) {
     throw providerError(502, 'The clip output host is outside the supported Runway delivery domains.');
   }
-  const response = await trackProviderCall({ provider: 'runway', operation: 'clip_download' }, () => providerFetch('Runway clip delivery', source.href, { signal: opts.signal, fetchImpl: opts.fetchImpl }), () => ({ taskId }));
+  const response = await trackProviderCall({ provider: 'runway', operation: 'clip_download' }, () => providerFetch('Runway clip delivery', source.href, { signal: opts.signal, fetchImpl: opts.fetchImpl, timeoutMs }), () => ({ taskId }));
   const reader = response.body?.getReader();
   if (!reader) throw providerError(502, 'Runway returned an empty clip.');
-  let size = 0;
-  const chunks: Buffer[] = [];
-  try {
-    while (true) {
-      if (opts.signal?.aborted) throw Object.assign(new Error('The job was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > MAX_CLIP_BYTES) throw providerError(502, 'The clip exceeds the studio download size limit.');
-      chunks.push(Buffer.from(value));
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  const body = Buffer.concat(chunks);
-  if (body.subarray(4, 8).toString() !== 'ftyp') throw providerError(502, 'Runway did not return an MP4 clip.');
   const target = resolveArtifactFilePath(code, filename, opts.dataDir);
   const temporary = `${target}.${randomUUID()}.tmp`;
+  let size = 0;
+  let head = Buffer.alloc(0);
   try {
-    await writeFile(temporary, body, { flag: 'wx' });
+    const file = await open(temporary, 'wx');
+    try {
+      while (true) {
+        if (opts.signal?.aborted) throw Object.assign(new Error('The job was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
+        const { done, value } = await readChunk(reader, opts.signal);
+        if (done) break;
+        size += value.length;
+        if (size > maxBytes) throw providerError(502, 'The clip exceeds the studio download size limit.');
+        if (head.length < 8) head = Buffer.concat([head, value.subarray(0, 8)]);
+        await file.writeFile(value);
+      }
+    } finally {
+      await file.close();
+      await reader.cancel().catch(() => {});
+    }
+    if (head.subarray(4, 8).toString() !== 'ftyp') throw providerError(502, 'Runway did not return an MP4 clip.');
     await rename(temporary, target);
   } finally {
     await rm(temporary, { force: true });
