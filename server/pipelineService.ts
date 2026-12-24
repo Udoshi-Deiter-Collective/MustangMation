@@ -544,7 +544,12 @@ export async function runStage4TtsSynthesis(params: {
 
   const ttsModel = geminiTtsModel();
   const baseOptions = geminiRequestOptions(params.purpose === 'job' ? 'job' : 'generate');
-  const requestOptions = params.signal ? { ...baseOptions, signal: params.signal } : baseOptions;
+  // @google/genai drops timeout_ms whenever a signal is passed, so a job's signal must carry the deadline itself;
+  // without it a hung TTS request holds the job until the connection dies.
+  const deadline = params.signal ? AbortSignal.timeout(baseOptions.timeout_ms ?? 90_000) : undefined;
+  const requestOptions = params.signal && deadline
+    ? { ...baseOptions, signal: AbortSignal.any([params.signal, deadline]) }
+    : baseOptions;
   params.signal?.throwIfAborted();
   const interaction = await trackProviderCall(
     { provider: 'gemini', operation: 'interactions.create:tts', model: ttsModel, maxAttempts: geminiRetryAttempts() },
@@ -574,8 +579,11 @@ export async function runStage4TtsSynthesis(params: {
       ],
     },
     store: false,
-  }, requestOptions),
-  ).catch((error) => { throw paidGeminiError(error, ttsModel, params.signal); });
+  }, requestOptions).catch((error: unknown) => {
+    // Mapped inside the tracked call so the provider-call log records the same category the job sees.
+    throw paidGeminiError(error, ttsModel, params.signal, deadline?.aborted === true);
+  }),
+  );
   params.signal?.throwIfAborted();
 
   const audio = interaction.output_audio;

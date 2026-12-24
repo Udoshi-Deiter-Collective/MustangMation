@@ -5,6 +5,7 @@ import { dropTestDatabase } from '../server/db/testDb';
 
 // Playwright requires a default export for globalTeardown.
 export default async function globalTeardown(): Promise<void> {
+  if (process.env.E2E_BASE_URL?.trim()) return; // external studio: nothing of ours to remove
   await dropDatabase();
   const dir = process.env.E2E_DATA_DIR;
   if (!dir) return;

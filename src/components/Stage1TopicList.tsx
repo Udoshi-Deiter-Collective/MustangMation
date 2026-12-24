@@ -88,9 +88,13 @@ export function Stage1TopicList({
   const addModalRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+
   const closeModal = () => {
     setShowAddModal(false);
     setFormError('');
+    // Explicit restore: the opener can re-render after a successful add, so the trap's own restore may miss it.
+    requestAnimationFrame(() => addButtonRef.current?.focus());
   };
 
   useFocusTrap({
@@ -225,6 +229,7 @@ export function Stage1TopicList({
           )}
           <button
             type="button"
+            ref={addButtonRef}
             onClick={() => setShowAddModal(true)}
             className="btn btn-outline"
           >
@@ -759,7 +764,7 @@ export function Stage1TopicList({
               <button
                 type="button"
                 onClick={closeModal}
-                aria-label="Close modal"
+                aria-label="Close Add topic"
                 title="Close modal"
                 className="btn-icon btn-icon-sm"
               >

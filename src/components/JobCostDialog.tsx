@@ -18,14 +18,22 @@ interface JobCostDialogProps {
 export function JobCostDialog({ open, variant, kind, sceneNumber = null, provider, busy, onConfirm, onClose }: JobCostDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  // Fallback when the opener is gone: the current stage heading, resolved while the dialog is open.
+  const fallbackRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const heading = document.getElementById('stage-heading');
+    if (heading && !heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+    fallbackRef.current = heading;
+  }, [open]);
 
   useFocusTrap({
     active: open,
     containerRef: dialogRef,
-    onEscape: () => {
-      if (!busy) onClose();
-    },
+    onEscape: onClose,
     initialFocusRef: cancelRef,
+    isBusy: () => busy,
+    restoreFallbackRef: fallbackRef,
   });
 
   useEffect(() => {

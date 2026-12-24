@@ -92,7 +92,7 @@ export function PlaybookRulesView({
               {copiedPrompt ? 'Copied' : 'Copy block'}
             </button>
           </div>
-          <pre className="ember-code whitespace-pre-wrap">
+          <pre tabIndex={0} className="ember-code whitespace-pre-wrap">
             {SYSTEM_PROMPT_BLOCK}
           </pre>
           <p className="text-xs text-[var(--color-on-surface-variant)] ember-data">
@@ -228,7 +228,7 @@ export function PlaybookRulesView({
             <p className="text-xs font-semibold text-[var(--color-on-surface)]">
               1. Local Docker Quickstart
             </p>
-            <pre className="ember-code">
+            <pre tabIndex={0} className="ember-code">
 {`cp .env.example .env
 # Add GEMINI_API_KEY (and optional MCP_API_TOKEN)
 docker compose up --build`}
@@ -238,7 +238,7 @@ docker compose up --build`}
             <p className="text-xs font-semibold text-[var(--color-on-surface)]">
               2. Claude Desktop / Codex MCP Config
             </p>
-            <pre className="ember-code">
+            <pre tabIndex={0} className="ember-code">
 {`{
   "mcpServers": {
     "mustangmation": {

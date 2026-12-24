@@ -9,9 +9,9 @@ last_activity: 2026-12-22 -- Automatic Zernio telemetry built on feature/zernio-
 progress:
   total_phases: 8
   completed_phases: 5
-  total_plans: 85
-  completed_plans: 85
-  percent: 63
+  total_plans: 102
+  completed_plans: 96
+  percent: 94
 ---
 
 # Project State
@@ -21,12 +21,12 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** An editor can take any topic from the queue to a policy-compliant, QA-passing master and a publication record, repeatably and without losing work.
-**Current focus:** Phase 6 — Shared Beta Exit (not yet planned)
+**Current focus:** Phase 6 — Shared Beta Exit (plans 01-11 merged 2026-12-24; next is 06-12, the live import/export session, which needs the operator)
 
 ## Current Position
 
 Phase: 6
-Plan: Not started
+Plan: 06-12 (checkpoint)
 Status: Production runs from immutable release directories. `/srv/mustangmation/current` points at `29b09a5`, which is main with PR #17, PR #18 and the Antigravity navigation commit 0a63167. Data is in `/var/lib/mustangmation`, secrets in `/etc/mustangmation/app.env`. Future deploys use `scripts/deploy.sh [--migrate]`, run from any checkout; builds in the dev checkout no longer reach production. Phase 6 is not planned yet.
 Last activity: 2026-12-23 - Completed quick task 261223-vgn: video generation with Google Omni (deployed 2026-12-23, PR #31)
 

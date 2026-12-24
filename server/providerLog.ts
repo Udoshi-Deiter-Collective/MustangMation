@@ -43,9 +43,14 @@ function numericStatus(error: unknown): number | undefined {
 }
 
 // Reuses the Gemini categories so provider failures read the same everywhere in the logs.
+// The SDK's timeout classes keep the generic name 'Error', so match the constructor name as well.
+const TIMEOUT_ERROR_NAMES = new Set(['TimeoutError', 'AbortError', 'RequestTimeoutError', 'APIConnectionTimeoutError']);
+
 export function categorizeProviderFailure(error: unknown): ProviderFailureCategory {
   if (isProviderError(error) && error.category) return error.category;
-  if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) return 'timed_out';
+  // A job cancel is not a provider failure; keep it out of the timed_out count.
+  if ((error as { code?: unknown } | null)?.code === 'JOB_CANCELLED') return 'failed';
+  if (error instanceof Error && (TIMEOUT_ERROR_NAMES.has(error.name) || TIMEOUT_ERROR_NAMES.has(error.constructor.name))) return 'timed_out';
   if (isProviderError(error)) {
     const category = httpStatusCategory(error.statusCode);
     return category === 'ok' ? 'failed' : category;

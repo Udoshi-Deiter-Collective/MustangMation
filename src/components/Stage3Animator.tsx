@@ -1,5 +1,5 @@
 import { SceneClipControls } from './SceneClipControls';
-import { STAGE_PAGE, StageActionBar } from './StageActionBar';
+import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
 import { StageMenu } from './StageMenu';
 import { stage3Action } from '../utils/stageActions';
 import type { ProductionRouting } from '../types/admin';
@@ -707,8 +707,7 @@ export function Stage3Animator({
         {next.kind === 'generate' && (
           <button type="button" onClick={onProceedToStage4} className="btn btn-outline">Continue without it</button>
         )}
-        <button
-          type="button"
+        <StageActionButton
           onClick={runNext}
           disabled={next.disabled}
           aria-busy={next.kind === 'busy' || approving}
@@ -716,7 +715,7 @@ export function Stage3Animator({
         >
           {next.label}
           {['write-script', 'create', 'approve-continue', 'continue'].includes(next.kind) && <ArrowRight className="size-4" aria-hidden="true" />}
-        </button>
+        </StageActionButton>
       </StageActionBar>
     </div>
   );

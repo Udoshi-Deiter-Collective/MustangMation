@@ -93,6 +93,17 @@ export function Sidebar({
     initialFocusRef: closeDrawerRef,
   });
 
+  // The opener lives in TopBar and the drawer can close by selecting a stage, so hand focus back explicitly.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !mobileOpen) {
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLButtonElement>('button[aria-label="Open navigation menu"]')?.focus();
+      });
+    }
+    wasOpen.current = mobileOpen;
+  }, [mobileOpen]);
+
   const stageCompletion = finishedStages({
     hasScript: Boolean(activeRun?.stage2),
     storyboardApproved: activeRun?.stage3?.verificationStatus === 'approved',
@@ -235,7 +246,7 @@ export function Sidebar({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="text-[13px] font-semibold leading-5 whitespace-nowrap truncate">
-                          <span className="ember-data text-[11px] opacity-75 mr-1">
+                          <span className="ember-data text-[11px] mr-1">
                             {item.indexLabel}
                           </span>
                           {item.label}

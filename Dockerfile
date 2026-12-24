@@ -36,6 +36,9 @@ COPY --from=builder --chown=node:node /app/scripts ./scripts
 COPY --from=builder --chown=node:node /app/src ./src
 COPY --from=builder --chown=node:node /app/tsconfig.json ./tsconfig.json
 
+# Any deployment UID must be able to read the app: build-context modes depend on the builder's umask.
+RUN find /app -path /app/data -prune -o -exec chmod a+rX {} +
+
 # Prepare persistent data directory owned by non-root user
 RUN mkdir -p /app/data/renders && chown -R node:node /app/data
 USER node
@@ -45,4 +48,5 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD curl -fsS http://127.0.0.1:3000/api/health || exit 1
 
-CMD ["npx", "tsx", "server.ts"]
+# node --import tsx, not npx: npx writes a cache under $HOME, which a UID without a passwd entry cannot write.
+CMD ["node", "--import", "tsx", "server.ts"]
