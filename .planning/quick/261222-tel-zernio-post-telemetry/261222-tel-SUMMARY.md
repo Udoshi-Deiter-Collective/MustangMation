@@ -1,6 +1,6 @@
 # 261222-tel: automatic Stage 5 telemetry from Zernio
 
-**Status:** complete on `feature/zernio-telemetry`; not pushed, merged or deployed. No migration.
+**Status:** merged (PR #28) and deployed 2026-12-22 as release 23dd58e. GitHub CI could not start (billing); merged without it with the user's approval. No migration.
 
 ## What changed
 - `server/analytics/zernioAnalytics.ts`: reads and maps Zernio analytics; `server/analytics/telemetryCollector.ts`: 30-minute sweep on worker instances.

@@ -10,4 +10,5 @@
 5. **Smaller changes.** "Approve & continue" in Stage 3; raw manifest, passed checks and upload history are folded;
    the sidebar says "Done" only for finished stages.
 
-Left alone: critic `claimFlags` are still generated and stored, but no screen shows them.
+Follow-up (same day): critic `claimFlags` are shown in an optional claims check on Stages 3 and 5, with Review and
+Skip claims. It is recorded and never blocks publishing.
