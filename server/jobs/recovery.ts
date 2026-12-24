@@ -10,11 +10,11 @@ import type { JobHandler, JobHandlerRegistry, RecoveryDecision } from './types';
 
 // Submissions under these scopes are database-only and finish in well under a second (04-16/04-17 give them a 30 s
 // idempotency lock), so an in-progress row older than the lease belongs to a dead process.
-export const JOB_IDEMPOTENCY_SCOPES = ['jobs.submit', 'jobs.retry', 'mcp.render_master_mp4', 'mcp.synthesize_voiceover', 'mcp.generate_scene_clip'] as const;
+export const JOB_IDEMPOTENCY_SCOPES = ['jobs.submit', 'jobs.retry', 'mcp.render_master_mp4', 'mcp.synthesize_voiceover', 'mcp.generate_scene_clip', 'mcp.generate_video'] as const;
 
 const DEFAULT_MAX_RECOVERIES = 2;
 
-const PROVIDER_LABELS: Record<string, string> = { runway: 'Runway', veo: 'Veo', omni: 'Google Omni', gemini: 'Gemini', elevenlabs: 'ElevenLabs', deepgram: 'Deepgram' };
+const PROVIDER_LABELS: Record<string, string> = { runway: 'Runway', higgsfield: 'Higgsfield', fal: 'fal.ai', openart: 'OpenArt', veo: 'Veo', omni: 'Google Omni', gemini: 'Gemini', elevenlabs: 'ElevenLabs', deepgram: 'Deepgram' };
 
 export function providerDisplayName(provider: string | null): string {
   return (provider && PROVIDER_LABELS[provider.toLowerCase()]) || 'The provider';

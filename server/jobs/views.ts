@@ -24,7 +24,9 @@ function safeResult(kind: JobKind, raw: Record<string, unknown> | null, id: stri
       ? isObj(raw.master) && typeof raw.master.filename === 'string'
       : kind === 'tts'
         ? typeof raw.filename === 'string' && typeof raw.downloadUrl === 'string'
-        : isObj(raw.clip) && typeof raw.clip.sceneNumber === 'number');
+        : kind === 'video'
+          ? typeof raw.downloadUrl === 'string' && typeof raw.durationSec === 'number'
+          : isObj(raw.clip) && typeof raw.clip.sceneNumber === 'number');
   if (!valid) {
     getLogger().warn({ jobId: id, kind }, 'job result did not match the expected shape; omitted from the view');
     return null;

@@ -22,3 +22,9 @@ export function estimateClipCostUsd(scenes: readonly Slot[]): number {
 export function formatUsd(value: number): string {
   return `$${value.toFixed(2)}`;
 }
+
+/** Video models draw colour codes and capitalised brand colour names as text on screen (seen with Omni), so only the plain colour is sent. */
+export const plainColours = (text: string): string => text
+  .replace(/\s*\(?#[0-9a-f]{6}\b\)?/gi, '')
+  .replace(/\bDeep Charcoal\b/gi, 'dark charcoal').replace(/\bMint Green\b/gi, 'mint green')
+  .replace(/\bElectric Coral\b/gi, 'coral red').replace(/\bPure White\b/gi, 'white');

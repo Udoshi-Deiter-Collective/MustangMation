@@ -5,11 +5,7 @@
  * Omni answers in one synchronous call with no task to poll, so a clip is never resubmitted once that call may have
  * been charged: a crash during it interrupts the job, and only a person can start it again.
  *
- * Runway:
- *
- * The paid submit happens at most once per job: the provider task id is persisted (with spent_at) the moment the
- * submit returns, and every later path (retry, restart, adopted legacy job) polls that stored task instead of
- * submitting again (D-03, D-07). Provider steps never report a percentage (D-10).
+ * Runway clips are submitted once and then polled (server/runwayTasks.ts). Provider steps never report a percentage (D-10).
  */
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -24,14 +20,14 @@ import { clipContent, clipContentRevision, videoStylePrompt } from '../../proven
 import { jobFingerprint } from '../../provenance/revisions';
 import { probeClip } from '../../clipMedia';
 import { buildOmniPrompt, generateOmniVideo, omniVideoModel, type OmniCreate } from '../../omniVideo';
-import { isProviderError, providerError, providerFetch } from '../../providerClient';
-import { trackProviderCall } from '../../providerLog';
-import {
-  RUNWAY_API, downloadClipOutput, runwayHeaders, writeClipMetadata, type StoredClip,
-} from '../../sceneClips';
+import { providerError } from '../../providerClient';
+import { ProviderTaskFailed, abortError } from '../../providerTasks';
+import { cancelRunwayTask, submitRunwayTask, waitForRunwayTask, type RunwayClient } from '../../runwayTasks';
+import { RUNWAY_API, downloadClipOutput, writeClipMetadata, type StoredClip } from '../../sceneClips';
 import { assertSafeTopicCode, resolveArtifactFilePath } from '../../storage';
 import { CLIP_MAX_SEC } from '../../../src/utils/videoClips';
 import { formatTopicCode } from '../../../src/utils/taxonomy';
+import type { ProductionRouting } from '../../../src/types/admin';
 import type { ProductionRun } from '../../../src/types/pipeline';
 import type { JobConfig } from '../config';
 import { jobError } from '../errors';
@@ -41,12 +37,10 @@ import type { JobContext, JobHandler, JobHandlerResult, JobSubmitInput, Prepared
 
 export { RUNWAY_API };
 
-const TASK_ID_RE = /^[0-9a-f-]{36}$/i;
-const MAX_POLL_FAILURES = 5;
 const FAILED_MESSAGE = 'Runway could not generate this clip. Adjust the prompt and try again.';
 const TIMEOUT_MESSAGE = 'Runway did not finish this clip in time. It may still complete; check again later or start a new take.';
 
-type ClipRouting = 'studio' | 'omni' | 'runway' | 'veo';
+type ClipRouting = ProductionRouting['sceneClips'];
 const SCENE_CHANGED = 'The scene or style changed after this clip was queued, so it was not generated. Generate it again.';
 
 export interface SceneClipHandlerDeps {
@@ -62,34 +56,21 @@ export interface SceneClipHandlerDeps {
   omniCreate?: OmniCreate;
 }
 
-function abortError(): Error {
-  return Object.assign(new Error('The job was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
-}
-
-function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) return reject(abortError());
-    const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
-    const onAbort = (): void => { clearTimeout(timer); reject(abortError()); };
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 function modelFor(provider: string | null): { model: string; duration: number } {
   return provider === 'veo' ? { model: 'veo3.1_fast', duration: 4 } : { model: 'gen4.5', duration: 5 };
 }
 
 export function createSceneClipHandler(deps: SceneClipHandlerDeps): JobHandler {
   const { sql, dataDir, config, fetchImpl } = deps;
-  const sleep = deps.sleep ?? defaultSleep;
+  const runway: RunwayClient = { fetchImpl, headers: deps.headers, sleep: deps.sleep };
   const routing = deps.routing ?? ((): ClipRouting => getProductionSettings().routing.sceneClips);
-  const headers = deps.headers ?? runwayHeaders;
 
   async function prepare(input: JobSubmitInput): Promise<PreparedJob> {
     const scene = input.sceneNumber;
     if (!Number.isInteger(scene) || (scene as number) < 1 || (scene as number) > 32) throw providerError(400, 'Choose a valid storyboard scene.');
     const sceneNumber = scene as number;
     const provider = routing();
+    if (provider === 'one-pass') throw jobError(400, 'VALIDATION', 'This studio makes the whole video in one pass, so scenes have no clips of their own. Generate the video instead.');
     if (provider === 'studio') throw providerError(400, 'Select a cloud scene clip provider in Admin.');
     const topicCode = assertSafeTopicCode(formatTopicCode(input.topicId));
     const run = (await readItem(sql, 'run', input.topicId))?.value as ProductionRun | null | undefined;
@@ -228,31 +209,7 @@ export function createSceneClipHandler(deps: SceneClipHandlerDeps): JobHandler {
     const model = typeof params.model === 'string' ? params.model : fallback.model;
     const duration = typeof params.duration === 'number' ? params.duration : fallback.duration;
     await ctx.setStep('submitted');
-    let id: string | undefined;
-    try {
-      ({ id } = await trackProviderCall({ provider: 'runway', operation: 'text_to_video', model }, async () => {
-        const response = await providerFetch('Runway', `${RUNWAY_API}/text_to_video`, {
-          method: 'POST',
-          headers: headers(),
-          body: JSON.stringify({ model, ratio: '720:1280', duration, promptText: prompt.trim().slice(0, 1000) }),
-          signal: ctx.signal,
-          fetchImpl,
-          paid: true,
-        });
-        return await response.json() as { id?: string };
-      }, (r) => ({ taskId: r.id })));
-    } catch (err) {
-      // WR-08: Runway may have created (and billed) the task even though no id came back. Record the spend before the
-      // runtime decides on a retry, so the clip is never submitted twice without an explicit, confirmed retry.
-      if (ctx.signal.aborted || (isProviderError(err) && err.possiblyAccepted)) await ctx.markSpent();
-      throw err;
-    }
-    if (!id || !TASK_ID_RE.test(id)) {
-      // The provider accepted a paid request but gave nothing usable; never submit again.
-      await ctx.markSpent();
-      throw providerError(502, 'Runway did not return a valid clip task.', { category: 'failed', retryable: false });
-    }
-    await ctx.setProviderTask('runway', id);
+    const id = await submitRunwayTask(ctx, { model, ratio: '720:1280', duration, promptText: prompt.trim().slice(0, 1000) }, runway);
     const clip: StoredClip = {
       taskId: id, sceneNumber: job.sceneNumber as number, provider: (job.provider === 'veo' ? 'veo' : 'runway'), status: 'pending',
       filename: versionFilename('clip', code, 0, { sceneNumber: job.sceneNumber as number, taskId: id }),
@@ -262,36 +219,14 @@ export function createSceneClipHandler(deps: SceneClipHandlerDeps): JobHandler {
   }
 
   async function pollUntilDone(ctx: JobContext, taskId: string): Promise<string> {
-    const submittedAt = ctx.job.firstAttemptAt?.getTime() ?? Date.now();
-    let failures = 0;
-    for (;;) {
-      await sleep(config.clipPollIntervalMs, ctx.signal);
-      if (ctx.signal.aborted) throw abortError();
-      try {
-        const status = await trackProviderCall({ provider: 'runway', operation: 'task_status' }, async () => {
-          const response = await providerFetch('Runway', `${RUNWAY_API}/tasks/${encodeURIComponent(taskId)}`, {
-            headers: headers(), signal: ctx.signal, fetchImpl,
-          });
-          return await response.json() as { status?: string; output?: unknown };
-        }, () => ({ taskId }));
-        failures = 0;
-        if (status.status === 'SUCCEEDED') {
-          const first = Array.isArray(status.output) ? status.output[0] : undefined;
-          if (typeof first !== 'string') throw providerError(502, 'Runway did not return a clip download.', { category: 'failed', retryable: false });
-          return first;
-        }
-        if (status.status === 'FAILED' || status.status === 'CANCELLED') {
-          throw providerError(502, FAILED_MESSAGE, { category: 'rejected', retryable: false });
-        }
-      } catch (err) {
-        if (ctx.signal.aborted || (err as { name?: string }).name === 'AbortError') throw err;
-        if ((err as { category?: string }).category === 'rejected' && (err as Error).message === FAILED_MESSAGE) throw err;
-        failures += 1;
-        if (failures > MAX_POLL_FAILURES) throw err;
-      }
-      if (Date.now() - submittedAt > config.clipPollTimeoutMs) {
-        throw providerError(504, TIMEOUT_MESSAGE, { category: 'failed', retryable: false });
-      }
+    try {
+      return await waitForRunwayTask(ctx, taskId, {
+        ...runway, pollIntervalMs: config.clipPollIntervalMs, timeoutMs: config.clipPollTimeoutMs,
+        onTimeout: () => providerError(504, TIMEOUT_MESSAGE, { category: 'failed', retryable: false }),
+      });
+    } catch (err) {
+      if (err instanceof ProviderTaskFailed) throw providerError(502, FAILED_MESSAGE, { category: 'rejected', retryable: false });
+      throw err;
     }
   }
 
@@ -368,23 +303,12 @@ export function createSceneClipHandler(deps: SceneClipHandlerDeps): JobHandler {
     return download(ctx, code, taskId, output);
   }
 
-  async function cancelProvider(job: JobRecord): Promise<void> {
-    if (!job.providerTaskId || !TASK_ID_RE.test(job.providerTaskId)) return;
-    try {
-      await providerFetch('Runway', `${RUNWAY_API}/tasks/${encodeURIComponent(job.providerTaskId)}`, {
-        method: 'DELETE', headers: headers(), fetchImpl,
-      });
-    } catch (err) {
-      logSwallowedError(err, 'Runway task cancel failed', { jobId: job.id });
-    }
-  }
-
   return {
     kind: 'scene_clip',
     prepare: (input) => prepare(input),
     reuseSucceeded,
     run,
     recover: (job): RecoveryDecision => defaultRecoveryDecision(job),
-    cancelProvider,
+    cancelProvider: (job) => cancelRunwayTask(job, runway),
   };
 }

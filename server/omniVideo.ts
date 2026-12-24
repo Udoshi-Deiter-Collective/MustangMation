@@ -2,13 +2,14 @@
 import { isProviderError, geminiClient, geminiError, providerError, providerFetch, requireCredential } from './providerClient';
 import { VIDEO_TIMEOUT_MS, geminiRequestOptions } from './geminiPolicy';
 import { trackProviderCall } from './providerLog';
+import { plainColours } from '../src/utils/videoClips';
 import type { clipContent } from './provenance/clips';
 
 export const DEFAULT_VIDEO_MODEL = 'gemini-omni-1.2-flash';
 export const MAX_VIDEO_BYTES = 48 * 1024 * 1024;
 const DOWNLOAD_ATTEMPTS = 4;
 const DOWNLOAD_HOST = 'generativelanguage.googleapis.com';
-const REFUSED = 'Google Omni refused this scene and may have charged for it, so it was not retried automatically. Generate it again to retry, or reword its visual action first.';
+const REFUSED = 'Google Omni refused this request and may have charged for it, so it was not retried automatically. Generate it again to retry, or reword the visual action first.';
 const NO_VIDEO = 'Google Omni finished without returning a video, usually because the scene was blocked by its safety rules. It may still have been charged. Reword the scene\'s visual action and try again.';
 
 export function omniVideoModel(): string {
@@ -20,12 +21,6 @@ type ClipContent = ReturnType<typeof clipContent>;
 
 /** Double quotes delimit the spoken line, so quotes inside it become single ones. */
 const spoken = (text: string): string => text.replace(/["“”]/g, "'");
-
-/** Omni draws colour codes and capitalised brand colour names as text on screen, so only the plain colour is sent. */
-const plainColours = (text: string): string => text
-  .replace(/\s*\(?#[0-9a-f]{6}\b\)?/gi, '')
-  .replace(/\bDeep Charcoal\b/gi, 'dark charcoal').replace(/\bMint Green\b/gi, 'mint green')
-  .replace(/\bElectric Coral\b/gi, 'coral red').replace(/\bPure White\b/gi, 'white');
 
 export function buildOmniPrompt(content: ClipContent): string {
   const lines = [
@@ -44,7 +39,7 @@ export function buildOmniPrompt(content: ClipContent): string {
   return lines.join('\n');
 }
 
-interface OmniVideo { data?: string; uri?: string }
+export interface OmniVideo { data?: string; uri?: string }
 export type OmniCreate = (request: { model: string; prompt: string; seconds: number }, signal: AbortSignal) => Promise<OmniVideo | undefined>;
 
 /** The SDK ignores its own timeout once a signal is passed, so the limit is part of the signal; without it a stalled call never ends. */
@@ -97,33 +92,44 @@ function refusedUnbilled(error: unknown): boolean {
 }
 
 /**
- * Makes one clip. `markSpent` is awaited before returning, and before any failure after which Google may have charged,
- * so the job runtime never submits the same clip twice on its own.
+ * Runs one paid call. `markSpent` is awaited before returning, and before any failure after which Google may have
+ * charged, so the job runtime never submits the same work twice on its own.
  */
-export async function generateOmniVideo(
-  request: { model: string; prompt: string; seconds: number },
-  opts: { signal: AbortSignal; markSpent: () => Promise<void>; create?: OmniCreate; fetchImpl?: typeof fetch; retryDelayMs?: number },
-): Promise<Buffer> {
+export async function paidOmniCall<T>(model: string, opts: { signal: AbortSignal; markSpent: () => Promise<void> }, call: () => Promise<T>): Promise<T> {
   const { signal, markSpent } = opts;
-  let video: OmniVideo | undefined;
+  let result: T;
   try {
-    video = await trackProviderCall({ provider: 'omni', operation: 'interactions.create:video', model: request.model }, () => (opts.create ?? createWithGoogle())(request, signal));
+    result = await trackProviderCall({ provider: 'omni', operation: 'interactions.create:video', model }, call);
   } catch (error) {
     if (isProviderError(error)) throw error;
-    if (!signal.aborted && refusedUnbilled(error)) throw geminiError(error, request.model);
+    if (!signal.aborted && refusedUnbilled(error)) throw geminiError(error, model);
     await markSpent();
     if (signal.aborted) throw Object.assign(new Error('The job was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
     if (httpStatusOf(error) === 400) throw providerError(502, REFUSED, { category: 'rejected', retryable: false, possiblyAccepted: true });
-    throw providerError(504, 'Google Omni did not answer, and may have charged for this clip, so it was not retried automatically. Try again when you are ready.', {
+    throw providerError(504, 'Google Omni did not answer, and may have charged for this work, so it was not retried automatically. Try again when you are ready.', {
       category: 'timed_out', retryable: false, possiblyAccepted: true,
     });
   }
   await markSpent();
-  let body: Buffer | null = null;
-  if (video?.data) body = Buffer.from(video.data, 'base64');
-  else if (video?.uri) body = await downloadVideo(video.uri, signal, opts.fetchImpl, opts.retryDelayMs);
-  if (!body) throw providerError(502, NO_VIDEO, { category: 'rejected', retryable: false });
+  return result;
+}
+
+/** The file itself, from an inline answer or Google's link. Null when Google finished without a video. */
+export async function omniVideoFile(video: OmniVideo | undefined, opts: { signal: AbortSignal; fetchImpl?: typeof fetch; retryDelayMs?: number }): Promise<Buffer | null> {
+  if (!video?.data && !video?.uri) return null;
+  const body = video.data ? Buffer.from(video.data, 'base64') : await downloadVideo(video.uri!, opts.signal, opts.fetchImpl, opts.retryDelayMs);
   if (body.length > MAX_VIDEO_BYTES) throw providerError(502, 'The clip is larger than the studio accepts.', { category: 'failed', retryable: false });
   if (body.subarray(4, 8).toString('latin1') !== 'ftyp') throw providerError(502, 'Google Omni did not return an MP4 video.', { category: 'failed', retryable: false });
+  return body;
+}
+
+/** Makes one scene clip. */
+export async function generateOmniVideo(
+  request: { model: string; prompt: string; seconds: number },
+  opts: { signal: AbortSignal; markSpent: () => Promise<void>; create?: OmniCreate; fetchImpl?: typeof fetch; retryDelayMs?: number },
+): Promise<Buffer> {
+  const video = await paidOmniCall(request.model, opts, () => (opts.create ?? createWithGoogle())(request, opts.signal));
+  const body = await omniVideoFile(video, opts);
+  if (!body) throw providerError(502, NO_VIDEO, { category: 'rejected', retryable: false });
   return body;
 }

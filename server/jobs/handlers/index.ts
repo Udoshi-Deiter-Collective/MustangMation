@@ -4,6 +4,7 @@ import type { JobHandlerRegistry } from '../types';
 import { createRenderHandler } from './render';
 import { createSceneClipHandler } from './sceneClip';
 import { createTtsHandler } from './tts';
+import { createVideoHandler } from './video';
 
 export function createJobHandlers(deps: { sql: Sql; dataDir?: string; config?: JobConfig }): JobHandlerRegistry {
   const config = deps.config ?? jobConfig();
@@ -12,5 +13,6 @@ export function createJobHandlers(deps: { sql: Sql; dataDir?: string; config?: J
     render: createRenderHandler(common),
     tts: createTtsHandler(common),
     scene_clip: createSceneClipHandler(common),
+    video: createVideoHandler(common),
   };
 }

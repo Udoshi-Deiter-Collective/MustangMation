@@ -31,7 +31,7 @@ const nodeSchema = z.object({
 
 const versionSchema = z.object({
   id: z.number().int(),
-  kind: z.enum(['master', 'voiceover', 'clip']),
+  kind: z.enum(['master', 'voiceover', 'clip', 'video']),
   sceneNumber: z.number().int().nullable(),
   version: z.number().int(),
   filename: z.string(),
@@ -68,13 +68,22 @@ export const topicProvenanceSchema = z.object({
   }),
   masterCurrent: z.boolean().nullable(),
   visuals: z.object({
-    mode: z.enum(['clips', 'studio']),
+    mode: z.enum(['video', 'clips', 'studio']),
     clips: z.array(z.object({
       sceneNumber: z.number().int(),
       versionId: z.number().int(),
       downloadUrl: z.string().nullable(),
       provider: z.string().nullable(),
       state: z.enum(['current', 'stale', 'preview']),
+    })),
+    videoTakes: z.array(z.object({
+      versionId: z.number().int(),
+      version: z.number().int(),
+      downloadUrl: z.string().nullable(),
+      model: z.string().nullable(),
+      createdAt: z.string(),
+      selected: z.boolean(),
+      state: z.enum(['current', 'stale']),
     })),
     blockedReason: z.string().nullable(),
   }).optional(),
@@ -118,6 +127,14 @@ export async function approveStageApi(
 ): Promise<TopicProvenance> {
   assertTopicId(topicId);
   const data = await studioRequest<unknown>(`/api/topics/${topicId}/approvals`, 'POST', request, { ...options, idempotencyKey });
+  return parseOrThrow(approvalResponseSchema, data).provenance;
+}
+
+/** Makes an earlier generated video the one the finished video uses. Free. */
+export async function selectVideoTakeApi(topicId: number, versionId: number, options: StudioRequestOptions = {}): Promise<TopicProvenance> {
+  assertTopicId(topicId);
+  if (!Number.isInteger(versionId)) throw new TypeError('versionId must be an integer');
+  const data = await studioRequest<unknown>(`/api/topics/${topicId}/video-takes/${versionId}/select`, 'POST', {}, options);
   return parseOrThrow(approvalResponseSchema, data).provenance;
 }
 

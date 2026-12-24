@@ -52,7 +52,7 @@ import { ApprovalChain } from './ApprovalChain';
 import { ArtifactVersions } from './ArtifactVersions';
 import { StaleNarrationAlert } from './StaleNarrationAlert';
 import { providerLabel } from '../utils/jobFormat';
-import type { ApprovalStage, ArtifactVersionView, TopicProvenance } from '../types/provenance';
+import type { ApprovalStage, ArtifactVersionView, TopicProvenance, VisualsStatus } from '../types/provenance';
 import { ErrorReference } from './ErrorReference';
 import { JobControlPanel } from './JobControlPanel';
 import { useControlJob, useJobTransitions } from '../hooks/useJobs';
@@ -206,7 +206,14 @@ export function Stage4VideoProducer({
   const storyboardState = provenance?.chain.find((n) => n.stage === 'storyboard')?.state ?? null;
   const visuals = provenance?.visuals;
   const usesClips = visuals?.mode === 'clips';
-  const hasVideoClips = visuals?.clips.some((c) => c.state !== 'preview') === true;
+  const hasWholeVideo = visuals?.videoTakes.some((t) => t.selected) === true;
+  const hasSceneClips = visuals?.clips.some((c) => c.state !== 'preview') === true;
+  const hasGeneratedVideo = hasWholeVideo || hasSceneClips;
+  const otherPictures: { mode: VisualsStatus['mode']; label: string; choice: Pick<Stage4ProducerOutput, 'visualSource' | 'useSceneClips'> }[] = [
+    ...(hasWholeVideo ? [{ mode: 'video' as const, label: 'Use the generated video', choice: { visualSource: 'clips' as const, useSceneClips: false } }] : []),
+    ...(hasSceneClips ? [{ mode: 'clips' as const, label: hasWholeVideo ? 'Use the scene clips' : 'Use the generated video', choice: { visualSource: 'clips' as const, ...(hasWholeVideo ? { useSceneClips: true } : {}) } }] : []),
+    { mode: 'studio' as const, label: 'Use drawn graphics instead', choice: { visualSource: 'studio' as const } },
+  ].filter((picture) => picture.mode !== visuals?.mode);
   const renderBlockedReason =
     renderBlocker(run, { storyboardState }) ?? visuals?.blockedReason ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
   const lostUpload = lostUploadedMaster(run, provenance);
@@ -950,19 +957,23 @@ export function Stage4VideoProducer({
         />
       )}
 
-      {!isExternalMaster && hasVideoClips && (
+      {!isExternalMaster && visuals && hasGeneratedVideo && (
         <div data-testid="visual-source" className="ember-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-sm text-[var(--color-on-surface)]">
-            {usesClips
-              ? 'The finished video joins your generated clips, with their own narration, and adds captions and the brand mark.'
-              : 'The finished video uses the drawn storyboard graphics. Your generated clips are kept.'}
+            {visuals.mode === 'video'
+              ? 'The finished video uses your generated video as its picture, and adds the voiceover, captions and brand mark.'
+              : usesClips
+                ? 'The finished video joins your generated clips, with their own narration, and adds captions and the brand mark.'
+                : `The finished video uses the drawn storyboard graphics. Your generated ${hasWholeVideo ? 'video is' : 'clips are'} kept.`}
           </p>
-          <button type="button" className="btn btn-outline btn-sm shrink-0" onClick={() => onUpdateStage4({ ...stage4, visualSource: usesClips ? 'studio' : 'clips' })}>
-            {usesClips ? 'Use drawn graphics instead' : 'Use the generated video'}
-          </button>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            {otherPictures.map(({ mode, label, choice }) => (
+              <button key={mode} type="button" className="btn btn-outline btn-sm" onClick={() => onUpdateStage4({ ...stage4, ...choice })}>{label}</button>
+            ))}
+          </div>
         </div>
       )}
-      {!isExternalMaster && videoProvider === 'omni' && visuals && !hasVideoClips && (
+      {!isExternalMaster && (videoProvider === 'omni' || videoProvider === 'one-pass') && visuals && !hasGeneratedVideo && (
         <div data-testid="no-video-note" role="status" className="ember-alert ember-alert-info flex-wrap items-center justify-between gap-3">
           <p>No video has been generated for this storyboard. Rendering now makes a video from the drawn graphics.</p>
           {onOpenStage3 && <button type="button" className="btn btn-outline btn-sm" onClick={onOpenStage3}>Generate video in Stage 3</button>}

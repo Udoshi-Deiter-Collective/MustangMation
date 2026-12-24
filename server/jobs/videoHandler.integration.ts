@@ -1,0 +1,374 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test, { after, before } from 'node:test';
+import type { JobSubmitResponse, JobView } from '../../src/types/jobs';
+import type { ProductionRun } from '../../src/types/pipeline';
+import { diffItem } from '../../src/utils/itemFields';
+import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness } from '../../src/utils/wholeVideo';
+import { stripView } from '../../src/utils/workspaceDiff';
+import { replaceWorkspaceData } from '../db/replaceWorkspace';
+import { createTestDatabase, type TestDatabase } from '../db/testDb';
+import { applyWriteBatch, readItem } from '../db/workspaceRepository';
+import { adoptLegacyArtifacts } from '../provenance/adoption';
+import { activateVersion, activeVersion, completeVersion, reserveVersion } from '../provenance/artifacts';
+import { computeProvenance } from '../provenance/chain';
+import { selectVideoTake } from '../provenance/wholeVideo';
+import { RUNWAY_API } from '../sceneClips';
+import { createSeedWorkspace } from '../storage';
+import { jobConfig, type JobConfig } from './config';
+import { createVideoHandler } from './handlers/video';
+import { recoveryDecisionFor } from './recovery';
+import { getJobById } from './repository';
+import { createJobRuntime, setCurrentJobRuntime, type JobRuntime } from './runtime';
+import { createJobService, type JobService } from './service';
+
+const TOPIC = 13;
+const CODE = '013';
+const principal = { userId: null, label: 'Test', role: 'service', via: 'api' } as const;
+const admin = { userId: null, label: 'Admin', role: 'admin', via: 'api' } as const;
+const taskId = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+let db: TestDatabase;
+let dataDir: string;
+let mp4: Buffer;
+let runtime: JobRuntime;
+let service: JobService;
+let route: 'one-pass' | 'omni' = 'one-pass';
+let connected: VideoProviderReadiness = { ...NO_VIDEO_PROVIDERS, runway: true };
+const config: JobConfig = {
+  ...jobConfig({}), pollIntervalMs: 50, clipPollIntervalMs: 1, videoPollTimeoutMs: 600_000,
+  retry: { maxAttempts: 3, baseDelayMs: 10, maxDelayMs: 50, totalCapMs: 5000 },
+};
+
+const runway = {
+  bodies: [] as Record<string, unknown>[], deletes: 0, downloads: 0,
+  submit: null as null | (() => Response), status: (): Record<string, unknown> => ({ status: 'SUCCEEDED', output: ['https://cdn.cloudfront.net/film.mp4'] }),
+  file: (): Response => new Response(new Uint8Array(mp4)),
+};
+const healthy = { submit: runway.submit, status: runway.status, file: runway.file };
+
+const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+  const url = String(input);
+  const method = init?.method ?? 'GET';
+  if (url === `${RUNWAY_API}/text_to_video`) {
+    runway.bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return runway.submit?.() ?? Response.json({ id: taskId(runway.bodies.length) });
+  }
+  if (url.startsWith(`${RUNWAY_API}/tasks/`)) {
+    if (method === 'DELETE') { runway.deletes += 1; return new Response(null, { status: 204 }); }
+    return Response.json(runway.status());
+  }
+  runway.downloads += 1;
+  return runway.file();
+}) as typeof fetch;
+
+/** Google Omni, without the network: each step returns the film so far. */
+const google = {
+  steps: [] as { seconds: number; previousId: string | undefined }[], gets: 0, failAt: 0,
+  api: {
+    create: async ({ seconds, previousId }: { seconds: number; previousId: string | undefined }) => {
+      google.steps.push({ seconds, previousId });
+      if (google.steps.length === google.failAt) throw new TypeError('terminated');
+      return { id: `v1_step${google.steps.length}`, video: { data: mp4.toString('base64') } };
+    },
+    get: async () => { google.gets += 1; return { data: mp4.toString('base64') }; },
+  },
+};
+
+async function edit(change: (run: ProductionRun) => ProductionRun): Promise<void> {
+  const item = (await readItem(db.sql, 'run', TOPIC))!;
+  const run = item.value as ProductionRun;
+  const result = await applyWriteBatch(db.sql, [{ op: 'update', kind: 'run', id: TOPIC, baseVersion: item.version, changes: diffItem('run', TOPIC, run, change(run)) }], { atomic: true });
+  assert.equal(result.results[0].status, 'applied');
+}
+const editAction = (visualAction: string) => edit((run) => ({
+  ...run, stage3: { ...run.stage3!, scenes: run.stage3!.scenes.map((s, i) => (i === 0 ? { ...s, visualAction } : s)) },
+}));
+const visuals = async () => (await computeProvenance(db.sql, TOPIC, { dataDir }))!.visuals!;
+const submit = (over: Record<string, unknown> = {}): Promise<JobSubmitResponse> => service.submit({ kind: 'video', topicId: TOPIC, ...over }, principal);
+
+async function settle(view: JobView): Promise<JobView> {
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    const job = await service.get(view.id, principal);
+    if (['succeeded', 'failed', 'cancelled', 'interrupted'].includes(job.state)) return job;
+    assert.ok(Date.now() < deadline, `job stuck in ${job.state}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+const make = async (over: Record<string, unknown> = {}) => settle((await submit(over)).job);
+
+before(async () => {
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'video-'));
+  const file = path.join(dataDir, 'film.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=72x128:r=10:d=1', '-pix_fmt', 'yuv420p', file]);
+  mp4 = fs.readFileSync(file);
+  db = await createTestDatabase();
+  await db.sql.begin((tx) => replaceWorkspaceData(tx, structuredClone(stripView(createSeedWorkspace()))));
+  await adoptLegacyArtifacts(db.sql, { dataDir });
+  const handler = createVideoHandler({
+    sql: db.sql, dataDir, config, fetchImpl, routing: () => route, ready: () => connected, omniFilm: google.api, headers: () => ({ Authorization: 'Bearer test' }),
+    sleep: (ms, signal) => new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, Math.min(ms, 5));
+      signal.addEventListener('abort', () => { clearTimeout(timer); reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); }, { once: true });
+    }),
+  });
+  runtime = createJobRuntime({ sql: db.sql, handlers: { video: handler }, config, dataDir });
+  service = createJobService({ sql: db.sql, handlers: { video: handler }, config });
+  setCurrentJobRuntime(runtime);
+  runtime.start();
+});
+
+after(async () => {
+  await runtime?.stop(500);
+  setCurrentJobRuntime(null);
+  await db?.drop();
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('the whole storyboard is one request, and its video becomes the picture', async () => {
+  const before = await visuals();
+  assert.equal(before.mode, 'studio');
+  const job = await make();
+  assert.equal(job.state, 'succeeded', JSON.stringify(job.error));
+  assert.equal(runway.bodies.length, 1);
+  const { promptText, ...body } = runway.bodies[0];
+  assert.deepEqual(body, { model: 'muse_video_2', duration: 30, ratio: '720:1280' });
+  const run = (await readItem(db.sql, 'run', TOPIC))!.value as ProductionRun;
+  assert.equal(String(promptText).match(/^\[[\d.]+-[\d.]+s\]/gm)?.length, run.stage3!.scenes.length);
+
+  const version = (await activeVersion(db.sql, CODE, 'video'))!;
+  assert.equal(version.filename, 'VID_013_video_v1.mp4');
+  assert.ok(fs.existsSync(path.join(dataDir, 'renders', 'topic_013', version.filename)));
+  const now = await visuals();
+  assert.equal(now.mode, 'video');
+  assert.equal(now.blockedReason, null);
+  assert.deepEqual(now.videoTakes.map((t) => [t.version, t.model, t.selected, t.state]), [[1, 'muse_video_2', true, 'current']]);
+});
+
+test('asking again for the same storyboard and model is free; another model is a new video', async () => {
+  const again = await submit();
+  assert.equal(again.deduplicated, 'succeeded');
+  assert.equal(runway.bodies.length, 1);
+
+  assert.equal((await make({ model: 'pixverse_v7' })).state, 'succeeded');
+  const { promptText: _p, ...pixverse } = runway.bodies[1];
+  assert.deepEqual(pixverse, { model: 'pixverse_v7', duration: 30, ratio: '9:16', resolution: '1080p', audio: false });
+  assert.equal((await make({ model: 'happywan' })).state, 'succeeded');
+  const { promptText: _q, ...happywan } = runway.bodies[2];
+  assert.deepEqual(happywan, { model: 'happywan', duration: 30, ratio: '1080:1920', audio: false });
+
+  assert.equal((await submit()).deduplicated, 'succeeded');
+  assert.equal(runway.bodies.length, 3);
+  assert.equal((await activeVersion(db.sql, CODE, 'video'))!.version, 1, 'the first take is used again');
+});
+
+test('a forced take is bought once more, and an earlier take can be chosen again', async () => {
+  const bought = runway.bodies.length;
+  assert.equal((await make({ force: true })).state, 'succeeded');
+  assert.equal(runway.bodies.length, bought + 1);
+  const takes = (await visuals()).videoTakes;
+  assert.equal(takes[0].selected, true);
+  const first = takes[takes.length - 1];
+  await selectVideoTake(db.sql, TOPIC, first.versionId, dataDir);
+  assert.equal((await visuals()).videoTakes.find((t) => t.selected)!.versionId, first.versionId);
+  const master = await db.sql<{ id: string }[]>`insert into studio.artifact_versions (topic_code, kind, version, filename, status, created_by_label)
+    values ('013', 'master', 90, 'VID_013_m90.mp4', 'superseded', 'Test') returning id`;
+  await assert.rejects(selectVideoTake(db.sql, TOPIC, Number(master[0].id), dataDir), /does not exist/);
+  await assert.rejects(selectVideoTake(db.sql, 1, first.versionId, dataDir), /does not exist/);
+});
+
+test('editing a scene puts the video out of date; rewording the narration does not', async () => {
+  const run = (await readItem(db.sql, 'run', TOPIC))!.value as ProductionRun;
+  const original = run.stage3!.scenes[0];
+  await edit((r) => ({ ...r, stage3: { ...r.stage3!, scenes: r.stage3!.scenes.map((s, i) => (i === 0 ? { ...s, voiceover: 'A new line.' } : s)) } }));
+  assert.equal((await visuals()).blockedReason, null);
+  await editAction('A different opening.');
+  const stale = await visuals();
+  assert.equal(stale.mode, 'video');
+  assert.match(stale.blockedReason!, /changed after the video was made/);
+  assert.ok(stale.videoTakes.every((t) => t.state === 'stale'));
+  await editAction(original.visualAction);
+  assert.equal((await visuals()).blockedReason, null);
+  await edit((r) => ({ ...r, stage4: { ...r.stage4!, visualSource: 'studio' } }));
+  assert.equal((await visuals()).mode, 'studio');
+  await edit((r) => ({ ...r, stage4: { ...r.stage4!, visualSource: 'clips' } }));
+  assert.equal((await visuals()).mode, 'video');
+});
+
+test('scene clips made as well can be used instead of the video, and the choice can be reversed', async () => {
+  await edit((r) => ({ ...r, stage4: { ...r.stage4!, useSceneClips: true } }));
+  assert.equal((await visuals()).mode, 'video', 'there are no scene clips to use');
+  const clip = await reserveVersion(db.sql, {
+    topicCode: CODE, kind: 'clip', sceneNumber: 1, fingerprint: 'c'.repeat(64), revisions: {}, jobId: null, provider: 'omni', model: null, createdBy: null, createdByLabel: 'Test',
+  });
+  await completeVersion(db.sql, clip.id, { details: {} });
+  await activateVersion(db.sql, clip.id);
+  assert.equal((await visuals()).mode, 'clips');
+  await edit((r) => ({ ...r, stage4: { ...r.stage4!, visualSource: 'studio' } }));
+  assert.equal((await visuals()).mode, 'studio');
+  await edit((r) => ({ ...r, stage4: { ...r.stage4!, visualSource: 'clips', useSceneClips: false } }));
+  assert.equal((await visuals()).mode, 'video');
+});
+
+test('nothing that should not be paid for reaches Runway', async () => {
+  const bought = runway.bodies.length;
+  await assert.rejects(submit({ model: 'gen4.5' }), /Choose a video model/);
+  await assert.rejects(service.submit({ kind: 'scene_clip', topicId: TOPIC, sceneNumber: 1, model: 'happywan' }, principal), /Choose a video model/);
+  await editAction('x'.repeat(2100));
+  await assert.rejects(submit({ model: 'pixverse_v7' }), /too long for PixVerse V7 on Runway/);
+  await assert.rejects(submit({ model: 'fal_pixverse_v7' }), /fal\.ai is not connected/);
+  await editAction('');
+  await assert.rejects(submit(), /Describe the visual action for scene/);
+  await editAction('Ready again.');
+  route = 'omni';
+  await assert.rejects(submit(), /Full video in one pass/);
+  route = 'one-pass';
+  await edit((r) => ({ ...r, stage3: { ...r.stage3!, verificationStatus: 'draft' } }));
+  await assert.rejects(submit(), /Approve the storyboard before generating video/);
+  await edit((r) => ({ ...r, stage3: { ...r.stage3!, verificationStatus: 'approved' } }));
+  assert.equal(runway.bodies.length, bought);
+});
+
+test('a video that may have been charged is never submitted twice on its own', async () => {
+  const cases: { name: string; set: () => void; message: RegExp; retryable: boolean; submits: number; spent: boolean }[] = [
+    { name: 'no credits', set: () => { runway.submit = () => Response.json({ error: 'You do not have enough credits to run this task.' }, { status: 400 }); }, message: /no API credits left/, retryable: false, submits: 1, spent: false },
+    { name: 'connection lost', set: () => { runway.submit = () => { throw new TypeError('socket hang up'); }; }, message: /may have accepted this request/, retryable: false, submits: 1, spent: true },
+    { name: 'no task id', set: () => { runway.submit = () => Response.json({}); }, message: /did not return a valid clip task/, retryable: false, submits: 1, spent: true },
+    { name: 'blocked', set: () => { runway.status = () => ({ status: 'FAILED', failureCode: 'SAFETY.INPUT.TEXT' }); }, message: /content rules/, retryable: false, submits: 1, spent: true },
+    { name: 'failed', set: () => { runway.status = () => ({ status: 'FAILED', failureCode: 'INTERNAL' }); }, message: /could not make this video/, retryable: false, submits: 1, spent: true },
+    { name: 'not a video', set: () => { runway.file = () => new Response('0000ftypnope'); }, message: /could not read the generated video/, retryable: false, submits: 1, spent: true },
+  ];
+  const kept = (await activeVersion(db.sql, CODE, 'video'))!.id;
+  for (const [i, c] of cases.entries()) {
+    await editAction(`Attempt ${i}`);
+    const before = runway.bodies.length;
+    c.set();
+    const job = await make();
+    Object.assign(runway, healthy);
+    assert.equal(job.state, 'failed', c.name);
+    assert.match(job.error!.message, c.message, c.name);
+    assert.equal(job.error!.retryable, c.retryable, c.name);
+    assert.equal(runway.bodies.length - before, c.submits, c.name);
+    assert.equal((await getJobById(db.sql, job.id))!.spentAt !== null, c.spent, `${c.name} spent`);
+  }
+  assert.equal((await activeVersion(db.sql, CODE, 'video'))!.id, kept, 'the last good video is kept');
+});
+
+test('after a slow or lost delivery, Retry fetches the same video without paying again', async () => {
+  await editAction('Slow delivery');
+  const bought = runway.bodies.length;
+  const { videoPollTimeoutMs } = config;
+  config.videoPollTimeoutMs = 20;
+  runway.status = () => ({ status: 'RUNNING' });
+  const slow = await make();
+  Object.assign(runway, healthy);
+  config.videoPollTimeoutMs = videoPollTimeoutMs;
+  assert.equal(slow.state, 'failed');
+  assert.match(slow.error!.message, /not charged again/);
+  assert.equal(slow.error!.retryable, true);
+
+  runway.file = () => new Response('x', { status: 500 });
+  const lost = await settle((await service.retry(slow.id, principal, {})).job);
+  Object.assign(runway, healthy);
+  assert.equal(lost.state, 'failed');
+  assert.equal(lost.error!.retryable, true);
+
+  const done = await settle((await service.retry(lost.id, principal, {})).job);
+  assert.equal(done.state, 'succeeded', JSON.stringify(done.error));
+  assert.equal(runway.bodies.length, bought + 1, 'bought once');
+  assert.equal((await visuals()).blockedReason, null);
+});
+
+test('Retry of another take that was lost collects that take, not the earlier video', async () => {
+  const bought = runway.bodies.length;
+  const earlier = (await activeVersion(db.sql, CODE, 'video'))!;
+  // The connection drops part-way through the file.
+  runway.file = () => new Response(new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(mp4.subarray(0, 64))); },
+    pull(controller) { controller.error(new TypeError('terminated')); },
+  }));
+  const lost = await make({ force: true });
+  Object.assign(runway, healthy);
+  assert.equal(lost.state, 'failed');
+  assert.match(lost.error!.message, /download from Runway was interrupted.*not charged again/);
+  assert.equal(lost.error!.retryable, true);
+
+  const retried = await service.retry(lost.id, principal, {});
+  assert.equal(retried.deduplicated, null);
+  assert.equal((await settle(retried.job)).state, 'succeeded');
+  assert.equal(runway.bodies.length, bought + 1, 'bought once');
+  const collected = (await activeVersion(db.sql, CODE, 'video'))!;
+  assert.equal(collected.version > earlier.version, true);
+  // Pressing Retry on the old failure again finds the take it already collected.
+  assert.equal((await service.retry(lost.id, principal, {})).deduplicated, 'succeeded');
+  assert.equal((await activeVersion(db.sql, CODE, 'video'))!.id, collected.id);
+});
+
+test('cancelling stops the Runway task and leaves the current video alone', async () => {
+  await editAction('Cancelled');
+  const kept = (await activeVersion(db.sql, CODE, 'video'))!.id;
+  runway.status = () => ({ status: 'RUNNING' });
+  const { job } = await submit();
+  while (!(await getJobById(db.sql, job.id))?.providerTaskId) await new Promise((r) => setTimeout(r, 10));
+  await service.cancel(job.id, admin);
+  assert.equal((await settle(job)).state, 'cancelled');
+  Object.assign(runway, healthy);
+  assert.equal(runway.deletes, 1);
+  assert.equal((await activeVersion(db.sql, CODE, 'video'))!.id, kept);
+});
+
+test('an edit made while the job waited is not paid for, and one made while Runway worked shows as out of date', async () => {
+  await editAction('Before');
+  const bought = runway.bodies.length;
+  await runtime.stop(500);
+  const { job } = await submit();
+  await editAction('After');
+  runtime = createJobRuntime({ sql: db.sql, handlers: { video: createVideoHandler({ sql: db.sql, dataDir, config, fetchImpl, routing: () => route, ready: () => connected, omniFilm: google.api, headers: () => ({}), sleep: async () => {} }) }, config, dataDir });
+  setCurrentJobRuntime(runtime);
+  runtime.start();
+  const refused = await settle(job);
+  assert.equal(refused.state, 'failed');
+  assert.match(refused.error!.message, /changed after this video was queued/);
+  assert.equal(runway.bodies.length, bought);
+
+  let edited = false;
+  let editing: Promise<void> = Promise.resolve();
+  runway.status = () => {
+    if (!edited) { edited = true; editing = editAction('Edited meanwhile'); return { status: 'RUNNING' }; }
+    return healthy.status();
+  };
+  const done = await make();
+  await editing;
+  Object.assign(runway, healthy);
+  assert.equal(done.state, 'succeeded', JSON.stringify(done.error));
+  assert.match((await visuals()).blockedReason!, /changed after the video was made/);
+});
+
+test('a film cut off between paid steps keeps the finished ones, and continues only after a confirmation', async () => {
+  await editAction('Filmed in steps');
+  connected = { ...NO_VIDEO_PROVIDERS, omni: true };
+  google.failAt = 3;
+  const cut = await make();
+  assert.equal(cut.state, 'failed');
+  assert.match(cut.error!.message, /may have charged/);
+  assert.equal(google.steps.length, 3, 'the lost step was not repeated');
+  const stored = (await getJobById(db.sql, cut.id))!;
+  assert.equal(stored.provider, 'omni');
+  assert.equal(stored.providerTaskId, '2:v1_step2');
+  assert.equal(recoveryDecisionFor(createVideoHandler({ sql: db.sql, config }), stored), 'interrupt', 'a restart does not buy the rest either');
+
+  await assert.rejects(service.retry(cut.id, principal, {}), (err: { code?: string }) => err.code === 'JOB_RETRY_CONFIRM_REQUIRED');
+  const done = await settle((await service.retry(cut.id, principal, { confirmPaid: true })).job);
+  assert.equal(done.state, 'succeeded', JSON.stringify(done.error));
+  assert.equal(google.steps.length, 4);
+  assert.equal(google.steps[3].previousId, 'v1_step2', 'it extends the film that was already paid for');
+  assert.equal(google.steps[3].seconds, google.steps[2].seconds);
+  const version = (await activeVersion(db.sql, CODE, 'video'))!;
+  assert.equal(version.model, 'google_omni');
+  assert.equal(version.provider, 'omni');
+  connected = { ...NO_VIDEO_PROVIDERS, runway: true };
+});

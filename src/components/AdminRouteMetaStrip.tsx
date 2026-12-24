@@ -68,6 +68,11 @@ const PROVIDER_PROFILES: Record<string, ProviderProfile> = {
     cost: '$',
     strength: 'Nova-3 word-accurate timestamps',
   },
+  'one-pass': {
+    speed: 'Deep',
+    cost: '$$',
+    strength: 'Whole 30 to 65 s film as one video · model chosen in Stage 3',
+  },
   omni: {
     speed: 'Deep',
     cost: '$$',
@@ -96,6 +101,8 @@ interface AdminRouteMetaStripProps {
   activeModelLabel: string | null;
   credential: CredentialId | null;
   credentialState: AdminSettings['credentials'][CredentialId] | null;
+  /** For a route several providers can serve: the ones that are connected. */
+  connected?: string[];
   onConfigureKey: () => void;
 }
 
@@ -105,6 +112,7 @@ export function AdminRouteMetaStrip({
   activeModelLabel,
   credential,
   credentialState,
+  connected,
   onConfigureKey,
 }: AdminRouteMetaStripProps) {
   const profile = PROVIDER_PROFILES[selected] ?? {
@@ -113,8 +121,8 @@ export function AdminRouteMetaStrip({
     strength: 'Configured studio provider',
   };
 
-  const keyMissing = Boolean(credential && credentialState === 'missing');
-  const keyReady = Boolean(credential && credentialState && credentialState !== 'missing');
+  const keyMissing = connected ? connected.length === 0 : Boolean(credential && credentialState === 'missing');
+  const keyReady = connected ? connected.length > 0 : Boolean(credential && credentialState && credentialState !== 'missing');
 
   return (
     <div
@@ -149,7 +157,7 @@ export function AdminRouteMetaStrip({
         {keyReady && (
           <span className="ember-badge ember-badge-success min-h-[20px] px-1.5 text-[11px] inline-flex items-center gap-1">
             <CheckCircle2 className="size-3 shrink-0" aria-hidden="true" />
-            Key ready
+            {connected ? `${connected.join(', ')} ready` : 'Key ready'}
           </span>
         )}
         {keyMissing && (
@@ -158,7 +166,7 @@ export function AdminRouteMetaStrip({
             onClick={onConfigureKey}
             className="ember-badge ember-badge-warning min-h-[20px] px-1.5 text-[11px] cursor-pointer"
           >
-            API key needed · Configure
+            {connected ? 'No provider connected · Configure' : 'API key needed · Configure'}
           </button>
         )}
       </div>

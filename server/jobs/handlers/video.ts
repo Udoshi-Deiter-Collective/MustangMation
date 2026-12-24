@@ -1,0 +1,205 @@
+/**
+ * Whole-video job handler: one film of the entire storyboard, from whichever provider runs the chosen model.
+ *
+ * It is made from the stored, approved storyboard only, and only the picture is used: Stage 4 adds the voiceover,
+ * captions and brand mark. Each provider's adapter (server/videoProviders) pays at most once per job, and retrying a
+ * job whose task is known keeps waiting for, or downloads, that same video.
+ */
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { ProductionRouting } from '../../../src/types/admin';
+import { JOB_STEPS } from '../../../src/types/jobs';
+import type { ProductionRun } from '../../../src/types/pipeline';
+import { formatTopicCode } from '../../../src/utils/taxonomy';
+import {
+  VIDEO_MODELS, VIDEO_PROVIDERS, buildVideoPrompt, defaultVideoModel, isVideoModelId, videoProblem, videoSeconds,
+  type VideoModelId, type VideoProviderId, type VideoProviderReadiness,
+} from '../../../src/utils/wholeVideo';
+import { getProductionSettings, videoProviderReadiness } from '../../adminSettings';
+import { probeClip } from '../../clipMedia';
+import type { Sql } from '../../db/pool';
+import { readItem } from '../../db/workspaceRepository';
+import { getLogger, logSwallowedError } from '../../logger';
+import { providerError } from '../../providerClient';
+import { activateVersion, cancelVersion, completeVersion, failVersion, getVersion, reserveVersion, toVersionView } from '../../provenance/artifacts';
+import { isStoryboardApproved } from '../../provenance/chain';
+import { jobFingerprint } from '../../provenance/revisions';
+import { videoContent, videoContentRevision } from '../../provenance/wholeVideo';
+import { ProviderTaskFailed } from '../../providerTasks';
+import { downloadClipOutput } from '../../sceneClips';
+import { assertSafeTopicCode, resolveArtifactFilePath } from '../../storage';
+import { createVideoProviders, type VideoProviderDeps } from '../../videoProviders';
+import type { FinishedVideo, VideoRequest } from '../../videoProviders/types';
+import type { JobConfig } from '../config';
+import { jobError } from '../errors';
+import { defaultRecoveryDecision } from '../recovery';
+import type { JobRecord } from '../repository';
+import type { JobContext, JobHandler, JobHandlerResult, JobSubmitInput, PreparedJob } from '../types';
+
+const MAX_VIDEO_BYTES = 600 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
+const CHANGED = 'The storyboard, style or characters changed after this video was queued, so it was not generated. Generate it again.';
+const TIMED_OUT = 'This video is not finished yet. Retry to keep waiting for the same video; it is not charged again.';
+const failedMessage = (label: string, blocked: boolean): string => blocked
+  ? `${label} blocked this video under its content rules. Reword the scene that could have caused it, then generate it again.`
+  : `${label} could not make this video. Try again, choose another model, or simplify the scene descriptions.`;
+
+export interface VideoHandlerDeps extends VideoProviderDeps {
+  sql: Sql;
+  dataDir?: string;
+  config: JobConfig;
+  /** Test seam; production reads the Admin routing. */
+  routing?: () => ProductionRouting['sceneClips'];
+  /** Test seam; production reads the saved keys and the OpenArt sign-in. */
+  ready?: () => VideoProviderReadiness;
+}
+
+export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
+  const { sql, dataDir, config } = deps;
+  const routing = deps.routing ?? (() => getProductionSettings().routing.sceneClips);
+  const ready = deps.ready ?? videoProviderReadiness;
+  const providers = createVideoProviders(deps, {
+    // Read at each use, so the limits are the ones in force when the wait starts.
+    get pollIntervalMs() { return config.clipPollIntervalMs; },
+    get timeoutMs() { return config.videoPollTimeoutMs; },
+    // Retryable, because a retry polls the stored task. The runtime never retries spent work by itself.
+    onTimeout: () => providerError(504, TIMED_OUT, { category: 'timed_out', retryable: true }),
+  });
+  const providerOf = (job: Pick<JobRecord, 'params'>): VideoProviderId => {
+    if (!isVideoModelId(job.params.model)) throw jobError(400, 'VALIDATION', 'Choose a video model.');
+    return VIDEO_MODELS[job.params.model].provider;
+  };
+
+  /** Read from the stored storyboard, so what is bought cannot differ from what was approved. */
+  async function request(topicId: number, chosen?: VideoModelId) {
+    const run = (await readItem(sql, 'run', topicId))?.value as ProductionRun | null | undefined;
+    if (!run?.stage3?.scenes?.length) throw jobError(400, 'VALIDATION', 'Generate a storyboard first.');
+    if (!(await isStoryboardApproved(sql, topicId, run))) throw jobError(409, 'VALIDATION', 'Approve the storyboard before generating video.');
+    const content = await videoContent(sql, run);
+    const model = chosen ?? defaultVideoModel(content, ready());
+    const problem = videoProblem(model, content, ready());
+    const seconds = videoSeconds(model, content.totalSec);
+    if (problem || seconds === null) throw jobError(400, 'VALIDATION', problem ?? CHANGED);
+    const revision = videoContentRevision(content);
+    return { model, seconds, revision, content, prompt: buildVideoPrompt(content, seconds), fingerprintInputs: { revision, model, seconds } };
+  }
+
+  async function prepare(input: JobSubmitInput): Promise<PreparedJob> {
+    if (routing() !== 'one-pass') throw jobError(400, 'VALIDATION', 'Choose "Full video in one pass" for video generation in Admin first.');
+    const topicCode = assertSafeTopicCode(formatTopicCode(input.topicId));
+    const { model, seconds, revision, fingerprintInputs } = await request(input.topicId, input.model);
+    return {
+      topicId: input.topicId, topicCode, sceneNumber: null, fingerprintInputs, serialKey: `video:${topicCode}`,
+      paid: true, provider: VIDEO_MODELS[model].provider, steps: [...JOB_STEPS.video],
+      // A retry copies the params, so it repeats a lost submit under the same key; a new take gets its own.
+      params: { model, durationSec: seconds, revision, submitKey: randomUUID() },
+    };
+  }
+
+  /** Called by the adapter only when something still has to be paid for. */
+  async function buy(ctx: JobContext, code: string): Promise<VideoRequest> {
+    const { job } = ctx;
+    if (!isVideoModelId(job.params.model)) throw jobError(400, 'VALIDATION', 'Choose a video model.');
+    const { fingerprintInputs, ...video } = await request(job.topicId, job.params.model);
+    // Pay only for what was submitted: an edit made while the job waited belongs to a new job.
+    if (jobFingerprint('video', code, fingerprintInputs) !== job.fingerprint) throw jobError(409, 'VALIDATION', CHANGED);
+    await ctx.setStep('submitted');
+    return video;
+  }
+
+  async function makeFilm(ctx: JobContext, code: string, provider: VideoProviderId): Promise<FinishedVideo> {
+    try {
+      return await providers[provider].make(ctx, () => buy(ctx, code));
+    } catch (err) {
+      if (!(err instanceof ProviderTaskFailed)) throw err;
+      getLogger().warn({ jobId: ctx.job.id, provider, reason: err.reason }, 'The provider did not complete the video');
+      throw providerError(502, failedMessage(VIDEO_PROVIDERS[provider].label, err.blocked), { category: 'rejected', retryable: false });
+    }
+  }
+
+  async function store(ctx: JobContext, code: string, filename: string, provider: VideoProviderId, film: FinishedVideo): Promise<void> {
+    if ('url' in film) {
+      await downloadClipOutput(film.url, filename, code, ctx.job.id, {
+        signal: ctx.signal, fetchImpl: deps.fetchImpl, dataDir, maxBytes: MAX_VIDEO_BYTES, timeoutMs: DOWNLOAD_TIMEOUT_MS,
+        from: { provider, label: VIDEO_PROVIDERS[provider].label },
+      });
+      return;
+    }
+    const target = resolveArtifactFilePath(code, filename, dataDir);
+    const temporary = `${target}.${randomUUID()}.tmp`;
+    try {
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(temporary, film.data, { flag: 'wx' });
+      await fs.rename(temporary, target);
+    } finally {
+      await fs.rm(temporary, { force: true });
+    }
+  }
+
+  async function save(ctx: JobContext, code: string, provider: VideoProviderId, film: FinishedVideo): Promise<JobHandlerResult> {
+    const { job } = ctx;
+    // The revision the job was queued with, so an edit made in the meantime shows the video as out of date.
+    const revision = typeof job.params.revision === 'string' ? job.params.revision : null;
+    const model = typeof job.params.model === 'string' ? job.params.model : null;
+    const version = await reserveVersion(sql, {
+      topicCode: code, kind: 'video', sceneNumber: null, fingerprint: job.fingerprint, revisions: { input: revision }, jobId: job.id,
+      provider, model, createdBy: job.createdBy, createdByLabel: job.createdByLabel,
+    });
+    const file = resolveArtifactFilePath(code, version.filename, dataDir);
+    try {
+      await store(ctx, code, version.filename, provider, film);
+      const media = await probeClip(file, ctx.signal);
+      const done = await completeVersion(sql, version.id, { details: { ...media, requestedSec: job.params.durationSec } });
+      await ctx.assertOwned();
+      await activateVersion(sql, version.id);
+      return {
+        result: { kind: 'video', downloadUrl: toVersionView(done).downloadUrl, model, durationSec: media.durationSec, artifactVersionId: version.id },
+        artifactVersionId: version.id,
+      };
+    } catch (err) {
+      if (ctx.signal.aborted) {
+        await cancelVersion(sql, version.id, dataDir).catch((e: unknown) => logSwallowedError(e, 'video version cancel failed', { jobId: job.id }));
+      } else {
+        await failVersion(sql, version.id, { details: { reason: 'download_failed' } })
+          .catch((e: unknown) => logSwallowedError(e, 'video version fail mark failed', { jobId: job.id }));
+        await fs.rm(file, { force: true });
+      }
+      throw err;
+    }
+  }
+
+  const chargesOnResume = (job: JobRecord): boolean => providers[providerOf(job)].chargesOnResume?.(job) === true;
+
+  return {
+    kind: 'video',
+
+    prepare: (input) => prepare(input),
+
+    /** The same storyboard and model again: the earlier video is selected again instead of being bought again. */
+    async reuseSucceeded(job) {
+      if (job.artifactVersionId === null) return false;
+      const version = await getVersion(sql, job.artifactVersionId);
+      if (!version || (version.status !== 'active' && version.status !== 'superseded')) return false;
+      try {
+        await fs.access(resolveArtifactFilePath(version.topicCode, version.filename, dataDir));
+      } catch {
+        return false;
+      }
+      if (version.status === 'superseded') await activateVersion(sql, version.id);
+      return true;
+    },
+
+    async run(ctx) {
+      const code = assertSafeTopicCode(ctx.job.topicCode);
+      const provider = providerOf(ctx.job);
+      const film = await makeFilm(ctx, code, provider);
+      await ctx.setStep('downloading');
+      return save(ctx, code, provider, film);
+    },
+
+    recover: (job) => (job.providerTaskId && chargesOnResume(job) ? 'interrupt' : defaultRecoveryDecision(job)),
+    chargesOnResume,
+    cancelProvider: (job) => providers[providerOf(job)].cancel(job),
+  };
+}

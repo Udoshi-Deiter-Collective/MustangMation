@@ -4,7 +4,7 @@ import { jobConfig } from './config';
 
 test('defaults', () => {
   const c = jobConfig({});
-  assert.deepEqual(c.concurrency, { render: 2, tts: 4, scene_clip: 4 });
+  assert.deepEqual(c.concurrency, { render: 2, tts: 4, scene_clip: 4, video: 2 });
   assert.equal(c.leaseSeconds, 30);
   assert.equal(c.heartbeatSeconds, 5);
   assert.equal(c.recoveryIntervalMs, 10_000);

@@ -1054,7 +1054,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       setWorkspace((prev) => ({ ...prev, activeStage: 5 }));
       setAutopilotLabel(`Stage 5/5 · Compiling Cross-Platform Package`);
       await runStage5Package(targetTopic, script);
-      updateStep('package', 'done', omniNarrates ? '4 platforms compiled. Next: approve the storyboard and generate its video in Stage 3' : '4 platforms compiled', Date.now() - stepStartedAt);
+      updateStep('package', 'done', omniNarrates || settings?.routing.sceneClips === 'one-pass' ? '4 platforms compiled. Next: approve the storyboard and generate its video in Stage 3' : '4 platforms compiled', Date.now() - stepStartedAt);
 
       setAutopilotRun((prev) => (prev ? { ...prev, status: 'done' } : prev));
       setAutopilotLabel('');
@@ -1301,7 +1301,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         initialSection={adminSection}
         onClose={() => setAdminOpen(false)}
         onSignOut={onSignOut}
-        onSettingsUpdated={(next) => setSettings({ routing: next.routing, platformReadiness: next.platformReadiness, publishTransport: next.publishing.transport, publishDefaults: { youtube: next.publishing.youtubeDefaultPrivacy, tiktok: next.publishing.tiktokDefaultMode } })}
+        onSettingsUpdated={(next) => setSettings({ routing: next.routing, platformReadiness: next.platformReadiness, publishTransport: next.publishing.transport, publishDefaults: { youtube: next.publishing.youtubeDefaultPrivacy, tiktok: next.publishing.tiktokDefaultMode }, videoProviders: next.videoProviders })}
         workspace={workspace}
         onUpdateWorkspace={setWorkspace}
         syncNotice={syncNotice}
@@ -1514,6 +1514,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           {workspace.activeStage === 3 && (
             <Stage3Animator
               sceneClipProvider={settings?.routing.sceneClips}
+              videoProviders={settings?.videoProviders}
               topic={activeTopic}
               run={activeRun}
               learnedTemplates={workspace.learnedTemplates}
@@ -1534,6 +1535,12 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                   ...(nextStage4 ? { stage4: nextStage4 } : {}),
                   updatedAt: new Date().toISOString(),
                 };
+              })}
+              onUseSceneClipsChange={(useSceneClips) => upsertRun(activeTopic.id, (prev) => {
+                const base = prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() };
+                if (!base.stage3) return base;
+                const stage4 = base.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, base.stage3);
+                return { ...base, stage4: { ...stage4, useSceneClips }, updatedAt: new Date().toISOString() };
               })}
               onOpenStage2Style={() => {
                 setScrollToStage2Style(true);

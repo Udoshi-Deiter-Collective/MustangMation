@@ -318,7 +318,7 @@ test('GET /api/settings/summary gives editors routing and readiness only', async
     const cookie = await signIn(base, email, password);
     const res = await call(base, 'GET', '/api/settings/summary', { cookie });
     assert.equal(res.status, 200);
-    assert.deepEqual(Object.keys(res.body).sort(), ['platformReadiness', 'publishDefaults', 'publishTransport', 'routing']);
+    assert.deepEqual(Object.keys(res.body).sort(), ['platformReadiness', 'publishDefaults', 'publishTransport', 'routing', 'videoProviders']);
     assert.deepEqual(res.body.publishDefaults, { youtube: 'unlisted', tiktok: 'inbox_draft' });
     assert.equal((await call(base, 'GET', '/api/admin/settings', { cookie })).status, 403);
     assert.equal((await call(base, 'PUT', '/api/admin/keys/gemini', { cookie, body: { value: KEY } })).status, 403);

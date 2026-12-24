@@ -134,9 +134,11 @@ export async function enqueueJob(
           and state in ('queued', 'running') limit 1`;
       // One active job per fingerprint: a forced submission only bypasses result reuse (D-06), not this.
       if (active[0]) return { status: 'existing_active' as const, job: toJobRecord(active[0]) };
+      // A job that resumes a provider task collects that task's own result: an earlier success is a different, older take.
       if (!input.forced) {
         const done = await sql<Row[]>`
           select * from studio.jobs where workspace_id = ${input.workspaceId} and fingerprint = ${input.fingerprint} and state = 'succeeded'
+            ${input.providerTaskId ? sql`and provider_task_id = ${input.providerTaskId}` : sql``}
           order by finished_at desc limit 1`;
         if (done[0]) {
           const job = toJobRecord(done[0]);

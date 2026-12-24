@@ -268,8 +268,10 @@ export interface Stage4ProducerOutput {
   ttsFingerprint?: string;
   /** The editor chose to go without a separate voiceover take: the video or the render supplies the audio. */
   voiceoverSkipped?: boolean;
-  /** `studio` renders the drawn graphics even though generated video clips exist. Absent = use the clips. */
+  /** `studio` renders the drawn graphics even though generated video exists. Absent or `clips` = use the generated video. */
   visualSource?: 'clips' | 'studio';
+  /** Of the generated video, join the scene clips even though a video of the whole storyboard exists. */
+  useSceneClips?: boolean;
   /** Style the video is generated in; absent = the account's default. The storyboard is always drawn in flat 2.5D. */
   videoStyle?: VisualStyleSnapshot;
   youtubeUnlistedVerified: boolean;

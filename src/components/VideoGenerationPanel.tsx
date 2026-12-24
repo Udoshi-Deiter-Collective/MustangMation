@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { ArrowLeft, Clapperboard, Loader2 } from 'lucide-react';
+import { Clapperboard, Loader2 } from 'lucide-react';
 import type { StoryboardScene } from '../types/pipeline';
 import type { SceneClipView } from '../types/provenance';
-import { defaultStyleOf } from '../data/visualStyles';
 import { useJobs } from '../hooks/useJobs';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { submitJobApi } from '../utils/jobsApi';
@@ -13,6 +12,7 @@ import type { VisualStyles } from '../hooks/useVisualStyles';
 import type { VisualStyleSnapshot } from '../types/visualStyle';
 import { ErrorReference } from './ErrorReference';
 import { SceneClipControls } from './SceneClipControls';
+import { VideoStyleSummary } from './VideoStyleSummary';
 
 interface VideoGenerationPanelProps {
   topicId: number;
@@ -76,11 +76,6 @@ export function VideoGenerationPanel({ topicId, topicCode, scenes, clips, approv
     }
   }
 
-  const list = styles.styles ?? [];
-  const listed = style ? list.find((s) => s.id === style.id) : undefined;
-  const activeStyle = style ?? defaultStyleOf(list);
-  const usingDefault = style === null;
-
   return (
     <section data-testid="video-generation" className="ember-card p-6 space-y-4">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -98,41 +93,7 @@ export function VideoGenerationPanel({ topicId, topicCode, scenes, clips, approv
         )}
       </div>
 
-      <div
-        data-testid="stage3-video-style"
-        className="rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)]/60 p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
-      >
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-[var(--color-on-surface-variant)]">
-              Video style
-            </span>
-            <span className="ember-badge ember-badge-brand">
-              {styles.styles === null ? 'Loading style…' : activeStyle.name}
-            </span>
-            {styles.styles !== null && usingDefault && (
-              <span className="ember-badge ember-badge-neutral">Default</span>
-            )}
-            {styles.styles !== null && style !== null && !listed && (
-              <span className="ember-badge ember-badge-warning">Deleted from library</span>
-            )}
-          </div>
-          {styles.styles !== null && (
-            <p className="text-xs text-[var(--color-on-surface-variant)] leading-5">
-              {activeStyle.prompt}
-            </p>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={onChangeStyleInStage2}
-          disabled={running > 0 || submitting}
-          className="btn btn-outline btn-sm shrink-0"
-        >
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
-          Change in Stage 2D
-        </button>
-      </div>
+      <VideoStyleSummary styles={styles.styles} style={style} disabled={running > 0 || submitting} onChange={onChangeStyleInStage2} />
 
       {clips !== null && (
         <p role="status" className="text-sm text-[var(--color-on-surface)]">

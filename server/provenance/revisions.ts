@@ -13,6 +13,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { AudioDirection, ProductionRun, StoryboardScene, VideoFormat } from '../../src/types/pipeline';
+import type { JobKind } from '../../src/types/jobs';
 import type { CaptionWord } from '../../src/types/media';
 import { canonicalJson } from '../../src/utils/itemFields';
 import { LEGACY_WORKSPACE_ID, workspaceId } from '../db/workspaceScope';
@@ -130,6 +131,8 @@ export interface MasterInputs {
   captionProvider: 'studio' | 'deepgram' | 'elevenlabs';
   /** Clip version per scene, only for a master assembled from generated video; absent otherwise so older hashes stand. */
   clips?: [sceneNumber: number, versionId: number][];
+  /** Version of the generated film used as the picture; absent otherwise, for the same reason. */
+  video?: number;
 }
 
 /** A new take of the voiceover (different versionId) invalidates the master even when its fingerprint is unchanged. */
@@ -142,7 +145,7 @@ export function masterInputRevision(inputs: MasterInputs): string {
  * starts with its own Topic 013) never share a job. The original library keeps its unscoped hash, so its existing
  * fingerprints and version rows stay valid.
  */
-export function jobFingerprint(kind: 'render' | 'tts' | 'scene_clip', topicCode: string, inputs: unknown): string {
+export function jobFingerprint(kind: JobKind, topicCode: string, inputs: unknown): string {
   const scope = workspaceId();
   return sha256Canonical(scope === LEGACY_WORKSPACE_ID ? { v: 1, kind, topicCode, inputs } : { v: 1, kind, topicCode, inputs, workspaceId: scope });
 }

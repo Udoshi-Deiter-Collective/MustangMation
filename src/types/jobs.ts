@@ -1,7 +1,9 @@
 import type { MasterRenderResult, SceneClip } from './media';
+import type { VideoModelId } from '../utils/wholeVideo';
 import type { AudioDirection } from './pipeline';
 
-export type JobKind = 'render' | 'tts' | 'scene_clip';
+/** `video` is one generated film for the whole storyboard; `scene_clip` is one scene. */
+export type JobKind = 'render' | 'tts' | 'scene_clip' | 'video';
 export type JobState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
 export const TERMINAL_JOB_STATES: readonly JobState[] = ['succeeded', 'failed', 'cancelled', 'interrupted'];
 export type JobStepId =
@@ -21,6 +23,7 @@ export const JOB_STEPS: Record<JobKind, readonly JobStepId[]> = {
   render: ['queued', 'narration', 'captions', 'encoding', 'qa_checks'],
   tts: ['queued', 'synthesizing', 'fitting', 'saving'],
   scene_clip: ['queued', 'submitted', 'processing', 'downloading'],
+  video: ['queued', 'submitted', 'processing', 'downloading'],
 };
 
 export interface JobError {
@@ -45,7 +48,8 @@ export type JobResult =
       durationSec: number | null;
       artifactVersionId: number;
     }
-  | { kind: 'scene_clip'; clip: SceneClip; artifactVersionId: number };
+  | { kind: 'scene_clip'; clip: SceneClip; artifactVersionId: number }
+  | { kind: 'video'; downloadUrl: string; model: string; durationSec: number; artifactVersionId: number };
 
 export interface JobView {
   id: string;
@@ -87,6 +91,8 @@ export interface JobSubmitRequest {
   topicId: number;
   sceneNumber?: number;
   prompt?: string;
+  /** `video` only; the server picks one that fits when it is left out. */
+  model?: VideoModelId;
   voice?: AudioDirection['voiceName'];
   force?: boolean;
   then?: 'render';

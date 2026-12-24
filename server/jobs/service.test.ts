@@ -173,7 +173,7 @@ test('submit: stale narration propagates and queues nothing; bad input is reject
     });
     const [{ n }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.jobs`;
     assert.equal(n, 0);
-    await expectError(service.submit({ kind: 'nope', topicId: 1 }, A), 400, 'VALIDATION', 'Choose a job kind: render, tts or scene_clip.');
+    await expectError(service.submit({ kind: 'nope', topicId: 1 }, A), 400, 'VALIDATION', 'Choose a job kind: render, tts, scene_clip or video.');
     await expectError(service.submit({ kind: 'render', topicId: 1.5 }, A), 400, 'VALIDATION', 'Choose a valid topic.');
   } finally {
     await db.drop();

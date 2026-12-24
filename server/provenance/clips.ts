@@ -90,7 +90,3 @@ export function clipsBlockedReason(set: ClipSet): string | null {
   const text = parts.join(', and ');
   return `${text[0].toUpperCase()}${text.slice(1)}. Generate the video for ${set.missing.length + set.stale.length === 1 ? 'it' : 'them'} in Stage 3, or switch to drawn graphics.`;
 }
-
-export function visualsStatus(set: ClipSet): VisualsStatus {
-  return { mode: set.mode, clips: set.views, blockedReason: clipsBlockedReason(set) };
-}

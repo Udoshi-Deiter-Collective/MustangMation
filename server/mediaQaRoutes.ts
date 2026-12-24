@@ -34,7 +34,7 @@ import { getLogger } from './logger';
 import { probeMediaFile } from './mediaEngine';
 import { activeVersion, completeVersion, type ArtifactVersionRecord } from './provenance/artifacts';
 import { placeClipNarration } from './clipMedia';
-import { clipsBlockedReason, sceneClipSet } from './provenance/clips';
+import { visualsBlockedReason, visualsFor } from './provenance/visuals';
 import { computeProvenance, usableVoiceover } from './provenance/chain';
 import { fail, httpError, topicIdOf } from './provenance/routes';
 import { getCorrelationId } from './requestContext';
@@ -159,8 +159,8 @@ export function sourceOf(version: Pick<ArtifactVersionRecord, 'details' | 'provi
   return 'studio-render';
 }
 
-/** Assembled from generated clips, as recorded by the render. */
-const isFootage = (version: Pick<ArtifactVersionRecord, 'details'>): boolean => version.details.narration === 'generated-clips';
+/** Made from generated video, as recorded by the render. */
+const isFootage = ({ details }: Pick<ArtifactVersionRecord, 'details'>): boolean => details.narration === 'generated-clips' || typeof details.videoVersionId === 'number';
 
 const isNameList = (value: unknown): value is string[] => Array.isArray(value) && value.every((name) => typeof name === 'string');
 
@@ -245,8 +245,9 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
   async function timingsFor(topicId: number, loaded: Loaded, captionsRoute?: string, signal?: AbortSignal) {
     const { topicCode, run } = loaded;
     const scenes = sortedScenes(run);
-    const clips = await sceneClipSet(sql, topicCode, run);
-    const usesClips = clips.mode === 'clips' && clipsBlockedReason(clips) === null;
+    const picture = await visualsFor(sql, topicCode, run);
+    const { clips } = picture;
+    const usesClips = picture.mode === 'clips' && visualsBlockedReason(picture) === null;
     const voiceover = usesClips ? null : usableVoiceover(run, await activeVersion(sql, topicCode, 'voiceover'));
     const routing = { ...getProductionSettings().routing, ...(captionsRoute ? { captions: captionsRoute } : {}) } as { voiceover: string; captions: string };
     const basis = renderCaptionBasis({

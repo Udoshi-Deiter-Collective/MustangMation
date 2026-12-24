@@ -110,10 +110,11 @@ export function registerAdminRoutes(app: Express) {
 
   // Editor-safe projection: routing and readiness, never credential status.
   app.get('/api/settings/summary', (_req, res) => settingsAction(res, async () => {
-    const { routing, platformReadiness, publishing } = await adminSettingsFor(res);
+    const { routing, platformReadiness, publishing, videoProviders } = await adminSettingsFor(res);
     const summary: SettingsSummary = {
       routing, platformReadiness, publishTransport: publishing.transport,
       publishDefaults: { youtube: publishing.youtubeDefaultPrivacy, tiktok: publishing.tiktokDefaultMode },
+      videoProviders,
     };
     res.json(summary);
   }));

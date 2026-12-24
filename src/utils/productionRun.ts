@@ -41,6 +41,7 @@ export function buildStage4FromStoryboard(
   if (existing?.ttsAudioBase64 !== undefined) voiceover.ttsAudioBase64 = existing.ttsAudioBase64;
   if (existing?.voiceoverSkipped !== undefined) voiceover.voiceoverSkipped = existing.voiceoverSkipped;
   if (existing?.visualSource !== undefined) voiceover.visualSource = existing.visualSource;
+  if (existing?.useSceneClips !== undefined) voiceover.useSceneClips = existing.useSceneClips;
   if (existing?.videoStyle !== undefined) voiceover.videoStyle = existing.videoStyle;
   // Editor caption timings are keyed by their own basis hash and discarded by the server only when that basis moves,
   // so a storyboard edit must not drop them.

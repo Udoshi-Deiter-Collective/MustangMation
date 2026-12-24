@@ -16,7 +16,7 @@ import { jobConfig } from './jobs/config';
 import { runStage4TtsSynthesis } from './pipelineService';
 import { providerError, requireCredential, transcribeCaptions } from './providerClient';
 import { wavDurationSec } from './jobs/handlers/tts';
-import { assembleClipVideo, placeClipNarration, type ClipSource } from './clipMedia';
+import { assembleClipVideo, filmPictureTrack, placeClipNarration, type ClipSource } from './clipMedia';
 import { renderMasterAudio } from './headlessAudio';
 import {
   computeCaptionBaseline, effectiveCaptionWords, providerBaselineReusable, renderCaptionBasis, takeReproducible, type CaptionBaseline,
@@ -29,7 +29,7 @@ import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath } from 
 import { markIdempotencySpent } from './idempotencySpend';
 
 // Only these fields feed a render; edits to anything else mid-render must not discard it.
-export const RENDER_INPUT_FIELDS = ['format', 'videoStyle', 'stage3.scenes', 'stage4.audioDirection', 'stage4.ttsGeneratedAt', 'stage4.ttsProvider', 'stage4.captionTimings', 'stage4.visualSource', 'stage4.videoStyle', 'stage3.characters'];
+export const RENDER_INPUT_FIELDS = ['format', 'videoStyle', 'stage3.scenes', 'stage4.audioDirection', 'stage4.ttsGeneratedAt', 'stage4.ttsProvider', 'stage4.captionTimings', 'stage4.visualSource', 'stage4.useSceneClips', 'stage4.videoStyle', 'stage3.characters'];
 export const RUN_CHANGED_MESSAGE = 'The run changed during rendering. Render the current storyboard to update its QA status.';
 
 const WIDTH = 1080;
@@ -62,6 +62,8 @@ export interface HeadlessRenderOptions {
   routing?: { voiceover: 'studio' | 'gemini' | 'elevenlabs'; captions: 'studio' | 'deepgram' | 'elevenlabs' };
   /** Generated clips to assemble the master from, one per scene; they also supply the narration. */
   clips?: (ClipSource & { versionId: number })[] | null;
+  /** One generated film used as the picture. Its sound is dropped: narration and music are made as for drawn graphics. */
+  videoPath?: string | null;
   outputFilename?: string;
   failedFilename?: string;
   /** Stored caption timings: a current provider baseline is reused (no paid call) and current editor edits are drawn. */
@@ -221,6 +223,8 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     workDir = await mkdtemp(path.join(topicDir, '.render-'));
     await onStep?.('narration');
     const clips = options.clips ?? null;
+    const videoPath = clips ? null : options.videoPath ?? null;
+    const footage = clips !== null || videoPath !== null;
     const savedVoiceover = clips ? undefined : options.voiceoverPath ?? undefined;
     const clipVersionIds = clips ? clips.map((c) => c.versionId) : null;
     const routing = options.routing ?? getProductionSettings().routing;
@@ -309,7 +313,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
         recorder.boxes.length = 0;
         renderVideoFrame(sampled ? recorder.ctx : context, {
           scenes, topicTitle: title, timeSec: frame / FPS, overlay: 'none', includeBrandMark: Boolean(logo),
-          captionWords, overlayOnly: clips !== null,
+          captionWords, overlayOnly: footage,
           brandLogoImg: logo as unknown as HTMLImageElement | undefined,
         });
         // Bounded memory: every third frame, at most 200 boxes per sample (T-05-07-03).
@@ -320,13 +324,14 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
 
     const temporaryMaster = path.join(workDir, 'master.mp4');
     await onStep?.('encoding');
-    const baseVideo = clipNarration ? await assembleClipVideo(clipNarration.placed, workDir, signal) : undefined;
+    const film = videoPath ? await filmPictureTrack(videoPath, frameCount, workDir, signal) : null;
+    const baseVideo = clipNarration ? await assembleClipVideo(clipNarration.placed, workDir, signal) : film?.path;
     await encodeFrames(frames(), audioPath, temporaryMaster, frameCount, { signal, timeoutMs: options.timeoutMs, onProgress: options.onProgress, baseVideo });
     if (signal?.aborted) throw abortError();
     await onStep?.('qa_checks');
     const result = await finalizeMasterArtifact({
       temporaryMaster, topicCode: code, format, dataDir, filename: options.outputFilename, failedFilename: options.failedFilename,
-      measure: { source: 'studio-render', layout, fonts, signal, footage: clips !== null },
+      measure: { source: 'studio-render', layout, fonts, signal, footage },
     });
     if (signal?.aborted) {
       // Cancelled after the master was renamed into place: remove it, since a cancelled version keeps no file.
@@ -342,7 +347,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       captionProvider: routing.captions,
       fontStatus: { loaded: [...fonts.loaded], missing: [...fonts.missing] },
       ...(narrationTiming ? { narrationTiming } : {}),
-      ...(clipNarration?.notes.length ? { clipNotes: clipNarration.notes } : {}),
+      ...(clipNarration?.notes.length ? { clipNotes: clipNarration.notes } : film?.note ? { clipNotes: [film.note] } : {}),
       ...(baseline.available ? {
         captionTimings: {
           basis,

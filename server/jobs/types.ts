@@ -8,6 +8,7 @@
  */
 import type { Logger } from 'pino';
 import type { JobKind, JobStepId } from '../../src/types/jobs';
+import type { VideoModelId } from '../../src/utils/wholeVideo';
 import type { Sql } from '../db/pool';
 import type { JobRecord } from './repository';
 
@@ -36,6 +37,7 @@ export interface JobSubmitInput {
   topicId: number;
   sceneNumber?: number;
   prompt?: string;
+  model?: VideoModelId;
   voice?: string;
   force?: boolean;
   then?: 'render';
@@ -71,6 +73,8 @@ export interface JobHandler {
   reuseSucceeded(job: JobRecord): Promise<boolean>;
   run(ctx: JobContext): Promise<JobHandlerResult>;
   recover?(job: JobRecord): RecoveryDecision;
+  /** True when picking up this job's stored provider task would pay for more work, so a retry has to be confirmed first. */
+  chargesOnResume?(job: JobRecord): boolean;
   /** Best-effort provider cancellation for an accepted task (Runway DELETE). Never throws. */
   cancelProvider?(job: JobRecord): Promise<void>;
 }

@@ -30,14 +30,18 @@ import {
   type PendingCriticProposal,
 } from './CriticDiffReview';
 import type { TopicProvenance } from '../types/provenance';
+import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness } from '../utils/wholeVideo';
 import { CHARACTERS_MAX, type VisualStyleSnapshot } from '../types/visualStyle';
 import { VideoGenerationPanel } from './VideoGenerationPanel';
+import { WholeVideoPanel } from './WholeVideoPanel';
 import type { VisualStyles } from '../hooks/useVisualStyles';
 import { defaultStyleOf } from '../data/visualStyles';
 import { runVideoStyle } from '../utils/productionRun';
 
 interface Stage3AnimatorProps {
   sceneClipProvider?: ProductionRouting['sceneClips'];
+  /** Which providers can make a whole video; undefined until the settings load. */
+  videoProviders?: VideoProviderReadiness;
   topic: TopicItem;
   run?: ProductionRun;
   learnedTemplates: LearnedVisualTemplate[];
@@ -48,6 +52,8 @@ interface Stage3AnimatorProps {
   styleLibrary: VisualStyles;
   /** Sets the style the video is generated in; the storyboard itself is not affected. */
   onVideoStyleChange: (style: VisualStyleSnapshot) => void;
+  /** Chooses between scene clips and the whole video when a storyboard has both. */
+  onUseSceneClipsChange: (useSceneClips: boolean) => void;
   /** Opens Stage 2D scrolled to the Video Style selector. */
   onOpenStage2Style: () => void;
   /** Saves pending edits; rejects when the server does not have them. */
@@ -123,6 +129,7 @@ function SceneThumbnailCanvas({ scene, topicTitle }: { scene: StoryboardScene; t
 
 export function Stage3Animator({
   sceneClipProvider,
+  videoProviders = NO_VIDEO_PROVIDERS,
   topic,
   run,
   learnedTemplates,
@@ -132,6 +139,7 @@ export function Stage3Animator({
   onGenerateStoryboard,
   styleLibrary,
   onVideoStyleChange,
+  onUseSceneClipsChange,
   onOpenStage2Style,
   onFlushWorkspace,
   onRefreshProvenance,
@@ -150,8 +158,11 @@ export function Stage3Animator({
   onDeleteTopic,
 }: Stage3AnimatorProps) {
   const storyboard = run?.stage3;
-  const clips = provenance && run && provenance.topicId === run.topicId ? provenance.visuals?.clips ?? [] : null;
-  const generatesVideo = sceneClipProvider === 'omni';
+  const topicVisuals = provenance && run && provenance.topicId === run.topicId ? provenance.visuals : undefined;
+  const clips = provenance && run && provenance.topicId === run.topicId ? topicVisuals?.clips ?? [] : null;
+  const videoTakes = clips === null ? null : topicVisuals?.videoTakes ?? [];
+  const onePass = sceneClipProvider === 'one-pass';
+  const generatesVideo = onePass || sceneClipProvider === 'omni';
   const videoStyle = runVideoStyle(run);
   // Fixes the default style on the video when it is first generated, so changing the default later leaves it alone.
   const prepareVideo = async () => {
@@ -159,9 +170,13 @@ export function Stage3Animator({
       const { id, name, prompt } = defaultStyleOf(styleLibrary.styles);
       onVideoStyleChange({ id, name, prompt });
     }
+    // The finished video follows what was asked for last; Stage 4 can switch between the two.
+    if (onePass ? run?.stage4?.useSceneClips === true : videoTakes?.length && run?.stage4?.useSceneClips !== true) onUseSceneClipsChange(!onePass);
     await onFlushWorkspace();
   };
-  const allClipsReady = storyboard !== undefined && storyboard.scenes.every((s) => clips?.some((c) => c.sceneNumber === s.sceneNumber && c.state === 'current'));
+  const videoReady = onePass
+    ? videoTakes?.some((t) => t.selected && t.state === 'current') === true
+    : storyboard !== undefined && storyboard.scenes.every((s) => clips?.some((c) => c.sceneNumber === s.sceneNumber && c.state === 'current'));
   const hasScript = Boolean(run?.stage2?.beats?.length);
   // Shown as approved only when the workspace status (written only by the server's approval route) AND, once loaded,
   // this topic's approval ledger agree (P3 CR-01). Either one saying otherwise offers the approve action again.
@@ -391,7 +406,7 @@ export function Stage3Animator({
                   className="field-textarea text-sm"
                 />
                 <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
-                  New for each video. Sent with every scene so people look the same throughout; changing it puts all of this video&apos;s clips out of date.
+                  New for each video. {onePass ? 'Describes who appears, so they look the same throughout; changing it puts the generated video out of date.' : 'Sent with every scene so people look the same throughout; changing it puts all of this video\'s clips out of date.'}
                 </p>
               </div>
             )}
@@ -535,7 +550,7 @@ export function Stage3Animator({
                       }}
                     />
 
-                    {sceneClipProvider && sceneClipProvider !== 'studio' && !generatesVideo && (
+                    {(sceneClipProvider === 'runway' || sceneClipProvider === 'veo') && (
                       <SceneClipControls
                         key={`${topic.topicCode}-${scene.sceneNumber}`}
                         topicId={topic.id}
@@ -655,7 +670,12 @@ export function Stage3Animator({
             </section>
           )}
 
-          {generatesVideo && (
+          {onePass && (
+            <WholeVideoPanel key={topic.id} topicId={topic.id} providers={videoProviders} scenes={storyboard.scenes} characters={storyboard.characters ?? ''} takes={videoTakes} inUse={topicVisuals?.mode === 'video'} approved={isApproved}
+              styles={styleLibrary} style={videoStyle} onChangeStyleInStage2={onOpenStage2Style} onFlush={prepareVideo} onChanged={onRefreshProvenance} />
+          )}
+
+          {sceneClipProvider === 'omni' && (
             <VideoGenerationPanel
               key={topic.id}
               topicId={topic.id}
@@ -714,7 +734,7 @@ export function Stage3Animator({
               <button
                 type="button"
                 onClick={onProceedToStage4}
-                className={isApproved && (!generatesVideo || allClipsReady) ? 'btn btn-primary' : 'btn btn-secondary'}
+                className={isApproved && (!generatesVideo || videoReady) ? 'btn btn-primary' : 'btn btn-secondary'}
               >
                 Open Stage 4 Producer
                 <ArrowRight className="size-4" />

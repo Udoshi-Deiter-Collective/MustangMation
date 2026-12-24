@@ -15,7 +15,7 @@ export interface JobConfig {
   recoveryIntervalMs: number;
   /** Restarts recovery gives a job whose worker died; one more death fails it (WR-09). */
   maxRecoveries: number;
-  retry: RetryPolicy; shutdownGraceMs: number; renderTimeoutMs: number; clipPollIntervalMs: number; clipPollTimeoutMs: number;
+  retry: RetryPolicy; shutdownGraceMs: number; renderTimeoutMs: number; clipPollIntervalMs: number; clipPollTimeoutMs: number; videoPollTimeoutMs: number;
   compatWaitMs: number; mcpWaitDefaultMs: number; mcpWaitMaxMs: number; workerEnabled: boolean;
   retention: { failedDays: number; supersededDays: number; jobDays: number; intervalHours: number };
 }
@@ -36,6 +36,7 @@ export function jobConfig(env: NodeJS.ProcessEnv = process.env): JobConfig {
       render: clampedInt(env.JOB_CONCURRENCY_RENDER, 2, 1, 8),
       tts: clampedInt(env.JOB_CONCURRENCY_TTS, 4, 1, 16),
       scene_clip: clampedInt(env.JOB_CONCURRENCY_SCENE_CLIP, 4, 1, 16),
+      video: clampedInt(env.JOB_CONCURRENCY_VIDEO, 2, 1, 8),
     },
     pollIntervalMs: clampedInt(env.JOB_POLL_INTERVAL_MS, 1000, 250, 10_000),
     leaseSeconds,
@@ -52,6 +53,7 @@ export function jobConfig(env: NodeJS.ProcessEnv = process.env): JobConfig {
     renderTimeoutMs: clampedInt(env.RENDER_TIMEOUT_SECONDS, 180, 1, 3600) * 1000,
     clipPollIntervalMs: clampedInt(env.JOB_CLIP_POLL_INTERVAL_SECONDS, 10, 1, 120) * 1000,
     clipPollTimeoutMs: clampedInt(env.JOB_CLIP_POLL_TIMEOUT_SECONDS, 1800, 60, 7200) * 1000,
+    videoPollTimeoutMs: clampedInt(env.JOB_VIDEO_POLL_TIMEOUT_SECONDS, 3600, 60, 14_400) * 1000,
     compatWaitMs: clampedInt(env.JOB_COMPAT_WAIT_SECONDS, 300, 0, 900) * 1000,
     mcpWaitDefaultMs: clampedInt(env.MCP_JOB_WAIT_SECONDS, 300, 0, 900) * 1000,
     mcpWaitMaxMs: 900_000,
