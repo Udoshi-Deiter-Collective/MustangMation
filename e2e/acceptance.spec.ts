@@ -36,7 +36,7 @@ test('acceptance: render Topic 013 master, eleven passing file checks, survives 
   // The server wrote the master into the stored run itself; the reload below proves it persisted.
   await page.reload();
   await expect(page.locator('input[name="email"]'), 'session must survive reload').toHaveCount(0);
-  await expect(page.locator('header button[aria-label^="Account: "]')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Account: / })).toBeVisible();
   await selectTopic013(page);
   await openStage(page, 'Video Producer');
 

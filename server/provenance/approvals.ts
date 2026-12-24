@@ -6,7 +6,7 @@
  * current one (chain.ts), so a later edit never needs to touch history. Rows belong to the current account workspace:
  * topic ids repeat across accounts, so every read and write is confined to workspaceId().
  */
-import { APPROVAL_STAGES, type ApprovalStage } from '../../src/types/provenance';
+import { APPROVAL_STAGES, type ApprovalStage, type LedgerStage } from '../../src/types/provenance';
 import { principalToActor, recordAudit } from '../auth/audit';
 import type { Principal } from '../auth/context';
 import { json } from '../db/runRows';
@@ -17,7 +17,7 @@ import { workspaceId } from '../db/workspaceScope';
 export interface ApprovalRecord {
   id: number;
   topicId: number;
-  stage: ApprovalStage;
+  stage: LedgerStage;
   revision: string;
   artifactVersionId: number | null;
   approvedBy: string | null;
@@ -30,7 +30,7 @@ export interface ApprovalRecord {
 interface Row {
   id: string | number;
   topic_id: number;
-  stage: ApprovalStage;
+  stage: LedgerStage;
   revision: string;
   artifact_version_id: string | number | null;
   approved_by: string | null;
@@ -52,7 +52,7 @@ function toRecord(r: Row): ApprovalRecord {
 export interface GrantApprovalInput {
   topicId: number;
   topicCode: string;
-  stage: ApprovalStage;
+  stage: LedgerStage;
   revision: string;
   artifactVersionId: number | null;
   details: Record<string, unknown>;
@@ -87,7 +87,7 @@ export async function grantApprovalIn(tx: TxSql, input: GrantApprovalInput): Pro
     action: 'approval.granted', outcome: 'success', actor: principalToActor(input.principal),
     target: { type: 'topic', id: String(input.topicId), label: input.topicCode },
     method: input.principal?.method ?? null, correlationId: input.correlationId,
-    details: { stage: input.stage, revision: input.revision.slice(0, 8), source: input.source, versionId: input.artifactVersionId },
+    details: { stage: input.stage, revision: input.revision.slice(0, 8), source: input.source, versionId: input.artifactVersionId, ...(input.details.skipped === true ? { skipped: true } : {}) },
   });
   return toRecord(row);
 }
@@ -107,8 +107,19 @@ export async function latestApprovals(sql: Sql | TxSql, topicId: number): Promis
   try {
     const rows = await sql<Row[]>`select distinct on (stage) * from studio.approvals
       where workspace_id = ${workspaceId()} and topic_id = ${topicId} order by stage, approved_at desc, id desc`;
-    for (const row of rows) if (row.stage in out) out[row.stage] = toRecord(row);
+    for (const row of rows) if (row.stage !== 'claims' && row.stage in out) out[row.stage] = toRecord(row);
     return out;
+  } catch (err) {
+    throw toStorageError(err);
+  }
+}
+
+/** The latest claims review or skip. Kept apart from latestApprovals because it approves nothing. */
+export async function latestClaimsDecision(sql: Sql, topicId: number): Promise<ApprovalRecord | null> {
+  try {
+    const [row] = await sql<Row[]>`select * from studio.approvals
+      where workspace_id = ${workspaceId()} and topic_id = ${topicId} and stage = 'claims' order by approved_at desc, id desc limit 1`;
+    return row ? toRecord(row) : null;
   } catch (err) {
     throw toStorageError(err);
   }

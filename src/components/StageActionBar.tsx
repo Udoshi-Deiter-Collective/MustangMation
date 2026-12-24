@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { ArrowLeft, CheckCircle2, CircleDot, Loader2 } from 'lucide-react';
 import type { StageAction } from '../utils/stageActions';
 
@@ -47,4 +47,12 @@ export function StageActionBar({ testId, back, tone, status, statusId, detail, c
       <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">{children}</div>
     </footer>
   );
+}
+
+/**
+ * The bar's main button. It keeps keyboard focus while it is unavailable: a natively disabled button drops focus to the
+ * page body, and this one often becomes unavailable because it was just pressed.
+ */
+export function StageActionButton({ disabled = false, onClick, ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-disabled' | 'type'>) {
+  return <button {...rest} type="button" aria-disabled={disabled} onClick={disabled ? undefined : onClick} />;
 }

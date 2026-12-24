@@ -16,7 +16,9 @@ import {
 import type { PipelineStage, TopicItem } from '../types/pipeline';
 import { TERMINAL_JOB_STATES } from '../types/jobs';
 import { useJobs, useJobTransitions } from '../hooks/useJobs';
-import { announcementText } from '../utils/jobFormat';
+import { announce } from '../utils/announce';
+import { announcementPoliteness, announcementText, jobStartedText } from '../utils/jobFormat';
+import { detectStartedJobs } from '../utils/startedJobs';
 import { jobsStore } from '../utils/jobsStore';
 import { useTheme } from '../utils/theme';
 import { useFocusTrap } from '../utils/useFocusTrap';
@@ -73,7 +75,8 @@ export function TopBar({
   const user = useOptionalSessionUser();
   const [menuOpen, setMenuOpen] = useState(false);
   const [jobsOpen, setJobsOpen] = useState(false);
-  const [jobAnnouncement, setJobAnnouncement] = useState('');
+  // null until the store has loaded its first snapshot, so jobs already running at load are not announced as new.
+  const seenRunning = useRef<Set<string> | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
@@ -81,8 +84,15 @@ export function TopBar({
   useJobTransitions((transition) => {
     if (user === null || transition.job.createdBy.userId !== user.id) return;
     if (!TERMINAL_JOB_STATES.includes(transition.to)) return;
-    setJobAnnouncement(announcementText(transition.job));
+    announce(announcementText(transition.job), announcementPoliteness(transition.job));
   });
+  useEffect(() => {
+    if (user === null) return;
+    const running = jobsState.active.filter((job) => job.state === 'running' && job.createdBy.userId === user.id);
+    const result = detectStartedJobs(seenRunning.current, jobsState.loaded, running.map((job) => job.id));
+    seenRunning.current = result.seen;
+    for (const job of running) if (result.started.includes(job.id)) announce(jobStartedText(job), 'polite');
+  }, [jobsState.active, jobsState.loaded, user]);
 
   const activeJobs = jobsState.active.length;
   const attentionJobs = jobsState.unseenAttention;
@@ -102,10 +112,16 @@ export function TopBar({
   const logoutDialogRef = useRef<HTMLDivElement>(null);
   const cancelLogoutRef = useRef<HTMLButtonElement>(null);
 
+  // The dialog can open from the account menu item, which unmounts, so the trap's own restore has no live opener.
+  const closeLogoutDialog = () => {
+    setConfirmLogoutOpen(false);
+    requestAnimationFrame(() => menuTriggerRef.current?.focus());
+  };
+
   useFocusTrap({
     active: confirmLogoutOpen,
     containerRef: logoutDialogRef,
-    onEscape: () => setConfirmLogoutOpen(false),
+    onEscape: closeLogoutDialog,
     initialFocusRef: cancelLogoutRef,
   });
 
@@ -116,7 +132,7 @@ export function TopBar({
       await onSignOut();
     } finally {
       setSigningOut(false);
-      setConfirmLogoutOpen(false);
+      closeLogoutDialog();
     }
   };
 
@@ -149,6 +165,11 @@ export function TopBar({
         event.preventDefault();
         setMenuOpen(false);
         menuTriggerRef.current?.focus();
+        return;
+      }
+      if (event.key === 'Tab') {
+        // Leaving the menu with Tab closes it; focus continues naturally from where Tab lands.
+        setMenuOpen(false);
         return;
       }
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -254,7 +275,6 @@ export function TopBar({
             <button
               ref={menuTriggerRef}
               type="button"
-              aria-label={`Account: ${user.displayName}`}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               onClick={() => {
@@ -269,7 +289,9 @@ export function TopBar({
               >
                 {initialsOf(user.displayName)}
               </span>
-              <span className="hidden sm:inline max-w-[160px] truncate">
+              {/* The button is named by its content, so the job count below is part of the name. */}
+              <span className="sr-only">{`Account: ${user.displayName}`}</span>
+              <span aria-hidden="true" className="hidden sm:inline max-w-[160px] truncate">
                 {user.displayName}
               </span>
               {jobsShown > 0 && (
@@ -412,9 +434,6 @@ export function TopBar({
               anchorRef={menuTriggerRef}
               onOpenTopic={onOpenTopic}
             />
-            <div aria-live="polite" className="sr-only">
-              {jobAnnouncement}
-            </div>
           </div>
         )}
       </div>
@@ -440,7 +459,7 @@ export function TopBar({
               </div>
               <button
                 type="button"
-                onClick={() => setConfirmLogoutOpen(false)}
+                onClick={closeLogoutDialog}
                 aria-label="Close confirmation"
                 className="btn-icon btn-icon-sm shrink-0"
               >
@@ -454,7 +473,7 @@ export function TopBar({
               <button
                 ref={cancelLogoutRef}
                 type="button"
-                onClick={() => setConfirmLogoutOpen(false)}
+                onClick={closeLogoutDialog}
                 className="btn btn-outline"
               >
                 Stay signed in

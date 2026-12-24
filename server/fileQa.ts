@@ -436,8 +436,9 @@ async function ffmpegText(args: string[], options: RunOptions = {}): Promise<{ s
   return { stdout, stderr };
 }
 
+// framelog=-8 is AV_LOG_QUIET as a number: the named value `quiet` is rejected by the FFmpeg 5.1 in the Docker image.
 export async function measureLoudness(file: string, options: RunOptions = {}) {
-  const { stderr } = await ffmpegText(['-nostats', '-hide_banner', '-i', file, '-vn', '-af', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'], options);
+  const { stderr } = await ffmpegText(['-nostats', '-hide_banner', '-i', file, '-vn', '-af', 'ebur128=peak=true:framelog=-8', '-f', 'null', '-'], options);
   return parseEbur128Summary(stderr);
 }
 

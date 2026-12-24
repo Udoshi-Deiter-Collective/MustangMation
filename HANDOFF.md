@@ -26,14 +26,14 @@
 - **AI SDK**: `@google/genai` (`^2.4.0`) using the **Interactions API** (`ai.interactions.create`).
 - **Media Engine**: System `ffmpeg` and `ffprobe` invoked via `child_process.execFile` (`server/mediaEngine.ts`).
 - **MCP Server**: Spec-compliant JSON-RPC 2.0 MCP server (`server/mcpServer.ts`) accessible over **Streamable HTTP** (`POST /api/mcp`) and **stdio** (`mcp-stdio.ts` / `npm run mcp`).
-- **Packaging**: Multi-stage `Dockerfile` (Node 22 + FFmpeg + non-root user + healthcheck) and `docker-compose.yml` (a `postgres:16` service on the `pgdata` volume plus the studio, which migrates then starts; `/app/data` in the `studio-data` named volume) (set `MUSTANGMATION_DATA_MOUNT=./data` for a host bind mount).
+- **Packaging**: Multi-stage `Dockerfile` (Node 22 + FFmpeg + non-root user + healthcheck) and `docker-compose.yml` (a `postgres:16` service on the `pgdata` volume plus the studio, which migrates then starts; `/app/data` in the `studio-data` named volume) (set `MUSTANGMATION_DATA_MOUNT=./data` for a host bind mount, plus `MUSTANGMATION_UID`/`MUSTANGMATION_GID` if it is not owned by UID 1000).
 
 ---
 
 ## 2. Repository File Inventory
 
 ### Root & Docker
-- `Dockerfile` — Multi-stage build (`node:22-bookworm-slim`), installs `ffmpeg` + `curl`, builds `dist/`, runs `npx tsx server.ts` as non-root user `node` on port `3000`.
+- `Dockerfile` — Multi-stage build (`node:22-bookworm-slim`), installs `ffmpeg` + `curl`, builds `dist/`, runs `node --import tsx server.ts` as non-root user `node` (UID 1000 by default; compose can override with `MUSTANGMATION_UID`/`MUSTANGMATION_GID`) on port `3000`.
 - `docker-compose.yml` — Local container runner storing `/app/data` in the `studio-data` named volume (`MUSTANGMATION_DATA_MOUNT=./data` for a bind mount), reading `.env`, with commented templates for Phase 2 `postgres` + `redis`.
 - `.dockerignore` — Excludes `node_modules`, `dist`, `data`, `.env`, `.git`, `.playwright-cli`.
 - `.env.example` — Complete environment template for Phase 1 + Phase 2 variables.
@@ -108,6 +108,7 @@
 | `POST /api/jobs/:jobId/retry` | Retry a failed or interrupted job. Paid work needs `{ "confirmPaid": true }` (cost confirmation). |
 | `GET /api/topics/:topicId/provenance` | Storyboard approval, active versions, and whether the narration and the master still match the storyboard. |
 | `POST /api/topics/:topicId/approvals` | Body `{ stage: "storyboard", revision }`: approves the storyboard at the revision the client saw (`APPROVAL_STALE` if it moved, `APPROVAL_BLOCKED` if there is no storyboard yet). Append-only; source `user` (or `mcp` / `migrated`). Role editor. Older `voiceover`, `master` and `claims` rows stay as history and are ignored. |
+| `POST /api/topics/:topicId/claims/review`, `.../claims/skip` | Body `{ revision }` from `provenance.claims.revision`: records that the AI critic's claim warnings were reviewed or skipped, with who and when (`APPROVAL_STALE` if the warnings moved, `APPROVER_REQUIRED` without a named person). Optional; no publish step reads it. |
 | `POST /api/topics/:topicId/citations/find` | "Find sources" in Stage 2. Body `{ mode: "unsourced"\|"all" }`: one paid web search with the configured AI provider, link-checked, stored on the stats. Free when nothing needs a source. Role editor. |
 | `GET /api/topics/:topicId/caption-timings`, `PUT .../caption-timings` | Read the caption word-timing basis, baseline and editor edits / write corrected timings (`TIMINGS_STALE` 409 if the basis moved, `RUN_CHANGED` 409; a reset drops edits). An edit stales the master only. |
 | `POST /api/topics/:topicId/master/requalify` | Re-measure the stored active master with no render and no provider call ("Re-run QA"); studio masters must be current (`MASTER_NOT_CURRENT`); one at a time per topic (`REQUALIFY_IN_PROGRESS`). |
@@ -317,7 +318,7 @@ These hard specs come directly from the user's attached Playbook & Checklist PDF
 8. **Stale narration**: a master render is refused (`409 NARRATION_STALE`) when any scene's narration changed after the voiceover was made. There is no override: regenerate the voiceover first.
 9. **Versioned filenames**: every render and voiceover is a new numbered file, never overwritten: `VID_<code>_master_v<N>.mp4`, `VID_<code>_voiceover_v<N>.wav`; a master that fails file QA is kept as `..._master_v<N>_failed.mp4`. Scene clips are `VID_<code>_scene_<n>_<taskId>.mp4`; whole videos are `VID_<code>_video_v<N>.mp4`. Files adopted from before Phase 4 keep their names and become version 1.
 10. **Measured file QA (Phase 5)**: a master passes only when six format checks and five measured checks pass (any fail or not-measured check fails it): loudness -14 LUFS ±1 (masters are normalised with two-pass linear loudnorm; a near-silent mix cannot reach target and is a real finding), first speech `≤ 0.33 s`, silence `≤ 0.5 s`, first proof `< 5.0 s`, safe zones (`x 90-990`, `y 270-1250`) and the caption band (`y 950-1250`, `≤ 2` lines, `≤ 7` words per line; the 5-word minimum is reported, not gated). Studio renders record text boxes every third frame for the layout checks; uploads and browser transcodes report layout as Not assessed.
-11. **Publish gates**: two only. The storyboard is approved before a render, and publishing needs a current master that passes its measured file checks (`MASTER_NOT_CURRENT`, `MASTER_QA_NOT_MEASURED`). The Phase 5 claims sign-off was removed on 2026-12-24.
+11. **Publish gates**: two only. The storyboard is approved before a render, and publishing needs a current master that passes its measured file checks (`MASTER_NOT_CURRENT`, `MASTER_QA_NOT_MEASURED`). The Phase 5 claims sign-off was removed on 2026-12-24. The claims check on Stages 3 and 5 (Review, Skip claims) is optional and never a gate. It appears only when the critic or the caption writer flagged wording, and a decision holds until flagged text changes or a new warning appears.
 12. **Auto-publish confirmation**: turning auto-publish on for a slot, or changing where such a slot posts, needs `confirmAutoPublish: true` (`409 AUTO_PUBLISH_NOT_CONFIRMED`). Moving the time does not.
 13. **Published status**: a receipt with status `published` marks its topic published on the server. Unlisted, private and draft uploads do not. "Mark published" is for videos posted elsewhere.
 
@@ -369,6 +370,16 @@ curl -s -X POST http://localhost:3000/api/mcp \
   -H "Authorization: Bearer ${MCP_API_TOKEN}" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq
 ```
+
+### Custom data directory (bind mount)
+
+The default `studio-data` named volume works only for UID 1000 (the image's `node` user). To keep data in a host folder, or to run as another UID:
+
+1. Set `MUSTANGMATION_DATA_MOUNT=./data` (or an absolute path) and `MUSTANGMATION_UID` / `MUSTANGMATION_GID` to the deployment UID in `.env`.
+2. Create the directory owned by that UID: `mkdir -p ./data && sudo chown 1001:1001 ./data`.
+3. `docker compose up -d` (not `restart`; environment changes need `up`).
+
+Compose runs the studio as `${MUSTANGMATION_UID:-1000}:${MUSTANGMATION_GID:-1000}` with `HOME=/tmp`. If the directory (or an existing `renders`, `backups` or `workspaces` subdirectory) is not writable by that UID, the studio stops at startup with one line: `MustangMation Studio refused to start: DATA_DIR /app/data is not writable by this process (uid 1001, gid 1001); it is owned by uid ...`. Fix it by chowning the host directory to the container UID, or set `MUSTANGMATION_UID` / `MUSTANGMATION_GID` to the directory owner. `scripts/bind-mount-check.sh` proves UID 1000 and 1001 plus this refusal; it runs only inside an isolated Docker daemon (`MM_ISOLATED_DOCKER=1`).
 
 ### Storage operations
 
@@ -515,9 +526,9 @@ Before starting: take a database backup (`pg_dump` of `mustangmation`) and a fil
 **Rollback.** Migrations 0006 and 0007 are additive: the Phase 3 build ignores the new tables and can run against the migrated database. Versioned files stay on disk; remove nothing by hand.
 
 
-### Phase 5 rollout (editorial integrity and measured QA)
+### Phase 5 rollout (deployed 2026-12-18)
 
-Phase 5 adds one migration, one system package, one optional env flag, new routes and a one-off no-cost step for existing masters. Run these in order on kylo-ren; none of it has been run yet.
+Phase 5 adds one migration, one system package, one optional env flag, new routes and a one-off no-cost step for existing masters. **Status: deployed.** Phase 5 merged to `main` as PR #16 (merge commit `c645f06`) and went live on www.mustangmation.com on 2026-12-18: the flite CLI was installed on the host, migration `0008_claims_approval_stage` was applied, and no pre-Phase 5 masters existed, so step 6 (Re-run QA) was not needed. The steps below are kept for other hosts.
 
 1. **flite CLI.** `sudo apt-get install -y flite` on the host (the Docker image installs it from the Dockerfile). Verify with `flite -voice slt -t check -psdur -o none | head -1`, which must print phone timings. Without flite, burned-in caption timing falls back to `estimated` (proportional) and the flite integration test is skipped; renders still work.
 2. **Code.** Fast-forward `main`, `npm ci`, `npm run build`. Brand fonts are self-hosted in `public/fonts` (OFL files with licences); the CSP no longer allows Google Fonts hosts.
@@ -530,6 +541,26 @@ Phase 5 adds one migration, one system package, one optional env flag, new route
 9. **Verify.** Render a scratch topic and confirm the File QA table shows 11 checks (six format, five measured: loudness, first speech, safe zones, caption lines, first proof); confirm `/fonts/*.woff2` is served and the response CSP names no Google host.
 
 **Rollback.** The 0008 constraint can be restored to the three-stage form only if no `claims` approval rows exist. Otherwise leave it: Phase 4 builds ignore the extra stage value. No data is rewritten by Phase 5, so rolling the code back is safe. Do not delete masters, `_failed` files or approvals by hand.
+
+### Systemd ordering (PostgreSQL before the studio)
+
+Incident: on the 2026-12-18 21:44 reboot the studio crash-looped 4 times with `CONNECT_TIMEOUT` / "the database system is starting up" before PostgreSQL was ready; a slower start would have hit systemd's start limit. The unit only had `After=network-online.target`. The fix is a drop-in, `deploy/systemd/mustangmation.service.d/40-postgresql-order.conf`:
+
+```ini
+[Unit]
+After=postgresql.service
+Wants=postgresql.service
+```
+
+On Ubuntu, `postgresql.service` is a oneshot meta unit and `postgresql@17-main.service` is ordered `Before=postgresql.service`, so this orders the studio after the cluster finished starting. Install:
+
+```bash
+sudo -A install -D -m 0644 deploy/systemd/mustangmation.service.d/40-postgresql-order.conf /etc/systemd/system/mustangmation.service.d/40-postgresql-order.conf
+sudo -A systemctl daemon-reload
+systemctl show mustangmation -p After -p Wants   # must list postgresql.service
+```
+
+Then restart the unit in a maintenance window. Status: reviewed in Phase 6. Applied to www.mustangmation.com only at the Phase 6 deploy gate after explicit approval; the record is in `.planning/phases/06-shared-beta-exit-live-episodes-accessibility/06-15-SUMMARY.md`.
 
 ### Production deploy (release directories)
 

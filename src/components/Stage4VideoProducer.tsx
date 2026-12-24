@@ -66,7 +66,7 @@ import type { JobSubmitResponse } from '../types/jobs';
 import { evaluateQAGate } from '../utils/qaValidator';
 import { ensureBrandFonts } from '../utils/fonts';
 import { FileQaReport } from './FileQaReport';
-import { STAGE_PAGE, StageActionBar } from './StageActionBar';
+import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
 import { StageMenu } from './StageMenu';
 import { stage4Action } from '../utils/stageActions';
 import { requalifyMaster } from '../utils/mediaQaApi';
@@ -661,7 +661,7 @@ export function Stage4VideoProducer({
           onUpdateStage4(recordMasterRender(stage4, reused.master), run.stage3);
         }
         if (reused?.kind === 'render') announceMaster(reused.master);
-        setFocusRenderPanel(true);
+        // Focus stays on the control that started the job; progress is announced, not focused (UI-SPEC).
       } catch (err) {
         setExportSeverity('error');
         const notice = toErrorNotice(err, 'Failed to start the master render.');
@@ -763,8 +763,7 @@ export function Stage4VideoProducer({
           Render again
         </button>
       )}
-      <button
-        type="button"
+      <StageActionButton
         data-testid={next.kind === 'render' ? 'render-master-button' : next.kind === 'continue' ? 'proceed-to-publish-button' : 'stage4-next-action'}
         onClick={runNext}
         disabled={next.disabled || nextBusy}
@@ -775,7 +774,7 @@ export function Stage4VideoProducer({
         {nextBusy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
         {next.label}
         {next.kind === 'continue' && <ArrowRight className="size-4" aria-hidden="true" />}
-      </button>
+      </StageActionButton>
     </StageActionBar>
   );
   const stageMenu = (
@@ -862,7 +861,7 @@ export function Stage4VideoProducer({
                 </h2>
                 <details>
               <summary className="cursor-pointer text-sm font-semibold text-[var(--color-primary-strong)]">Show the raw manifest</summary>
-              <pre className="ember-code mt-3">{JSON.stringify(stage4.manifest, null, 2)}</pre>
+              <pre tabIndex={0} className="ember-code mt-3">{JSON.stringify(stage4.manifest, null, 2)}</pre>
             </details>
                 {versionsPanel}
               </section>
@@ -1431,7 +1430,7 @@ export function Stage4VideoProducer({
             </h2>
             <details>
               <summary className="cursor-pointer text-sm font-semibold text-[var(--color-primary-strong)]">Show the raw manifest</summary>
-              <pre className="ember-code mt-3">{JSON.stringify(stage4.manifest, null, 2)}</pre>
+              <pre tabIndex={0} className="ember-code mt-3">{JSON.stringify(stage4.manifest, null, 2)}</pre>
             </details>
 
             {binaryReport && (

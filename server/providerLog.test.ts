@@ -47,6 +47,10 @@ test('categorizeProviderFailure maps provider, timeout and SDK errors', () => {
   assert.equal(categorizeProviderFailure(Object.assign(new Error('t'), { name: 'TimeoutError' })), 'timed_out');
   assert.equal(categorizeProviderFailure(Object.assign(new Error('limit: 0'), { status: 429 })), 'no_quota');
   assert.equal(categorizeProviderFailure(new Error('boom')), 'failed');
+  class APIConnectionTimeoutError extends Error {}
+  assert.equal(categorizeProviderFailure(new APIConnectionTimeoutError('Request timed out.')), 'timed_out');
+  const cancelled = Object.assign(new Error('The job was cancelled.'), { name: 'AbortError', code: 'JOB_CANCELLED' });
+  assert.equal(categorizeProviderFailure(cancelled), 'failed');
 });
 
 test('httpStatusCategory maps status codes', () => {

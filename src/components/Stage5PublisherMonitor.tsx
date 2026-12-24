@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
@@ -29,6 +29,7 @@ import {
 } from '../utils/apiClient';
 import { computeTelemetryRates } from '../utils/feedbackEngine';
 import { pushToast } from '../utils/toast';
+import { announce } from '../utils/announce';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { publishAttemptId, publishAttemptKey, publishPendingMessage, settlePublishAttempt } from '../utils/publishAttempts';
 import { ErrorReference } from './ErrorReference';
@@ -37,10 +38,11 @@ import {
   masterPublishState,
 } from '../utils/productionRun';
 import { applyManualMetric, formatRetention, telemetrySource } from '../utils/telemetryRows';
-import type { TopicProvenance } from '../types/provenance';
+import type { ClaimsDecision, TopicProvenance } from '../types/provenance';
 import { notPublicWhenUploaded, publishSummary, type PublishDefaults } from '../utils/publishOutcome';
 import { PlatformPublishCards, PublishNextStep, RECEIPT_STATUS_META } from './PlatformPublishCards';
-import { STAGE_PAGE, StageActionBar } from './StageActionBar';
+import { ClaimsCheck } from './ClaimsCheck';
+import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
 import { StageMenu } from './StageMenu';
 import { NO_VIDEO, platformsLeft, stage5Action } from '../utils/stageActions';
 import { PublishCheckpointDialog } from './PublishCheckpointDialog';
@@ -56,6 +58,7 @@ const PLATFORM_LABELS: Record<PublishPlatformId, string> = {
 
 interface Stage5PublisherMonitorProps {
   provenance?: TopicProvenance | null;
+  onDecideClaims: (decision: ClaimsDecision, revision: string) => Promise<void>;
   topic: TopicItem;
   run?: ProductionRun;
   platformReadiness?: Record<PublishPlatformId, boolean>;
@@ -87,6 +90,7 @@ interface Stage5PublisherMonitorProps {
 
 export function Stage5PublisherMonitor({
   provenance = null,
+  onDecideClaims,
   topic,
   run,
   platformReadiness,
@@ -171,6 +175,13 @@ export function Stage5PublisherMonitor({
       case 'done': return undefined;
     }
   };
+
+  const lastBlocked = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    // Silent on first mount; the visible text carries the first state. Only a later change is announced.
+    if (lastBlocked.current !== undefined && blockedReason && blockedReason !== lastBlocked.current) announce(blockedReason, 'polite');
+    lastBlocked.current = blockedReason;
+  }, [blockedReason]);
 
   // Publish keys live in a shared per-tab store (also used by the Catalogue) and survive remounts; a key is kept
   // while its publish may still be running so a retry never posts twice (C-WR-06).
@@ -497,6 +508,8 @@ export function Stage5PublisherMonitor({
         </>
       )}
 
+      <ClaimsCheck claims={provenance?.claims} onDecide={onDecideClaims} />
+
       {/* Publication Schedule & Timeliness Card */}
       {onOpenScheduleTopic && (
         <section aria-label="Publication schedule" className="ember-card p-5 space-y-3.5">
@@ -749,8 +762,7 @@ export function Stage5PublisherMonitor({
             {next.label}
           </span>
         ) : (
-          <button
-            type="button"
+          <StageActionButton
             data-testid="stage5-next-action"
             onClick={runNext}
             disabled={next.disabled}
@@ -760,7 +772,7 @@ export function Stage5PublisherMonitor({
           >
             {next.kind === 'publish' && <Send className="size-4" aria-hidden="true" />}
             {next.label}
-          </button>
+          </StageActionButton>
         )}
       </StageActionBar>
 

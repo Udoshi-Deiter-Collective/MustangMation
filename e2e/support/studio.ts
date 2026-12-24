@@ -43,13 +43,13 @@ export async function signIn(
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   // The workspace restores the last-open stage, so the landing heading is not always Stage 1.
-  await expect(page.locator('header button[aria-label^="Account: "]')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Account: / })).toBeVisible();
 }
 
 export async function openAccountMenu(page: Page): Promise<void> {
   const menu = page.getByRole('menu', { name: 'Account menu' });
   if (!(await menu.isVisible())) {
-    await page.locator('header button[aria-label^="Account: "]').click();
+    await page.getByRole('button', { name: /^Account: / }).click();
     await expect(menu).toBeVisible();
   }
 }

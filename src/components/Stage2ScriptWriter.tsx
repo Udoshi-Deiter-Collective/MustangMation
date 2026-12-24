@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { STAGE_PAGE, StageActionBar } from './StageActionBar';
+import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
 import { StageMenu } from './StageMenu';
 import type { ReferenceDraft } from '../utils/scriptReferences';
 import { Loader2, RefreshCw, ArrowRight, AlertTriangle, SearchCheck, Trash2, FileText } from 'lucide-react';
@@ -180,7 +180,7 @@ export function Stage2ScriptWriter({
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           {/* Format Switcher */}
-          <div role="group" aria-label="Target video format" className="ember-segmented">
+          <div role="group" aria-label="Video format" className="ember-segmented">
             <button
               type="button"
               aria-pressed={format === 'crosspost-65s'}
@@ -406,7 +406,7 @@ export function Stage2ScriptWriter({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div role="group" aria-label="Hook variant" className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               {script.hookVariants.map((variant) => {
                 const selected = script.selectedHookId === variant.id;
                 return (
@@ -609,17 +609,15 @@ export function Stage2ScriptWriter({
           <span className="ember-data">{metrics.totalWords} words · about {metrics.spokenDurationSec}s spoken · {metrics.timelineDurationSec}s timeline</span>
         )}
       >
-        {script && !isGenerating ? (
-          <button type="button" onClick={onProceedToStage3} className="btn btn-primary">
-            Continue to storyboard
-            <ArrowRight className="size-4" aria-hidden="true" />
-          </button>
-        ) : (
-          <button type="button" onClick={onGenerateScript} disabled={isGenerating} aria-busy={isGenerating} className="btn btn-primary">
-            {isGenerating ? 'Writing…' : 'Write script'}
-            {!isGenerating && <ArrowRight className="size-4" aria-hidden="true" />}
-          </button>
-        )}
+        <StageActionButton
+          onClick={script ? onProceedToStage3 : onGenerateScript}
+          disabled={isGenerating}
+          aria-busy={isGenerating}
+          className="btn btn-primary"
+        >
+          {isGenerating ? 'Writing…' : script ? 'Continue to storyboard' : 'Write script'}
+          {!isGenerating && <ArrowRight className="size-4" aria-hidden="true" />}
+        </StageActionButton>
       </StageActionBar>
     </div>
   );

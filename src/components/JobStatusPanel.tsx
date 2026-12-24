@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Ban, Check, ChevronDown, ChevronRight, CircleCheck, CircleX, Clock, Copy, Loader2, RotateCcw, Sparkles, Terminal, TriangleAlert } from 'lucide-react';
 import type { JobState, JobView } from '../types/jobs';
 import { indeterminateValueText, progressAnnouncement } from '../utils/jobAnnounce';
-import { failureText, formatElapsed, jobBadge, kindLabel, providerLabel, stepLabel, stepList } from '../utils/jobFormat';
+import { announce } from '../utils/announce';
+import { announcementPoliteness, failureText, formatElapsed, jobBadge, kindLabel, providerLabel, stepLabel, stepList } from '../utils/jobFormat';
 import { pushToast } from '../utils/toast';
 import { ErrorReference } from './ErrorReference';
 import { JobProgressBar } from './JobProgressBar';
@@ -62,7 +63,6 @@ export function JobStatusPanel({
   const headlineId = useId();
   const active = ACTIVE.includes(job.state);
   const [now, setNow] = useState(() => Date.now());
-  const [announcement, setAnnouncement] = useState('');
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const prevRef = useRef<JobView | null>(null);
 
@@ -77,7 +77,7 @@ export function JobStatusPanel({
   useEffect(() => {
     const text = progressAnnouncement(prevRef.current, job);
     prevRef.current = job;
-    if (text !== null) setAnnouncement(text);
+    if (text !== null) announce(text, announcementPoliteness(job));
   }, [job]);
 
   const badge = jobBadge(job);
@@ -280,7 +280,7 @@ export function JobStatusPanel({
       )}
 
       {job.state === 'cancelled' && (
-        <p role="status" className="text-sm text-[var(--color-on-surface-variant)] break-words">
+        <p className="text-sm text-[var(--color-on-surface-variant)] break-words">
           {failureText(job)}
         </p>
       )}
@@ -306,9 +306,6 @@ export function JobStatusPanel({
         </div>
       )}
 
-      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {announcement}
-      </div>
     </div>
   );
 }

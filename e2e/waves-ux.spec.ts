@@ -11,7 +11,7 @@ test.describe('Emberline UX upgrades (Waves 1–4)', () => {
     await expect(page.locator('header button[aria-label="Sign out"]')).toHaveCount(0);
     await expect(page.locator('header button[aria-label="Open onboarding guide"]')).toBeVisible();
     await expect(page.locator('header button[aria-label^="Switch to "]')).toBeVisible();
-    await expect(page.locator('header button[aria-label^="Account: "]')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Account: / })).toBeVisible();
 
     // Studio Home: top sidebar link + pipeline collapsed under Active production until user picks an action
     await openStage(page, 'Studio Home');

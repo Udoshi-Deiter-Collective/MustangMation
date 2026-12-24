@@ -41,3 +41,13 @@ test('a Gemini failure that returned an answer (quota, rejection) keeps its norm
   assert.equal(err.category, 'no_quota');
   assert.notEqual(err.possiblyAccepted, true);
 });
+
+test('a paid Gemini call stopped by the caller\'s own deadline is a timeout, spent and not retried', () => {
+  const spend: SpendState = { spent: false };
+  const job = new AbortController();
+  // The SDK reports an abort from the combined signal as a generic user abort.
+  const sdkAbort = new Error('Request was aborted.');
+  const err = runWithSpendTracking(spend, () => paidGeminiError(sdkAbort, 'gemini-tts', job.signal, true)) as ProviderError;
+  assert.equal(spend.spent, true);
+  assert.deepEqual([err.statusCode, err.category, err.retryable, err.possiblyAccepted], [504, 'timed_out', false, true]);
+});

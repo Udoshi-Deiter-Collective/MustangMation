@@ -27,7 +27,7 @@ test('invite, accept once, reuse refused, disable ends the session', async ({ pa
   await invitee.locator('input[name="new-password"]').fill(password);
   await invitee.locator('input[name="confirm-password"]').fill(password);
   await invitee.getByRole('button', { name: 'Set password and sign in' }).click();
-  await expect(invitee.locator('header button[aria-label^="Account: "]')).toBeVisible();
+  await expect(invitee.getByRole('button', { name: /^Account: / })).toBeVisible();
   expect(invitee.url()).not.toMatch(/invite|token/i);
 
   // The link is single use.

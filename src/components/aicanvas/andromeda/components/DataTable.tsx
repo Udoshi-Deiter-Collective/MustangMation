@@ -227,7 +227,7 @@ export const DataTable = forwardRef<HTMLDivElement, DataTableProps>(function Dat
         .andro-data-table .andro-tr-hover:focus-visible {
           outline: none;
           background-color: var(--andromeda-surface-hover) !important;
-          box-shadow: inset 0 0 0 1px var(--andromeda-accent-300, ${tokens.color.accent[300]}) !important;
+          box-shadow: inset 0 0 0 2px var(--andromeda-accent-300, ${tokens.color.accent[300]}) !important;
         }
 
         .andro-data-table .andro-dt-mobile-info {

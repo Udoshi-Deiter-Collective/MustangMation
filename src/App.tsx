@@ -47,7 +47,8 @@ import type { VisualStyleSnapshot } from './types/visualStyle';
 import type { PublicationScheduleSlot } from './types/calendar';
 import { classifyScheduleSlot } from './utils/timelinessMetrics';
 import { createInFlightLock, VOICEOVER_IN_FLIGHT } from './utils/inFlightLock';
-import { approveStageApi } from './utils/provenanceApi';
+import type { ClaimsDecision } from './types/provenance';
+import { approveStageApi, decideClaimsApi } from './utils/provenanceApi';
 import {
   buildStage4ForExternalUpload,
   buildStage4FromStoryboard,
@@ -73,6 +74,7 @@ import {
 } from './utils/taxonomy';
 import { studioRequest } from './utils/studioRequest';
 import { pushToast } from './utils/toast';
+import { FOCUS_REQUEST_TTL_MS, focusStageHeadingWhenReady, labelStageHeading, stageDocumentTitle } from './utils/stageFocus';
 import { toErrorNotice, type ErrorNotice } from './utils/apiError';
 import { ErrorReference } from './components/ErrorReference';
 import { AdminPanel, type AdminSectionId } from './components/AdminPanel';
@@ -117,6 +119,7 @@ interface StudioWorkspaceProps {
   sync: WorkspaceSync;
   setView: (view: Partial<ViewState>) => void;
   onSignOut: () => Promise<void>;
+  focusHeadingOnMount?: boolean;
 }
 
 function describeSyncNotice(syncState: SyncState): string | null {
@@ -130,7 +133,48 @@ function describeSyncNotice(syncState: SyncState): string | null {
   return null;
 }
 
-function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, onSignOut }: StudioWorkspaceProps) {
+function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, onSignOut, focusHeadingOnMount = false }: StudioWorkspaceProps) {
+  const mainRef = useRef<HTMLElement | null>(null);
+  const stageFirstRun = useRef(true);
+  const [headingId, setHeadingId] = useState('stage-heading');
+  // Focus follows a user-initiated stage change only (sidebar, handoff, open topic, autopilot start). A sync pull,
+  // import or other background write that changes activeStage retitles the page but never moves focus.
+  const stageFocusRequestedAt = useRef<number | null>(null);
+  const requestStageFocus = () => {
+    stageFocusRequestedAt.current = performance.now();
+  };
+  useEffect(() => {
+    document.title = stageDocumentTitle(workspace.activeStage);
+    const requestedAt = stageFocusRequestedAt.current;
+    stageFocusRequestedAt.current = null;
+    const userInitiated = requestedAt !== null && performance.now() - requestedAt < FOCUS_REQUEST_TTL_MS;
+    const frames = { request: (fn: () => void) => requestAnimationFrame(fn), cancel: (h: number) => cancelAnimationFrame(h) };
+    const label = requestAnimationFrame(() => {
+      const heading = labelStageHeading(mainRef.current);
+      if (heading) setHeadingId(heading.id);
+    });
+    let cancelFocus: (() => void) | null = null;
+    if (stageFirstRun.current) {
+      stageFirstRun.current = false;
+      // A reload moves no focus unless the user just signed in.
+      if (focusHeadingOnMount) cancelFocus = focusStageHeadingWhenReady(() => mainRef.current, frames);
+    } else if (userInitiated) {
+      // The new stage's h1 may mount after async data, so retry for a bounded number of frames.
+      cancelFocus = focusStageHeadingWhenReady(
+        () => mainRef.current,
+        frames,
+        () => {
+          const heading = labelStageHeading(mainRef.current);
+          if (heading) setHeadingId(heading.id);
+        },
+      );
+    }
+    return () => {
+      cancelAnimationFrame(label);
+      cancelFocus?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspace.activeStage]);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminSection, setAdminSection] = useState<AdminSectionId>('overview');
   const user = useSessionUser();
@@ -379,6 +423,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
   const handleSelectTopic = (topicId: number, goToStage2 = false) => {
     setStageError(null);
+    if (goToStage2) requestStageFocus();
     const existing = workspace.runs[topicId];
     if (existing) {
       setSelectedFormat(existing.format);
@@ -397,11 +442,13 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
   const handleSelectStage = (stage: PipelineStage) => {
     setStageError(null);
+    requestStageFocus();
     setWorkspace((prev) => ({ ...prev, activeStage: stage }));
   };
 
   const handleOpenTopicInStage = (topicId: number, stage: PipelineStage) => {
     setStageError(null);
+    requestStageFocus();
     const existing = workspace.runs[topicId];
     if (existing) {
       setSelectedFormat(existing.format);
@@ -545,6 +592,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const handlePullNextQueued = () => {
     const next = getNextQueuedTopic(workspace.topics);
     if (!next) return;
+    requestStageFocus();
     setSelectedFormat('crosspost-65s');
     setWorkspace((prev) => ({
       ...prev,
@@ -967,6 +1015,20 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     })();
   };
 
+  /** Records the optional claims check. Nothing waits for it, so a failure only needs saying. */
+  const decideClaims = async (decision: ClaimsDecision, revision: string): Promise<void> => {
+    try {
+      await sync.flush();
+      await decideClaimsApi(activeTopic.id, decision, revision);
+      pushToast(decision === 'skipped' ? 'Claims check skipped.' : 'Claim warnings reviewed.', 'success');
+    } catch (err) {
+      const notice = toErrorNotice(err, 'Please try again.');
+      pushToast(`Could not save that. ${notice.message}`, 'error', { correlationId: notice.correlationId });
+    } finally {
+      topicProvenance.refresh();
+    }
+  };
+
   // FULL PIPELINE AUTOPILOT (Stages 2 -> 3A -> 3B -> 4 -> 5A)
   const handleRunFullPipeline = async () => {
     if (isAutopilotRunning) return;
@@ -978,6 +1040,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
     const targetFormat: VideoFormat = workspace.runs[targetTopic.id]?.format ?? selectedFormat;
 
+    requestStageFocus();
     setWorkspace((prev) => ({
       ...prev,
       activeTopicId: targetTopic.id,
@@ -1367,7 +1430,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           }}
         />
 
-        <main id="main-content" className="flex-1 w-full px-4 sm:px-6 lg:px-8 xl:px-10 py-8">
+        <main id="main-content" ref={mainRef} tabIndex={-1} aria-labelledby={headingId} className="flex-1 w-full px-4 sm:px-6 lg:px-8 xl:px-10 py-8">
           {syncNotice && (
             <div role="status" className="ember-alert ember-alert-warning mb-6">
               <Info className="size-4 shrink-0 mt-0.5" />
@@ -1386,7 +1449,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                   <ErrorReference correlationId={alert.correlationId} className="mt-1" />
                 </div>
               </div>
-              <button type="button" onClick={() => sync.dismissAlert(alert.id)} className="btn btn-outline btn-sm shrink-0">
+              <button type="button" onClick={() => sync.dismissAlert(alert.id)} aria-label="Dismiss sync notice" className="btn btn-outline btn-sm shrink-0">
                 Dismiss
               </button>
             </div>
@@ -1416,6 +1479,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               <button
                 type="button"
                 onClick={() => setImportNotice(null)}
+                aria-label="Dismiss import notice"
                 className="btn btn-outline btn-sm shrink-0"
               >
                 Dismiss
@@ -1578,6 +1642,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               provenance={topicProvenance.provenance}
               approving={storyboardApproving}
               onApproveStoryboard={approveStoryboard}
+              onDecideClaims={decideClaims}
               onUpdateStoryboard={(storyboard) => {
                 upsertRun(activeTopic.id, (prev) => ({
                   ...(prev ?? {
@@ -1639,6 +1704,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               publishDefaults={settings?.publishDefaults}
               viaZernio={settings?.publishTransport === 'zernio'}
               provenance={topicProvenance.provenance}
+              onDecideClaims={decideClaims}
               topic={activeTopic}
               run={activeRun}
               platformReadiness={settings?.platformReadiness}
@@ -1869,7 +1935,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   );
 }
 
-export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
+export default function App({ onSignOut, focusHeadingOnMount = false }: { onSignOut: () => Promise<void>; focusHeadingOnMount?: boolean }) {
   const user = useSessionUser();
   const { workspace, setWorkspace, syncState, sync, retryLoad, setView } = useWorkspaceSync(user);
   // Send the last edits while the session is still valid; whatever cannot be sent stays stored for the next sign-in.
@@ -1913,6 +1979,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       sync={sync}
       setView={setView}
       onSignOut={signOut}
+      focusHeadingOnMount={focusHeadingOnMount}
     />
   );
 }

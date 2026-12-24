@@ -21,7 +21,7 @@ import { startAutoPublishScheduler } from './server/calendar/autoPublishSchedule
 import { startCalendarSyncScheduler } from './server/calendar/syncService';
 import { startRetentionScheduler } from './server/retention';
 import { createStudioApp, installApi } from './server/registerRoutes';
-import { assertDevLoginNotExposed, assertProductionAccountStartup, startupWarnings } from './server/auth/startupGuards';
+import { assertDevLoginNotExposed, assertNoProviderEndpointOverride, assertProductionAccountStartup, startupWarnings } from './server/auth/startupGuards';
 import { devLoginInfo, seedDevAdmin } from './server/auth/devSeed';
 import { oidcEnvState } from './server/auth/oidc';
 import { purgeEndedSessions } from './server/auth/sessions';
@@ -30,6 +30,7 @@ import { jobConfig } from './server/jobs/config';
 import { createJobHandlers } from './server/jobs/handlers';
 import { recoverJobs } from './server/jobs/recovery';
 import { createJobRuntime, setCurrentJobRuntime } from './server/jobs/runtime';
+import { assertDataDirWritable } from './server/dataDirCheck';
 import { adoptLegacyArtifacts } from './server/provenance/adoption';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -49,6 +50,8 @@ async function createApp() {
   if (remoteOrigin && !process.env.STUDIO_TRUST_PROXY?.trim()) {
     throw new Error('A non-local studio origin requires STUDIO_TRUST_PROXY (usually 1) so sign-in limits apply per client.');
   }
+  assertNoProviderEndpointOverride();
+  assertDataDirWritable(getDataDir());
   // Runtime never applies DDL: refuse to serve unless the schema is current, then seed/migrate before listening.
   let sql: ReturnType<typeof getSql>;
   try {

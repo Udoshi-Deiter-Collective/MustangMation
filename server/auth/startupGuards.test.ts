@@ -6,7 +6,7 @@ import { createTestUser } from '../testSupport/authHarness';
 import { devLoginInfo, seedDevAdmin } from './devSeed';
 import { issueLink } from './oneTimeLinks';
 import { hashPassword } from './passwords';
-import { assertDevLoginNotExposed, assertProductionAccountStartup, startupWarnings } from './startupGuards';
+import { assertDevLoginNotExposed, assertNoProviderEndpointOverride, assertProductionAccountStartup, startupWarnings } from './startupGuards';
 import { createUser } from './users';
 
 const KEYS = ['NODE_ENV', 'STUDIO_ADMIN_USERNAME', 'STUDIO_ADMIN_PASSWORD', 'STUDIO_DEV_PROXY_AUTH'] as const;
@@ -169,4 +169,16 @@ test('outside production, the default dev login refuses a non-loopback bind (WR-
     if (saved === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = saved;
   }
+});
+
+test('production refuses the Gemini SDK base-URL overrides', () => {
+  for (const name of ['GOOGLE_GEMINI_BASE_URL', 'GOOGLE_VERTEX_BASE_URL']) {
+    assert.throws(
+      () => assertNoProviderEndpointOverride({ NODE_ENV: 'production', [name]: 'http://127.0.0.1:9' }),
+      (err: unknown) => err instanceof StartupRefusal && err.message.includes(`${name} is set`),
+    );
+    assert.doesNotThrow(() => assertNoProviderEndpointOverride({ NODE_ENV: 'development', [name]: 'http://127.0.0.1:9' }));
+    assert.doesNotThrow(() => assertNoProviderEndpointOverride({ NODE_ENV: 'production', [name]: '' }));
+  }
+  assert.doesNotThrow(() => assertNoProviderEndpointOverride({ NODE_ENV: 'production' }));
 });
