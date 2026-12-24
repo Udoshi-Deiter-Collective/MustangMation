@@ -48,6 +48,9 @@ export function kindLabel(kind: JobKind, sceneNumber?: number | null): string {
 
 const PROVIDERS: Record<string, string> = {
   runway: 'Runway',
+  higgsfield: 'Higgsfield',
+  fal: 'fal.ai',
+  openart: 'OpenArt',
   veo: 'Veo',
   omni: 'Google Omni',
   gemini: 'Gemini',

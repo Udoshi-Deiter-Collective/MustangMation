@@ -1297,7 +1297,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         initialSection={adminSection}
         onClose={() => setAdminOpen(false)}
         onSignOut={onSignOut}
-        onSettingsUpdated={(next) => setSettings({ routing: next.routing, platformReadiness: next.platformReadiness, publishTransport: next.publishing.transport, publishDefaults: { youtube: next.publishing.youtubeDefaultPrivacy, tiktok: next.publishing.tiktokDefaultMode } })}
+        onSettingsUpdated={(next) => setSettings({ routing: next.routing, platformReadiness: next.platformReadiness, publishTransport: next.publishing.transport, publishDefaults: { youtube: next.publishing.youtubeDefaultPrivacy, tiktok: next.publishing.tiktokDefaultMode }, videoProviders: next.videoProviders })}
         workspace={workspace}
         onUpdateWorkspace={setWorkspace}
         syncNotice={syncNotice}
@@ -1497,6 +1497,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           {workspace.activeStage === 3 && (
             <Stage3Animator
               sceneClipProvider={settings?.routing.sceneClips}
+              videoProviders={settings?.videoProviders}
               topic={activeTopic}
               run={activeRun}
               learnedTemplates={workspace.learnedTemplates}

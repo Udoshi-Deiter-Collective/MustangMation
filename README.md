@@ -19,7 +19,21 @@ Open `http://localhost:3000` and sign in with the development seed account `admi
 
 To run in Docker instead, set `POSTGRES_PASSWORD` in `.env` (URL-safe characters; copy `.env.example` first), also set `STUDIO_SETTINGS_KEY` (`openssl rand -hex 32`), create the first admin as described in the comment above `command` in `docker-compose.yml`, then `docker compose up --build -d`. Compose starts a `postgres:16` service, applies migrations and then starts the studio. The studio connects as the image's `POSTGRES_USER`, which is a database superuser: this is meant for self-hosting and development. Host PostgreSQL deployments use `deploy/postgres/provision.sql` for a least-privilege runtime role (see HANDOFF.md, Storage operations).
 
-Stage 3 makes the whole video in one pass (Admin, Video generation: "Full video in one pass (Runway)"). The model supplies the picture; Stage 4 adds the voiceover, captions and brand mark. Clips per scene remain available as other choices there.
+Stage 3 makes the whole video in one pass (Admin, Video generation: "Full video in one pass"), with the provider and model the editor picks there. The model supplies the picture; Stage 4 adds the voiceover, captions and brand mark. Clips per scene remain available as other choices there.
+
+### Video providers
+
+Connect any of these in Admin, AI & Media; Stage 3 then offers the models of the connected ones.
+
+| Provider | How to connect | Whole-video models |
+| --- | --- | --- |
+| Runway | API key | Muse Video 2, PixVerse V7, HappyWan |
+| Higgsfield | Key ID and secret joined by a colon | Muse Video 2, Kling 4.5 Preview, HappyWan |
+| fal.ai | API key | Muse Video 2, PixVerse V7, Kling 4.5 Preview, HappyWan, Seedance 2.6 |
+| Google Omni | The Google Gemini key | Omni 1.2, up to 30 seconds in two or three paid steps |
+| OpenArt | Sign in once on the server | Muse Video 2, PixVerse V7, Kling 4.5 Preview, HappyWan |
+
+OpenArt has no API keys. Install its [command-line tool](https://github.com/OpenArt-AI/cli) on the studio server and run `openart login` there, as the user the studio runs as. Every editor's videos then spend that one account's credits, and OpenArt's terms do not allow sharing an account, so check that this fits your plan. It is not available in the Docker setup.
 
 Renders, voiceovers, videos and scene clips run as durable jobs: a Jobs tray shows progress, a job can be cancelled by the person who started it or an admin, interrupted paid work is retried only after a cost confirmation, every render and voiceover is a numbered version, and approvals are tracked per stage so a changed narration forces a new voiceover. See HANDOFF.md, Jobs operations. `npm run test:render` also covers the render job handler and the job load and restart tests (needs FFmpeg).
 

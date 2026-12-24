@@ -201,11 +201,12 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
       const resume = old.providerTaskId !== null && old.artifactVersionId === null;
       // Any retry that submits paid work again after the provider may have started or charged it (interrupted, spent_at
       // recorded, or a task id that will not be resumed) is a deliberate, warned and audited action (D-06, D-07; WR-05).
-      const needsConfirm = old.paid && !resume && (old.state === 'interrupted' || old.spentAt !== null || old.providerTaskId !== null);
+      const handler = handlerFor(old.kind);
+      const paysAgain = !resume || handler.chargesOnResume?.(old) === true;
+      const needsConfirm = old.paid && paysAgain && (old.state === 'interrupted' || old.spentAt !== null || old.providerTaskId !== null);
       if (needsConfirm && !body.confirmPaid) {
         throw jobError(409, 'JOB_RETRY_CONFIRM_REQUIRED', 'Retrying could charge twice because the provider may already have started this work. Confirm to retry.');
       }
-      const handler = handlerFor(old.kind);
       const job: NewJob = {
         workspaceId: old.workspaceId, kind: old.kind, topicId: old.topicId, topicCode: old.topicCode, sceneNumber: old.sceneNumber, fingerprint: old.fingerprint,
         serialKey: old.serialKey, forced: false, paid: old.paid, provider: old.provider, params: old.params, steps: old.steps,

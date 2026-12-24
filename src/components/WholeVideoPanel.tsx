@@ -13,7 +13,8 @@ import { selectVideoTakeApi } from '../utils/provenanceApi';
 import { newIdempotencyKey } from '../utils/studioRequest';
 import { formatUsd } from '../utils/videoClips';
 import {
-  VIDEO_MODELS, VIDEO_MODEL_IDS, defaultVideoModel, estimateVideoCostUsd, isVideoModelId, videoProblem, videoSeconds, videoShots, type VideoModelId,
+  VIDEO_MODELS, VIDEO_MODEL_IDS, VIDEO_PROVIDERS, VIDEO_PROVIDER_IDS, defaultVideoModel, estimateVideoCostUsd, isVideoModelId, videoModelName, videoProblem,
+  videoSeconds, videoShots, type VideoModelId, type VideoProviderReadiness,
 } from '../utils/wholeVideo';
 import { ErrorReference } from './ErrorReference';
 import { JobControlPanel } from './JobControlPanel';
@@ -21,6 +22,8 @@ import { VisualStylePicker } from './VisualStylePicker';
 
 interface WholeVideoPanelProps {
   topicId: number;
+  /** Which providers this studio can use. */
+  providers: VideoProviderReadiness;
   scenes: StoryboardScene[];
   characters: string;
   /** Null until the topic's videos are loaded; nothing can be bought before that. */
@@ -38,10 +41,16 @@ interface WholeVideoPanelProps {
   onChanged: () => void;
 }
 
-const modelName = (id: string | null): string => (isVideoModelId(id) ? VIDEO_MODELS[id].label : 'Unknown model');
+const modelName = (id: string | null): string => (isVideoModelId(id) ? videoModelName(id) : 'Unknown model');
+const listNames = (names: readonly string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '');
+/** OpenArt charges plan credits and only shows the amount once a video is made. */
+const priceOf = (model: VideoModelId, seconds: number): string | null => {
+  const usd = estimateVideoCostUsd(model, seconds);
+  return usd === null ? null : formatUsd(usd);
+};
 const takeTime = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export function WholeVideoPanel({ topicId, scenes, characters, takes, inUse, approved, styles, style, onStyleChange, onFlush, onChanged }: WholeVideoPanelProps) {
+export function WholeVideoPanel({ topicId, providers, scenes, characters, takes, inUse, approved, styles, style, onStyleChange, onFlush, onChanged }: WholeVideoPanelProps) {
   const [chosen, setChosen] = useState<VideoModelId | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -50,10 +59,15 @@ export function WholeVideoPanel({ topicId, scenes, characters, takes, inUse, app
   const running = job !== null && (job.state === 'queued' || job.state === 'running');
 
   const content = { style: (style ?? defaultStyleOf(styles.styles ?? [])).prompt, characters, ...videoShots(scenes) };
-  const model = chosen ?? defaultVideoModel(content.totalSec);
+  const connected = VIDEO_PROVIDER_IDS.filter((id) => providers[id]);
+  // With nothing connected the list still shows what could be, and `blocked` says what to do.
+  const offered = connected.length > 0 ? connected : VIDEO_PROVIDER_IDS;
+  const missing = VIDEO_PROVIDER_IDS.filter((id) => !providers[id]);
+  const model = chosen && offered.includes(VIDEO_MODELS[chosen].provider) ? chosen : defaultVideoModel(content, providers);
+  const provider = VIDEO_PROVIDERS[VIDEO_MODELS[model].provider];
   const seconds = videoSeconds(model, content.totalSec);
-  const cost = seconds === null ? null : formatUsd(estimateVideoCostUsd(model, seconds));
-  const blocked = !approved ? 'Approve the storyboard to generate its video.' : videoProblem(model, content);
+  const cost = seconds === null ? null : priceOf(model, seconds);
+  const blocked = !approved ? 'Approve the storyboard to generate its video.' : videoProblem(model, content, providers);
 
   const selected = takes?.find((t) => t.selected) ?? null;
   // The same storyboard and model again is a new take; anything else is a first video for that combination.
@@ -100,31 +114,46 @@ export function WholeVideoPanel({ topicId, scenes, characters, takes, inUse, app
         <label htmlFor="video-model" className="field-label text-xs">Video model</label>
         <select id="video-model" className="field-select w-full sm:w-auto" value={model} disabled={running || busy}
           onChange={(e) => { if (isVideoModelId(e.target.value)) { setChosen(e.target.value); setConfirming(false); } }}>
-          {VIDEO_MODEL_IDS.map((id) => {
-            const length = videoSeconds(id, content.totalSec);
-            const { label, quality, maxSec } = VIDEO_MODELS[id];
-            return (
-              <option key={id} value={id} disabled={length === null}>
-                {label} · {quality} · {length === null ? `up to ${maxSec} s only` : `${length} s for about ${formatUsd(estimateVideoCostUsd(id, length))}`}
-              </option>
-            );
-          })}
+          {offered.map((providerId) => (
+            <optgroup key={providerId} label={VIDEO_PROVIDERS[providerId].label}>
+              {VIDEO_MODEL_IDS.filter((id) => VIDEO_MODELS[id].provider === providerId).map((id) => {
+                const length = videoSeconds(id, content.totalSec);
+                const { label, quality, maxSec } = VIDEO_MODELS[id];
+                const price = length === null ? null : priceOf(id, length);
+                return (
+                  <option key={id} value={id} disabled={length === null}>
+                    {label} · {quality} · {length === null ? `up to ${maxSec} s only` : `${length} s for ${price ? `about ${price}` : 'plan credits'}`}
+                  </option>
+                );
+              })}
+            </optgroup>
+          ))}
         </select>
         <p className="text-xs text-[var(--color-on-surface-variant)]">
           {VIDEO_MODELS[model].note}{' '}
-          <a href="https://runwayml.com" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-[var(--color-on-surface)]">Powered by Runway</a>
+          <a href={provider.site} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-[var(--color-on-surface)]">Powered by {provider.label}</a>
         </p>
+        {connected.length > 0 && missing.length > 0 && (
+          <p data-testid="video-providers-missing" className="text-xs text-[var(--color-on-surface-variant)]">
+            Not connected: {listNames(missing.map((id) => VIDEO_PROVIDERS[id].label))}. An admin can connect them in Admin, under AI &amp; Media.
+          </p>
+        )}
       </div>
 
       {blocked && <p data-testid="video-blocked" className="ember-alert ember-alert-info text-sm">{blocked}</p>}
 
-      {confirming && !blocked && !running && cost ? (
+      {confirming && !blocked && !running ? (
         <div data-testid="video-confirm" className="ember-alert ember-alert-warning flex-wrap items-center justify-between gap-3">
-          <p>This makes one {seconds}-second video with {VIDEO_MODELS[model].label} and costs about {cost}, charged to your Runway account.</p>
+          <p>
+            This makes one {seconds}-second video with {videoModelName(model)}
+            {cost
+              ? ` and costs about ${cost}, charged to your ${provider.account} account.`
+              : `. It uses credits from the ${provider.account} account signed in on the studio server; ${provider.label} sets the amount.`}
+          </p>
           <div className="flex gap-2">
             <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-busy={busy} onClick={() => void generate()}>
               {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
-              Generate for about {cost}
+              {cost ? `Generate for about ${cost}` : 'Generate with plan credits'}
             </button>
             <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => setConfirming(false)}>Not now</button>
           </div>

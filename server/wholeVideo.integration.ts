@@ -8,6 +8,7 @@ import test, { after, before } from 'node:test';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import type { JobView } from '../src/types/jobs';
+import { NO_VIDEO_PROVIDERS } from '../src/utils/wholeVideo';
 import type { MasterRenderResult } from '../src/types/media';
 import type { ProductionRun } from '../src/types/pipeline';
 import { diffItem } from '../src/utils/itemFields';
@@ -92,7 +93,7 @@ before(async () => {
   }) as typeof fetch;
   const config = { ...jobConfig({}), pollIntervalMs: 50, clipPollIntervalMs: 1 };
   const common = { sql: db.sql, dataDir, config };
-  const handlers = { ...createJobHandlers(common), video: createVideoHandler({ ...common, fetchImpl, routing: () => 'one-pass', headers: () => ({}) }) };
+  const handlers = { ...createJobHandlers(common), video: createVideoHandler({ ...common, fetchImpl, routing: () => 'one-pass', ready: () => ({ ...NO_VIDEO_PROVIDERS, runway: true }), headers: () => ({}) }) };
   runtime = createJobRuntime({ sql: db.sql, handlers, config, dataDir });
   service = createJobService({ sql: db.sql, handlers, config });
   setCurrentJobRuntime(runtime);

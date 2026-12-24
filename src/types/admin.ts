@@ -1,3 +1,4 @@
+import type { VideoProviderReadiness } from '../utils/wholeVideo';
 import type { CalendarProviderReadiness, SchedulingConfig } from './calendar';
 
 export type CredentialCategory = 'ai-media' | 'publishing' | 'calendar' | 'studio';
@@ -18,6 +19,8 @@ export const CREDENTIALS = {
   elevenlabs: { label: 'ElevenLabs', env: 'ELEVENLABS_API_KEY', category: 'ai-media' },
   deepgram: { label: 'Deepgram', env: 'DEEPGRAM_API_KEY', category: 'ai-media' },
   runway: { label: 'Runway', env: 'RUNWAYML_API_SECRET', category: 'ai-media' },
+  higgsfield: { label: 'Higgsfield (key ID:secret)', env: 'HIGGSFIELD_API_KEY', category: 'ai-media' },
+  fal: { label: 'fal.ai', env: 'FAL_KEY', category: 'ai-media' },
   // ── Publishing Platforms (OAuth 2.0 / Graph API) ─────
   youtubeClientId: { label: 'YouTube OAuth Client ID', env: 'YOUTUBE_CLIENT_ID', category: 'publishing' },
   youtubeClientSecret: { label: 'YouTube OAuth Client Secret', env: 'YOUTUBE_CLIENT_SECRET', category: 'publishing' },
@@ -58,6 +61,9 @@ export type ServiceCheckId =
   | 'elevenlabs'
   | 'deepgram'
   | 'runway'
+  | 'higgsfield'
+  | 'fal'
+  | 'openart'
   | 'youtube'
   | 'tiktok'
   | 'instagram'
@@ -113,7 +119,7 @@ export const PROVIDERS = {
   runway: { label: 'Runway Gen-4.5', key: 'runway' },
   veo: { label: 'Google Veo 3.1 Fast via Runway', key: 'runway' },
   omni: { label: 'Google Omni', key: 'gemini' },
-  'one-pass': { label: 'Full video in one pass (Runway)', key: 'runway' },
+  'one-pass': { label: 'Full video in one pass', key: null },
 } as const satisfies Record<string, { label: string; key: CredentialId | null }>;
 
 export const TEXT_PROVIDER_CHOICES = [
@@ -147,7 +153,7 @@ export const ROUTES = {
   },
   sceneClips: {
     label: 'Video generation',
-    detail: 'Turns the approved storyboard into video. One pass makes the whole film at once; Google Omni makes a clip per scene and joins them; Runway Gen-4.5 and Veo make silent previews',
+    detail: 'Turns the approved storyboard into video. One pass makes the whole film at once, with the provider and model chosen in Stage 3; Google Omni makes a clip per scene and joins them; Runway Gen-4.5 and Veo make silent previews',
     choices: ['one-pass', 'omni', 'runway', 'veo', 'studio'],
   },
   voiceover: {
@@ -330,5 +336,7 @@ export interface AdminSettings {
   scheduling: SchedulingConfig;
   credentials: Record<CredentialId, 'saved' | 'environment' | 'missing'>;
   platformReadiness: Record<PublishPlatformId, boolean>;
+  /** Which providers the whole-video mode can use. */
+  videoProviders: VideoProviderReadiness;
   calendarProviderReadiness: CalendarProviderReadiness;
 }

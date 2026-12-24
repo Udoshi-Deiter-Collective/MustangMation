@@ -15,10 +15,12 @@ import {
   type SchedulingConfig,
 } from '../src/types/calendar';
 import { isValidTimeZone } from '../src/utils/timelinessMetrics';
+import type { VideoProviderReadiness } from '../src/utils/wholeVideo';
 import type { TxSql } from './db/pool';
 import { getSql } from './db/pool';
 import { StartupRefusal } from './db/errors';
 import { mutateAdminSettings, readAdminSnapshot, writeCredentialCiphertext } from './adminSettingsStore';
+import { openArtSignedIn } from './openartSignIn';
 import { ensureDirSync, getDataDir } from './storage';
 
 const DEFAULT_ROUTING: ProductionRouting = {
@@ -321,6 +323,12 @@ function computeCalendarProviderReadiness(
   };
 }
 
+/** Which providers can make a whole video now: a saved key, or for OpenArt the CLI's sign-in on this server. */
+export function videoProviderReadiness(): VideoProviderReadiness {
+  const has = (id: CredentialId): boolean => Boolean(getCredential(id));
+  return { runway: has('runway'), higgsfield: has('higgsfield'), fal: has('fal'), omni: has('gemini'), openart: openArtSignedIn() };
+}
+
 export function getAdminSettings(): AdminSettings {
   const { encryptedKeys, routing, elevenLabsVoiceId, geminiModels, providerModels, claudeCliModel, publishing, scheduling } = readSettings();
   const credentials = Object.fromEntries(
@@ -343,6 +351,7 @@ export function getAdminSettings(): AdminSettings {
     scheduling,
     credentials,
     platformReadiness: computePlatformReadiness(credentials, publishing),
+    videoProviders: videoProviderReadiness(),
     calendarProviderReadiness: computeCalendarProviderReadiness(credentials),
   };
 }

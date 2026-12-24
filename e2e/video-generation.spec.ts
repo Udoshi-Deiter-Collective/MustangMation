@@ -1,13 +1,22 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type { SceneClipView, TopicProvenance, VideoTakeView } from '../src/types/provenance';
 import { makeJob } from '../src/utils/jobFixture';
 import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/claims';
-import { openStage, signIn } from './support/studio';
+import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness } from '../src/utils/wholeVideo';
+import { openAdminFromMenu, openStage, signIn } from './support/studio';
 
 let topicCode = '';
 test.beforeEach(async ({ browser }) => { topicCode = await createSampleCopyTopic(browser, 'Video generation e2e'); });
 test.afterEach(async ({ browser }) => { await removeSampleCopyTopic(browser, topicCode); });
+
+/** The test server holds no keys, so the connected providers are reported here. */
+async function connectProviders(page: Page, connected: () => Partial<VideoProviderReadiness>): Promise<void> {
+  await page.route('**/api/settings/summary', async (route) => {
+    const body = (await (await route.fetch()).json()) as Record<string, unknown>;
+    await route.fulfill({ json: { ...body, videoProviders: { ...NO_VIDEO_PROVIDERS, ...connected() } } });
+  });
+}
 
 test('a style can be added, made the default and deleted', async ({ page }) => {
   await signIn(page);
@@ -47,6 +56,7 @@ test('the whole video is one purchase, made only after the cost is accepted', as
   let takes: VideoTakeView[] = [];
   let clips: SceneClipView[] = [];
   let blockedReason: string | null = null;
+  await connectProviders(page, () => ({ runway: true }));
   // Runway is never contacted: the submission is answered here and the finished video is reported by the provenance reply.
   const withTakes = (body: TopicProvenance): TopicProvenance => ({
     ...body, visuals: { mode: takes.length ? 'video' : 'studio', clips, videoTakes: takes, blockedReason },
@@ -84,11 +94,11 @@ test('the whole video is one purchase, made only after the cost is accepted', as
   await expect(panel.getByRole('button', { name: 'Generate video' })).toBeEnabled();
   await expect(panel.getByLabel('Video model')).toHaveValue('muse_video_2');
   await panel.getByRole('button', { name: 'Generate video' }).click();
-  await expect(page.getByTestId('video-confirm')).toContainText('one 30-second video with Muse Video 2 and costs about $2.40, charged to your Runway account');
+  await expect(page.getByTestId('video-confirm')).toContainText('one 30-second video with Muse Video 2 on Runway and costs about $2.40, charged to your Runway account');
   await panel.getByLabel('Video model').selectOption('pixverse_v7');
   await expect(page.getByTestId('video-confirm')).toHaveCount(0);
   await panel.getByRole('button', { name: 'Generate video' }).click();
-  await expect(page.getByTestId('video-confirm')).toContainText('PixVerse V7 and costs about $4.27');
+  await expect(page.getByTestId('video-confirm')).toContainText('PixVerse V7 on Runway and costs about $4.27');
   expect(submitted).toHaveLength(0);
   await panel.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('confirm.png') });
@@ -106,7 +116,7 @@ test('the whole video is one purchase, made only after the cost is accepted', as
   await openStage(page, 'AI Animator');
   await expect(panel.getByTestId('whole-video-player')).toHaveCount(1);
   await expect(page.locator('main video')).toHaveCount(1);
-  await expect(panel).toContainText('Take 3 · PixVerse V7');
+  await expect(panel).toContainText('Take 3 · PixVerse V7 on Runway');
   await expect(panel).toContainText('Generate again to match them.');
   await page.screenshot({ path: test.info().outputPath('takes.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -129,6 +139,46 @@ test('the whole video is one purchase, made only after the cost is accepted', as
   await source.screenshot({ path: test.info().outputPath('stage4-source.png') });
   await expect(page.getByText(blockedReason).first()).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('stage4-whole.png') });
+});
+
+test('the model list follows the connected providers, and says how each one charges', async ({ page }) => {
+  let connected: Partial<VideoProviderReadiness> = {};
+  await connectProviders(page, () => connected);
+  await signIn(page);
+  await selectTopic(page, topicCode);
+  await openStage(page, 'AI Animator');
+  await page.getByRole('button', { name: /Approve storyboard/i }).first().click();
+  const panel = page.getByTestId('whole-video');
+  const model = panel.getByLabel('Video model');
+  await expect(panel.getByTestId('video-blocked')).toContainText('No video provider is connected yet.');
+  await expect(panel.getByRole('button', { name: 'Generate video' })).toBeDisabled();
+
+  connected = { omni: true, openart: true };
+  await page.reload();
+  await openStage(page, 'AI Animator');
+  await expect(model.locator('optgroup')).toHaveCount(2);
+  await expect(model).toHaveValue('google_omni');
+  await expect(panel.getByTestId('video-providers-missing')).toContainText('Not connected: Runway, Higgsfield and fal.ai.');
+  await panel.getByRole('button', { name: 'Generate video' }).click();
+  await expect(page.getByTestId('video-confirm')).toContainText('with Google Omni 1.2 and costs about $2.09, charged to your Google Gemini API account.');
+  await model.selectOption('openart_pixverse_v7');
+  await panel.getByRole('button', { name: 'Generate video' }).click();
+  await expect(page.getByTestId('video-confirm')).toContainText('It uses credits from the OpenArt account signed in on the studio server');
+  await expect(panel.getByRole('button', { name: 'Generate with plan credits' })).toBeEnabled();
+  await panel.screenshot({ path: test.info().outputPath('providers.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await panel.screenshot({ path: test.info().outputPath('providers-phone.png') });
+});
+
+test('Admin offers every video provider, and OpenArt explains its sign-in instead of asking for a key', async ({ page }) => {
+  await signIn(page);
+  await openAdminFromMenu(page);
+  await page.getByRole('button', { name: /AI & Media/ }).first().click();
+  for (const name of [/^Runway/, /^Higgsfield/, /^fal\.ai/, /^OpenArt/]) await expect(page.getByRole('heading', { name })).toBeVisible();
+  await expect(page.getByText('OpenArt has no API keys.')).toBeVisible();
+  await page.getByRole('heading', { name: /^OpenArt/ }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('admin-providers.png') });
 });
 
 test('with Google Omni chosen in Admin, video is still bought one clip per scene', async ({ page }) => {

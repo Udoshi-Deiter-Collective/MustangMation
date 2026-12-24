@@ -348,6 +348,8 @@ export type ProviderFetchOptions = RequestInit & {
   paid?: boolean;
   /** Overall time limit; 90 s by default. */
   timeoutMs?: number;
+  /** Error statuses this provider gives a meaning of its own; they are returned to the caller instead of being thrown. */
+  passStatuses?: readonly number[];
 };
 
 // Failures that happen before any request byte reaches the provider: nothing can have been accepted or charged.
@@ -368,13 +370,17 @@ export function isConnectPhaseFailure(err: unknown): boolean {
   return false;
 }
 
+export function noCreditsError(label: string): ProviderError {
+  return providerError(402, `${label} has no API credits left. Add credits to the ${label} developer account, then try again.`, { category: 'no_credits', retryable: false });
+}
+
 export async function providerFetch(label: string, url: string, options: ProviderFetchOptions) {
-  const { signal, fetchImpl, paid = false, timeoutMs = 90_000, ...init } = options;
+  const { signal, fetchImpl, paid = false, timeoutMs = 90_000, passStatuses, ...init } = options;
   const doFetch = fetchImpl ?? fetch;
   const timeout = AbortSignal.timeout(timeoutMs);
   let response: Response;
   try {
-    response = await doFetch(url, { ...init, redirect: 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
+    response = await doFetch(url, { ...init, redirect: init.redirect ?? 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
   } catch (err) {
     const cancelled = Boolean(signal?.aborted);
     const timedOut = !cancelled && timeout.aborted;
@@ -392,6 +398,7 @@ export async function providerFetch(label: string, url: string, options: Provide
     if (timedOut) throw providerError(504, `${label} did not answer in time. Try again.`, { category: 'timed_out', retryable: true });
     throw providerError(502, `${label} could not be reached. Try again.`, { category: 'unreachable', retryable: true });
   }
+  if (passStatuses?.includes(response.status)) return response;
   if (response.status === 401 || response.status === 403) {
     throw providerError(403, `${label} rejected the credential or account permissions. Check Admin.`, { category: 'rejected', retryable: false });
   }
@@ -404,7 +411,7 @@ export async function providerFetch(label: string, url: string, options: Provide
     // Read a bounded slice only to recognize known conditions; provider text is never passed on.
     const detail = (await response.text().catch(() => '')).slice(0, 2_000);
     if (response.status === 402 || /not have enough credits|insufficient (?:credits|balance|funds)|credit balance/i.test(detail)) {
-      throw providerError(402, `${label} has no API credits left. Add credits to the ${label} developer account, then try again.`, { category: 'no_credits', retryable: false });
+      throw noCreditsError(label);
     }
     throw providerError(502, `${label} returned HTTP ${response.status}.`, {
       category: response.status === 503 ? 'overloaded' : 'failed', retryable: true,

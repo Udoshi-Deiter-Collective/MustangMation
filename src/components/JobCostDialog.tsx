@@ -44,7 +44,9 @@ export function JobCostDialog({ open, variant, kind, sceneNumber = null, provide
   let body: string;
   if (variant === 'paid_retry') {
     title = `Retry this ${subject.toLowerCase()}?`;
-    body = `${providerName} may already have started this work, so retrying could be charged twice. Retry only if you're sure it did not finish.`;
+    body = kind === 'video' && provider === 'omni'
+      ? 'Google Omni makes a video in separately paid steps. Retrying keeps the finished steps and pays for the rest. A step that was cut off part way may be charged again.'
+      : `${providerName} may already have started this work, so retrying could be charged twice. Retry only if you're sure it did not finish.`;
   } else {
     title = 'Make a new take?';
     body =

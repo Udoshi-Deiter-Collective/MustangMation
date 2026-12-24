@@ -73,6 +73,8 @@ export interface JobHandler {
   reuseSucceeded(job: JobRecord): Promise<boolean>;
   run(ctx: JobContext): Promise<JobHandlerResult>;
   recover?(job: JobRecord): RecoveryDecision;
+  /** True when picking up this job's stored provider task would pay for more work, so a retry has to be confirmed first. */
+  chargesOnResume?(job: JobRecord): boolean;
   /** Best-effort provider cancellation for an accepted task (Runway DELETE). Never throws. */
   cancelProvider?(job: JobRecord): Promise<void>;
 }

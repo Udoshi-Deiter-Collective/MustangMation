@@ -21,7 +21,8 @@ import { jobFingerprint } from '../../provenance/revisions';
 import { probeClip } from '../../clipMedia';
 import { buildOmniPrompt, generateOmniVideo, omniVideoModel, type OmniCreate } from '../../omniVideo';
 import { providerError } from '../../providerClient';
-import { RunwayTaskFailed, abortError, cancelRunwayTask, submitRunwayTask, waitForRunwayTask, type RunwayClient } from '../../runwayTasks';
+import { ProviderTaskFailed, abortError } from '../../providerTasks';
+import { cancelRunwayTask, submitRunwayTask, waitForRunwayTask, type RunwayClient } from '../../runwayTasks';
 import { RUNWAY_API, downloadClipOutput, writeClipMetadata, type StoredClip } from '../../sceneClips';
 import { assertSafeTopicCode, resolveArtifactFilePath } from '../../storage';
 import { CLIP_MAX_SEC } from '../../../src/utils/videoClips';
@@ -224,7 +225,7 @@ export function createSceneClipHandler(deps: SceneClipHandlerDeps): JobHandler {
         onTimeout: () => providerError(504, TIMEOUT_MESSAGE, { category: 'failed', retryable: false }),
       });
     } catch (err) {
-      if (err instanceof RunwayTaskFailed) throw providerError(502, FAILED_MESSAGE, { category: 'rejected', retryable: false });
+      if (err instanceof ProviderTaskFailed) throw providerError(502, FAILED_MESSAGE, { category: 'rejected', retryable: false });
       throw err;
     }
   }

@@ -92,6 +92,7 @@ Progress: 5/8 phases merged and deployed (Phase 5 at c645f06). Phase 6-8 UI grou
 | 261222-pub | Publishing says what is live, what is not, and how to finish | 2026-12-22 | see branch | [261222-pub-publish-outcome-clarity](./quick/261222-pub-publish-outcome-clarity/) |
 | 261223-vgn | Generate video from the approved storyboard with Google Omni; visual style registry (deployed 2026-12-23, PR #31) | 2026-12-23 | see branch | [261223-vgn-video-generation](./quick/261223-vgn-video-generation/) |
 | 261223-x9a | Stage 3 makes the whole video in one model pass (branch only, not deployed; no live provider call yet) | 2026-12-24 | see branch | [261223-x9a-generate-whole-video-in-one-pass](./quick/261223-x9a-generate-whole-video-in-one-pass/) |
+| 261224-1vp | Whole videos from Higgsfield, fal.ai, Google Omni and OpenArt as well as Runway (no live provider call yet) | 2026-12-24 | see branch | [261224-1vp-more-video-providers](./quick/261224-1vp-more-video-providers/) |
 
 ## Session Continuity
 

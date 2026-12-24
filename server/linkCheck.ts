@@ -151,6 +151,12 @@ const systemResolver: AddressResolver = async (hostname) => {
   return results.map((r) => ({ address: r.address, family: r.family }));
 };
 
+/** Whether every address a name points at is public. Rejects when the name cannot be looked up. */
+export async function resolvesPublicly(hostname: string, lookup: AddressResolver = systemResolver): Promise<boolean> {
+  const addresses = await lookup(hostname);
+  return addresses.length > 0 && addresses.every(({ address }) => !isAddressBlocked(DEFAULT_BLOCK_LIST, address));
+}
+
 function coded(code: string, message: string): Error {
   return Object.assign(new Error(message), { code });
 }

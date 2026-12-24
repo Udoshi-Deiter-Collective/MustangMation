@@ -70,6 +70,7 @@ import { AdminAuditSection } from './AdminAuditSection';
 import { AdminCalendarSection } from './AdminCalendarSection';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { listUsers } from '../utils/adminUsersApi';
+import { VIDEO_PROVIDERS, VIDEO_PROVIDER_IDS } from '../utils/wholeVideo';
 
 export type AdminSectionId = 'overview' | 'pillars-topics' | 'ai-media' | 'publishing' | 'calendar' | 'studio' | 'users';
 
@@ -95,7 +96,10 @@ type AiServiceGroup = 'global-llm' | 'chinese-llm' | 'media';
 
 interface AiMediaServiceEntry {
   service: ServiceCheckId;
-  credentialId: CredentialId;
+  /** Null when the service is connected on the server instead of with a key. */
+  credentialId: CredentialId | null;
+  /** Steps shown in place of the key field. */
+  setup?: string;
   group: AiServiceGroup;
   llmProviderId?: LlmProviderId;
   badgeLabel: string;
@@ -164,7 +168,39 @@ const AI_MEDIA_SERVICES: AiMediaServiceEntry[] = [
     role: 'Makes the whole Stage 3 video in one pass, or optional preview clips per scene.',
     endpointNote: 'Verifies organization access and checks live credit balance via api.dev.runwayml.com/v1/organization.',
   },
+  {
+    service: 'higgsfield',
+    credentialId: 'higgsfield',
+    group: 'media',
+    badgeLabel: 'Video',
+    name: 'Higgsfield (Muse Video 2, Kling 4.5 & HappyWan)',
+    role: 'Makes the whole Stage 3 video in one pass. Paste the key ID and the secret joined by a colon.',
+    endpointNote: 'Asks for a free price estimate via api.higgsfield.ai.',
+  },
+  {
+    service: 'fal',
+    credentialId: 'fal',
+    group: 'media',
+    badgeLabel: 'Video',
+    name: 'fal.ai (Muse Video 2, PixVerse V7, Kling 4.5, HappyWan & Seedance 2.6)',
+    role: 'Makes the whole Stage 3 video in one pass, with the widest choice of models behind one key.',
+    endpointNote: 'Reads model prices via api.fal.ai/v1/models/pricing.',
+  },
+  {
+    service: 'openart',
+    credentialId: null,
+    setup: 'OpenArt has no API keys. Install its command-line tool on the studio server, then run “openart login” there once, as the user the studio runs as. Everyone here then spends that account’s credits.',
+    group: 'media',
+    badgeLabel: 'Video',
+    name: 'OpenArt (Muse Video 2, PixVerse V7, Kling 4.5 & HappyWan)',
+    role: 'Makes the whole Stage 3 video in one pass with OpenArt plan credits.',
+    endpointNote: 'Reads the signed-in account and its credits with the OpenArt command-line tool.',
+  },
 ];
+
+/** OpenArt is the only service without a key; its sign-in on the server counts instead. */
+const isConfigured = ({ credentialId }: AiMediaServiceEntry, settings: AdminSettings): boolean =>
+  credentialId ? settings.credentials[credentialId] !== 'missing' : settings.videoProviders.openart;
 
 const AI_SERVICE_GROUP_META: Array<{ id: AiServiceGroup; title: string; subtitle: string }> = [
   {
@@ -210,6 +246,9 @@ const SERVICE_DISPLAY_NAMES: Record<ServiceCheckId, string> = {
   elevenlabs: 'ElevenLabs',
   deepgram: 'Deepgram',
   runway: 'Runway',
+  higgsfield: 'Higgsfield',
+  fal: 'fal.ai',
+  openart: 'OpenArt',
   youtube: 'YouTube Shorts',
   tiktok: 'TikTok',
   instagram: 'Instagram Reels',
@@ -709,7 +748,7 @@ export function AdminPanel({
   }
 
   const aiConfiguredCount = settings
-    ? AI_MEDIA_SERVICES.filter((item) => settings.credentials[item.credentialId] !== 'missing').length
+    ? AI_MEDIA_SERVICES.filter((item) => isConfigured(item, settings)).length
     : 0;
   const platformsReadyCount = settings
     ? (Object.values(settings.platformReadiness).filter(Boolean).length)
@@ -1074,7 +1113,7 @@ export function AdminPanel({
                         <p className="mt-2 text-2xl font-bold ember-data text-[var(--color-on-surface)]">
                           {aiConfiguredCount}{' '}
                           <span className="text-sm font-normal text-[var(--color-on-surface-variant)]">
-                            / {AI_MEDIA_SERVICES.length} keys
+                            / {AI_MEDIA_SERVICES.length} services
                           </span>
                         </p>
                         <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
@@ -1228,6 +1267,7 @@ export function AdminPanel({
                                   activeModelLabel={activeModelLabel}
                                   credential={credential ?? null}
                                   credentialState={credential ? settings.credentials[credential] : null}
+                                  connected={selected === 'one-pass' ? VIDEO_PROVIDER_IDS.filter((id) => settings.videoProviders[id]).map((id) => VIDEO_PROVIDERS[id].label) : undefined}
                                   onConfigureKey={() => setSection('ai-media')}
                                 />
                               </div>
@@ -1600,7 +1640,7 @@ export function AdminPanel({
                         ))}
                       </div>
                       <p className="text-xs text-[var(--color-on-surface-variant)] ember-data">
-                        {aiConfiguredCount} of {AI_MEDIA_SERVICES.length} API keys configured · + local Claude CLI
+                        {aiConfiguredCount} of {AI_MEDIA_SERVICES.length} services configured · + local Claude CLI
                       </p>
                     </div>
 
@@ -1768,7 +1808,7 @@ export function AdminPanel({
                                 const llmCatalog = llmId ? providerCatalogs[llmId] ?? [] : [];
                                 const llmCatalogStatus = llmId ? providerCatalogState[llmId] : undefined;
                                 const llmCheck = llmId ? providerModelChecks[llmId] : undefined;
-                                const hasKey = settings.credentials[item.credentialId] !== 'missing';
+                                const hasKey = isConfigured(item, settings);
 
                                 return (
                                   <section key={item.service} className="ember-card p-5 space-y-3.5">
@@ -1814,14 +1854,18 @@ export function AdminPanel({
                                       </div>
                                     )}
 
-                                    <AdminCredentialRow
-                                      credentialId={item.credentialId}
-                                      state={settings.credentials[item.credentialId]}
-                                      busy={busy}
-                                      onSave={handleSaveCredential}
-                                      onReveal={handleRevealCredential}
-                                      {...revealProps(item.credentialId)}
-                                    />
+                                    {item.credentialId ? (
+                                      <AdminCredentialRow
+                                        credentialId={item.credentialId}
+                                        state={settings.credentials[item.credentialId]}
+                                        busy={busy}
+                                        onSave={handleSaveCredential}
+                                        onReveal={handleRevealCredential}
+                                        {...revealProps(item.credentialId)}
+                                      />
+                                    ) : (
+                                      <p className="text-sm text-[var(--color-on-surface-variant)]">{item.setup}</p>
+                                    )}
 
                                     {llmId && llmMeta && llmSetting && (
                                       <form

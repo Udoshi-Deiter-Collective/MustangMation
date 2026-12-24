@@ -1,10 +1,12 @@
 import { LLM_PROVIDERS, type LlmProviderId, type ServiceCheckId, type ServiceConnectivityResult } from '../src/types/admin';
 import { getCredential, getPublishingConfig, getSchedulingConfig } from './adminSettings';
 import { detectClaudeCli } from './claudeCli';
-import { LLM_API_CONFIG } from './providerClient';
+import { openArtJson, runOpenArt } from './openartCli';
+import { LLM_API_CONFIG, isProviderError } from './providerClient';
 import { resolveTikTokAccessToken } from './publishers/tiktok';
 import { safeJson, type FetchLike } from './publishers/types';
 import { exchangeYouTubeAccessToken } from './publishers/youtube';
+import { HIGGSFIELD_API, higgsfieldHeaders } from './videoProviders/higgsfield';
 
 export const SERVICE_CHECK_IDS: readonly ServiceCheckId[] = [
   'gemini',
@@ -20,6 +22,9 @@ export const SERVICE_CHECK_IDS: readonly ServiceCheckId[] = [
   'elevenlabs',
   'deepgram',
   'runway',
+  'higgsfield',
+  'fal',
+  'openart',
   'youtube',
   'tiktok',
   'instagram',
@@ -418,6 +423,47 @@ export async function checkServiceConnectivity(
             ? `Connected to Runway (${credits.toLocaleString()} credits available).`
             : 'Connected to Runway.',
       });
+    }
+
+    case 'higgsfield': {
+      if (!getCredential('higgsfield')) return buildResult(service, startedAt, { ok: false, status: 'missing_credentials', message: 'Add a Higgsfield key (key ID:secret) to test connectivity.' });
+      let headers: Record<string, string>;
+      try {
+        headers = higgsfieldHeaders();
+      } catch (err) {
+        return buildResult(service, startedAt, { ok: false, status: 'auth_failed', message: (err as Error).message });
+      }
+      // A price estimate needs a valid key and spends nothing.
+      const attempt = await probeFetch(fetchFn, `${HIGGSFIELD_API}/estimate/meta/muse-video-2.0/text-to-video`, {
+        method: 'POST', headers, body: JSON.stringify({ prompt: 'A paper lantern rises.', duration: 30, resolution: '720p', aspect_ratio: '9:16' }),
+      });
+      if ('unreachable' in attempt) return buildResult(service, startedAt, { ok: false, status: 'unreachable', message: 'Could not reach Higgsfield within 10s.' });
+      if (!attempt.response.ok) return mapHttpFailure(service, 'Higgsfield', startedAt, attempt.response.status);
+      return buildResult(service, startedAt, { ok: true, status: 'connected', accountLabel: 'Key accepted', message: 'Connected to Higgsfield. The balance is shown at console.higgsfield.ai.' });
+    }
+
+    case 'fal': {
+      const key = getCredential('fal');
+      if (!key) return buildResult(service, startedAt, { ok: false, status: 'missing_credentials', message: 'Add a fal.ai key to test connectivity.' });
+      const attempt = await probeFetch(fetchFn, 'https://api.fal.ai/v1/models/pricing?endpoint_id=meta/muse-video-2/text-to-video', { method: 'GET', headers: { Authorization: `Key ${key}` } });
+      if ('unreachable' in attempt) return buildResult(service, startedAt, { ok: false, status: 'unreachable', message: 'Could not reach fal.ai within 10s.' });
+      if (!attempt.response.ok) return mapHttpFailure(service, 'fal.ai', startedAt, attempt.response.status);
+      return buildResult(service, startedAt, { ok: true, status: 'connected', accountLabel: 'Key accepted', message: 'Connected to fal.ai. The balance is shown at fal.ai/dashboard/billing.' });
+    }
+
+    case 'openart': {
+      try {
+        const account = await openArtJson<{ credits?: unknown }>(runOpenArt, ['account']);
+        const credits = typeof account.credits === 'number' ? account.credits : null;
+        if (credits !== null && credits <= 0) return buildResult(service, startedAt, { ok: false, status: 'no_quota', accountLabel: '0 credits', message: 'OpenArt is signed in, but has no credits left.' });
+        return buildResult(service, startedAt, {
+          ok: true, status: 'connected', accountLabel: credits === null ? 'Signed in' : `${credits.toLocaleString()} credits`,
+          message: credits === null ? 'Connected to OpenArt.' : `Connected to OpenArt (${credits.toLocaleString()} credits available).`,
+        });
+      } catch (err) {
+        const setup = isProviderError(err) && err.statusCode === 503;
+        return buildResult(service, startedAt, { ok: false, status: setup ? 'missing_credentials' : 'unreachable', message: isProviderError(err) ? err.message : 'OpenArt did not answer.' });
+      }
     }
 
     case 'youtube': {

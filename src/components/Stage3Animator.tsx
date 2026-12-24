@@ -30,6 +30,7 @@ import {
   type PendingCriticProposal,
 } from './CriticDiffReview';
 import type { TopicProvenance } from '../types/provenance';
+import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness } from '../utils/wholeVideo';
 import { CHARACTERS_MAX, type VisualStyleSnapshot } from '../types/visualStyle';
 import { VideoGenerationPanel } from './VideoGenerationPanel';
 import { WholeVideoPanel } from './WholeVideoPanel';
@@ -38,6 +39,8 @@ import { defaultStyleOf } from '../data/visualStyles';
 
 interface Stage3AnimatorProps {
   sceneClipProvider?: ProductionRouting['sceneClips'];
+  /** Which providers can make a whole video; undefined until the settings load. */
+  videoProviders?: VideoProviderReadiness;
   topic: TopicItem;
   run?: ProductionRun;
   learnedTemplates: LearnedVisualTemplate[];
@@ -122,6 +125,7 @@ function SceneThumbnailCanvas({ scene, topicTitle }: { scene: StoryboardScene; t
 
 export function Stage3Animator({
   sceneClipProvider,
+  videoProviders = NO_VIDEO_PROVIDERS,
   topic,
   run,
   learnedTemplates,
@@ -662,7 +666,7 @@ export function Stage3Animator({
           )}
 
           {onePass && (
-            <WholeVideoPanel key={topic.id} topicId={topic.id} scenes={storyboard.scenes} characters={storyboard.characters ?? ''} takes={videoTakes} inUse={topicVisuals?.mode === 'video'} approved={isApproved}
+            <WholeVideoPanel key={topic.id} topicId={topic.id} providers={videoProviders} scenes={storyboard.scenes} characters={storyboard.characters ?? ''} takes={videoTakes} inUse={topicVisuals?.mode === 'video'} approved={isApproved}
               styles={styleLibrary} style={videoStyle} onStyleChange={onVideoStyleChange} onFlush={prepareVideo} onChanged={onRefreshProvenance} />
           )}
 
