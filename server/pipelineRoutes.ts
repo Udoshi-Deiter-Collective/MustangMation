@@ -86,7 +86,7 @@ export const defaultPipelineProviders = {
   publishEpisodeToAll,
   publishEpisodeToPlatform,
   // The publish gate (P3 CR-02). Route-level idempotency tests that are not about the gate may open it.
-  assertMasterPublishable: (input: { topicCode: string; filename: string; topicId?: number; postedPackage?: PublishingPackage }) => assertMasterPublishable(getSql(), input),
+  assertMasterPublishable: (input: { topicCode: string; filename: string; topicId?: number }) => assertMasterPublishable(getSql(), input),
   fetchReferenceLinkPreview,
 };
 
@@ -745,7 +745,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       const input = parsePublishBody(req.body);
       const { topicId, ...publishInput } = input;
       // Never post a master that is not the topic's current one (P3 CR-02); refused before any platform is called.
-      await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId, postedPackage: publishInput.pkg });
+      await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId });
       const receiptsOf = (outcomes: Awaited<ReturnType<typeof d.publishEpisodeToAll>>) =>
         outcomes.flatMap((outcome) => (outcome.ok && outcome.receipt ? [outcome.receipt] : []));
       const results = await publishClaimedMaster(getSql(), publishInput.topicCode, publishInput.filename, async () => {
@@ -780,7 +780,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       }
       const input = parsePublishBody(req.body);
       const { topicId, ...publishInput } = input;
-      await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId, postedPackage: publishInput.pkg });
+      await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId });
       const receipt = await publishClaimedMaster(getSql(), publishInput.topicCode, publishInput.filename, async () => {
         const posted = await d.publishEpisodeToPlatform(platform, publishInput);
         markIdempotencySpent();

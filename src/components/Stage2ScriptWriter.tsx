@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { STAGE_PAGE, StageActionBar } from './StageActionBar';
+import { StageMenu } from './StageMenu';
 import type { ReferenceDraft } from '../utils/scriptReferences';
-import { Loader2, RefreshCw, ArrowRight, AlertTriangle, Trash2, FileText } from 'lucide-react';
+import { Loader2, RefreshCw, ArrowRight, AlertTriangle, SearchCheck, Trash2, FileText } from 'lucide-react';
 import { CitationEditor } from './CitationEditor';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { sourcedSummary, type CitationEdit } from '../utils/citations';
+import type { FindCitationsMode } from '../utils/citationsApi';
 import { pushToast } from '../utils/toast';
 import { defaultStyleOf } from '../data/visualStyles';
 import { useJobs } from '../hooks/useJobs';
@@ -57,7 +60,10 @@ interface Stage2ScriptWriterProps {
   onVideoStyleChange: (style: VisualStyleSnapshot) => void;
   scrollToVideoStyle?: boolean;
   onScrolledToVideoStyle?: () => void;
+  isFindingCitations: boolean;
+  onFindCitations: (mode: FindCitationsMode) => void;
   onProceedToStage3: () => void;
+  onBack: () => void;
   onDeleteTopic?: (topic: TopicItem) => void;
 }
 
@@ -84,11 +90,14 @@ export function Stage2ScriptWriter({
   draft, onDraftChange, scriptProvider, onGenerateScript,
   onUpdateScript,
   onEditResearchCitations,
+  isFindingCitations,
+  onFindCitations,
   styleLibrary,
   onVideoStyleChange,
   scrollToVideoStyle = false,
   onScrolledToVideoStyle,
   onProceedToStage3,
+  onBack,
   onDeleteTopic,
 }: Stage2ScriptWriterProps) {
   const script = run?.stage2;
@@ -116,6 +125,7 @@ export function Stage2ScriptWriter({
   }, [scrollToVideoStyle, script, onScrolledToVideoStyle]);
   const sessionUser = useOptionalSessionUser();
   const summary = script ? sourcedSummary(script.researchStats) : null;
+  const hasUnsourced = script?.researchStats.some((s) => (s.citations?.length ?? 0) === 0) ?? false;
 
   const metrics = script ? estimateScriptMetrics(script.beats, script.targetWpm) : null;
   const bannedHits = script
@@ -152,7 +162,7 @@ export function Stage2ScriptWriter({
   };
 
   return (
-    <div className="space-y-8">
+    <div className={STAGE_PAGE}>
       {/* Header + Format Selector */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
@@ -210,17 +220,12 @@ export function Stage2ScriptWriter({
             </button>
           )}
 
-          {onDeleteTopic && (
-            <button
-              type="button"
-              onClick={() => onDeleteTopic(topic)}
-              disabled={isGenerating}
-              className="btn btn-outline text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35 hover:border-[var(--color-error)]/40"
-            >
-              <Trash2 className="size-4" aria-hidden="true" />
-              Delete topic
-            </button>
-          )}
+          <StageMenu
+            items={[
+              ...(script ? [{ label: 'Export manifest', icon: FileText, onSelect: () => setManifestModalOpen(true), testId: 'stage2-export-manifest' }] : []),
+              ...(onDeleteTopic ? [{ label: 'Delete topic', icon: Trash2, onSelect: () => onDeleteTopic(topic), disabled: isGenerating, destructive: true }] : []),
+            ]}
+          />
         </div>
       </div>
 
@@ -257,22 +262,6 @@ export function Stage2ScriptWriter({
             hasScript={false}
           />
 
-          <footer
-            data-testid="stage2-next-bar"
-            className="pt-6 border-t border-[var(--color-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-          >
-            <p className="text-sm text-[var(--color-on-surface-variant)]">
-              Configure optional references above, then generate the research brief and timed beats.
-            </p>
-            <button
-              type="button"
-              onClick={onGenerateScript}
-              className="btn btn-primary shrink-0"
-            >
-              Generate research &amp; script
-              <ArrowRight className="size-4" />
-            </button>
-          </footer>
         </section>
       )}
 
@@ -297,11 +286,25 @@ export function Stage2ScriptWriter({
               </span>
             </div>
 
-            {summary && (
-              <p>
-                <span className={`ember-badge ember-badge-${summary.tone}`}>{summary.text}</span>
-              </p>
-            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {summary && <span className={`ember-badge ember-badge-${summary.tone}`}>{summary.text}</span>}
+              {script.researchStats.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="find-citations"
+                  title="Searches the web with your AI provider. Uses a small amount of its credit"
+                  disabled={isFindingCitations || isGenerating}
+                  aria-busy={isFindingCitations}
+                  onClick={() => onFindCitations(hasUnsourced ? 'unsourced' : 'all')}
+                  className="btn btn-outline btn-sm"
+                >
+                  {isFindingCitations
+                    ? <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    : <SearchCheck className="size-4" aria-hidden="true" />}
+                  {isFindingCitations ? 'Finding sources…' : hasUnsourced ? 'Find sources' : 'Find more sources'}
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {script.researchStats.map((stat, idx) => (
                 <div key={idx} className="ember-card p-6">
@@ -575,47 +578,6 @@ export function Stage2ScriptWriter({
             </section>
           )}
 
-          {/* Stage 2 Bottom Next-Action Footer */}
-          <footer
-            data-testid="stage2-next-bar"
-            className="pt-6 border-t border-[var(--color-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-          >
-            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-              <div>
-                <p className="ember-overline text-[var(--color-on-surface-variant)]">Next step · Stage 3</p>
-                {metrics && (
-                  <p className="mt-0.5 text-sm text-[var(--color-on-surface)] ember-data">
-                    {metrics.totalWords} words · ~{metrics.spokenDurationSec}s spoken · Timeline {metrics.timelineDurationSec}s
-                  </p>
-                )}
-              </div>
-              {bannedHits.length > 0 && (
-                <span className="ember-badge ember-badge-error">
-                  Ban-list hit: {bannedHits.join(', ')}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              <button
-                type="button"
-                data-testid="stage2-export-manifest"
-                onClick={() => setManifestModalOpen(true)}
-                className="btn btn-outline shrink-0"
-              >
-                <FileText className="size-4" aria-hidden="true" />
-                Export Manifest
-              </button>
-              <button
-                type="button"
-                onClick={onProceedToStage3}
-                className="btn btn-primary shrink-0"
-              >
-                Handoff to Stage 3 Animator
-                <ArrowRight className="size-4" />
-              </button>
-            </div>
-          </footer>
-
           <Stage2ManifestModal
             open={manifestModalOpen}
             topic={topic}
@@ -631,6 +593,34 @@ export function Stage2ScriptWriter({
           />
         </>
       )}
+
+      <StageActionBar
+        testId="stage2-next-bar"
+        back={{ label: 'Topics', onClick: onBack }}
+        tone={isGenerating ? 'busy' : script && bannedHits.length === 0 ? 'ready' : 'todo'}
+        status={isGenerating
+          ? 'Writing the script.'
+          : !script
+            ? 'Add notes or sources above if you have them, then write the script.'
+            : bannedHits.length > 0
+              ? `Remove banned words before rendering: ${bannedHits.join(', ')}`
+              : 'The script is ready.'}
+        detail={script && !isGenerating && metrics && (
+          <span className="ember-data">{metrics.totalWords} words · about {metrics.spokenDurationSec}s spoken · {metrics.timelineDurationSec}s timeline</span>
+        )}
+      >
+        {script && !isGenerating ? (
+          <button type="button" onClick={onProceedToStage3} className="btn btn-primary">
+            Continue to storyboard
+            <ArrowRight className="size-4" aria-hidden="true" />
+          </button>
+        ) : (
+          <button type="button" onClick={onGenerateScript} disabled={isGenerating} aria-busy={isGenerating} className="btn btn-primary">
+            {isGenerating ? 'Writing…' : 'Write script'}
+            {!isGenerating && <ArrowRight className="size-4" aria-hidden="true" />}
+          </button>
+        )}
+      </StageActionBar>
     </div>
   );
 }

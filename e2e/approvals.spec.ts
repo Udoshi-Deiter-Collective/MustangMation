@@ -7,12 +7,8 @@ test.describe.configure({ mode: 'serial' });
 const SLOW = 180_000;
 const STALE_MASTER = 'Render a master MP4 from the current storyboard, narration and captions.';
 
-function chainNode(page: Page, label: 'Storyboard' | 'Voiceover' | 'Claims' | 'Master') {
-  return page
-    .locator('section[aria-labelledby="approval-chain-heading"] li')
-    .filter({ has: page.getByText(label, { exact: true }) })
-    .last();
-}
+const storyboardCard = (page: Page) => page.getByTestId('storyboard-approval');
+const publishBlockers = (page: Page) => page.getByTestId('publish-blocked-reason');
 
 async function editScene(page: Page, field: 'vo' | 'kinetic', suffix: string): Promise<void> {
   await openStage(page, 'AI Animator');
@@ -27,7 +23,7 @@ async function waitForSaved(page: Page): Promise<void> {
 }
 
 test.describe('approvals and provenance', () => {
-  test('approve the chain', async ({ page }) => {
+  test('the storyboard is the only approval between a script and a publishable master', async ({ page }) => {
     test.setTimeout(400_000);
     await signIn(page);
     await selectTopic013(page);
@@ -37,52 +33,32 @@ test.describe('approvals and provenance', () => {
     await ensureStoryboardApproved(page);
     await openStage(page, 'Video Producer');
     await expect(page.locator('h1')).toContainText('#013');
-    await expect(chainNode(page, 'Storyboard')).toContainText('Approved');
-    await expect(chainNode(page, 'Storyboard')).toContainText('Approved by');
-
-    const voiceover = page.getByRole('button', { name: /^(Generate|Regenerate) voiceover$/ });
-    await voiceover.click();
-    const approveVoiceover = page.getByRole('button', { name: 'Approve voiceover' });
-    await expect(approveVoiceover).toBeEnabled({ timeout: SLOW });
-    await approveVoiceover.click();
-    await expect(page.getByText('Voiceover approved.').first()).toBeVisible();
+    await expect(storyboardCard(page)).toContainText('Approved by');
 
     const renderButton = page.getByTestId('render-master-button');
-    await expect(renderButton).toBeEnabled();
+    await page.getByRole('button', { name: /^(Generate|Regenerate) voiceover$/ }).click();
+    await expect(page.getByRole('button', { name: 'Regenerate voiceover', exact: true })).toBeEnabled({ timeout: SLOW });
+    await expect(renderButton).toBeEnabled({ timeout: SLOW });
     await renderButton.click();
-    const approveMaster = page.getByRole('button', { name: 'Approve master' });
-    await expect(approveMaster).toBeEnabled({ timeout: SLOW });
-    await approveMaster.click();
-    await expect(page.getByText('Master approved.').first()).toBeVisible();
+    await expect(page.getByTestId('export-notice')).toHaveAttribute('data-severity', 'success', { timeout: SLOW });
 
-    // The chain reads in dependency order, Claims between Voiceover and Master.
-    const labels = await page
-      .locator('section[aria-labelledby="approval-chain-heading"] ol > li')
-      .evaluateAll((items) =>
-        items.map((li) => /^(Storyboard|Voiceover|Claims|Master)/.exec((li.textContent ?? '').trim())?.[1] ?? ''),
-      );
-    expect(labels).toEqual(['Storyboard', 'Voiceover', 'Claims', 'Master']);
-
-    for (const label of ['Storyboard', 'Voiceover', 'Master'] as const) {
-      await expect(chainNode(page, label)).toContainText('Approved');
-    }
+    await expect(publishBlockers(page)).toHaveCount(0);
+    await expect(page.getByTestId('proceed-to-publish-button')).toBeEnabled();
+    await expect(page.getByRole('button', { name: /^Approve / })).toHaveCount(0);
   });
 
-  test('narration edit resets voiceover and master only', async ({ page }) => {
+  test('a narration edit puts the voiceover and master out of date, not the storyboard', async ({ page }) => {
     await signIn(page);
     await selectTopic013(page);
     await editScene(page, 'vo', 'Really.');
     await waitForSaved(page);
     await openStage(page, 'Video Producer');
 
-    await expect(chainNode(page, 'Storyboard')).toContainText('Approved');
-    await expect(chainNode(page, 'Voiceover')).toContainText('Needs re-approval');
-    await expect(chainNode(page, 'Voiceover')).toContainText('Narration changed in scene 2');
-    await expect(chainNode(page, 'Master')).toContainText('Waiting on voiceover');
-
+    await expect(storyboardCard(page)).toContainText('Approved by');
+    await expect(publishBlockers(page)).toContainText(STALE_MASTER);
     await expect(page.getByText('Narration is out of date', { exact: true })).toBeVisible();
     await expect(page.getByText(/scene 2 changed/)).toBeVisible();
-    await expect(page.getByTestId('render-master-button')).toBeDisabled();
+    await expect(page.getByTestId('render-master-button')).toHaveCount(0);
     const primary = page.locator('.btn-primary:visible');
     await expect(primary).toHaveCount(1);
     await expect(primary).toHaveText('Regenerate voiceover, then render');
@@ -92,15 +68,14 @@ test.describe('approvals and provenance', () => {
     await signIn(page);
     await selectTopic013(page);
     await openStage(page, 'Video Producer');
-    await expect(page.getByTestId('render-master-button')).toBeDisabled();
+    await expect(page.getByTestId('render-master-button')).toHaveCount(0);
     await page.getByTestId('voiceover-skip').click();
-    await expect(chainNode(page, 'Voiceover')).toContainText('Skipped');
     await expect(page.getByText('Narration is out of date', { exact: true })).toBeHidden();
     await expect(page.getByTestId('voiceover-skipped-note')).toBeVisible();
     await expect(page.getByTestId('render-master-button')).toBeEnabled();
     await page.getByTestId('voiceover-unskip').click();
-    await expect(chainNode(page, 'Voiceover')).toContainText('Needs re-approval');
-    await expect(page.getByTestId('render-master-button')).toBeDisabled();
+    await expect(page.getByText('Narration is out of date', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('render-master-button')).toHaveCount(0);
   });
 
   test('stale render is refused over the API too', async ({ page }) => {
@@ -136,26 +111,18 @@ test.describe('approvals and provenance', () => {
     await expect(page.getByText('Superseded').first()).toBeVisible();
   });
 
-  test('caption edit resets only the master', async ({ page }) => {
-    test.setTimeout(400_000);
+  test('a caption edit puts only the master out of date', async ({ page }) => {
     await signIn(page);
     await selectTopic013(page);
     await openStage(page, 'Video Producer');
-    // Re-approve what the previous steps reset so only the caption edit changes anything.
-    for (const name of ['Approve voiceover', 'Approve master']) {
-      const button = page.getByRole('button', { name });
-      await expect(button).toBeVisible();
-      await expect(button).toBeEnabled({ timeout: SLOW });
-      await button.click();
-    }
-    await expect(chainNode(page, 'Master')).toContainText('Approved');
+    await expect(publishBlockers(page)).toHaveCount(0);
 
     await editScene(page, 'kinetic', 'NOW');
     await waitForSaved(page);
     await openStage(page, 'Video Producer');
-    await expect(chainNode(page, 'Voiceover')).toContainText('Approved');
-    await expect(chainNode(page, 'Master')).toContainText('Needs re-approval');
-    await expect(chainNode(page, 'Master')).toContainText('Captions changed after the master was approved.');
+    await expect(storyboardCard(page)).toContainText('Approved by');
+    await expect(page.getByText('Narration is out of date', { exact: true })).toBeHidden();
+    await expect(publishBlockers(page)).toContainText(STALE_MASTER);
 
     await openStage(page, 'Publisher & Monitor');
     await expect(page.getByTestId('publish-blocker')).toContainText(STALE_MASTER);
@@ -171,15 +138,16 @@ test.describe('approvals and provenance', () => {
     await waitForSaved(page);
     await openStage(page, 'Video Producer');
 
-    const storyboard = chainNode(page, 'Storyboard');
+    const storyboard = storyboardCard(page);
     await expect(storyboard).toContainText('Needs re-approval');
-    await expect(page.getByTestId('render-master-button')).toBeDisabled();
-    await expect(page.getByTestId('render-blocked-reason')).toContainText('storyboard');
-    const approve = storyboard.getByRole('button', { name: 'Approve storyboard' });
+    const bar = page.getByTestId('stage4-next-bar');
+    await expect(page.getByTestId('render-master-button')).toHaveCount(0);
+    await expect(bar).toContainText('The storyboard changed');
+    const approve = bar.getByRole('button', { name: 'Approve storyboard' });
     await expect(approve).toBeEnabled();
     await approve.click();
     await expect(page.getByText('Storyboard approved.').first()).toBeVisible();
     await expect(storyboard).toContainText('Approved by');
-    await expect(storyboard.getByRole('button', { name: 'Approve storyboard' })).toHaveCount(0);
+    await expect(approve).toHaveCount(0);
   });
 });

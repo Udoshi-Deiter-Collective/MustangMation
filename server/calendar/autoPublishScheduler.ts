@@ -161,17 +161,16 @@ export async function runAutoPublishSweep(
           const safeCode = assertSafeTopicCode(topic.topicCode);
           const safeFilename = assertSafeFilename(masterFilename);
 
-          // Fail-closed server publish gate: measured QA + active master + current claims sign-off
+          // Fail-closed server publish gate: the active, current master with passing measured QA
           try {
             await checkGate(sql, {
               topicCode: safeCode,
               filename: safeFilename,
               topicId: slot.topic_id,
               dataDir,
-              postedPackage: pkg,
             });
           } catch (gateErr) {
-            const msg = gateErr instanceof Error ? gateErr.message : 'Publish gates (QA or claims sign-off) are not satisfied.';
+            const msg = gateErr instanceof Error ? gateErr.message : 'The master is not ready to publish.';
             await markBlocked(sql, slot, msg);
             summary.blocked += 1;
             return;

@@ -22,8 +22,8 @@ import { detectMediaBinaries } from './mediaEngine';
 import { formatApiError, hasConfiguredGeminiKey } from './pipelineService';
 import { registerPipelineRoutes } from './pipelineRoutes';
 import { registerJobRoutes } from './jobs/routes';
-import { registerClaimsRoutes } from './provenance/claimsRoutes';
 import { registerMediaQaRoutes } from './mediaQaRoutes';
+import { registerCitationRoutes } from './citationRoutes';
 import { registerProvenanceRoutes } from './provenance/routes';
 import { registerCalendarRoutes } from './calendar/routes';
 import { installBodyParsers } from './requestLimits';
@@ -167,7 +167,7 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
   registerTopicImportRoutes(app);
   registerPipelineRoutes(app);
   registerProvenanceRoutes(app, { sql, dataDir });
-  registerClaimsRoutes(app, { sql });
+  registerCitationRoutes(app, { sql });
   registerMediaQaRoutes(app, { sql, dataDir });
   registerJobRoutes(app, { sql, dataDir });
   registerCalendarRoutes(app, sql);

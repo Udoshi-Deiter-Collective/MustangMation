@@ -126,6 +126,7 @@ export function ScheduleSlotDialog({
   const [actualNote, setActualNote] = useState<string>('');
   const [autoPublish, setAutoPublish] = useState<boolean>(false);
   const [publishMode, setPublishMode] = useState<SchedulePublishMode>('default');
+  const [autoPublishConfirmed, setAutoPublishConfirmed] = useState<boolean>(false);
   const [notes, setNotes] = useState<string>('');
   const [reminders, setReminders] = useState<number[]>(config.defaultReminderMinutes);
   const [showStagger, setShowStagger] = useState<boolean>(false);
@@ -145,6 +146,7 @@ export function ScheduleSlotDialog({
 
   useEffect(() => {
     if (!open) return;
+    setAutoPublishConfirmed(false);
     if (editingSlot) {
       setTopicId(editingSlot.topicId);
       setPlatformId(editingSlot.platformId);
@@ -204,6 +206,13 @@ export function ScheduleSlotDialog({
     ? Boolean(platformReadiness?.[platformId])
     : PLATFORMS.some((p) => Boolean(platformReadiness?.[p.id]));
 
+  // Same rule as the server: a new automatic post, or a new destination for one, needs a yes. Moving its time does not.
+  const slotNeedsConfirmation = autoPublish && (!editingSlot?.autoPublish || publishMode !== editingSlot.publishMode);
+  const staggerNeedsConfirmation =
+    !editingSlot && platformId === null && showStagger && PLATFORMS.some((p) => stagger[p.id].enabled && stagger[p.id].autoPublish);
+  const needsConfirmation = config.autoPublishEnabled && (slotNeedsConfirmation || staggerNeedsConfirmation);
+  const confirmAutoPublish = needsConfirmation && autoPublishConfirmed;
+
   const conflictLink = editingSlot?.calendarLinks.find((l) => l.syncState === 'conflict' && l.remoteProposedAt);
 
   if (!open) return null;
@@ -233,6 +242,7 @@ export function ScheduleSlotDialog({
           actualSource: actualLocal ? (editingSlot.actualSource ?? 'manual') : null,
           actualNote: actualNote.trim() || null,
           autoPublish: config.autoPublishEnabled && autoPublish,
+          confirmAutoPublish,
           publishMode,
           notes,
           reminderMinutes: reminders,
@@ -250,6 +260,7 @@ export function ScheduleSlotDialog({
           actualSource: actualLocal ? 'manual' : undefined,
           actualNote: actualNote.trim() || undefined,
           autoPublish: config.autoPublishEnabled && autoPublish,
+          confirmAutoPublish,
           publishMode,
           timezone: config.defaultTimezone,
           notes,
@@ -268,6 +279,7 @@ export function ScheduleSlotDialog({
               platformId: p.id,
               estimatedPublishAt: iso,
               autoPublish: config.autoPublishEnabled && row.autoPublish,
+              confirmAutoPublish,
               publishMode: row.publishMode,
               timezone: config.defaultTimezone,
               notes,
@@ -601,7 +613,7 @@ export function ScheduleSlotDialog({
                   </span>
                   <span className="block text-[var(--color-on-surface-variant)] mt-0.5">
                     {config.autoPublishEnabled
-                      ? 'Publishes automatically when due only if measured File QA, active master MP4, and Claims sign-off all pass.'
+                      ? 'Publishes automatically when due only if the current video passes its file checks.'
                       : 'Auto-publish is currently disabled in Admin → Calendar & Scheduling.'}
                   </span>
                 </span>
@@ -634,6 +646,21 @@ export function ScheduleSlotDialog({
               </div>
             )}
           </div>
+
+          {needsConfirmation && (
+            <label className="ember-alert ember-alert-warning flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                data-testid="confirm-auto-publish"
+                checked={autoPublishConfirmed}
+                onChange={(e) => setAutoPublishConfirmed(e.target.checked)}
+                className="mt-0.5 size-4 shrink-0 accent-[var(--color-primary)]"
+              />
+              <span className="text-xs leading-5">
+                <strong className="font-semibold">OK to auto-publish.</strong> At the scheduled time this posts without asking again. The studio can&apos;t take a post back.
+              </span>
+            </label>
+          )}
 
           {/* Reminders & Notes */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -769,7 +796,7 @@ export function ScheduleSlotDialog({
               </button>
               <button
                 type="submit"
-                disabled={busy || blackout?.mode === 'block'}
+                disabled={busy || blackout?.mode === 'block' || (needsConfirmation && !autoPublishConfirmed)}
                 className="btn btn-primary"
               >
                 {busy ? <Loader2 className="size-4 animate-spin" /> : editingSlot ? <Check className="size-4" /> : <Calendar className="size-4" />}

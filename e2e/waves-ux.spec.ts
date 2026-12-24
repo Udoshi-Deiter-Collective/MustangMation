@@ -113,7 +113,7 @@ test.describe('Emberline UX upgrades (Waves 1–4)', () => {
     await expect(page.getByTestId('stage4-next-bar')).toBeVisible();
 
     await openStage(page, 'Publisher & Monitor');
-    await expect(page.getByTestId('platform-scope-cards')).toBeVisible();
+    await expect(page.getByTestId('platform-cards')).toBeVisible();
     await expect(page.getByTestId('stage5-next-bar')).toBeVisible();
 
     const chart = page.getByTestId('stage5-telemetry-chart');

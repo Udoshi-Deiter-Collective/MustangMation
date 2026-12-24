@@ -1,6 +1,8 @@
 import { LEGACY_WORKSPACE_ID, workspaceId } from './workspaceScope';
 import type { MasterRenderResult } from '../../src/types/media';
-import type { ClaimAcknowledgement, PlatformTelemetryRow, ProductionRun, PublishReceipt } from '../../src/types/pipeline';
+import type {
+  GroundingSource, PlatformTelemetryRow, ProductionRun, PublishReceipt, ResearchCitation, ResearchGrounding, TopicItem,
+} from '../../src/types/pipeline';
 import {
   SECTION_NAMES, type BatchResponse, type ChangeFeed, type FieldExpectation, type IdReservation, type ItemChange, type ItemId,
   type ItemKind, type ItemVersions, type ItemWrite, type ItemWriteResult, type SectionName, type WorkspaceData,
@@ -10,7 +12,7 @@ import { canonicalJson, describeItem } from '../../src/utils/itemFields';
 import { mergeItem } from '../../src/utils/itemMerge';
 import { formatTopicCode } from '../../src/utils/taxonomy';
 import { diffWorkspace } from '../../src/utils/workspaceDiff';
-import { MAX_CLAIM_ACKNOWLEDGEMENTS, parseItemValue } from '../../src/utils/workspaceSchema';
+import { parseItemValue } from '../../src/utils/workspaceSchema';
 import { assertSafeFilename, assertSafeTopicCode } from '../storage';
 import { ConflictError, RejectedWriteError, conflictMessage } from './conflicts';
 import { toStorageError } from './errors';
@@ -294,6 +296,10 @@ export async function reserveIds(sql: Sql, kind: 'topic' | 'pillar', count: numb
   }
 }
 
+/**
+ * Stores platform receipts. A receipt that says the post is live also marks the topic published, here on the server, so
+ * scheduled posts and posts made from any screen agree. Unlisted, private and draft uploads leave the status alone.
+ */
 export async function recordPublishReceipts(
   sql: Sql, topicId: number, receipts: PublishReceipt[],
 ): Promise<{ inserted: number; version: number | null }> {
@@ -307,6 +313,13 @@ export async function recordPublishReceipts(
         const rows = await tx<{ version: number }[]>`update studio.runs set version = version + 1, change_seq = ${seq}, updated_at = now()
           where workspace_id = ${workspaceId()} and topic_id = ${topicId} and deleted_at is null returning version`;
         version = rows[0]?.version ?? null;
+        if (receipts.some((r) => r.status === 'published')) {
+          await tx`update studio.topics
+            set value = jsonb_set(value, '{status}', ${json(tx, 'published' satisfies TopicItem['status'])}, true),
+                version = version + 1, change_seq = ${seq}, updated_at = now()
+            where workspace_id = ${workspaceId()} and id = ${topicId} and deleted_at is null
+              and value->>'status' is distinct from 'published'`;
+        }
       }
       return { inserted, version };
     });
@@ -341,42 +354,87 @@ export async function updateRunTelemetry(
   }
 }
 
+export interface MergeStatCitationsInput {
+  /** Expected value + label per stat index so concurrent stat edits are never overwritten with mismatched citations. */
+  targets: Array<{ index: number; value: string; label: string }>;
+  byStatIndex: Map<number, ResearchCitation[]>;
+  grounding: {
+    status: ResearchGrounding['status'];
+    provider: string;
+    queriedAt: string;
+    sources: GroundingSource[];
+  };
+}
+
 /**
- * Server-owned write of one claim acknowledgement into the run (clients cannot write this field through sync).
- *
- * WR-06: every edit-and-acknowledge cycle mints a new key (the key includes the quote and location), so the run keeps
- * only acknowledgements of flags that still exist, read under the row lock via `liveKeysOf`. Without that the run
- * passes the schema's key cap and every whole-workspace validation fails. Pruned acknowledgements are not lost: each
- * one has its `claims.acknowledged` audit event, and the sign-off ledger records the acknowledgements it covered.
+ * Merges newly discovered grounded citations onto `stage2.researchStats` under the run lock,
+ * deduplicating by URL, capping at 10 citations per stat, and updating `stage2.grounding` without
+ * touching script text or storyboard approval.
  */
-export async function recordClaimAcknowledgement(
-  sql: Sql, topicId: number, key: string, ack: ClaimAcknowledgement,
-  liveKeysOf: (run: ProductionRun) => Iterable<string>,
-): Promise<{ version: number }> {
+export async function mergeStatCitations(
+  sql: Sql,
+  topicId: number,
+  input: MergeStatCitationsInput,
+): Promise<{ version: number; addedCount: number; matchedStats: number }> {
+  const MAX_CITATIONS = 10;
+  const MAX_POOL = 40;
   try {
     return await sql.begin(async (tx) => {
       await withWriterLock(tx);
       const locked = await readItem(tx, 'run', topicId, { forUpdate: true });
       const run = locked && !locked.deleted ? (locked.value as ProductionRun | null) : null;
-      if (!run) throw Object.assign(new Error('No production run found for this topic.'), { statusCode: 404 });
-      const live = new Set(liveKeysOf(run));
-      if (!live.has(key)) {
-        throw Object.assign(new Error('That flag is no longer in the script. Reload the review.'), { statusCode: 409, code: 'FLAG_NOT_FOUND' });
+      if (!run?.stage2) throw Object.assign(new Error('No production run found for this topic.'), { statusCode: 404 });
+
+      const targetByIndex = new Map(input.targets.map((t) => [t.index, t]));
+      let addedCount = 0;
+      let matchedStats = 0;
+
+      const nextStats = (run.stage2.researchStats ?? []).map((stat, idx) => {
+        const expected = targetByIndex.get(idx);
+        const incoming = input.byStatIndex.get(idx);
+        if (!expected || !incoming || incoming.length === 0) return stat;
+        if (stat.value !== expected.value || stat.label !== expected.label) return stat;
+
+        const existing = stat.citations ?? [];
+        const seen = new Set(existing.map((c) => c.url));
+        const toAdd: ResearchCitation[] = [];
+        for (const c of incoming) {
+          if (existing.length + toAdd.length >= MAX_CITATIONS) break;
+          if (seen.has(c.url)) continue;
+          seen.add(c.url);
+          toAdd.push(c);
+        }
+        if (toAdd.length === 0) return stat;
+        addedCount += toAdd.length;
+        matchedStats += 1;
+        return { ...stat, citations: [...existing, ...toAdd] };
+      });
+
+      const poolMap = new Map<string, string>();
+      for (const s of input.grounding.sources) {
+        if (poolMap.size >= MAX_POOL) break;
+        if (!poolMap.has(s.url)) poolMap.set(s.url, s.title);
       }
-      const kept = Object.entries(run.claimAcknowledgements ?? {}).filter(([k]) => live.has(k) && k !== key);
-      if (kept.length + 1 > MAX_CLAIM_ACKNOWLEDGEMENTS) {
-        throw Object.assign(new Error('This run has too many acknowledged claim flags. Fix some of the flagged wording instead.'), {
-          statusCode: 409, code: 'TOO_MANY_ACKNOWLEDGEMENTS',
-        });
+      for (const s of run.stage2.grounding?.sources ?? []) {
+        if (poolMap.size >= MAX_POOL) break;
+        if (!poolMap.has(s.url)) poolMap.set(s.url, s.title);
       }
-      const next: Record<string, ClaimAcknowledgement> = { ...Object.fromEntries(kept), [key]: ack };
+      const nextGrounding: ResearchGrounding = {
+        status: input.grounding.status === 'grounded' || run.stage2.grounding?.status === 'grounded' ? 'grounded' : input.grounding.status,
+        provider: input.grounding.provider,
+        queriedAt: input.grounding.queriedAt,
+        sources: [...poolMap].map(([url, title]) => ({ url, title })),
+      };
+
+      const nextStage2 = { ...run.stage2, researchStats: nextStats, grounding: nextGrounding };
+      const nowIso = new Date().toISOString();
       const seq = await nextSeq(tx);
       const rows = await tx<{ version: number }[]>`update studio.runs set
-          value = jsonb_set(value, '{claimAcknowledgements}', ${json(tx, next)}::jsonb, true),
+          value = jsonb_set(jsonb_set(value, '{stage2}', ${json(tx, nextStage2)}::jsonb, true), '{updatedAt}', ${json(tx, nowIso)}::jsonb, true),
           version = version + 1, change_seq = ${seq}, updated_at = now()
         where workspace_id = ${workspaceId()} and topic_id = ${topicId} and deleted_at is null returning version`;
       if (rows.length === 0) throw Object.assign(new Error('No production run found for this topic.'), { statusCode: 404 });
-      return { version: Number(rows[0].version) };
+      return { version: Number(rows[0].version), addedCount, matchedStats };
     });
   } catch (err) {
     throw toStorageError(err);

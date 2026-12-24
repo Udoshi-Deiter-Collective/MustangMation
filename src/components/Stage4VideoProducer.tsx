@@ -29,6 +29,7 @@ import { UndoDeleteButton } from './aicanvas/delete-button';
 import type {
   AudioDirection,
   ProductionRun,
+  QAGateCheck,
   Stage4ProducerOutput,
   Stage3StoryboardOutput,
   TopicItem,
@@ -37,9 +38,9 @@ import type { MasterRenderResult } from '../types/media';
 import { PROVIDERS, type ProductionRouting } from '../types/admin';
 import {
   canRecordPublication,
-  claimsStateOf,
   EXTERNAL_FILE_QA_FAILED,
   isExternalRun,
+  isMeasuredMaster,
   lostUploadedMaster,
   MASTER_FILE_QA_FAILED,
   publicationBlockers,
@@ -48,11 +49,11 @@ import {
   setBrandMark,
 } from '../utils/productionRun';
 import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
-import { ApprovalChain } from './ApprovalChain';
+import { StoryboardApproval } from './StoryboardApproval';
 import { ArtifactVersions } from './ArtifactVersions';
 import { StaleNarrationAlert } from './StaleNarrationAlert';
 import { providerLabel } from '../utils/jobFormat';
-import type { ApprovalStage, ArtifactVersionView, TopicProvenance, VisualsStatus } from '../types/provenance';
+import type { ArtifactVersionView, TopicProvenance, VisualsStatus } from '../types/provenance';
 import { ErrorReference } from './ErrorReference';
 import { JobControlPanel } from './JobControlPanel';
 import { useControlJob, useJobTransitions } from '../hooks/useJobs';
@@ -65,6 +66,10 @@ import type { JobSubmitResponse } from '../types/jobs';
 import { evaluateQAGate } from '../utils/qaValidator';
 import { ensureBrandFonts } from '../utils/fonts';
 import { FileQaReport } from './FileQaReport';
+import { STAGE_PAGE, StageActionBar } from './StageActionBar';
+import { StageMenu } from './StageMenu';
+import { stage4Action } from '../utils/stageActions';
+import { requalifyMaster } from '../utils/mediaQaApi';
 import { RestoreUploadAlert } from './RestoreUploadAlert';
 import { WordTimingEditor } from './WordTimingEditor';
 import { renderVideoFrame, type OverlayTemplate } from '../utils/canvasRenderer';
@@ -83,20 +88,17 @@ interface Stage4VideoProducerProps {
   voiceProvider?: ProductionRouting['voiceover'];
   captionProvider?: ProductionRouting['captions'];
   videoProvider?: ProductionRouting['sceneClips'];
-  onOpenStage3?: () => void;
+  onBack: () => void;
   error: ErrorNotice | null;
   /** Resolves once the server has the job (or rejects); the voiceover controls stay busy until then. */
   onGenerateVoiceover: (voice: AudioDirection['voiceName'], opts?: { force?: boolean; then?: 'render' }) => Promise<void>;
   provenance?: TopicProvenance | null;
-  approving?: ApprovalStage | null;
-  onApprove?: (stage: ApprovalStage) => void;
+  /** True while the storyboard approval is being saved. */
+  approving?: boolean;
+  onApproveStoryboard?: () => void;
   onRefreshProvenance?: () => void;
-  /** Set while unsaved edits would make the claims review show an older revision. */
-  claimsReviewWait?: string | null;
-  /** Set when this topic's provenance could not be loaded; the chain is then hidden, never another topic's. */
+  /** Set when this topic's provenance could not be loaded; the approval is then hidden, never another topic's. */
   provenanceError?: unknown | null;
-  invalidation?: { reset: ApprovalStage[]; cause: 'narration' | 'captions' | 'visuals' | 'storyboard' } | null;
-  onDismissInvalidation?: () => void;
   /** Flushes pending workspace edits so the server renders from the stored run. */
   onFlushWorkspace: () => Promise<void>;
   /** Pulls server-side run changes (e.g. the report Re-run QA stored) into the local workspace. */
@@ -118,6 +120,31 @@ const OVERLAY_OPTIONS: ExpandingTabItem<OverlayTemplate>[] = [
   { id: 'shorts', label: 'YT Shorts', icon: Tv },
 ];
 
+function QaCheckList({ checks }: { checks: QAGateCheck[] }) {
+  return (
+    <div className="divide-y divide-[var(--color-outline-variant)]">
+      {checks.map((check) => (
+        <div key={check.id} className="py-3 last:pb-0 flex items-start justify-between gap-4 text-sm">
+          <div className="flex items-start gap-3 min-w-0">
+            {check.passed ? (
+              <CheckCircle2 className="size-4 text-[var(--color-success)] shrink-0 mt-0.5" />
+            ) : (
+              <XCircle className="size-4 text-[var(--color-error)] shrink-0 mt-0.5" />
+            )}
+            <div>
+              <p className="font-semibold text-[var(--color-on-surface)]">{check.label}</p>
+              <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{check.requirement}</p>
+            </div>
+          </div>
+          <span className={`ember-badge ember-data shrink-0 ${check.passed ? 'ember-badge-success' : 'ember-badge-error'}`}>
+            {check.measured}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function Stage4VideoProducer({
   topic,
   run,
@@ -126,7 +153,7 @@ export function Stage4VideoProducer({
   voiceProvider,
   captionProvider,
   videoProvider,
-  onOpenStage3,
+  onBack,
   error,
   onGenerateVoiceover,
   onFlushWorkspace,
@@ -136,13 +163,10 @@ export function Stage4VideoProducer({
   onProceedToStage5,
   onOpenExternalUpload,
   provenance = null,
-  approving = null,
-  onApprove,
+  approving = false,
+  onApproveStoryboard,
   onRefreshProvenance,
-  claimsReviewWait = null,
   provenanceError = null,
-  invalidation = null,
-  onDismissInvalidation,
   onDeleteTopic,
 }: Stage4VideoProducerProps) {
   const scenes = run?.stage3?.scenes ?? [];
@@ -201,9 +225,10 @@ export function Stage4VideoProducer({
   const ttsJob = useControlJob({ topicId: topic.id, kind: 'tts' });
   const renderJobActive = renderJob !== null && (renderJob.state === 'queued' || renderJob.state === 'running');
   const binaryReport = stage4.masterRender?.report;
-  const readyToPublish = canRecordPublication(run, banList, { masterCurrent: provenance?.masterCurrent ?? null, claimsState: claimsStateOf(provenance, topic.id) });
+  const readyToPublish = canRecordPublication(run, banList, { masterCurrent: provenance?.masterCurrent ?? null });
   const narrationStale = provenance !== null && !provenance.narration.current;
-  const storyboardState = provenance?.chain.find((n) => n.stage === 'storyboard')?.state ?? null;
+  const storyboardNode = provenance?.chain.find((n) => n.stage === 'storyboard') ?? null;
+  const storyboardState = storyboardNode?.state ?? null;
   const visuals = provenance?.visuals;
   const usesClips = visuals?.mode === 'clips';
   const hasWholeVideo = visuals?.videoTakes.some((t) => t.selected) === true;
@@ -217,8 +242,8 @@ export function Stage4VideoProducer({
   const renderBlockedReason =
     renderBlocker(run, { storyboardState }) ?? visuals?.blockedReason ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
   const lostUpload = lostUploadedMaster(run, provenance);
-  const blockers = publicationBlockers(run, banList, { masterCurrent: provenance?.masterCurrent ?? null, claimsState: claimsStateOf(provenance, topic.id) })
-    .map((blocker) => (lostUpload && (blocker === MASTER_FILE_QA_FAILED || blocker === EXTERNAL_FILE_QA_FAILED) ? 'Restore the uploaded master (button above).' : blocker));
+  const blockers = publicationBlockers(run, banList, { masterCurrent: provenance?.masterCurrent ?? null })
+    .map((blocker) => (lostUpload && (blocker === MASTER_FILE_QA_FAILED || blocker === EXTERNAL_FILE_QA_FAILED) ? 'Restore the uploaded video.' : blocker));
 
   const voiceoverFile = stage4.ttsFilename ?? `VID_${topic.topicCode}_voiceover.wav`;
   const voiceoverUrl = stage4.ttsGeneratedAt
@@ -296,8 +321,25 @@ export function Stage4VideoProducer({
     onRefreshProvenance?.();
   };
 
+  const [rechecking, setRechecking] = useState(false);
+  /** Measures the stored file again. For an upload the topic lost, this also links it back. Costs nothing. */
+  const recheckFile = async (done: string) => {
+    setRechecking(true);
+    try {
+      await onFlushWorkspace();
+      const { report } = await requalifyMaster(topic.id);
+      handleRequalified();
+      if (report.passedAllHardChecks) pushToast(`${done} It passed every file check.`, 'success');
+      else pushToast(`${done} It failed a file check. See File QA.`, 'error');
+    } catch (err) {
+      pushErrorToast(err, 'Could not check the file.');
+    } finally {
+      setRechecking(false);
+    }
+  };
+
   const restoreAlert = lostUpload && (
-    <RestoreUploadAlert topicId={topic.id} version={lostUpload.version} onRestored={handleRequalified} beforeRestore={onFlushWorkspace} />
+    <RestoreUploadAlert version={lostUpload.version} />
   );
 
   const deleteVersion = async (version: ArtifactVersionView) => {
@@ -661,11 +703,96 @@ export function Stage4VideoProducer({
   const voiceoverSkipped = usesClips || stage4.voiceoverSkipped === true;
   const setVoiceoverSkipped = (skipped: boolean) => onUpdateStage4({ ...stage4, voiceoverSkipped: skipped });
 
+  const qaSectionRef = useRef<HTMLElement>(null);
+  const masterReport = stage4.masterRender?.report ?? null;
+  const rendering = submittingRender || renderJobActive;
+  const next = stage4Action({
+    busy: rendering ? 'render' : isExportingVideo ? 'webm' : null,
+    hasStoryboard: scenes.length > 0,
+    lostUpload: lostUpload !== null,
+    external: isExternalMaster,
+    readyToPublish,
+    storyboardApproved: run?.stage3?.verificationStatus === 'approved',
+    storyboard: storyboardNode,
+    visualsBlockedReason: visuals?.blockedReason ?? null,
+    narrationStale,
+    paidVoiceProvider: voiceProvider && voiceProvider !== 'studio' ? providerLabel(voiceProvider) : null,
+    master: masterReport && {
+      passes: masterReport.passedAllHardChecks,
+      measured: isMeasuredMaster(run),
+      current: provenance?.masterCurrent ?? null,
+    },
+    failedChecks: qaResult?.hardFailedCount ?? 0,
+  });
+  const renderMaster = () => void handleExportMasterVideo(true);
+  const runNext = () => {
+    switch (next.kind) {
+      case 'restore': return void recheckFile('Uploaded video restored.');
+      case 'recheck': return void recheckFile('File checks finished.');
+      case 'continue': return onProceedToStage5();
+      case 'replace-upload': return onOpenExternalUpload();
+      case 'open-stage3': return onBack();
+      case 'approve': return onApproveStoryboard?.();
+      case 'regenerate-narration': return void requestVoiceover({ then: 'render' }).catch(() => {});
+      case 'render': return renderMaster();
+      case 'review-checks': return qaSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      case 'busy': return undefined;
+    }
+  };
+  const nextBusy = next.kind === 'busy' || rechecking || (next.kind === 'approve' && approving)
+    || (next.kind === 'regenerate-narration' && voiceoverBusy);
+  const canRenderAgain = (next.kind === 'continue' || next.kind === 'review-checks') && !isExternalMaster && scenes.length > 0;
+  const actionBar = (
+    <StageActionBar
+      testId="stage4-next-bar"
+      back={{ label: 'Storyboard', onClick: onBack }}
+      tone={next.tone}
+      status={next.status}
+      statusId="stage4-status"
+    >
+      {canRenderAgain && (
+        <button
+          type="button"
+          data-testid="render-master-button"
+          onClick={renderMaster}
+          disabled={renderBlockedReason !== null}
+          title={renderBlockedReason ?? undefined}
+          className="btn btn-outline"
+        >
+          <Film className="size-4" aria-hidden="true" />
+          Render again
+        </button>
+      )}
+      <button
+        type="button"
+        data-testid={next.kind === 'render' ? 'render-master-button' : next.kind === 'continue' ? 'proceed-to-publish-button' : 'stage4-next-action'}
+        onClick={runNext}
+        disabled={next.disabled || nextBusy}
+        aria-busy={nextBusy}
+        aria-describedby="stage4-status"
+        className="btn btn-primary"
+      >
+        {nextBusy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+        {next.label}
+        {next.kind === 'continue' && <ArrowRight className="size-4" aria-hidden="true" />}
+      </button>
+    </StageActionBar>
+  );
+  const stageMenu = (
+    <StageMenu
+      items={[
+        { label: 'Download manifest', icon: Download, onSelect: handleDownloadManifest },
+        ...(scenes.length > 0 ? [{ label: 'Export WebM', icon: Film, onSelect: () => void handleExportMasterVideo(false), disabled: isExportingVideo }] : []),
+        ...(onDeleteTopic ? [{ label: 'Delete topic', icon: Trash2, onSelect: () => onDeleteTopic(topic), disabled: isExportingVideo || rendering, destructive: true }] : []),
+      ]}
+    />
+  );
+
   if (!scenes.length) {
     if (isExternalMaster && stage4.masterRender) {
       const extMaster = stage4.masterRender;
       return (
-        <div className="space-y-8">
+        <div className={STAGE_PAGE}>
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
             <div>
               <p className="ember-overline text-[var(--color-primary-strong)]">
@@ -677,28 +804,15 @@ export function Stage4VideoProducer({
               </h1>
               <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
                 Uploaded outside the studio pipeline
-                {extMaster.externalSourceTool ? ` (${extMaster.externalSourceTool})` : ''}. Verify FFprobe binary checks and YouTube unlisted claim clearance before publishing.
+                {extMaster.externalSourceTool ? ` (${extMaster.externalSourceTool})` : ''}. It can be published once the file checks below pass.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button type="button" onClick={handleDownloadManifest} className="btn btn-outline">
-                <Download className="size-4" />
-                Manifest JSON
-              </button>
               <button type="button" onClick={onOpenExternalUpload} className="btn btn-outline">
                 <Upload className="size-4" />
                 Replace video
               </button>
-              {onDeleteTopic && (
-                <button
-                  type="button"
-                  onClick={() => onDeleteTopic(topic)}
-                  className="btn btn-outline text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35 hover:border-[var(--color-error)]/40"
-                >
-                  <Trash2 className="size-4" aria-hidden="true" />
-                  Delete topic
-                </button>
-              )}
+              {stageMenu}
             </div>
           </div>
 
@@ -743,99 +857,48 @@ export function Stage4VideoProducer({
               />
 
               <section className="ember-card p-6 space-y-4">
-                <div>
-                  <label className="inline-flex items-center gap-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={stage4.youtubeUnlistedVerified}
-                  data-testid="youtube-unlisted-checkbox"
-                      onChange={(e) =>
-                        onUpdateStage4({
-                          ...stage4,
-                          youtubeUnlistedVerified: e.target.checked,
-                          manifest: {
-                            ...stage4.manifest,
-                            youtube_unlisted_verified: e.target.checked,
-                          },
-                        })
-                      }
-                      className="size-[18px]"
-                    />
-                    YouTube unlisted upload verified (0 copyright claims)
-                  </label>
-                </div>
-              </section>
-
-              <section className="ember-card p-6 space-y-4">
                 <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                  Output Manifest
+                  File and versions
                 </h2>
-                <pre className="ember-code">{JSON.stringify(stage4.manifest, null, 2)}</pre>
+                <details>
+              <summary className="cursor-pointer text-sm font-semibold text-[var(--color-primary-strong)]">Show the raw manifest</summary>
+              <pre className="ember-code mt-3">{JSON.stringify(stage4.manifest, null, 2)}</pre>
+            </details>
                 {versionsPanel}
               </section>
             </div>
           </div>
 
-          <footer
-            data-testid="stage4-next-bar"
-            className="pt-6 border-t border-[var(--color-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-          >
-            <div>
-              <p className="ember-overline text-[var(--color-on-surface-variant)]">Next step · Stage 5</p>
-              <p className="mt-0.5 text-sm text-[var(--color-on-surface)]">
-                External master loaded ({extMaster.report.width}×{extMaster.report.height} · {extMaster.report.durationSec}s).
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onProceedToStage5}
-              className="btn btn-primary shrink-0"
-            >
-              Open Stage 5 Publish
-              <ArrowRight className="size-4" />
-            </button>
-          </footer>
+          {actionBar}
         </div>
       );
     }
 
     return (
-      <div className="space-y-6">
-      {restoreAlert}
-      <div className="ember-card p-12 text-center">
-        <h1 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-          No Stage 3 storyboard for Topic <span className="ember-data">#{topic.topicCode}</span>
-        </h1>
-        <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[58ch] mx-auto">
-          Compile and approve a storyboard in Stage 3 to render inside MustangMation, or upload a finished video produced outside the pipeline directly into this topic.
-        </p>
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenExternalUpload}
-            className="btn btn-primary"
-          >
-            <Upload className="size-4" />
-            Upload external video for #{topic.topicCode}
-          </button>
-          {onDeleteTopic && (
-            <button
-              type="button"
-              onClick={() => onDeleteTopic(topic)}
-              className="btn btn-outline text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35 hover:border-[var(--color-error)]/40"
-            >
-              <Trash2 className="size-4" aria-hidden="true" />
-              Delete topic
+      <div className={STAGE_PAGE}>
+        {restoreAlert}
+        <div className="ember-card p-12 text-center">
+          <h1 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
+            No storyboard for topic <span className="ember-data">#{topic.topicCode}</span> yet
+          </h1>
+          <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[58ch] mx-auto">
+            Create and approve a storyboard to render here, or upload a finished video.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+            <button type="button" onClick={onOpenExternalUpload} className="btn btn-outline">
+              <Upload className="size-4" />
+              Upload video
             </button>
-          )}
+            {stageMenu}
+          </div>
         </div>
-      </div>
+        {actionBar}
       </div>
     );
   }
 
   return (
-    <div className="space-y-8">
+    <div className={STAGE_PAGE}>
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
@@ -852,58 +915,11 @@ export function Stage4VideoProducer({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {onDeleteTopic && (
-            <button
-              type="button"
-              onClick={() => onDeleteTopic(topic)}
-              disabled={isExportingVideo || submittingRender || renderJobActive}
-              className="btn btn-outline text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35 hover:border-[var(--color-error)]/40"
-            >
-              <Trash2 className="size-4" aria-hidden="true" />
-              Delete topic
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onOpenExternalUpload}
-            className="btn btn-outline"
-          >
+          <button type="button" onClick={onOpenExternalUpload} className="btn btn-outline">
             <Upload className="size-4" />
             Upload video
           </button>
-          <button
-            type="button"
-            onClick={handleDownloadManifest}
-            className="btn btn-outline"
-          >
-            <Download className="size-4" />
-            Manifest JSON
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleExportMasterVideo(false)}
-            disabled={isExportingVideo}
-            className="btn btn-outline"
-          >
-            <Film className="size-4" />
-            Export WebM
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleExportMasterVideo(true)}
-            disabled={isExportingVideo || submittingRender || renderJobActive || renderBlockedReason !== null}
-            aria-busy={isExportingVideo || submittingRender || renderJobActive}
-            aria-describedby={renderBlockedReason ? 'render-blocked-reason' : undefined}
-            data-testid="render-master-button"
-            className={narrationStale ? 'btn btn-outline' : readyToPublish ? 'btn btn-secondary' : 'btn btn-primary'}
-          >
-            {isExportingVideo || submittingRender || renderJobActive ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Film className="size-4" />
-            )}
-            {isExportingVideo || submittingRender || renderJobActive ? 'Export in progress' : 'Master MP4 (FFmpeg)'}
-          </button>
+          {stageMenu}
         </div>
       </div>
 
@@ -911,7 +927,7 @@ export function Stage4VideoProducer({
         <div role="alert" data-testid="provenance-error" className="ember-alert ember-alert-error">
           <AlertTriangle className="size-4 shrink-0 mt-0.5" />
           <div className="min-w-0 space-y-2">
-            <p>Could not load the approvals for this topic. {toErrorNotice(provenanceError, 'Please try again.').message}</p>
+            <p>Could not load the approval for this topic. {toErrorNotice(provenanceError, 'Please try again.').message}</p>
             <ErrorReference correlationId={toErrorNotice(provenanceError, '').correlationId} />
             {onRefreshProvenance && (
               <button type="button" className="btn btn-outline btn-sm" onClick={onRefreshProvenance}>
@@ -924,37 +940,12 @@ export function Stage4VideoProducer({
 
       {restoreAlert}
 
-      {provenance && onApprove && (
-        <ApprovalChain
-          provenance={provenance}
-          approving={approving}
-          onApprove={onApprove}
-          showStoryboardAction
-          claimsReviewWait={claimsReviewWait}
-          invalidation={invalidation}
-          onDismissInvalidation={onDismissInvalidation}
-        />
-      )}
-
-      {renderBlockedReason && (
-        <div
-          id="render-blocked-reason"
-          data-testid="render-blocked-reason"
-          role="status"
-          className="ember-alert ember-alert-warning"
-        >
-          <Info className="size-4 shrink-0 mt-0.5" />
-          <p>{renderBlockedReason}</p>
-        </div>
+      {provenance && onApproveStoryboard && (
+        <StoryboardApproval provenance={provenance} />
       )}
 
       {narrationStale && provenance && (
-        <StaleNarrationAlert
-          changedScenes={provenance.narration.changedScenes}
-          paidProviderLabel={voiceProvider && voiceProvider !== 'studio' ? providerLabel(voiceProvider) : null}
-          busy={voiceoverBusy || submittingRender || renderJobActive}
-          onRegenerateThenRender={() => void requestVoiceover({ then: 'render' }).catch(() => {})}
-        />
+        <StaleNarrationAlert changedScenes={provenance.narration.changedScenes} />
       )}
 
       {!isExternalMaster && visuals && hasGeneratedVideo && (
@@ -976,7 +967,7 @@ export function Stage4VideoProducer({
       {!isExternalMaster && (videoProvider === 'omni' || videoProvider === 'one-pass') && visuals && !hasGeneratedVideo && (
         <div data-testid="no-video-note" role="status" className="ember-alert ember-alert-info flex-wrap items-center justify-between gap-3">
           <p>No video has been generated for this storyboard. Rendering now makes a video from the drawn graphics.</p>
-          {onOpenStage3 && <button type="button" className="btn btn-outline btn-sm" onClick={onOpenStage3}>Generate video in Stage 3</button>}
+          <button type="button" className="btn btn-outline btn-sm" onClick={onBack}>Generate video in Stage 3</button>
         </div>
       )}
       {stage4.masterRender?.clipNotes?.length ? (
@@ -1362,26 +1353,6 @@ export function Stage4VideoProducer({
                 />
                 Include MustangMation corner emblem (own brand logo permitted)
               </label>
-
-              <label className="inline-flex items-center gap-2 text-[var(--color-on-surface)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={stage4.youtubeUnlistedVerified}
-                  data-testid="youtube-unlisted-checkbox"
-                  onChange={(e) =>
-                    onUpdateStage4({
-                      ...stage4,
-                      youtubeUnlistedVerified: e.target.checked,
-                      manifest: {
-                        ...stage4.manifest,
-                        youtube_unlisted_verified: e.target.checked,
-                      },
-                    })
-                  }
-                  className="size-[18px]"
-                />
-                YouTube unlisted upload verified (0 copyright claims)
-              </label>
             </div>
 
             {run?.stage3 && scenes.length > 0 && (
@@ -1397,10 +1368,10 @@ export function Stage4VideoProducer({
 
           {/* Automated QA Gate */}
           {qaResult && (
-            <section className="ember-card p-6 space-y-4">
+            <section ref={qaSectionRef} className="ember-card p-6 space-y-4 scroll-mt-20">
               <div className="space-y-1.5">
                 <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                  Automated QA Gate (Fail = Regenerate)
+                  4B. Quality checks
                 </h2>
                 <span
                   className={`ember-badge ember-data ${
@@ -1408,8 +1379,8 @@ export function Stage4VideoProducer({
                   }`}
                 >
                   {qaResult.readyToPublish
-                    ? `Pass · ${qaResult.passedCount}/${qaResult.checks.length} checks verified`
-                    : `Blocked · ${qaResult.hardFailedCount} hard check(s) failed`}
+                    ? `All ${qaResult.checks.length} checks passed`
+                    : `${qaResult.hardFailedCount} ${qaResult.hardFailedCount === 1 ? 'check' : 'checks'} failed`}
                 </span>
               </div>
 
@@ -1422,7 +1393,7 @@ export function Stage4VideoProducer({
                 >
                   <Info className="size-4 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-semibold">Publishing is blocked until these pass:</p>
+                    <p className="font-semibold">Before you can publish:</p>
                     <ul className="list-disc pl-5 text-sm">
                       {blockers.map((blocker) => (
                         <li key={blocker}>{blocker}</li>
@@ -1432,46 +1403,36 @@ export function Stage4VideoProducer({
                 </div>
               )}
 
-              <div className="divide-y divide-[var(--color-outline-variant)] border-t border-[var(--color-outline-variant)]">
-                {qaResult.checks.map((check) => (
-                  <div
-                    key={check.id}
-                    className="py-3 last:pb-0 flex items-start justify-between gap-4 text-sm"
-                  >
-                    <div className="flex items-start gap-3 min-w-0">
-                      {check.passed ? (
-                        <CheckCircle2 className="size-4 text-[var(--color-success)] shrink-0 mt-0.5" />
-                      ) : (
-                        <XCircle className="size-4 text-[var(--color-error)] shrink-0 mt-0.5" />
-                      )}
-                      <div>
-                        <p className="font-semibold text-[var(--color-on-surface)]">{check.label}</p>
-                        <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-                          {check.requirement}
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className={`ember-badge ember-data shrink-0 ${
-                        check.passed ? 'ember-badge-success' : 'ember-badge-error'
-                      }`}
-                    >
-                      {check.measured}
-                    </span>
-                  </div>
-                ))}
-              </div>
+              {/* Rewriting the script and storyboard cannot fix an uploaded file, and would reset the storyboard approval. */}
+              {!qaResult.readyToPublish && !usesUploadedAudio && (
+                <UndoDeleteButton
+                  label="Rebuild this video from the script"
+                  countingLabel="Undo rebuild"
+                  doneLabel="Rebuilding"
+                  onConfirm={onRegenerateFailedRun}
+                />
+              )}
+              <QaCheckList checks={qaResult.checks.filter((c) => !c.passed)} />
+              {qaResult.passedCount > 0 && (
+                <details className="border-t border-[var(--color-outline-variant)] pt-3">
+                  <summary className="cursor-pointer text-sm font-semibold text-[var(--color-primary-strong)]">
+                    Show {qaResult.passedCount} passed {qaResult.passedCount === 1 ? 'check' : 'checks'}
+                  </summary>
+                  <QaCheckList checks={qaResult.checks.filter((c) => c.passed)} />
+                </details>
+              )}
             </section>
           )}
 
           {/* 4C. Finalized Output Manifest & Server Render Artifacts */}
           <section className="ember-card p-6 space-y-4">
             <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-              4C. Finalized Output Manifest
+              4C. File and versions
             </h2>
-            <pre className="ember-code">
-              {JSON.stringify(stage4.manifest, null, 2)}
-            </pre>
+            <details>
+              <summary className="cursor-pointer text-sm font-semibold text-[var(--color-primary-strong)]">Show the raw manifest</summary>
+              <pre className="ember-code mt-3">{JSON.stringify(stage4.manifest, null, 2)}</pre>
+            </details>
 
             {binaryReport && (
               <div className="pt-4 border-t border-[var(--color-outline-variant)] space-y-3">
@@ -1515,51 +1476,7 @@ export function Stage4VideoProducer({
         </div>
       </div>
 
-      {/* Stage 4 Bottom Next-Action Footer */}
-      {qaResult && (
-        <footer
-          data-testid="stage4-next-bar"
-          className="pt-6 border-t border-[var(--color-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-        >
-          <div className="space-y-1">
-            <p className="ember-overline text-[var(--color-on-surface-variant)]">Next step · Stage 5</p>
-            <span
-              className={`ember-badge ember-data ${
-                readyToPublish ? 'ember-badge-success' : 'ember-badge-warning'
-              }`}
-            >
-              {readyToPublish
-                ? `Ready to publish · ${qaResult.passedCount}/${qaResult.checks.length} QA checks verified`
-                : blockers.length > 0
-                  ? `${blockers.length} publish blocker${blockers.length === 1 ? '' : 's'} remaining`
-                  : `Blocked · ${qaResult.hardFailedCount} hard check(s) failed`}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* Rewriting the script and storyboard cannot fix an uploaded file, and would reset its approvals. */}
-            {!qaResult.readyToPublish && !usesUploadedAudio && (
-              <UndoDeleteButton
-                label="Auto-regenerate failed run"
-                countingLabel="Undo regenerate"
-                doneLabel="Regenerating"
-                onConfirm={onRegenerateFailedRun}
-              />
-            )}
-            <button
-              type="button"
-              onClick={onProceedToStage5}
-              disabled={!readyToPublish}
-              aria-describedby={blockers.length > 0 ? 'publish-blocked-reason' : undefined}
-              data-testid="proceed-to-publish-button"
-              className={readyToPublish ? 'btn btn-primary' : 'btn btn-secondary'}
-            >
-              Proceed to Stage 5 Publish
-              <ArrowRight className="size-4" />
-            </button>
-          </div>
-        </footer>
-      )}
+      {actionBar}
     </div>
   );
 }

@@ -21,3 +21,11 @@ export function wasCurrentWhenPublished(
   const until = version.supersededAt ? Date.parse(version.supersededAt) : Infinity;
   return [...publishTimes(run), ...otherTimes].some((at) => at >= from && at < until);
 }
+
+/**
+ * A topic marked published with no live receipt: nothing says which file went out, so the current one is protected.
+ * With a live receipt the version that was posted is known, and a newer render that was never posted can be deleted.
+ */
+export function postedVersionUnknown(topicPublished: boolean, run: ProductionRun | null | undefined): boolean {
+  return topicPublished && !(run?.stage5?.receipts ?? []).some((r) => r.status === 'published');
+}

@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { claimsNode, ensureClaimsSignedOff } from './support/claims';
 import { ensureStoryboardApproved, openStage, selectTopic013, signIn } from './support/studio';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -15,11 +14,11 @@ test.describe('failure paths', () => {
   test('an unapproved storyboard cannot be rendered and the UI says why', async ({ page }) => {
     await openStage(page, 'AI Animator');
     await page.getByRole('button', { name: 'Re-open flag' }).first().click();
-    await expect(page.getByRole('button', { name: 'Approve storyboard' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve & continue' })).toBeVisible();
 
     await openStage(page, 'Video Producer');
-    await expect(page.getByTestId('render-master-button')).toBeDisabled();
-    await expect(page.getByTestId('render-blocked-reason')).toContainText('Approve the storyboard in Stage 3');
+    await expect(page.getByTestId('render-master-button')).toHaveCount(0);
+    await expect(page.getByTestId('stage4-next-bar')).toContainText(/storyboard (changed|needs your approval)/);
 
     const res = await page.request.post('/api/media/render-headless', {
       headers: { 'X-Studio-Request': '1' },
@@ -39,56 +38,20 @@ test.describe('failure paths', () => {
     await ensureStoryboardApproved(page);
     await openStage(page, 'Video Producer');
     await expect(page.getByTestId('render-master-button')).toBeEnabled();
-    await expect(page.getByTestId('render-blocked-reason')).toBeHidden();
   });
 
-  test('an unset YouTube unlisted check blocks publishing with an explanation', async ({ page }) => {
-    // Tests in this file share one workspace (serial, one DATA_DIR). The previous test's "Re-open
-    // flag" rebuilds Stage 4 without a master. Without a passing master, "Render a master MP4…"
-    // would keep Proceed disabled whatever the checkbox does, so render a real one (local FFmpeg,
-    // a few seconds) to make the checkbox the only blocker. An identical finished render is reused.
+  test('a rendered video that passes its file checks is ready to publish with nothing else to sign', async ({ page }) => {
     await ensureStoryboardApproved(page);
     await openStage(page, 'Video Producer');
+    const blocked = page.getByTestId('publish-blocked-reason');
+    await expect(blocked).toContainText('Render a master MP4');
     await page.getByTestId('render-master-button').click();
     await expect(page.getByTestId('export-notice')).toHaveAttribute('data-severity', 'success', { timeout: 120_000 });
-
-    const checkbox = page.getByTestId('youtube-unlisted-checkbox');
-    const proceed = page.getByTestId('proceed-to-publish-button');
-    const blocked = page.getByTestId('publish-blocked-reason');
-    const unlistedBlocker = blocked.getByRole('listitem').filter({ hasText: 'YouTube Unlisted Copyright Pre-Check' });
-
-    const claimsBlocker = blocked.getByRole('listitem').filter({ hasText: /Claims haven't been signed off/ });
-
-    // No other spec signs off Topic 013's claims (claims.spec works on its own topic), so they are unsigned here,
-    // unless this very test signed them off on an earlier attempt (a CI retry): then nothing changed since.
-    await expect(claimsNode(page)).toContainText(/Approved|Not signed off|Needs re-sign-off/);
-    const claimsText = await claimsNode(page).innerText();
-    const signedOffByEarlierAttempt = !/Not signed off|Needs re-sign-off/.test(claimsText);
-
-    await checkbox.uncheck();
-    await expect(checkbox).not.toBeChecked();
-    await expect(proceed).toBeDisabled();
-    await expect(claimsBlocker).toHaveCount(signedOffByEarlierAttempt ? 0 : 1);
-
-    await ensureClaimsSignedOff(page);
-    await openStage(page, 'Video Producer');
-    await expect(claimsBlocker).toHaveCount(0);
-    await expect(unlistedBlocker).toHaveCount(1);
-    // The checkbox must be the sole blocker, or the enable assertion below would prove nothing.
-    await expect(blocked.getByRole('listitem')).toHaveCount(1);
-
-    await checkbox.check();
-    await expect(checkbox).toBeChecked();
-    await expect(unlistedBlocker).toHaveCount(0);
-    await expect(proceed).toBeEnabled();
     await expect(blocked).toHaveCount(0);
-
-    await checkbox.uncheck();
-    await expect(proceed).toBeDisabled();
-    await expect(unlistedBlocker).toHaveCount(1);
+    await expect(page.getByTestId('proceed-to-publish-button')).toBeEnabled();
 
     // Drop the master so later specs see the same workspace as before: toggling the emblem
-    // clears masterRender (and the unlisted flag) by design.
+    // clears masterRender by design.
     const emblem = page.getByRole('checkbox', { name: /Include MustangMation corner emblem/ });
     await emblem.click();
     await emblem.click();

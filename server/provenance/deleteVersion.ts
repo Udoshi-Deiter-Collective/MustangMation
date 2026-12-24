@@ -9,7 +9,7 @@ import type { AuditMethod } from '../../src/types/auth';
 import type { ProductionRun, TopicItem } from '../../src/types/pipeline';
 import { diffItem, fieldsOf } from '../../src/utils/itemFields';
 import { dropMasterRender } from '../../src/utils/productionRun';
-import { wasCurrentWhenPublished } from '../../src/utils/publishedVersion';
+import { postedVersionUnknown, wasCurrentWhenPublished } from '../../src/utils/publishedVersion';
 import { recordAudit, type AuditActor } from '../auth/audit';
 import { toStorageError } from '../db/errors';
 import type { Sql, TxSql } from '../db/pool';
@@ -66,7 +66,7 @@ async function purgeIn(tx: TxSql, version: ArtifactVersionRecord, input: DeleteV
   if (row.status === 'pending') throw refuse(409, 'This version is still being made. Cancel the job or let it finish first.', 'VERSION_IN_PROGRESS');
   if (row.status === 'active') {
     const topic = (await readItem(tx, 'topic', input.topicId))?.value as TopicItem | null | undefined;
-    if (topic?.status === 'published') {
+    if (postedVersionUnknown(topic?.status === 'published', run)) {
       throw refuse(409, 'This topic is marked published, so its current version cannot be deleted.', 'VERSION_PUBLISHED');
     }
   }

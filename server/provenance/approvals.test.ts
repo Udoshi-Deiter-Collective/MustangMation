@@ -5,8 +5,8 @@ import { createTestDatabase } from '../db/testDb';
 import { createTestUser, principalFor } from '../testSupport/authHarness';
 import { grantApproval, latestApprovals } from './approvals';
 
-const input = (stage: 'storyboard' | 'voiceover', revision: string, principal: Principal | null) => ({
-  topicId: 5, topicCode: '005', stage, revision, artifactVersionId: null, details: {}, principal, source: 'user' as const, correlationId: null,
+const input = (revision: string, principal: Principal | null) => ({
+  topicId: 5, topicCode: '005', stage: 'storyboard' as const, revision, artifactVersionId: null, details: {}, principal, source: 'user' as const, correlationId: null,
 });
 
 test('latestApprovals returns the newest row per stage and history is kept', async () => {
@@ -14,13 +14,13 @@ test('latestApprovals returns the newest row per stage and history is kept', asy
   try {
     const { user } = await createTestUser(db.sql, { role: 'editor' });
     const principal = principalFor(user);
-    await grantApproval(db.sql, input('storyboard', 'a'.repeat(64), principal));
-    await grantApproval(db.sql, input('storyboard', 'b'.repeat(64), principal));
+    await grantApproval(db.sql, input('a'.repeat(64), principal));
+    await grantApproval(db.sql, input('b'.repeat(64), principal));
     const latest = await latestApprovals(db.sql, 5);
     assert.equal(latest.storyboard?.revision, 'b'.repeat(64));
     assert.equal(latest.storyboard?.approvedBy, user.id);
     assert.equal(latest.storyboard?.approvedByLabel, principal.displayName);
-    assert.equal(latest.voiceover, null);
+    assert.deepEqual(Object.keys(latest), ['storyboard']);
     const [{ n }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.approvals`;
     assert.equal(n, 2);
   } finally { await db.drop(); }
@@ -31,7 +31,7 @@ test('an approval with no person behind it is refused and writes nothing (P2 CR-
   try {
     for (const principal of [null, SERVICE_PRINCIPAL]) {
       await assert.rejects(
-        () => grantApproval(db.sql, input('storyboard', 'c'.repeat(64), principal)),
+        () => grantApproval(db.sql, input('c'.repeat(64), principal)),
         (err: Error & { statusCode?: number; code?: string }) => err.statusCode === 403 && err.code === 'APPROVER_REQUIRED',
       );
     }

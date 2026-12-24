@@ -49,6 +49,8 @@ export interface CreateScheduleInput {
   actualSource?: ActualPublishSource | null;
   actualNote?: string | null;
   autoPublish?: boolean;
+  /** The person agreed that this posts by itself. The server refuses a new auto-publish slot without it. */
+  confirmAutoPublish?: boolean;
   publishMode?: SchedulePublishMode;
   timezone?: string;
   notes?: string;
@@ -72,6 +74,8 @@ export interface UpdateScheduleInput {
   actualNote?: string | null;
   status?: Exclude<ScheduleStatus, 'publishing' | 'blocked' | 'failed'>;
   autoPublish?: boolean;
+  /** The person agreed that this posts by itself. The server refuses a new auto-publish slot without it. */
+  confirmAutoPublish?: boolean;
   publishMode?: SchedulePublishMode;
   timezone?: string;
   notes?: string;

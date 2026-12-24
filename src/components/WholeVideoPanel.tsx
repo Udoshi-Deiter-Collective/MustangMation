@@ -160,7 +160,7 @@ export function WholeVideoPanel({ topicId, providers, scenes, characters, takes,
           </div>
         </div>
       ) : !running && (
-        <button type="button" className={selected?.state === 'current' ? 'btn btn-outline' : 'btn btn-primary'} disabled={blocked !== null || takes === null || busy} onClick={() => setConfirming(true)}>
+        <button type="button" className={selected?.state === 'current' ? 'btn btn-outline' : 'btn btn-secondary'} disabled={blocked !== null || takes === null || busy} onClick={() => setConfirming(true)}>
           <Clapperboard className="size-4" aria-hidden="true" />
           {action}
         </button>

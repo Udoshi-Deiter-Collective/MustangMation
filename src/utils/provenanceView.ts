@@ -1,6 +1,6 @@
 import type { ProductionRun } from '../types/pipeline';
-import { wasCurrentWhenPublished } from './publishedVersion';
-import type { ApprovalNode, ApprovalStage, ArtifactVersionView } from '../types/provenance';
+import { postedVersionUnknown, wasCurrentWhenPublished } from './publishedVersion';
+import type { ApprovalNode, ArtifactVersionView } from '../types/provenance';
 
 export interface Badge {
   label: string;
@@ -8,12 +8,6 @@ export interface Badge {
 }
 
 export type BuiltFromPart = 'storyboard' | 'voiceover' | 'captions';
-
-const STAGE_LABELS: Record<ApprovalStage, string> = { storyboard: 'Storyboard', voiceover: 'Voiceover', master: 'Master', claims: 'Claims' };
-
-export function stageLabel(stage: ApprovalStage): string {
-  return STAGE_LABELS[stage];
-}
 
 const META_FORMAT = new Intl.DateTimeFormat('en-US', {
   month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC',
@@ -27,18 +21,15 @@ function validDate(iso: string | null): Date | null {
 
 const shortHash = (hash: string): string => hash.slice(0, 8);
 
-export function nodeBadge(node: Pick<ApprovalNode, 'state' | 'waitingOn'>): Badge {
+export function nodeBadge(node: Pick<ApprovalNode, 'state'>): Badge {
   switch (node.state) {
     case 'approved': return { label: 'Approved', tone: 'success' };
     case 'needs_reapproval': return { label: 'Needs re-approval', tone: 'warning' };
     case 'not_approved': return { label: 'Not approved', tone: 'neutral' };
-    case 'skipped': return { label: 'Skipped', tone: 'neutral' };
-    case 'waiting': return { label: node.waitingOn ? `Waiting on ${node.waitingOn}` : 'Waiting', tone: 'neutral' };
   }
 }
 
 export function nodeMeta(node: Pick<ApprovalNode, 'state' | 'legacy' | 'approvedBy' | 'approvedAt' | 'approvedRevision'>): string | null {
-  if (node.state === 'skipped') return 'Not needed. Audio comes from the video itself or is made during the render.';
   if (node.legacy) return 'Approved before approvals were tracked';
   if (!node.approvedBy && !node.approvedAt) return null;
   const parts: string[] = [node.approvedBy ? `Approved by ${node.approvedBy.label}` : 'Approved'];
@@ -94,14 +85,9 @@ export function purgedText(purgedAt: string | null, deletedBy?: string | null): 
 export function deleteBlockedReason(
   v: Pick<ArtifactVersionView, 'status' | 'published' | 'createdAt' | 'supersededAt'>, topicPublished: boolean, run?: ProductionRun,
 ): string | null {
-  if (v.published || (v.status === 'active' && topicPublished) || wasCurrentWhenPublished(v, run)) return "Published versions can't be deleted.";
+  if (v.published || (v.status === 'active' && postedVersionUnknown(topicPublished, run)) || wasCurrentWhenPublished(v, run)) return "Published versions can't be deleted.";
   if (v.status === 'pending') return 'Still being made.';
   return null;
-}
-
-export function approveToast(stage: ApprovalStage): string {
-  if (stage === 'claims') return 'Claims signed off.';
-  return `${stageLabel(stage)} approved.`;
 }
 
 /** Provenance is shown only for the topic it belongs to; another topic's copy is never a stand-in (P3 WR-03). */

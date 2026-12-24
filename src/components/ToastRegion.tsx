@@ -54,7 +54,7 @@ export function ToastRegion() {
     <div
       aria-live="polite"
       aria-label="Notifications"
-      className="pointer-events-none fixed bottom-6 right-6 z-[60] flex flex-col items-end gap-2 max-w-[calc(100vw-32px)]"
+      className="pointer-events-none fixed bottom-24 right-6 z-[60] flex flex-col items-end gap-2 max-w-[calc(100vw-32px)]"
     >
       {items.map((item) => (
         <ToastCard key={item.id} item={item} />

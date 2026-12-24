@@ -3,7 +3,6 @@ import test from 'node:test';
 import type { ApprovalNode, ArtifactVersionView } from '../types/provenance';
 import type { ProductionRun } from '../types/pipeline';
 import {
-  approveToast,
   builtFromLine,
   builtFromTitle,
   createResponseOrder,
@@ -12,14 +11,13 @@ import {
   provenanceForTopic,
   deleteBlockedReason,
   purgedText,
-  stageLabel,
   versionBadges,
 } from './provenanceView';
 
 function node(over: Partial<ApprovalNode>): ApprovalNode {
   return {
-    stage: 'voiceover', state: 'not_approved', currentRevision: null, approvedRevision: null, approvedBy: null,
-    approvedAt: null, legacy: false, reasons: [], waitingOn: null, canApprove: true, blockedReason: null, ...over,
+    stage: 'storyboard', state: 'not_approved', currentRevision: null, approvedRevision: null, approvedBy: null,
+    approvedAt: null, legacy: false, canApprove: true, blockedReason: null, ...over,
   };
 }
 
@@ -35,9 +33,7 @@ function version(over: Partial<ArtifactVersionView>): ArtifactVersionView {
 test('nodeBadge', () => {
   assert.deepEqual(nodeBadge(node({ state: 'approved' })), { label: 'Approved', tone: 'success' });
   assert.deepEqual(nodeBadge(node({ state: 'needs_reapproval' })), { label: 'Needs re-approval', tone: 'warning' });
-  assert.deepEqual(nodeBadge(node({ state: 'skipped' })), { label: 'Skipped', tone: 'neutral' });
   assert.deepEqual(nodeBadge(node({ state: 'not_approved' })), { label: 'Not approved', tone: 'neutral' });
-  assert.deepEqual(nodeBadge(node({ stage: 'master', state: 'waiting', waitingOn: 'voiceover' })), { label: 'Waiting on voiceover', tone: 'neutral' });
 });
 
 test('nodeMeta', () => {
@@ -81,8 +77,9 @@ test('misc copy', () => {
   assert.match(deleteBlockedReason({ status: 'superseded', published: false, createdAt: '2026-12-01T00:00:00Z', supersededAt: '2026-12-09T00:00:00Z' }, false, run) ?? '', /Published/);
   assert.equal(deleteBlockedReason({ status: 'superseded', published: false, createdAt: '2026-12-01T00:00:00Z', supersededAt: '2026-12-03T00:00:00Z' }, false, run), null);
   assert.equal(deleteBlockedReason({ status: 'active', published: false, createdAt: '2026-12-09T00:00:00Z', supersededAt: null }, false, run), null);
-  assert.equal(approveToast('voiceover'), 'Voiceover approved.');
-  assert.equal(stageLabel('master'), 'Master');
+  // Posted from the studio on Dec 5: a newer render that never went out can still be deleted.
+  const posted = { stage5: { receipts: [{ status: 'published', publishedAt: '2026-12-05T00:00:00Z' }] } } as unknown as ProductionRun;
+  assert.equal(deleteBlockedReason({ status: 'active', published: false, createdAt: '2026-12-09T00:00:00Z', supersededAt: null }, true, posted), null);
 });
 
 test('provenanceForTopic never stands in another topic (P3 WR-03)', () => {

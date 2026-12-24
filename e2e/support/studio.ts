@@ -98,10 +98,19 @@ export async function selectTopic013(page: Page): Promise<void> {
 
 export async function ensureStoryboardApproved(page: Page): Promise<void> {
   await openStage(page, 'AI Animator');
-  const approve = page.getByRole('button', { name: 'Approve storyboard' });
+  const bar = page.getByTestId('stage3-next-bar');
+  // Wait for the bar to settle before deciding there is nothing to approve.
+  await expect(bar.getByRole('button', { name: /^(Approve|Continue)/ })).toBeVisible();
+  const approve = bar.getByRole('button', { name: /^Approve/ });
   if (await approve.isVisible()) {
     await approve.click();
     await expect(page.getByText('Storyboard approved.').first()).toBeVisible();
     await expect(approve).toBeHidden();
   }
+}
+
+/** Opens a stage's "More" menu and picks an item. */
+export async function pickFromStageMenu(page: Page, name: string | RegExp): Promise<void> {
+  await page.getByTestId('stage-menu').click();
+  await page.getByRole('menu', { name: 'More actions' }).getByRole('menuitem', { name }).click();
 }

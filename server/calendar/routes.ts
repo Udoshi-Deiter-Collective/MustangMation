@@ -70,6 +70,7 @@ const createScheduleSchema = z.object({
   actualSource: ACTUAL_SOURCE_ENUM.nullable().optional(),
   actualNote: z.string().max(500).nullable().optional(),
   autoPublish: z.boolean().optional().default(false),
+  confirmAutoPublish: z.boolean().optional().default(false),
   publishMode: PUBLISH_MODE_ENUM.optional().default('default'),
   timezone: z.string().max(80).optional(),
   notes: z.string().max(2000).optional().default(''),
@@ -83,11 +84,20 @@ const patchScheduleSchema = z.object({
   actualNote: z.string().max(500).nullable().optional(),
   status: z.enum(['scheduled', 'published', 'cancelled']).optional(),
   autoPublish: z.boolean().optional(),
+  confirmAutoPublish: z.boolean().optional().default(false),
   publishMode: PUBLISH_MODE_ENUM.optional(),
   timezone: z.string().max(80).optional(),
   notes: z.string().max(2000).optional(),
   reminderMinutes: z.array(z.number().int().min(0).max(40320)).max(5).optional(),
 });
+
+/** An automatic post cannot be recalled, so a person says yes when it is scheduled, not only in the dialog. */
+function refuseUnconfirmedAutoPublish(res: Response): void {
+  res.status(409).json({
+    error: 'Confirm that this video can be posted automatically, then save again.',
+    code: 'AUTO_PUBLISH_NOT_CONFIRMED',
+  });
+}
 
 const inboundIcalSchema = z.object({
   label: z.string().trim().min(1).max(120),
@@ -248,6 +258,10 @@ export function registerCalendarRoutes(app: Express, sql: Sql): void {
         });
         return;
       }
+      if (data.autoPublish && config.autoPublishEnabled && !data.confirmAutoPublish) {
+        refuseUnconfirmedAutoPublish(res);
+        return;
+      }
       const tz = data.timezone && isValidTimeZone(data.timezone) ? data.timezone : config.defaultTimezone;
       const user = requireUserPrincipal(res);
       const wsId = currentWorkspaceId();
@@ -304,6 +318,18 @@ export function registerCalendarRoutes(app: Express, sql: Sql): void {
       }
       const user = requireUserPrincipal(res);
       const wsId = currentWorkspaceId();
+      const existing = await getScheduleById(sql, scheduleId, wsId);
+      if (!existing) {
+        res.status(404).json({ error: 'Schedule slot not found.' });
+        return;
+      }
+      // Moving the time keeps the earlier yes; turning auto-publish on, or changing where it posts, needs a new one.
+      const willAutoPublish = config.autoPublishEnabled && (data.autoPublish ?? existing.autoPublish);
+      const changesWhatPosts = !existing.autoPublish || (data.publishMode !== undefined && data.publishMode !== existing.publishMode);
+      if (willAutoPublish && changesWhatPosts && !data.confirmAutoPublish) {
+        refuseUnconfirmedAutoPublish(res);
+        return;
+      }
       const updated = await updateSchedule(sql, scheduleId, {
         workspaceId: wsId,
         userId: user.userId,

@@ -3,28 +3,16 @@ import type { ApprovalRequest, TopicProvenance } from '../types/provenance';
 import { StudioApiError } from './apiError';
 import { newIdempotencyKey, studioRequest, type StudioRequestOptions } from './studioRequest';
 
-const stageSchema = z.enum(['storyboard', 'voiceover', 'master', 'claims']);
-
-const reasonSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('narration_changed'), scenes: z.array(z.number().int()) }),
-  z.object({ kind: z.literal('captions_changed') }),
-  z.object({ kind: z.literal('visuals_changed') }),
-  z.object({ kind: z.literal('storyboard_changed') }),
-  z.object({ kind: z.literal('voiceover_replaced') }),
-  z.object({ kind: z.literal('master_replaced') }),
-  z.object({ kind: z.literal('claims_changed'), parts: z.array(z.enum(['research', 'script', 'labels', 'package'])).max(4) }),
-]);
+const stageSchema = z.literal('storyboard');
 
 const nodeSchema = z.object({
   stage: stageSchema,
-  state: z.enum(['approved', 'needs_reapproval', 'not_approved', 'waiting', 'skipped']),
+  state: z.enum(['approved', 'needs_reapproval', 'not_approved']),
   currentRevision: z.string().nullable(),
   approvedRevision: z.string().nullable(),
   approvedBy: z.object({ userId: z.string().nullable(), label: z.string() }).nullable(),
   approvedAt: z.string().nullable(),
   legacy: z.boolean(),
-  reasons: z.array(reasonSchema),
-  waitingOn: stageSchema.nullable(),
   canApprove: z.boolean(),
   blockedReason: z.string().nullable(),
 });

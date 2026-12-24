@@ -140,7 +140,6 @@ test('a storyboard becomes a finished video made of its clips', async () => {
   const done = await provenance();
   assert.equal(done.visuals!.blockedReason, null);
   assert.ok(done.visuals!.clips.every((c) => c.state === 'current'));
-  assert.equal(done.chain.find((n) => n.stage === 'voiceover')!.state, 'skipped');
 
   const job = await settle((await service.submit({ kind: 'render', topicId: TOPIC }, principal)).job);
   assert.equal(job.state, 'succeeded', JSON.stringify(job.error));

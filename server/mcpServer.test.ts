@@ -485,11 +485,11 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
     assert.equal(sbPayload.storyboard.verificationStatus, 'approved');
     assert.equal(sbPayload.storyboard.scenes[0].graphicLabels.bogusSlot, undefined, 'invalid graphicLabel slot stripped');
     assert.equal(sbPayload.storyboard.scenes[0].graphicLabels.value, '$225');
-    // All hard checks except YouTube unlisted pre-check should pass
+    // The YouTube copyright check happens after the upload, so it is not one of these
     const failedHardIds = sbPayload.qaGate.checks
       .filter((c: { severity: string; passed: boolean }) => c.severity === 'hard' && !c.passed)
       .map((c: { id: string }) => c.id);
-    assert.deepEqual(failedHardIds, ['qa-yt-unlisted']);
+    assert.deepEqual(failedHardIds, []);
 
     // 3. Save Stage 5 publish package
     const pkgRes = await handleMcpJsonRpc(

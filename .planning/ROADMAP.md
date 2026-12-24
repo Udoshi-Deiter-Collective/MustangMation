@@ -118,12 +118,12 @@ Plans:
 **UI hint**: yes
 
 ### Phase 5: Editorial Integrity & Measured File QA
-**Goal**: A master cannot be published on unverified claims, and QA verdicts come from measuring the actual file.
+**Goal**: QA verdicts come from measuring the actual file, and research shows its sources. (Publishing no longer depends on a claims sign-off; see criterion 2.)
 **Depends on**: Phase 4
 **Requirements**: EDIT-01, EDIT-02, EDIT-03, QA-01, QA-02, QA-03, QA-04, QA-05
 **Success Criteria** (what must be TRUE):
   1. Stage 2 research shows source citations for each stat, and the critic flags absolute or over-precise claims before publishing
-  2. The publish action stays disabled until an editor signs off on research and claims
+  2. ~~The publish action stays disabled until an editor signs off on research and claims~~ (reversed 2026-12-24, quick 261224-eoe: the sign-off was removed at the product owner's request; sources are optional notes)
   3. File QA reports measured loudness against −14 LUFS, first spoken word at or before 0.33 s, first proof figure before 5.0 s, and safe-zone compliance, all from the rendered file
   4. Captions align at word level and the editor can correct word timings
   5. Headless masters and the browser preview both use the bundled JetBrains Mono, Bricolage Grotesque and DM Sans
@@ -176,7 +176,7 @@ Plans:
   3. No platform publish occurs without an explicit per-operation approval, recorded with the receipt
   4. TikTok supports draft/inbox and audited direct publish and enforces >60.0 s for Creator Rewards posts; Instagram and Facebook Reels show processing status until finished or failed
   5. Each publishing adapter is live-verified on an authorized test account with draft and publication receipts captured
-**Early UI groundwork (quick 261220-emb, 2026-12-20)**: `PublishCheckpointDialog` (per-operation approval UI) and `PlatformScopeCards` (scope and connection status UI). OAuth flows, the claim check and live adapter verification are still open. The Zernio transport (quick 261220-i8z) is an alternative path to PUB-05 and also needs live verification.
+**Early UI groundwork (quick 261220-emb, 2026-12-20)**: `PublishCheckpointDialog` (per-operation approval UI) and `PlatformScopeCards` (scope and connection status UI; since 2026-12-24 part of `PlatformPublishCards`). OAuth flows, the claim check and live adapter verification are still open. The Zernio transport (quick 261220-i8z) is an alternative path to PUB-05 and also needs live verification.
 **Plans**: TBD
 **UI hint**: yes
 

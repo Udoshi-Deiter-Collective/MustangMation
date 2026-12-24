@@ -34,7 +34,8 @@ test.describe('roles', () => {
     await signIn(page, 'editor');
     await selectTopic013(page);
     await openStage(page, 'Publisher & Monitor');
-    await expect(page.getByRole('button', { name: /^Publish to all connected/ })).toBeVisible();
+    await expect(page.getByTestId('platform-card-youtube')).toBeVisible();
+    await expect(page.getByTestId('stage5-next-action')).toBeEnabled();
   });
 
   test('an admin sees the admin surfaces and both seeded accounts', async ({ page }) => {

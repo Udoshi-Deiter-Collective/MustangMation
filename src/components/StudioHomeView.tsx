@@ -51,7 +51,6 @@ interface StudioHomeViewProps {
   onOpenTopicInStage: (topicId: number, stage: PipelineStage) => void;
   onPullNextQueued: () => void;
   onOpenAdminPublishing?: () => void;
-  onReviewClaims?: () => void;
 }
 
 interface StudioTodoItem {
@@ -117,7 +116,6 @@ export function StudioHomeView({
   onOpenTopicInStage,
   onPullNextQueued,
   onOpenAdminPublishing,
-  onReviewClaims,
 }: StudioHomeViewProps) {
   const user = useOptionalSessionUser();
   const jobsState = useJobs();
@@ -221,41 +219,18 @@ export function StudioHomeView({
       });
     }
 
-    // 2. Active topic provenance approvals / claims sign-off
-    if (provenance && activeTopic.status !== 'published') {
-      const claimsNode = provenance.chain.find((n) => n.stage === 'claims');
-      if (claimsNode && claimsNode.state !== 'approved') {
-        items.push({
-          id: `claims-${activeTopic.id}`,
-          tone: 'warning',
-          category: 'Editorial gate',
-          title:
-            claimsNode.state === 'needs_reapproval'
-              ? `Re-sign off claims for #${activeTopic.topicCode}`
-              : `Sign off research & claims for #${activeTopic.topicCode}`,
-          detail: 'Claims sign-off is required before publishing the rendered master.',
-          actionLabel: 'Review claims',
-          onAction: () => {
-            if (onReviewClaims) onReviewClaims();
-            else onOpenTopicInStage(activeTopic.id, 4);
-          },
-        });
-      }
-
-      const reapprovalNodes = provenance.chain.filter(
-        (n) => n.stage !== 'claims' && n.state === 'needs_reapproval',
-      );
-      for (const node of reapprovalNodes.slice(0, 2)) {
-        items.push({
-          id: `reapprove-${activeTopic.id}-${node.stage}`,
-          tone: 'warning',
-          category: 'Stale approval',
-          title: `${node.stage[0].toUpperCase()}${node.stage.slice(1)} needs re-approval on #${activeTopic.topicCode}`,
-          detail: 'An upstream edit changed the inputs tied to the previous approval.',
-          actionLabel: node.stage === 'storyboard' ? 'Open Stage 3' : 'Open Stage 4',
-          onAction: () => onOpenTopicInStage(activeTopic.id, node.stage === 'storyboard' ? 3 : 4),
-        });
-      }
+    // 2. A storyboard edited after its approval blocks the next render
+    const storyboardNode = provenance?.chain.find((n) => n.stage === 'storyboard');
+    if (storyboardNode?.state === 'needs_reapproval' && activeTopic.status !== 'published') {
+      items.push({
+        id: `reapprove-${activeTopic.id}-storyboard`,
+        tone: 'warning',
+        category: 'Stale approval',
+        title: `Storyboard needs re-approval on #${activeTopic.topicCode}`,
+        detail: 'It was edited after it was approved.',
+        actionLabel: 'Open Stage 3',
+        onAction: () => onOpenTopicInStage(activeTopic.id, 3),
+      });
     }
 
     // 3. Unresolved Critic flags or unsourced research stats on active topic
@@ -280,7 +255,7 @@ export function StudioHomeView({
         tone: 'info',
         category: 'Citations',
         title: `Attach sources to ${unsourcedStats} stat${unsourcedStats === 1 ? '' : 's'} on #${activeTopic.topicCode}`,
-        detail: 'Verified citations speed up Claims sign-off and strengthen factual accuracy.',
+        detail: 'Optional. Sources make the facts easier to check later.',
         actionLabel: 'Add sources',
         onAction: () => onOpenTopicInStage(activeTopic.id, 2),
       });
@@ -344,7 +319,6 @@ export function StudioHomeView({
     nextQueued,
     onOpenTopicInStage,
     onOpenAdminPublishing,
-    onReviewClaims,
     onPullNextQueued,
     onSelectStage,
   ]);

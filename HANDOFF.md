@@ -63,7 +63,8 @@
   - `Stage2HookComparison.tsx` and `Stage2CompileProgress.tsx`: hook rubric logic in `src/utils/hookRubric.ts`.
   - `AutopilotPlanPanel.tsx`.
   - `PublishCheckpointDialog.tsx`: per-operation publish approval.
-  - `PlatformScopeCards.tsx`.
+  - `PlatformPublishCards.tsx` (one card per platform in Stage 5).
+  - `StageActionBar.tsx`, `StageMenu.tsx`: the same bar on every stage (back, status, one main button) and its "More" menu (exports, delete). `src/utils/stageActions.ts` decides the main button and is unit tested; change the order there, not in the components.
   - `Stage5TelemetryChart.tsx`.
   - `Stage5FeedbackDiff.tsx`.
   - `PlaybookMemoryPanel.tsx`.
@@ -105,11 +106,9 @@
 | `GET /api/jobs/:jobId` | One job: `state`, `step`, `percent`, `attempt`, `result` or `error`, `cancelledBy`, queue position. |
 | `POST /api/jobs/:jobId/cancel` | Cancel a queued or running job. Starter or admin only. |
 | `POST /api/jobs/:jobId/retry` | Retry a failed or interrupted job. Paid work needs `{ "confirmPaid": true }` (cost confirmation). |
-| `GET /api/topics/:topicId/provenance` | Storyboard -> voiceover -> master chain: active versions, approvals, computed validity and re-approval reasons. |
-| `POST /api/topics/:topicId/approvals` | Body `{ stage: storyboard\|voiceover\|master\|claims, revision }`: appends an approval for that stage at the revision the client saw (`APPROVAL_STALE` if it moved, `APPROVAL_BLOCKED` if upstream is not approved). Append-only; source `user` (or `mcp` / `migrated`). Role editor. |
-| `GET /api/topics/:topicId/claims` | Claims review: flags (lint, critic, package), stats and citations, link-check results, acknowledgements, approval state. |
-| `POST /api/topics/:topicId/claims/link-check` | Bounded SSRF-safe check of the topic's citation URLs (10 s per user/topic cooldown, `429 LINK_CHECK_COOLDOWN`). A failed or blocked link never blocks sign-off. |
-| `POST /api/topics/:topicId/claims/acknowledgements` | Records an attributed acknowledgement of a claim flag (server-written, `Idempotency-Key` honoured). Role editor. |
+| `GET /api/topics/:topicId/provenance` | Storyboard approval, active versions, and whether the narration and the master still match the storyboard. |
+| `POST /api/topics/:topicId/approvals` | Body `{ stage: "storyboard", revision }`: approves the storyboard at the revision the client saw (`APPROVAL_STALE` if it moved, `APPROVAL_BLOCKED` if there is no storyboard yet). Append-only; source `user` (or `mcp` / `migrated`). Role editor. Older `voiceover`, `master` and `claims` rows stay as history and are ignored. |
+| `POST /api/topics/:topicId/citations/find` | "Find sources" in Stage 2. Body `{ mode: "unsourced"\|"all" }`: one paid web search with the configured AI provider, link-checked, stored on the stats. Free when nothing needs a source. Role editor. |
 | `GET /api/topics/:topicId/caption-timings`, `PUT .../caption-timings` | Read the caption word-timing basis, baseline and editor edits / write corrected timings (`TIMINGS_STALE` 409 if the basis moved, `RUN_CHANGED` 409; a reset drops edits). An edit stales the master only. |
 | `POST /api/topics/:topicId/master/requalify` | Re-measure the stored active master with no render and no provider call ("Re-run QA"); studio masters must be current (`MASTER_NOT_CURRENT`); one at a time per topic (`REQUALIFY_IN_PROGRESS`). |
 | `POST /api/media/probe` | Runs FFprobe + FFmpeg `silencedetect` on an existing artifact on disk. |
@@ -131,7 +130,7 @@ Mutating requests accept an `Idempotency-Key` header (8-128 characters); a repla
 #### Durable jobs and approvals (Phase 4)
 
 - **Roles:** every job and approval route needs role editor; cancel is allowed only for the person who started the job or an admin (`JOB_CANCEL_FORBIDDEN` otherwise).
-- **Error codes** (body `{ error, code, details, correlationId }`): `NARRATION_STALE` (409, narration changed after the voiceover; render refused, no override), `RUN_CHANGED` (409, legacy render body differs from the stored run), `JOB_NOT_FOUND`, `JOB_CANCEL_FORBIDDEN`, `JOB_ALREADY_FINISHED`, `JOB_RETRY_CONFIRM_REQUIRED` (retrying paid work without `confirmPaid`), `JOB_NOT_RETRYABLE`, `APPROVAL_STALE` (the approved revision no longer matches the current one) and `APPROVAL_BLOCKED` (an upstream stage or artifact is missing or not approved).
+- **Error codes** (body `{ error, code, details, correlationId }`): `NARRATION_STALE` (409, narration changed after the voiceover; render refused, no override), `RUN_CHANGED` (409, legacy render body differs from the stored run), `JOB_NOT_FOUND`, `JOB_CANCEL_FORBIDDEN`, `JOB_ALREADY_FINISHED`, `JOB_RETRY_CONFIRM_REQUIRED` (retrying paid work without `confirmPaid`), `JOB_NOT_RETRYABLE`, `APPROVAL_STALE` (the approved revision no longer matches the current one) and `APPROVAL_BLOCKED` (there is no storyboard to approve yet).
 - **Deduplication:** a submit whose fingerprint matches an active job returns that job; one matching a succeeded job reuses its result unless `force` (New take) is set. A New take is audited and paid providers charge again.
 - **Compat endpoints** (`POST /api/media/render-headless`, `POST /api/pipeline/tts` with `topicCode`, the scene-clip start route) run a job, wait up to `JOB_COMPAT_WAIT_SECONDS` (default 300), then answer `202 { job }`; poll `GET /api/jobs/:jobId`.
 - **Voiceover then render:** submitting a render whose voiceover is not current queues the voiceover first and the render waits on it.
@@ -314,11 +313,13 @@ These hard specs come directly from the user's attached Playbook & Checklist PDF
 4. **Audio**: Never silent (`> 0.5s` silence fails QA). Zero licensed/claimable tracks (a YouTube Short >60s with any copyright claim earns `$0`). Speech starts `≤ 0.33s` (frame 1). First proof number/result appears `< 5.0s`.
 5. **Negative Prompts**: Never allow `"hey guys"`, `"welcome back"`, `"follow for more"`, `"link in bio"`, silent intros, end cards, or trademarked consumer brand names in scripts/storyboards.
 6. **Brand Visual Bible**: Deep Charcoal `#0E1117`, Mint Green `#00F5A0` (growth/money), Electric Coral `#FF4D6D` (fees/traps), Pure White `#FFFFFF` (kinetic type).
-7. **YouTube Monetization Gate**: Upload unlisted first, verify `0` copyright claims, then publish. Track the **Feb 1, 2027** 10M Shorts views / 90-day revenue threshold.
+7. **YouTube copyright check**: uploads go up unlisted by default. After the upload, check YouTube Studio for copyright claims, then make the video public there. Stage 5 reminds you and has a tick box to note it; it never blocks publishing. Track the **Feb 1, 2027** 10M Shorts views / 90-day revenue threshold.
 8. **Stale narration**: a master render is refused (`409 NARRATION_STALE`) when any scene's narration changed after the voiceover was made. There is no override: regenerate the voiceover first.
 9. **Versioned filenames**: every render and voiceover is a new numbered file, never overwritten: `VID_<code>_master_v<N>.mp4`, `VID_<code>_voiceover_v<N>.wav`; a master that fails file QA is kept as `..._master_v<N>_failed.mp4`. Scene clips are `VID_<code>_scene_<n>_<taskId>.mp4`; whole videos are `VID_<code>_video_v<N>.mp4`. Files adopted from before Phase 4 keep their names and become version 1.
 10. **Measured file QA (Phase 5)**: a master passes only when six format checks and five measured checks pass (any fail or not-measured check fails it): loudness -14 LUFS ±1 (masters are normalised with two-pass linear loudnorm; a near-silent mix cannot reach target and is a real finding), first speech `≤ 0.33 s`, silence `≤ 0.5 s`, first proof `< 5.0 s`, safe zones (`x 90-990`, `y 270-1250`) and the caption band (`y 950-1250`, `≤ 2` lines, `≤ 7` words per line; the 5-word minimum is reported, not gated). Studio renders record text boxes every third frame for the layout checks; uploads and browser transcodes report layout as Not assessed.
-11. **Claims gate (Phase 5)**: publishing needs a current `claims` approval for the exact posted copy and a measured, passing master (`CLAIMS_NOT_APPROVED`, `CLAIMS_NOT_CURRENT`, `MASTER_QA_NOT_MEASURED`).
+11. **Publish gates**: two only. The storyboard is approved before a render, and publishing needs a current master that passes its measured file checks (`MASTER_NOT_CURRENT`, `MASTER_QA_NOT_MEASURED`). The Phase 5 claims sign-off was removed on 2026-12-24.
+12. **Auto-publish confirmation**: turning auto-publish on for a slot, or changing where such a slot posts, needs `confirmAutoPublish: true` (`409 AUTO_PUBLISH_NOT_CONFIRMED`). Moving the time does not.
+13. **Published status**: a receipt with status `published` marks its topic published on the server. Unlisted, private and draft uploads do not. "Mark published" is for videos posted elsewhere.
 
 ---
 
@@ -524,9 +525,9 @@ Phase 5 adds one migration, one system package, one optional env flag, new route
 4. **Environment (optional).** `STAGE2_GROUNDING_ENABLED` (default `true` in `.env.example`; only `false` disables it). It turns on Google Search grounding for the Stage 2 Gemini call; it applies to the Gemini route only and Google bills grounded queries beyond its free tier. Add it to the `/etc/mustangmation` environment file only to turn grounding off.
 5. **Restart** (after the cutover use `scripts/deploy.sh`, see "Production deploy (release directories)"; the rest of this step is the pre-cutover form) the systemd unit (a plain restart reloads its `EnvironmentFile`; under Docker use `docker compose up -d`, not `restart`).
 6. **Existing masters.** Every master made before Phase 5 lacks `qaSchema: 'measured-1'`, so publishing it fails closed with `409 MASTER_QA_NOT_MEASURED` (D-18). An editor opens Stage 4 and clicks `Re-run QA` (`POST /api/topics/:topicId/master/requalify`): it re-measures the stored file with no render and no provider cost. Pre-Phase 5 masters have no font record, so font use shows as not assessed.
-7. **Existing topics.** Every topic needs a claims sign-off at the revision of the exact posted copy before publishing (`409 CLAIMS_NOT_APPROVED`, or `CLAIMS_NOT_CURRENT` if the copy changed after sign-off). Editors use the Claims node in the approval chain or the Stage 5 blocker.
+7. **Existing topics.** Nothing to do: the claims sign-off this step described was removed on 2026-12-24.
 8. **Grounding spike (operator-run, outstanding).** The grounding mapper was built against a synthetic fixture (`server/testSupport/fixtures/grounding/interaction-json.json`) shaped from the SDK typings. Run one live Stage 2 on a scratch topic to confirm Gemini returns `url_citation` annotations in JSON mode, then replace the fixture with the recorded response. Until then a grounded run that returns no annotations records `no_sources` and editors add citations by hand.
-9. **Verify.** Render a scratch topic and confirm the File QA table shows 11 checks (six format, five measured: loudness, first speech, safe zones, caption lines, first proof); open the claims sheet and run the link check; confirm `/fonts/*.woff2` is served and the response CSP names no Google host.
+9. **Verify.** Render a scratch topic and confirm the File QA table shows 11 checks (six format, five measured: loudness, first speech, safe zones, caption lines, first proof); confirm `/fonts/*.woff2` is served and the response CSP names no Google host.
 
 **Rollback.** The 0008 constraint can be restored to the three-stage form only if no `claims` approval rows exist. Otherwise leave it: Phase 4 builds ignore the extra stage value. No data is rewritten by Phase 5, so rolling the code back is safe. Do not delete masters, `_failed` files or approvals by hand.
 
@@ -581,6 +582,6 @@ npm run test:render
 # 5. Playwright acceptance (run `npx playwright install chromium` once)
 npm run test:e2e
 ```
-Phase 5 tests: `server/fileQa.test.ts`, `claimSources.test.ts`, `groundingMap.test.ts`, `linkCheck.test.ts`, `captionAlign.test.ts`, `captionTimings.test.ts`, `brandFonts.test.ts`, `mediaQaRoutes.test.ts`, `server/provenance/claimsRoutes.test.ts` and `src/utils/claimLint.test.ts` run in `npm test`. `npm run test:render` additionally needs FFmpeg with libx264 and the `flite` CLI (`server/fileQa.integration.ts` and `server/captionAlign.integration.ts` are in it; the flite-dependent cases skip where flite is absent).
+Phase 5 tests: `server/fileQa.test.ts`, `claimSources.test.ts`, `groundingMap.test.ts`, `linkCheck.test.ts`, `captionAlign.test.ts`, `captionTimings.test.ts`, `brandFonts.test.ts`, `mediaQaRoutes.test.ts` and `src/utils/claimLint.test.ts` run in `npm test`. `npm run test:render` additionally needs FFmpeg with libx264 and the `flite` CLI (`server/fileQa.integration.ts` and `server/captionAlign.integration.ts` are in it; the flite-dependent cases skip where flite is absent).
 
 Phase 4 tests: the job store, runtime, recovery, retry policy, routes, views, handlers, provenance and approvals tests live in `server/jobs/*.test.ts` and `server/provenance/*.test.ts` and run in `npm test`; `server/retention.test.ts` is in the `server/*.test.ts` glob. The real-FFmpeg render handler integration test (`server/jobs/handlers/render.integration.ts`) runs in `npm run test:render`, which also carries the job load and restart tests as they are added (needs FFmpeg). Playwright coverage of the Jobs tray and approvals is under `e2e/` in `npm run test:e2e`.

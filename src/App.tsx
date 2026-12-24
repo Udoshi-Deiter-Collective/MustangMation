@@ -1,5 +1,5 @@
 import { prepareReferences, type ReferenceDraft } from './utils/scriptReferences';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
 import type {
@@ -46,18 +46,12 @@ import { useVisualStyles } from './hooks/useVisualStyles';
 import type { VisualStyleSnapshot } from './types/visualStyle';
 import type { PublicationScheduleSlot } from './types/calendar';
 import { classifyScheduleSlot } from './utils/timelinessMetrics';
-import { ClaimsSignOffSheet } from './components/ClaimsSignOffSheet';
 import { createInFlightLock, VOICEOVER_IN_FLIGHT } from './utils/inFlightLock';
 import { approveStageApi } from './utils/provenanceApi';
-import { approveToast } from './utils/provenanceView';
-import type { ApprovalStage } from './types/provenance';
 import {
   buildStage4ForExternalUpload,
   buildStage4FromStoryboard,
   canRecordPublication,
-  claimsResetNotice,
-  claimsStateOf,
-  describeInvalidation,
   invalidateDownstreamApproval,
   attachVoiceoverAudio,
   masterPublishState,
@@ -65,7 +59,7 @@ import {
   recordVoiceoverTake,
 } from './utils/productionRun';
 import { patchStatCitations } from './utils/citations';
-import { claimsReviewWait } from './utils/claimsView';
+import { findCitations, findCitationsMessage, type FindCitationsMode } from './utils/citationsApi';
 import { CREDENTIALS, type CredentialId } from './types/admin';
 import type { SettingsSummary } from './types/auth';
 import type { CommitTopicImportResponse } from './types/topicImport';
@@ -326,17 +320,24 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     `${activeRun?.updatedAt ?? ''}|${syncState.lastSyncedAt ?? ''}|${finishedJobCount}`,
   );
   const [storyboardApproving, setStoryboardApproving] = useState(false);
-  const [ttsSubmitLock] = useState(() => createInFlightLock<number>());
-  const [claimsSheetOpen, setClaimsSheetOpen] = useState(false);
-  const claimsReturnFocus = useRef<HTMLElement | null>(null);
-  // The review reads the server's copy, so it waits for this browser's edits to land (WR-05).
-  const claimsWait = claimsReviewWait(syncState);
-  const openClaimsSheet = () => {
-    if (claimsWait) return;
-    claimsReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setClaimsSheetOpen(true);
+  const [findingCitationsFor, setFindingCitationsFor] = useState<number | null>(null);
+  const handleFindCitations = async (topicId: number, mode: FindCitationsMode) => {
+    if (findingCitationsFor !== null) return;
+    setFindingCitationsFor(topicId);
+    try {
+      // The server searches for the stats it has stored, so unsaved edits go first.
+      await sync.flush();
+      const result = await findCitations(topicId, mode);
+      await sync.refresh();
+      pushToast(findCitationsMessage(result), result.addedCount > 0 ? 'success' : 'default');
+    } catch (err) {
+      const notice = toErrorNotice(err, 'Could not search for sources.');
+      pushToast(notice.message, 'error', { correlationId: notice.correlationId });
+    } finally {
+      setFindingCitationsFor(null);
+    }
   };
-  const [invalidation, setInvalidation] = useState<{ reset: ApprovalStage[]; cause: 'narration' | 'captions' | 'visuals' | 'storyboard' } | null>(null);
+  const [ttsSubmitLock] = useState(() => createInFlightLock<number>());
 
   const publishedCount = useMemo(
     () => activeTopics.filter((t) => t.status === 'published').length,
@@ -388,6 +389,11 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       activeStage: goToStage2 ? 2 : prev.activeStage,
     }));
   };
+
+  // Each stage opens at its top. Before paint and before the stage's own effects, so a jump to a section still wins.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [workspace.activeStage]);
 
   const handleSelectStage = (stage: PipelineStage) => {
     setStageError(null);
@@ -711,7 +717,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       claimFlags,
       verificationStatus: 'draft',
     };
-    setInvalidation(describeInvalidation(currentSb, updatedStoryboard, topicProvenance.provenance));
     upsertRun(topicId, (prev) => ({
       ...(prev ?? {
         topicId,
@@ -920,7 +925,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
   // Stage 3's button and Stage 4's approval chain both approve the storyboard here (P3 WR-01), so a topic that
   // needs re-approval can be re-approved from wherever the editor is sent.
-  const approveStoryboard = () => {
+  const approveStoryboard = (opts?: { thenContinue?: boolean }) => {
     if (!activeRun?.stage3) return;
     // No optimistic "approved" write (P3 CR-01): only the server's approval row approves, and it writes the
     // run's status in the same transaction. The revision sent is the one on screen (P3 WR-02); if the
@@ -945,7 +950,11 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       try {
         await sync.flush();
         await approveStageApi(activeTopic.id, { stage: 'storyboard', revision });
-        pushToast(approveToast('storyboard'), 'success');
+        pushToast('Storyboard approved.', 'success');
+        // Only if the editor is still where they approved it; they may have moved on while it saved.
+        if (opts?.thenContinue) {
+          setWorkspace((prev) => prev.activeTopicId === activeTopic.id && prev.activeStage === 3 ? { ...prev, activeStage: 4 } : prev);
+        }
       } catch (err) {
         const notice = toErrorNotice(err, 'Please try again.');
         pushToast(`Could not approve. ${notice.message}`, 'error', { correlationId: notice.correlationId });
@@ -1271,6 +1280,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         updatedAt: new Date().toISOString(),
       };
     });
+    // The server marks the topic published for a live post; showing it now avoids a flash of the old status.
+    if (receipts.some((r) => r.status === 'published')) setTopicStatus(topicId, 'published');
     // The local receipts are optimistic; the server-recorded ones replace them.
     void sync.refresh();
   };
@@ -1320,6 +1331,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         onSelectStage={handleSelectStage}
         activeTopic={activeTopic}
         activeRun={activeRun}
+        videoReady={canRecordPublication(activeRun, workspace.banList, {
+          masterCurrent: topicProvenance.provenance?.topicId === activeTopic.id ? topicProvenance.provenance.masterCurrent : null,
+        })}
         totalTopics={activeTopics.length}
         publishedCount={publishedCount}
         generatedCount={generatedCount}
@@ -1424,7 +1438,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onOpenTopicInStage={handleOpenTopicInStage}
               onPullNextQueued={handlePullNextQueued}
               onOpenAdminPublishing={openPublishingSetup}
-              onReviewClaims={openClaimsSheet}
             />
           )}
 
@@ -1474,14 +1487,15 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                   updatedAt: new Date().toISOString(),
                 }))
               }
+              isFindingCitations={findingCitationsFor === activeTopic.id}
+              onFindCitations={(mode) => void handleFindCitations(activeTopic.id, mode)}
               onEditResearchCitations={(statIndex, expected, edit) => {
-                // Citation edits touch only the research stats: storyboard approval stays, claims need re-sign-off.
+                // Citation edits touch only the research stats: the storyboard approval stays.
                 // Checked against the latest committed state, then re-applied to `prev` inside the updater so a
                 // sync or regeneration that lands in between is merged, never overwritten.
                 const topicId = activeTopic.id;
                 const check = patchStatCitations(workspace.runs[topicId]?.stage2?.researchStats ?? [], statIndex, expected, edit);
                 if (!check.ok) return check.error;
-                const notice = claimsResetNotice(topicProvenance.provenance, 'research');
                 setWorkspace((prev) => {
                   const run = prev.runs[topicId];
                   if (!run?.stage2) return prev;
@@ -1490,7 +1504,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                   const stage2 = { ...run.stage2, researchStats: patched.stats };
                   return { ...prev, runs: { ...prev.runs, [topicId]: { ...run, stage2, updatedAt: new Date().toISOString() } } };
                 });
-                if (notice) pushToast(notice);
                 return null;
               }}
               styleLibrary={styleLibrary}
@@ -1507,6 +1520,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               scrollToVideoStyle={scrollToStage2Style}
               onScrolledToVideoStyle={() => setScrollToStage2Style(false)}
               onProceedToStage3={() => handleSelectStage(3)}
+              onBack={() => handleSelectStage(1)}
               onDeleteTopic={setDeleteTarget}
             />
           )}
@@ -1565,8 +1579,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               approving={storyboardApproving}
               onApproveStoryboard={approveStoryboard}
               onUpdateStoryboard={(storyboard) => {
-                const previous = activeRun?.stage3;
-                if (previous) setInvalidation(describeInvalidation(previous, storyboard, topicProvenance.provenance));
                 upsertRun(activeTopic.id, (prev) => ({
                   ...(prev ?? {
                     topicId: activeTopic.id,
@@ -1579,6 +1591,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 }));
               }}
               onProceedToStage4={() => handleSelectStage(4)}
+              onBack={() => handleSelectStage(2)}
               onDeleteTopic={setDeleteTarget}
             />
           )}
@@ -1592,7 +1605,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               voiceProvider={settings?.routing.voiceover}
               captionProvider={settings?.routing.captions}
               videoProvider={settings?.routing.sceneClips}
-              onOpenStage3={() => handleSelectStage(3)}
+              onBack={() => handleSelectStage(3)}
               isGeneratingTts={isGeneratingTts}
               error={stageError}
               onGenerateVoiceover={(voice, opts) => submitVoiceoverJob(voice, activeTopic, opts)}
@@ -1613,17 +1626,10 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onProceedToStage5={() => handleSelectStage(5)}
               onOpenExternalUpload={() => setStage4UploadOpen(true)}
               provenance={topicProvenance.provenance}
-              approving={topicProvenance.approving ?? (storyboardApproving ? 'storyboard' : null)}
-              onApprove={(stage) => {
-                if (stage === 'storyboard') approveStoryboard();
-                else if (stage === 'claims') openClaimsSheet();
-                else void topicProvenance.approve(stage);
-              }}
+              approving={storyboardApproving}
+              onApproveStoryboard={approveStoryboard}
               onRefreshProvenance={topicProvenance.refresh}
-              claimsReviewWait={claimsWait}
               provenanceError={topicProvenance.error}
-              invalidation={invalidation}
-              onDismissInvalidation={() => setInvalidation(null)}
               onDeleteTopic={setDeleteTarget}
             />
           )}
@@ -1635,11 +1641,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               provenance={topicProvenance.provenance}
               topic={activeTopic}
               run={activeRun}
-              monetization={workspace.monetization}
               platformReadiness={settings?.platformReadiness}
-              onUpdateMonetization={(monetization) =>
-                setWorkspace((prev) => ({ ...prev, monetization }))
-              }
               isGeneratingPackage={isGeneratingPackage}
               isGeneratingFeedback={isGeneratingFeedback}
               error={stageError}
@@ -1676,11 +1678,24 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               }}
               onRecordReceipts={(receipts) => handleRecordTopicReceipts(activeTopic.id, receipts)}
               onOpenPublishingAdmin={openPublishingSetup}
-              onReviewClaims={openClaimsSheet}
-              claimsReviewWait={claimsWait}
-              canMarkPublished={canRecordPublication(activeRun, workspace.banList, { masterCurrent: masterPublishState(activeRun, activeTopic.id, topicProvenance.provenance).masterCurrent, claimsState: claimsStateOf(topicProvenance.provenance, activeTopic.id) })}
+              onSetYoutubeChecked={(checked) =>
+                upsertRun(activeTopic.id, (prev) => {
+                  const base = prev ?? activeRun;
+                  if (!base?.stage4) return base ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() };
+                  return {
+                    ...base,
+                    stage4: {
+                      ...base.stage4,
+                      youtubeUnlistedVerified: checked,
+                      manifest: { ...base.stage4.manifest, youtube_unlisted_verified: checked },
+                    },
+                    updatedAt: new Date().toISOString(),
+                  };
+                })
+              }
+              canMarkPublished={canRecordPublication(activeRun, workspace.banList, { masterCurrent: masterPublishState(activeRun, activeTopic.id, topicProvenance.provenance).masterCurrent })}
               onMarkPublished={() => {
-                if (!activeRun?.stage5 || !canRecordPublication(activeRun, workspace.banList, { masterCurrent: masterPublishState(activeRun, activeTopic.id, topicProvenance.provenance).masterCurrent, claimsState: claimsStateOf(topicProvenance.provenance, activeTopic.id) })) return;
+                if (!activeRun?.stage5 || !canRecordPublication(activeRun, workspace.banList, { masterCurrent: masterPublishState(activeRun, activeTopic.id, topicProvenance.provenance).masterCurrent })) return;
                 const stage5 = activeRun.stage5;
                 const publishedAtIso = new Date().toISOString();
                 upsertRun(activeTopic.id, (previous) => ({
@@ -1697,6 +1712,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               schedulingConfig={schedule.config}
               onOpenScheduleTopic={(topicId, slot) => setQuickScheduleTarget({ topicId, slot })}
               onOpenCalendar={() => handleSelectStage('calendar')}
+              onBack={() => handleSelectStage(4)}
               onDeleteTopic={setDeleteTarget}
             />
           )}
@@ -1849,16 +1865,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           handleSelectStage('playbook');
         }}
       />
-      {activeTopic && (
-        <ClaimsSignOffSheet
-          topicId={activeTopic.id}
-          open={claimsSheetOpen}
-          onClose={() => setClaimsSheetOpen(false)}
-          onSignedOff={() => topicProvenance.refresh()}
-          returnFocusTo={claimsReturnFocus.current}
-          savingEdits={claimsWait}
-        />
-      )}
     </div>
   );
 }

@@ -7,13 +7,8 @@ import type { TopicProvenance } from '../types/provenance';
 import {
   attachVoiceoverAudio,
   buildStage4FromStoryboard,
-  describeInvalidation,
   externalMasterStillUrl,
   canRecordPublication,
-  CLAIMS_NEED_RESIGN,
-  CLAIMS_NOT_SIGNED_OFF,
-  claimsResetNotice,
-  claimsStateOf,
   MASTER_CHECK_PENDING,
   MASTER_QA_NOT_MEASURED,
   MASTER_NOT_CURRENT,
@@ -40,8 +35,6 @@ function passingMaster(): MasterRenderResult {
   };
 }
 
-const OK = { claimsState: 'approved' as const };
-
 function readyRun(): ProductionRun {
   return {
     ...SAMPLE_RUN_TOPIC_13,
@@ -66,26 +59,28 @@ test('renderBlocker explains a missing storyboard', () => {
 
 test('publicationBlockers is empty for a ready run', () => {
   const run = readyRun();
-  assert.deepEqual(publicationBlockers(run, DEFAULT_BAN_LIST, OK), []);
-  assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST, OK), true);
+  assert.deepEqual(publicationBlockers(run, DEFAULT_BAN_LIST), []);
+  assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST), true);
 });
 
-test('publicationBlockers names the YouTube unlisted check', () => {
+test('the YouTube copyright check never blocks: it can only be done after the upload', () => {
   const run: ProductionRun = { ...readyRun(), stage4: { ...readyRun().stage4!, youtubeUnlistedVerified: false } };
-  assert.ok(publicationBlockers(run, DEFAULT_BAN_LIST, OK).includes('YouTube Unlisted Copyright Pre-Check'));
-  assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST, OK), false);
+  for (const candidate of [run, { ...run, origin: 'external' as const }]) {
+    assert.deepEqual(publicationBlockers(candidate, DEFAULT_BAN_LIST), []);
+    assert.equal(canRecordPublication(candidate, DEFAULT_BAN_LIST), true);
+  }
 });
 
 test('publicationBlockers names a missing master render', () => {
   const run: ProductionRun = { ...readyRun(), stage4: { ...readyRun().stage4!, masterRender: undefined } };
-  assert.ok(publicationBlockers(run, DEFAULT_BAN_LIST, OK).includes('Render a master MP4 that passes every file check.'));
-  assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST, OK), false);
+  assert.ok(publicationBlockers(run, DEFAULT_BAN_LIST).includes('Render a master MP4 that passes every file check.'));
+  assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST), false);
 });
 
 test('publicationBlockers names a draft storyboard', () => {
   const run: ProductionRun = { ...readyRun(), stage3: { ...readyRun().stage3!, verificationStatus: 'draft' } };
-  assert.ok(publicationBlockers(run, DEFAULT_BAN_LIST, OK).includes('Approve the storyboard in Stage 3.'));
-  assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST, OK), false);
+  assert.ok(publicationBlockers(run, DEFAULT_BAN_LIST).includes('Approve the storyboard in Stage 3.'));
+  assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST), false);
 });
 
 test('buildStage4FromStoryboard keeps voiceover fields and drops the master', () => {
@@ -112,42 +107,23 @@ test('buildStage4FromStoryboard keeps voiceover fields and drops the master', ()
 
 test('publicationBlockers flags a master that is not current', () => {
   const msg = 'Render a master MP4 from the current storyboard, narration and captions.';
-  assert.ok(publicationBlockers(readyRun(), DEFAULT_BAN_LIST, { ...OK, masterCurrent: false }).includes(msg));
-  assert.ok(!publicationBlockers(readyRun(), DEFAULT_BAN_LIST, { ...OK, masterCurrent: true }).includes(msg));
-  assert.ok(!publicationBlockers(readyRun(), DEFAULT_BAN_LIST, { ...OK, masterCurrent: null }).includes(msg));
-});
-
-test('describeInvalidation maps narration and caption edits to the approvals they reset', () => {
-  const run = readyRun();
-  const before = run.stage3!;
-  const prov = {
-    chain: [
-      { stage: 'storyboard', state: 'approved' },
-      { stage: 'voiceover', state: 'approved' },
-      { stage: 'claims', state: 'approved' },
-      { stage: 'master', state: 'approved' },
-    ],
-  } as unknown as Parameters<typeof describeInvalidation>[2];
-  const narr = { ...before, scenes: before.scenes.map((s, i) => (i === 1 ? { ...s, voiceover: s.voiceover + ' x' } : s)) };
-  assert.deepEqual(describeInvalidation(before, narr, prov), { reset: ['voiceover', 'claims', 'master'], cause: 'narration' });
-  const caps = { ...before, scenes: before.scenes.map((s, i) => (i === 1 ? { ...s, kineticText: s.kineticText + ' x' } : s)) };
-  assert.deepEqual(describeInvalidation(before, caps, prov), { reset: ['claims', 'master'], cause: 'captions' });
-  assert.equal(describeInvalidation(before, before, prov), null);
+  assert.ok(publicationBlockers(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: false }).includes(msg));
+  assert.ok(!publicationBlockers(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: true }).includes(msg));
+  assert.ok(!publicationBlockers(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: null }).includes(msg));
 });
 
 test('canRecordPublication refuses a master that is not current', () => {
-  assert.equal(canRecordPublication(readyRun(), DEFAULT_BAN_LIST, { ...OK, masterCurrent: false }), false);
-  assert.equal(canRecordPublication(readyRun(), DEFAULT_BAN_LIST, { ...OK, masterCurrent: null }), true);
+  assert.equal(canRecordPublication(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: false }), false);
+  assert.equal(canRecordPublication(readyRun(), DEFAULT_BAN_LIST, { masterCurrent: null }), true);
 });
 
 function provenanceFor(
   topicId: number,
   masterCurrent: boolean | null,
-  claims: 'approved' | 'needs_reapproval' | 'not_approved' | null = 'approved',
 ): TopicProvenance {
   return {
     topicId, topicCode: '013',
-    chain: claims === null ? [] : [{ stage: 'claims', state: claims } as TopicProvenance['chain'][number]],
+    chain: [],
     versions: [], masterCurrent, revisions: null,
     narration: { activeVoiceoverVersionId: null, current: true, changedScenes: [], legacy: false },
   };
@@ -161,14 +137,14 @@ test('masterPublishState fails closed while provenance is loading, missing or fo
     assert.equal(state.reason, MASTER_CHECK_PENDING);
     assert.equal(state.masterCurrent, false);
     // Mark published follows the same rule.
-    assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST, { claimsState: 'approved', masterCurrent: state.masterCurrent }), false);
+    assert.equal(canRecordPublication(run, DEFAULT_BAN_LIST, { masterCurrent: state.masterCurrent }), false);
   }
 });
 
 test('masterPublishState allows only a current master, or an uploaded one', () => {
   const run = readyRun();
   assert.deepEqual(masterPublishState(run, 13, provenanceFor(13, true)), {
-    publishable: true, reason: null, masterCurrent: true, claimsState: 'approved', qaMeasured: true,
+    publishable: true, reason: null, masterCurrent: true, qaMeasured: true,
   });
   const stale = masterPublishState(run, 13, provenanceFor(13, false));
   assert.equal(stale.publishable, false);
@@ -217,23 +193,6 @@ test('renderBlocker puts an unapproved storyboard status ahead of the ledger, wh
   assert.match(renderBlocker(run, { storyboardState: 'not_approved' }) ?? '', expected);
 });
 
-test('masterPublishState requires an approved claims node and explains each state', () => {
-  const run = readyRun();
-  const unsigned = masterPublishState(run, 13, provenanceFor(13, true, 'not_approved'));
-  assert.equal(unsigned.publishable, false);
-  assert.equal(unsigned.reason, CLAIMS_NOT_SIGNED_OFF);
-  assert.equal(unsigned.reason, "Claims haven't been signed off. A named editor needs to review the sources and wording first.");
-  assert.equal(masterPublishState(run, 13, provenanceFor(13, true, 'needs_reapproval')).reason, CLAIMS_NEED_RESIGN);
-  assert.equal(CLAIMS_NEED_RESIGN, 'Claims need re-sign-off.');
-  // A chain without the node fails closed.
-  const missing = masterPublishState(run, 13, provenanceFor(13, true, null));
-  assert.equal(missing.publishable, false);
-  assert.equal(missing.claimsState, null);
-  // Uploads still need claims and a measured report.
-  const external: ProductionRun = { ...run, origin: 'external' };
-  assert.equal(masterPublishState(external, 13, provenanceFor(13, null, 'not_approved')).publishable, false);
-});
-
 test('a master without the measured QA schema is not publishable until re-run', () => {
   const run = readyRun();
   const legacy: ProductionRun = {
@@ -245,17 +204,8 @@ test('a master without the measured QA schema is not publishable until re-run', 
   assert.equal(state.qaMeasured, false);
   assert.equal(state.reason, MASTER_QA_NOT_MEASURED);
   assert.equal(state.reason, 'This master was checked before measured QA. Use Re-run QA in Stage 4, then publish.');
-  assert.equal(canRecordPublication(legacy, DEFAULT_BAN_LIST, OK), false);
-  assert.ok(publicationBlockers(legacy, DEFAULT_BAN_LIST, OK).includes('Use Re-run QA in Stage 4 to measure this master.'));
-});
-
-test('canRecordPublication and publicationBlockers fail closed without a claims state', () => {
-  assert.equal(canRecordPublication(readyRun(), DEFAULT_BAN_LIST), false);
-  assert.equal(canRecordPublication(readyRun(), DEFAULT_BAN_LIST, { claimsState: 'needs_reapproval' }), false);
-  const blockers = publicationBlockers(readyRun(), DEFAULT_BAN_LIST);
-  assert.ok(blockers.includes('Could not confirm sign-off status. Reload to check.'));
-  assert.ok(publicationBlockers(readyRun(), DEFAULT_BAN_LIST, { claimsState: 'not_approved' }).includes(CLAIMS_NOT_SIGNED_OFF));
-  assert.ok(blockers.every((b) => !b.includes('six')));
+  assert.equal(canRecordPublication(legacy, DEFAULT_BAN_LIST), false);
+  assert.ok(publicationBlockers(legacy, DEFAULT_BAN_LIST).includes('Use Re-run QA in Stage 4 to measure this master.'));
 });
 
 test('publicationBlockers lists the upstream blockers first', () => {
@@ -264,52 +214,14 @@ test('publicationBlockers lists the upstream blockers first', () => {
     stage3: { ...readyRun().stage3!, verificationStatus: 'draft' },
     stage4: { ...readyRun().stage4!, masterRender: undefined },
   };
-  const blockers = publicationBlockers(run, DEFAULT_BAN_LIST, { claimsState: 'not_approved', masterCurrent: false });
-  assert.deepEqual(blockers.slice(0, 4), [
+  const blockers = publicationBlockers(run, DEFAULT_BAN_LIST, { masterCurrent: false });
+  assert.deepEqual(blockers.slice(0, 3), [
     'Approve the storyboard in Stage 3.',
     'Render a master MP4 that passes every file check.',
     MASTER_NOT_CURRENT,
-    CLAIMS_NOT_SIGNED_OFF,
   ]);
   const external: ProductionRun = { ...run, origin: 'external' };
-  assert.ok(publicationBlockers(external, DEFAULT_BAN_LIST, OK).includes('Upload a master that passes every file check.'));
-});
-
-test('claimsStateOf reads the claims node for this topic only', () => {
-  assert.equal(claimsStateOf(provenanceFor(13, true, 'needs_reapproval'), 13), 'needs_reapproval');
-  assert.equal(claimsStateOf(provenanceFor(13, true), 99), null);
-  assert.equal(claimsStateOf(null, 13), null);
-  assert.equal(claimsStateOf(provenanceFor(13, true, null), 13), null);
-});
-
-test('describeInvalidation: claims reset by on-screen text and narration, never by visuals', () => {
-  const before = readyRun().stage3!;
-  const prov = provenanceFor(13, true);
-  prov.chain = (['storyboard', 'voiceover', 'claims', 'master'] as const).map(
-    (stage) => ({ stage, state: 'approved' }) as TopicProvenance['chain'][number],
-  );
-  const edit = (patch: Partial<(typeof before.scenes)[number]>) => ({
-    ...before, scenes: before.scenes.map((s, i) => (i === 0 ? { ...s, ...patch } : s)),
-  });
-  assert.deepEqual(describeInvalidation(before, edit({ visualAction: before.scenes[0].visualAction + ' x' }), prov),
-    { reset: ['master'], cause: 'visuals' });
-  assert.deepEqual(describeInvalidation(before, edit({ graphicLabels: { ...before.scenes[0].graphicLabels, ...{ headline: 'new' } } as never }), prov),
-    { reset: ['claims', 'master'], cause: 'captions' });
-  const fewer = { ...before, scenes: before.scenes.slice(0, -1) };
-  assert.deepEqual(describeInvalidation(before, fewer, prov)?.reset, ['storyboard', 'voiceover', 'claims', 'master']);
-  // Without standing claims approval the claims node is not listed.
-  const noClaims = { ...prov, chain: prov.chain.filter((n) => n.stage !== 'claims') };
-  assert.deepEqual(describeInvalidation(before, edit({ kineticText: 'zzz' }), noClaims)?.reset, ['master']);
-});
-
-test('claimsResetNotice speaks only while claims stand', () => {
-  const standing = provenanceFor(13, true);
-  assert.equal(claimsResetNotice(standing, 'script'),
-    'Script text changed. Claims need re-sign-off. The storyboard and voiceover approvals are handled separately.');
-  assert.equal(claimsResetNotice(standing, 'research'), 'Research sources changed. Claims need re-sign-off.');
-  assert.equal(claimsResetNotice(standing, 'package'), 'Publish copy changed. Claims need re-sign-off.');
-  assert.equal(claimsResetNotice(provenanceFor(13, true, 'not_approved'), 'script'), null);
-  assert.equal(claimsResetNotice(null, 'script'), null);
+  assert.ok(publicationBlockers(external, DEFAULT_BAN_LIST).includes('Upload a master that passes every file check.'));
 });
 
 test('buildStage4FromStoryboard keeps saved caption timings', () => {
