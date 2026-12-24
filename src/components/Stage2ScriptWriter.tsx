@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import type { ReferenceDraft } from '../utils/scriptReferences';
-import { Loader2, RefreshCw, ArrowRight, AlertTriangle, Trash2 } from 'lucide-react';
+import { Loader2, RefreshCw, ArrowRight, AlertTriangle, Trash2, FileText } from 'lucide-react';
 import { CitationEditor } from './CitationEditor';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { sourcedSummary, type CitationEdit } from '../utils/citations';
@@ -20,6 +21,7 @@ import { ErrorReference } from './ErrorReference';
 import { ScriptTuningPanel } from './ScriptTuningPanel';
 import { Stage2CompileProgress } from './Stage2CompileProgress';
 import { Stage2HookComparison } from './Stage2HookComparison';
+import { Stage2ManifestModal } from './Stage2ManifestModal';
 
 interface Stage2ScriptWriterProps {
   topic: TopicItem;
@@ -76,6 +78,7 @@ export function Stage2ScriptWriter({
   onDeleteTopic,
 }: Stage2ScriptWriterProps) {
   const script = run?.stage2;
+  const [manifestModalOpen, setManifestModalOpen] = useState(false);
   const sessionUser = useOptionalSessionUser();
   const summary = script ? sourcedSummary(script.researchStats) : null;
 
@@ -534,15 +537,39 @@ export function Stage2ScriptWriter({
                 </span>
               )}
             </div>
-            <button
-              type="button"
-              onClick={onProceedToStage3}
-              className="btn btn-primary shrink-0"
-            >
-              Handoff to Stage 3 Animator
-              <ArrowRight className="size-4" />
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                data-testid="stage2-export-manifest"
+                onClick={() => setManifestModalOpen(true)}
+                className="btn btn-outline shrink-0"
+              >
+                <FileText className="size-4" aria-hidden="true" />
+                Export Manifest
+              </button>
+              <button
+                type="button"
+                onClick={onProceedToStage3}
+                className="btn btn-primary shrink-0"
+              >
+                Handoff to Stage 3 Animator
+                <ArrowRight className="size-4" />
+              </button>
+            </div>
           </footer>
+
+          <Stage2ManifestModal
+            open={manifestModalOpen}
+            topic={topic}
+            pillar={pillar}
+            format={format}
+            script={script}
+            draft={draft}
+            learnedHooks={learnedHooks}
+            banList={banList}
+            bannedHits={bannedHits}
+            onClose={() => setManifestModalOpen(false)}
+          />
         </>
       )}
     </div>
