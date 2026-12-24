@@ -26,6 +26,16 @@ export const defaultSleep: Sleep = (ms, signal) => new Promise((resolve, reject)
 });
 
 /**
+ * Whether a paid submit failed in a way that leaves open if the provider took the job: the connection broke, the answer
+ * could not be read, or a gateway answered for it. A 503 and the 4xx codes mean it was turned away.
+ */
+export function answerWasLost(err: unknown): boolean {
+  if (!isProviderError(err)) return true;
+  const status = err.upstreamStatus ?? 0;
+  return err.possiblyAccepted === true || (status >= 500 && status !== 503);
+}
+
+/**
  * Sends one paid submit and stores the task id it returns. The spend is recorded before the runtime can decide on a
  * retry, both when the answer was lost and when it was unusable, so nothing is bought twice without a person confirming.
  */
@@ -34,8 +44,16 @@ export async function submitPaidTask(ctx: JobContext, provider: string, label: s
   try {
     id = await send();
   } catch (err) {
-    if (ctx.signal.aborted || (isProviderError(err) && err.possiblyAccepted)) await ctx.markSpent();
-    throw err;
+    if (ctx.signal.aborted) {
+      await ctx.markSpent();
+      throw err;
+    }
+    if (!answerWasLost(err)) throw err;
+    await ctx.markSpent();
+    if (isProviderError(err) && err.possiblyAccepted) throw err;
+    throw providerError(502, `${label} may have accepted this request, but its answer was lost, so it was not retried automatically. Check for the result before trying again.`, {
+      category: 'failed', retryable: false, possiblyAccepted: true,
+    });
   }
   if (typeof id !== 'string' || !idPattern.test(id)) {
     await ctx.markSpent();

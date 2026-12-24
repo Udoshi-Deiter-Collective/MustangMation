@@ -81,7 +81,7 @@ test('Higgsfield: a lost answer is asked for again with the same key, so it cann
   const j = job('higgsfield_muse_video_2');
   await j.run(api);
   const keys = api.calls.filter((c) => c.method === 'POST').map((c) => c.headers['Idempotency-Key']);
-  assert.deepEqual(keys, ['video-job-1', 'video-job-1']);
+  assert.deepEqual(keys, ['job-1', 'job-1']);
   assert.deepEqual(api.calls[0].body, api.calls[1].body);
 
   const dead = server(() => { throw new TypeError('socket hang up'); });
@@ -357,4 +357,41 @@ test('connection checks use free calls and report a bad key', async () => {
   assert.equal(fal.result.ok, true);
   assert.match(fal.calls[0].url, /^https:\/\/api\.fal\.ai\/v1\/models\/pricing/);
   assert.equal((await check('fal', 401)).result.status, 'auth_failed');
+});
+
+test('an answer that may hide a charge is never repeated blindly, whatever form the loss takes', async () => {
+  const broken = () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"id":')); c.error(new TypeError('terminated')); } }));
+  const losses: [string, () => Response][] = [
+    ['gateway error', () => new Response('bad gateway', { status: 502 })],
+    ['gateway timeout', () => new Response('', { status: 504 })],
+    ['server error', () => new Response('', { status: 500 })],
+    ['answer cut off', broken],
+    ['answer not JSON', () => new Response('<html>')],
+  ];
+  for (const model of ['muse_video_2', 'fal_muse_video_2', 'higgsfield_muse_video_2'] as const) {
+    for (const [name, answer] of losses) {
+      const api = server(answer);
+      const j = job(model);
+      const err = await failure(j.run({ ...api, headers: () => ({}) }));
+      assert.ok(isProviderError(err), `${model}: ${name}`);
+      assert.deepEqual([err.possiblyAccepted, err.retryable, j.log.spent], [true, false, 1], `${model}: ${name}`);
+      // Only Higgsfield promises that repeating a request is free.
+      assert.equal(api.calls.length, model.startsWith('higgsfield') ? 3 : 1, `${model}: ${name}`);
+    }
+    for (const status of [401, 429, 503]) {
+      const j = job(model);
+      await failure(j.run({ ...server(() => new Response('', { status })), headers: () => ({}) }));
+      assert.equal(j.log.spent, 0, `${model}: ${status} means the request was refused`);
+    }
+  }
+});
+
+test('Higgsfield: retrying a job whose answer was lost asks for the same video, not a second one', async () => {
+  const keys: string[] = [];
+  for (const id of ['job-1', 'job-2']) {
+    const j = job('higgsfield_muse_video_2');
+    Object.assign(j.ctx.job, { id, params: { ...j.ctx.job.params, submitKey: 'first-submit' } });
+    await failure(j.run(server(({ headers }) => { keys.push(headers['Idempotency-Key']); return new Response('', { status: 401 }); })));
+  }
+  assert.deepEqual(keys, ['first-submit', 'first-submit']);
 });

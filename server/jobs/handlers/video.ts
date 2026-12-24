@@ -91,7 +91,9 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
     const { model, seconds, revision, fingerprintInputs } = await request(input.topicId, input.model);
     return {
       topicId: input.topicId, topicCode, sceneNumber: null, fingerprintInputs, serialKey: `video:${topicCode}`,
-      paid: true, provider: VIDEO_MODELS[model].provider, params: { model, durationSec: seconds, revision }, steps: [...JOB_STEPS.video],
+      paid: true, provider: VIDEO_MODELS[model].provider, steps: [...JOB_STEPS.video],
+      // A retry copies the params, so it repeats a lost submit under the same key; a new take gets its own.
+      params: { model, durationSec: seconds, revision, submitKey: randomUUID() },
     };
   }
 

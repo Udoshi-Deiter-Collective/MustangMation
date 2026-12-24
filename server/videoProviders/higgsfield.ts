@@ -1,13 +1,13 @@
 /**
- * Higgsfield text-to-video (https://docs.higgsfield.ai). Submits carry an Idempotency-Key made from the job id, so a
+ * Higgsfield text-to-video (https://docs.higgsfield.ai). Submits carry an Idempotency-Key that a retried job keeps, so a
  * submit whose answer was lost is repeated safely: Higgsfield returns the first request instead of charging again.
  */
 import type { VideoModelOf } from '../../src/utils/wholeVideo';
 import type { JobContext } from '../jobs/types';
 import { logSwallowedError } from '../logger';
-import { isProviderError, noCreditsError, providerError, providerFetch, requireCredential } from '../providerClient';
+import { noCreditsError, providerError, providerFetch, requireCredential } from '../providerClient';
 import { trackProviderCall } from '../providerLog';
-import { ProviderTaskFailed, defaultSleep, pollTask, submitPaidTask, type Sleep } from '../providerTasks';
+import { ProviderTaskFailed, answerWasLost, defaultSleep, pollTask, submitPaidTask, type Sleep } from '../providerTasks';
 import type { PollLimits, VideoProviderClient, VideoRequest } from './types';
 
 export const HIGGSFIELD_API = 'https://api.higgsfield.ai';
@@ -34,7 +34,7 @@ export function higgsfieldVideo(client: { fetchImpl?: typeof fetch; sleep?: Slee
   async function post(ctx: JobContext, { model, prompt, seconds }: VideoRequest): Promise<unknown> {
     const { path, input } = MODELS[model as VideoModelOf<'higgsfield'>];
     const response = await providerFetch(LABEL, `${HIGGSFIELD_API}/${path}`, {
-      method: 'POST', headers: { ...higgsfieldHeaders(), 'Idempotency-Key': `video-${ctx.job.id}` },
+      method: 'POST', headers: { ...higgsfieldHeaders(), 'Idempotency-Key': String(ctx.job.params.submitKey ?? ctx.job.id) },
       body: JSON.stringify({ prompt, duration: seconds, aspect_ratio: '9:16', ...input }),
       signal: ctx.signal, fetchImpl, paid: true, passStatuses: [400, 403, 422],
     });
@@ -50,7 +50,7 @@ export function higgsfieldVideo(client: { fetchImpl?: typeof fetch; sleep?: Slee
       try {
         return await post(ctx, video);
       } catch (err) {
-        if (ctx.signal.aborted || !isProviderError(err) || !err.possiblyAccepted || attempt >= SUBMIT_ATTEMPTS) throw err;
+        if (ctx.signal.aborted || !answerWasLost(err) || attempt >= SUBMIT_ATTEMPTS) throw err;
         await (client.sleep ?? defaultSleep)(2_000 * attempt, ctx.signal);
       }
     }

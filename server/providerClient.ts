@@ -27,11 +27,13 @@ export type ProviderError = Error & {
   statusCode: number; category?: ProviderFailureCategory; retryable?: boolean; retryAfterMs?: number;
   /** A paid request failed after it may have reached the provider: treat it as charged and never resubmit it automatically. */
   possiblyAccepted?: boolean;
+  /** The HTTP status the provider answered with, when it was not one with a message of its own. */
+  upstreamStatus?: number;
 };
 
 export function providerError(
   statusCode: number, message: string,
-  detail?: { category: ProviderFailureCategory; retryable: boolean; retryAfterMs?: number; possiblyAccepted?: boolean },
+  detail?: { category: ProviderFailureCategory; retryable: boolean; retryAfterMs?: number; possiblyAccepted?: boolean; upstreamStatus?: number },
 ): ProviderError {
   return Object.assign(new Error(message), { statusCode, [PROVIDER_ERROR]: true }, detail ?? {});
 }
@@ -414,7 +416,7 @@ export async function providerFetch(label: string, url: string, options: Provide
       throw noCreditsError(label);
     }
     throw providerError(502, `${label} returned HTTP ${response.status}.`, {
-      category: response.status === 503 ? 'overloaded' : 'failed', retryable: true,
+      category: response.status === 503 ? 'overloaded' : 'failed', retryable: true, upstreamStatus: response.status,
     });
   }
   return response;
