@@ -57,6 +57,8 @@ export function claimsHaveContent(run: ProductionRun): boolean {
 export interface ClaimsEvaluation {
   hasContent: boolean;
   revision: string | null;
+  /** Always-computed revision of claim-bearing parts (used for skipped approvals even when hasContent is false). */
+  contentRevision: string;
   parts: Record<ClaimPart, string>;
   stats: ClaimsStatView[];
   flags: ClaimFlagView[];
@@ -92,9 +94,11 @@ export function evaluateClaims(run: ProductionRun): ClaimsEvaluation {
     return { index, value: s.value, label: s.label, citations, unsourced: citations.length === 0 };
   });
   const parts = claimParts(run);
+  const contentRevision = claimsRevision(run);
   return {
     hasContent,
-    revision: hasContent ? claimsRevision(run) : null,
+    revision: hasContent ? contentRevision : null,
+    contentRevision,
     parts,
     stats,
     flags,
@@ -108,12 +112,20 @@ export function evaluateClaims(run: ProductionRun): ClaimsEvaluation {
  * its own: a critic re-run over unchanged text or a wider lint list can open new flags after sign-off. The approval is
  * current only while no flag is open and every acknowledged flag is in the approval's own record, so an
  * acknowledgement made after sign-off needs a fresh sign-off that records it.
+ *
+ * When an editor explicitly skipped the claims step (`details.skipped === true`), open flags do not invalidate it:
+ * it stands until claim-bearing content changes (at which point the editor can review or skip again).
  */
 export function claimsApprovalCurrent(
-  evaluation: Pick<ClaimsEvaluation, 'revision' | 'flags' | 'openFlagCount'>,
+  evaluation: Pick<ClaimsEvaluation, 'revision' | 'flags' | 'openFlagCount'> & { contentRevision?: string },
   approval: { revision: string; details: Record<string, unknown> } | null | undefined,
 ): boolean {
-  if (!approval || evaluation.revision === null || approval.revision !== evaluation.revision) return false;
+  if (!approval) return false;
+  if (approval.details.skipped === true) {
+    const expected = evaluation.revision ?? evaluation.contentRevision ?? null;
+    return expected !== null && approval.revision === expected;
+  }
+  if (evaluation.revision === null || approval.revision !== evaluation.revision) return false;
   if (evaluation.openFlagCount > 0) return false;
   const recorded = new Set<string>();
   const acks = approval.details.acknowledgements;

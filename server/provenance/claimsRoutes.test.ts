@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import express from 'express';
-import type { ClaimsReview, LinkCheckResponse, LinkCheckView } from '../../src/types/claims';
-import type { ProductionRun } from '../../src/types/pipeline';
+import type { ClaimsReview, FindCitationsResponse, LinkCheckResponse, LinkCheckView } from '../../src/types/claims';
+import type { ProductionRun, ResearchCitation } from '../../src/types/pipeline';
 import type { TopicProvenance } from '../../src/types/provenance';
+import type { CitationFinderFn } from './claimsRoutes';
 import { stripView } from '../../src/utils/workspaceDiff';
 import { SERVICE_PRINCIPAL } from '../auth/context';
 import { principalFor, createTestUser, withPrincipal } from '../testSupport/authHarness';
@@ -34,7 +35,7 @@ function fakeChecker(calls: string[][]): LinkChecker {
 
 async function withApp(
   run: (ctx: { base: string; db: Awaited<ReturnType<typeof createTestDatabase>>; calls: string[][]; tick: (ms: number) => void }) => Promise<void>,
-  opts: { service?: boolean; checkerThrows?: boolean } = {},
+  opts: { service?: boolean; checkerThrows?: boolean; finder?: CitationFinderFn } = {},
 ): Promise<void> {
   const ws = structuredClone(stripView(createSeedWorkspace()));
   const db = await createTestDatabase();
@@ -51,7 +52,7 @@ async function withApp(
   app.use(express.json());
   app.use(withPrincipal(opts.service ? SERVICE_PRINCIPAL : principalFor(user)));
   registerProvenanceRoutes(app, { sql: db.sql, checker });
-  registerClaimsRoutes(app, { sql: db.sql, checker, now: () => clock });
+  registerClaimsRoutes(app, { sql: db.sql, checker, now: () => clock, finder: opts.finder });
   app.use(apiErrorHandler);
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
@@ -303,4 +304,127 @@ test('a storyboard approval leaves claim flags open (Pitfall 3)', async () => {
     const run = (await readItem(db.sql, 'run', 13))!.value as ProductionRun;
     assert.equal(run.stage3!.claimFlags?.length, 1);
   });
+});
+
+test('POST find-citations: discovers, merges, audits, deduplicates, and short-circuits when already sourced', async () => {
+  let finderCalls = 0;
+  const fakeFinder: CitationFinderFn = async (input) => {
+    finderCalls += 1;
+    const byStatIndex = new Map<number, ResearchCitation[]>();
+    const sources: { url: string; title: string }[] = [];
+    const linkChecks: LinkCheckView[] = [];
+    for (const s of input.stats) {
+      const url = `https://sources.example.org/stat-${s.index}`;
+      const title = `Authoritative Source ${s.index}`;
+      byStatIndex.set(s.index, [{ url, title, date: '2026-12-18', dateKind: 'accessed', origin: 'grounding' }]);
+      sources.push({ url, title });
+      linkChecks.push({ url, verdict: 'ok', status: 200, checkedAt: '2026-12-18T12:00:00.000Z' });
+    }
+    return {
+      provider: 'gemini',
+      queriedAt: '2026-12-18T12:00:00.000Z',
+      groundingStatus: 'grounded',
+      byStatIndex,
+      sources,
+      linkChecks,
+    };
+  };
+
+  await withApp(async ({ base, db }) => {
+    // Seed topic 13 starts with 4 unsourced stats.
+    const res = await fetch(`${base}/api/topics/13/claims/find-citations`, {
+      method: 'POST',
+      headers: J,
+      body: JSON.stringify({ mode: 'unsourced' }),
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as FindCitationsResponse;
+    assert.equal(finderCalls, 1);
+    assert.equal(body.addedCount, 4);
+    assert.equal(body.matchedStats, 4);
+    assert.equal(body.totalTargetStats, 4);
+    assert.equal(body.provider, 'gemini');
+    assert.equal(body.groundingStatus, 'grounded');
+    assert.equal(body.review.unsourcedCount, 0);
+    assert.equal(body.linkChecks.length, 4);
+
+    // Persisted in DB + audited.
+    const stored = (await readItem(db.sql, 'run', 13))!.value as ProductionRun;
+    assert.equal(stored.stage2!.researchStats[0].citations?.[0].url, 'https://sources.example.org/stat-0');
+    assert.equal(stored.stage2!.grounding?.status, 'grounded');
+    const [{ n }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.audit_events where action = 'claims.citations_found'`;
+    assert.equal(n, 1);
+
+    // Running again in unsourced mode short-circuits without calling the provider again.
+    const again = await fetch(`${base}/api/topics/13/claims/find-citations`, {
+      method: 'POST',
+      headers: J,
+      body: JSON.stringify({ mode: 'unsourced' }),
+    });
+    assert.equal(again.status, 200);
+    const againBody = (await again.json()) as FindCitationsResponse;
+    assert.equal(againBody.addedCount, 0);
+    assert.equal(againBody.totalTargetStats, 0);
+    assert.equal(finderCalls, 1);
+
+    // Rejects invalid extra fields.
+    const bad = await fetch(`${base}/api/topics/13/claims/find-citations`, {
+      method: 'POST',
+      headers: J,
+      body: JSON.stringify({ mode: 'unsourced', extra: true }),
+    });
+    assert.equal(bad.status, 400);
+  }, { finder: fakeFinder });
+});
+
+test('POST skip: skips claims with one click even with open flags, marks provenance skipped, and resets on content edit', async () => {
+  await withApp(async ({ base, db }) => {
+    const before = await getReview(base);
+    assert.equal(before.openFlagCount, 1);
+    assert.equal(before.unsourcedCount, 4);
+
+    // One-click skip without resolving open flags or adding sources.
+    const skipped = await fetch(`${base}/api/topics/13/claims/skip`, {
+      method: 'POST',
+      headers: J,
+      body: JSON.stringify({}),
+    });
+    assert.equal(skipped.status, 201);
+    const { provenance } = (await skipped.json()) as { provenance: TopicProvenance };
+    const claimsNode = provenance.chain.find((n) => n.stage === 'claims')!;
+    assert.equal(claimsNode.state, 'approved');
+    assert.equal(claimsNode.skipped, true);
+
+    // GET claims reflects skipped & current sign-off.
+    const afterReview = await getReview(base);
+    assert.equal(afterReview.signedOff?.current, true);
+    assert.equal(afterReview.signedOff?.details.skipped, true);
+
+    // Editing claim-bearing script copy invalidates the skip so editor can review or skip again.
+    await db.sql`update studio.runs set value = jsonb_set(value, '{stage2,payoffStatement}', '"Changed payoff after skip"') where topic_id = 13`;
+    const afterEdit = (await (await fetch(`${base}/api/topics/13/provenance`)).json()) as TopicProvenance;
+    const editedNode = afterEdit.chain.find((n) => n.stage === 'claims')!;
+    assert.equal(editedNode.state, 'needs_reapproval');
+
+    // Explicit stale revision is refused with 409 APPROVAL_STALE.
+    const stale = await fetch(`${base}/api/topics/13/claims/skip`, {
+      method: 'POST',
+      headers: J,
+      body: JSON.stringify({ revision: 'a'.repeat(64) }),
+    });
+    assert.equal(stale.status, 409);
+    assert.equal(((await stale.json()) as { code: string }).code, 'APPROVAL_STALE');
+  });
+});
+
+test('POST skip: service principal is refused with APPROVER_REQUIRED', async () => {
+  await withApp(async ({ base }) => {
+    const res = await fetch(`${base}/api/topics/13/claims/skip`, {
+      method: 'POST',
+      headers: J,
+      body: JSON.stringify({}),
+    });
+    assert.equal(res.status, 403);
+    assert.equal(((await res.json()) as { code: string }).code, 'APPROVER_REQUIRED');
+  }, { service: true });
 });

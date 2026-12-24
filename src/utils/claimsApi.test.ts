@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { StudioApiError } from './apiError';
-import { fetchClaimsReview, runLinkCheck, saveClaimAcknowledgement, signOffClaims } from './claimsApi';
+import { fetchClaimsReview, findCitations, runLinkCheck, saveClaimAcknowledgement, signOffClaims, skipClaims } from './claimsApi';
 
 interface Call { url: string; method: string; headers: Record<string, string>; body: unknown }
 
@@ -82,6 +82,42 @@ test('signOffClaims sends exactly stage and revision and returns provenance', as
   assert.equal(result.topicId, 7);
 });
 
+test('findCitations POSTs mode with an idempotency key and parses the response', async () => {
+  const calls: Call[] = [];
+  const payload = {
+    review: review(),
+    addedCount: 1,
+    matchedStats: 1,
+    totalTargetStats: 1,
+    provider: 'gemini',
+    groundingStatus: 'grounded',
+    linkChecks: [{ url: 'https://example.com/a', verdict: 'ok', status: 200, checkedAt: '2026-12-22T00:00:00Z' }],
+  };
+  const result = await findCitations(7, { mode: 'unsourced' }, 'k5', { fetchImpl: fakeFetch(payload, calls) });
+  assert.equal(calls[0].url, '/api/topics/7/claims/find-citations');
+  assert.equal(calls[0].method, 'POST');
+  assert.deepEqual(calls[0].body, { mode: 'unsourced' });
+  assert.equal(calls[0].headers['Idempotency-Key'], 'k5');
+  assert.equal(result.addedCount, 1);
+  assert.equal(result.provider, 'gemini');
+});
+
+test('skipClaims POSTs to /claims/skip with an idempotency key and returns provenance', async () => {
+  const calls: Call[] = [];
+  const provenance = {
+    topicId: 7, topicCode: '007', chain: [], versions: [], masterCurrent: null, revisions: null,
+    narration: { activeVoiceoverVersionId: null, current: true, changedScenes: [], legacy: false },
+  };
+  const result = await skipClaims(7, {}, 'k6', { fetchImpl: fakeFetch({ provenance }, calls) });
+  assert.equal(calls[0].url, '/api/topics/7/claims/skip');
+  assert.equal(calls[0].method, 'POST');
+  assert.deepEqual(calls[0].body, {});
+  assert.equal(calls[0].headers['Idempotency-Key'], 'k6');
+  assert.equal(result.topicId, 7);
+});
+
 test('non-integer topic ids are refused before any request', async () => {
   await assert.rejects(fetchClaimsReview(1.5, { fetchImpl: fakeFetch({}, []) }), TypeError);
+  await assert.rejects(findCitations(1.5, {}, 'k7', { fetchImpl: fakeFetch({}, []) }), TypeError);
+  await assert.rejects(skipClaims(1.5, {}, 'k8', { fetchImpl: fakeFetch({}, []) }), TypeError);
 });

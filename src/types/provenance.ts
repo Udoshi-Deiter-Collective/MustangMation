@@ -26,6 +26,8 @@ export interface ApprovalNode {
   approvedBy: { userId: string | null; label: string } | null;
   approvedAt: string | null;
   legacy: boolean;
+  /** True when the claims stage was explicitly skipped by an editor. */
+  skipped?: boolean;
   reasons: ReapprovalReason[];
   waitingOn: ApprovalStage | null;
   canApprove: boolean;

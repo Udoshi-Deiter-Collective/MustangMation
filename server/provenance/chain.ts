@@ -258,6 +258,7 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
       approvedBy: row ? { userId: row.approvedBy, label: row.approvedByLabel } : null,
       approvedAt: row ? row.approvedAt.toISOString() : null,
       legacy: row?.source === 'migrated',
+      ...(stage === 'claims' && row?.details.skipped === true ? { skipped: true } : {}),
       reasons: state === 'needs_reapproval' ? reasonsFor(stage) : [],
       waitingOn: state === 'waiting' ? blocker : null,
       canApprove: blockedReason === null,

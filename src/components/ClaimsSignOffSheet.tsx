@@ -1,10 +1,11 @@
-import { ExternalLink, Link2, Link2Off, Loader2, ShieldCheck, TriangleAlert, X } from 'lucide-react';
+import { ExternalLink, Link2, Link2Off, Loader2, SearchCheck, ShieldCheck, SkipForward, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useClaimsReview } from '../hooks/useClaimsReview';
 import type { ClaimFlagView, ClaimsStatView, LinkCheckView } from '../types/claims';
 import type { TopicProvenance } from '../types/provenance';
 import { acknowledgementError, flagBadge, linkStatusText, linkSummary, safeHref, signOffHelper, uniqueLinkCount } from '../utils/claimsView';
 import { useFocusTrap } from '../utils/useFocusTrap';
+import { ErrorReference } from './ErrorReference';
 import { useOptionalSessionUser } from './SessionUserContext';
 
 interface ClaimsSignOffSheetProps {
@@ -12,6 +13,8 @@ interface ClaimsSignOffSheetProps {
   open: boolean;
   onClose: () => void;
   onSignedOff: (provenance: TopicProvenance) => void;
+  /** Called after automated citation search attaches new sources so workspace & provenance refresh. */
+  onCitationsUpdated?: () => void;
   returnFocusTo?: HTMLElement | null;
   /** Set while this browser has edits the server has not confirmed; sign-off waits so it never records an older revision. */
   savingEdits?: string | null;
@@ -174,13 +177,18 @@ function FlagRow({ flag, onAcknowledge }: { flag: ClaimFlagView; onAcknowledge: 
   );
 }
 
-export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, returnFocusTo, savingEdits = null }: ClaimsSignOffSheetProps) {
+export function ClaimsSignOffSheet({
+  topicId, open, onClose, onSignedOff, onCitationsUpdated, returnFocusTo, savingEdits = null,
+}: ClaimsSignOffSheetProps) {
   const user = useOptionalSessionUser();
-  const { review, loading, error, links, linksState, linksCooldown, checkLinks, acknowledge, signOff, signedProvenance, reload } =
-    useClaimsReview(topicId, open);
+  const {
+    review, loading, error, links, linksState, linksCooldown, checkLinks,
+    findingCitations, findCitationsError, findCitations, acknowledge, signOff, skip, signedProvenance, reload,
+  } = useClaimsReview(topicId, open);
   const [stale, setStale] = useState(false);
   const [noIdentity, setNoIdentity] = useState(false);
   const [signing, setSigning] = useState(false);
+  const [skipping, setSkipping] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
@@ -221,7 +229,9 @@ export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, return
   const totalLinks = review ? uniqueLinkCount(review.stats) : 0;
   const helper = review ? (savingEdits && review.hasContent ? savingEdits : signOffHelper(review)) : null;
   const unsourced = review?.stats.filter((s) => s.unsourced) ?? [];
-  const canSign = Boolean(review?.hasContent && review.openFlagCount === 0 && review.revision && !signing && !loading && !savingEdits);
+  const busy = signing || skipping || findingCitations;
+  const canSign = Boolean(review?.hasContent && review.openFlagCount === 0 && review.revision && !busy && !loading && !savingEdits);
+  const canSkip = Boolean(user && !busy && !loading && !savingEdits);
 
   const handleSignOff = async () => {
     setSigning(true);
@@ -231,6 +241,24 @@ export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, return
     setSigning(false);
     if (outcome === 'stale') setStale(true);
     if (outcome === 'no_identity') setNoIdentity(true);
+  };
+
+  const handleSkip = async () => {
+    setSkipping(true);
+    setStale(false);
+    setNoIdentity(false);
+    const outcome = await skip();
+    setSkipping(false);
+    if (outcome === 'stale') setStale(true);
+    if (outcome === 'no_identity') setNoIdentity(true);
+  };
+
+  const handleFindCitations = async () => {
+    const mode = unsourced.length > 0 ? 'unsourced' : 'all';
+    const res = await findCitations(mode);
+    if (res && res.addedCount > 0) {
+      onCitationsUpdated?.();
+    }
   };
 
   return (
@@ -369,10 +397,39 @@ export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, return
                   ) : null}
                 </div>
                 <p className="text-xs text-[var(--color-on-surface-variant)]">Link checks are for your information. They never block sign-off.</p>
-                <button type="button" className="btn-ghost btn-sm" disabled={checking} onClick={() => void checkLinks()}>
-                  {checking ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
-                  {linksState === 'failed' ? 'Try again' : 'Check links again'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {review.stats.length > 0 ? (
+                    <button
+                      type="button"
+                      data-testid="claims-find-citations"
+                      className={unsourced.length > 0 ? 'btn-secondary btn-sm' : 'btn-outline btn-sm'}
+                      disabled={busy || Boolean(savingEdits)}
+                      aria-busy={findingCitations}
+                      onClick={() => void handleFindCitations()}
+                    >
+                      {findingCitations ? (
+                        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <SearchCheck className="size-4" aria-hidden="true" />
+                      )}
+                      {findingCitations
+                        ? 'Finding citations…'
+                        : unsourced.length > 0
+                          ? 'Find citations'
+                          : 'Find more citations'}
+                    </button>
+                  ) : null}
+                  <button type="button" className="btn-ghost btn-sm" disabled={checking || findingCitations} onClick={() => void checkLinks()}>
+                    {checking ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+                    {linksState === 'failed' ? 'Try again' : 'Check links again'}
+                  </button>
+                </div>
+                {findCitationsError ? (
+                  <div role="alert" data-testid="claims-find-citations-error" className="ember-alert-error space-y-1 text-xs">
+                    <p>{findCitationsError.message}</p>
+                    <ErrorReference correlationId={findCitationsError.correlationId} />
+                  </div>
+                ) : null}
                 <ul className="space-y-3">
                   {review.stats.map((stat) => (
                     <li key={stat.index} data-testid="claims-stat" className="space-y-2 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] p-3">
@@ -434,23 +491,40 @@ export function ClaimsSignOffSheet({ topicId, open, onClose, onSignedOff, return
           {helper && review?.hasContent ? (
             <p id={helperId} className="text-sm text-[var(--color-on-surface-variant)]">{helper}</p>
           ) : null}
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <button type="button" className="btn-outline" onClick={onClose}>Cancel</button>
             {user ? (
-              <button
-                type="button"
-                data-testid="claims-signoff"
-                className="btn-primary"
-                disabled={!canSign}
-                aria-describedby={helper && review?.hasContent ? helperId : undefined}
-                onClick={() => void handleSignOff()}
-              >
-                {signing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
-                Sign off claims
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="claims-skip"
+                  className="btn-outline"
+                  disabled={!canSkip}
+                  aria-busy={skipping}
+                  onClick={() => void handleSkip()}
+                >
+                  {skipping ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <SkipForward className="size-4" aria-hidden="true" />
+                  )}
+                  Skip claims
+                </button>
+                <button
+                  type="button"
+                  data-testid="claims-signoff"
+                  className="btn-primary"
+                  disabled={!canSign}
+                  aria-describedby={helper && review?.hasContent ? helperId : undefined}
+                  onClick={() => void handleSignOff()}
+                >
+                  {signing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+                  Sign off claims
+                </button>
+              </div>
             ) : null}
           </div>
-          {user ? <p className="text-xs text-[var(--color-on-surface-variant)]">Signed off as {user.displayName}.</p> : null}
+          {user ? <p className="text-xs text-[var(--color-on-surface-variant)]">Recorded as {user.displayName}.</p> : null}
         </div>
       </div>
     </div>

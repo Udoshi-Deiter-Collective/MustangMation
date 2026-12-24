@@ -1,4 +1,4 @@
-import type { ApprovalNode, ApprovalStage, ArtifactVersionView } from '../types/provenance';
+I just realizeimport type { ApprovalNode, ApprovalStage, ArtifactVersionView } from '../types/provenance';
 
 export interface Badge {
   label: string;
@@ -25,21 +25,18 @@ function validDate(iso: string | null): Date | null {
 
 const shortHash = (hash: string): string => hash.slice(0, 8);
 
-export function nodeBadge(node: Pick<ApprovalNode, 'state' | 'waitingOn'>): Badge {
   switch (node.state) {
-    case 'approved': return { label: 'Approved', tone: 'success' };
-    case 'needs_reapproval': return { label: 'Needs re-approval', tone: 'warning' };
+    case 'approved': return node.skipped ? { label: 'Skipped', tone: 'success' } : { label: 'Approved', tone: 'success' };
     case 'not_approved': return { label: 'Not approved', tone: 'neutral' };
     case 'waiting': return { label: node.waitingOn ? `Waiting on ${node.waitingOn}` : 'Waiting', tone: 'neutral' };
   }
 }
 
-export function nodeMeta(node: Pick<ApprovalNode, 'state' | 'legacy' | 'approvedBy' | 'approvedAt' | 'approvedRevision'>): string | null {
+export function nodeMeta(node: Pick<ApprovalNode, 'state' | 'legacy' | 'skipped' | 'approvedBy' | 'approvedAt' | 'approvedRevision'>): string | null {
   if (node.legacy) return 'Approved before approvals were tracked';
-  if (!node.approvedBy && !node.approvedAt) return null;
-  const parts: string[] = [node.approvedBy ? `Approved by ${node.approvedBy.label}` : 'Approved'];
+  const verb = node.skipped ? 'Skipped' : 'Approved';
+  const parts: string[] = [node.approvedBy ? `${verb} by ${node.approvedBy.label}` : verb];
   const when = validDate(node.approvedAt);
-  // Newer ICU builds put a narrow no-break space before AM/PM; normalise so output is stable.
   if (when) parts.push(META_FORMAT.format(when).replace(/ /g, ' '));
   if (node.approvedRevision) parts.push(`revision ${shortHash(node.approvedRevision)}`);
   return parts.join(' · ');

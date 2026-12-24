@@ -11,6 +11,7 @@ import {
   Send,
   Settings2,
   SlidersHorizontal,
+  SkipForward,
   Trash2,
   Zap,
   AlertTriangle,
@@ -88,6 +89,8 @@ interface Stage5PublisherMonitorProps {
   onRecordReceipts: (receipts: PublishReceipt[]) => void;
   onOpenPublishingAdmin?: () => void;
   onReviewClaims?: () => void;
+  onSkipClaims?: () => void;
+  skippingClaims?: boolean;
   /** Set while unsaved edits would make the claims review show an older revision. */
   claimsReviewWait?: string | null;
   canMarkPublished: boolean;
@@ -118,6 +121,8 @@ export function Stage5PublisherMonitor({
   onRecordReceipts,
   onOpenPublishingAdmin,
   onReviewClaims,
+  onSkipClaims,
+  skippingClaims = false,
   claimsReviewWait = null,
   canMarkPublished,
   onMarkPublished,
@@ -345,17 +350,38 @@ export function Stage5PublisherMonitor({
           <div className="space-y-2">
             <p>{claimsUnknown ? CLAIMS_STATE_UNKNOWN : publishState.claimsState === 'needs_reapproval' ? CLAIMS_NEED_RESIGN : CLAIMS_NOT_SIGNED_OFF}</p>
             {claimsStaleReason && <p className="text-xs">{claimsStaleReason}</p>}
-            {!claimsUnknown && onReviewClaims && (
+            {!claimsUnknown && (onReviewClaims || onSkipClaims) && (
               <>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={claimsReviewWait !== null}
-                  aria-describedby={claimsReviewWait ? 'claims-review-wait-stage5' : undefined}
-                  onClick={onReviewClaims}
-                >
-                  Review and sign off claims
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {onReviewClaims && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={claimsReviewWait !== null || skippingClaims}
+                      aria-describedby={claimsReviewWait ? 'claims-review-wait-stage5' : undefined}
+                      onClick={onReviewClaims}
+                    >
+                      Review and sign off claims
+                    </button>
+                  )}
+                  {onSkipClaims && (
+                    <button
+                      type="button"
+                      data-testid="stage5-skip-claims"
+                      className="btn btn-outline btn-sm"
+                      disabled={claimsReviewWait !== null || skippingClaims}
+                      aria-busy={skippingClaims}
+                      onClick={onSkipClaims}
+                    >
+                      {skippingClaims ? (
+                        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <SkipForward className="size-4" aria-hidden="true" />
+                      )}
+                      Skip claims
+                    </button>
+                  )}
+                </div>
                 {claimsReviewWait && <p id="claims-review-wait-stage5" className="text-xs">{claimsReviewWait}</p>}
               </>
             )}

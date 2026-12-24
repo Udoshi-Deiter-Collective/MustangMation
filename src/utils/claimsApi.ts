@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ClaimsReview, LinkCheckResponse } from '../types/claims';
+import type { ClaimsReview, FindCitationsRequest, FindCitationsResponse, LinkCheckResponse } from '../types/claims';
 import type { TopicProvenance } from '../types/provenance';
 import { StudioApiError } from './apiError';
 import { topicProvenanceSchema } from './provenanceApi';
@@ -49,6 +49,7 @@ const signOffDetailsSchema = z.object({
   linkChecks: z.array(linkCheckViewSchema),
   citationCount: z.number().int(),
   fixedFlagCount: z.number().int(),
+  skipped: z.boolean().optional(),
 });
 
 export const claimsReviewSchema = z.object({
@@ -68,6 +69,16 @@ export const claimsReviewSchema = z.object({
 export const linkCheckResponseSchema = z.object({
   results: z.array(linkCheckViewSchema),
   summary: z.object({ ok: z.number().int(), dead: z.number().int(), notChecked: z.number().int() }),
+});
+
+export const findCitationsResponseSchema = z.object({
+  review: claimsReviewSchema,
+  addedCount: z.number().int().nonnegative(),
+  matchedStats: z.number().int().nonnegative(),
+  totalTargetStats: z.number().int().nonnegative(),
+  provider: z.string().min(1),
+  groundingStatus: z.enum(['grounded', 'no_sources']),
+  linkChecks: z.array(linkCheckViewSchema),
 });
 
 const approvalResponseSchema = z.object({ provenance: topicProvenanceSchema });
@@ -121,6 +132,42 @@ export async function signOffClaims(
   assertTopicId(topicId);
   const data = await studioRequest<unknown>(
     `/api/topics/${topicId}/approvals`, 'POST', { stage: 'claims', revision }, { ...options, idempotencyKey },
+  );
+  return parseOrThrow<{ provenance: TopicProvenance }>(approvalResponseSchema, data).provenance;
+}
+
+export async function findCitations(
+  topicId: number,
+  input: FindCitationsRequest = {},
+  idempotencyKey: string = newIdempotencyKey(),
+  options: CallOptions = {},
+): Promise<FindCitationsResponse> {
+  assertTopicId(topicId);
+  const body: FindCitationsRequest = {};
+  if (input.mode === 'unsourced' || input.mode === 'all') body.mode = input.mode;
+  if (Array.isArray(input.statIndices) && input.statIndices.length > 0) body.statIndices = input.statIndices;
+  const data = await studioRequest<unknown>(
+    `/api/topics/${topicId}/claims/find-citations`,
+    'POST',
+    body,
+    { ...options, idempotencyKey },
+  );
+  return parseOrThrow<FindCitationsResponse>(findCitationsResponseSchema, data);
+}
+
+export async function skipClaims(
+  topicId: number,
+  input: { revision?: string } = {},
+  idempotencyKey: string = newIdempotencyKey(),
+  options: CallOptions = {},
+): Promise<TopicProvenance> {
+  assertTopicId(topicId);
+  const body = input.revision ? { revision: input.revision } : {};
+  const data = await studioRequest<unknown>(
+    `/api/topics/${topicId}/claims/skip`,
+    'POST',
+    body,
+    { ...options, idempotencyKey },
   );
   return parseOrThrow<{ provenance: TopicProvenance }>(approvalResponseSchema, data).provenance;
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApprovalStage, TopicProvenance } from '../types/provenance';
 import { toErrorNotice } from '../utils/apiError';
 import { approveStageApi, fetchTopicProvenance } from '../utils/provenanceApi';
+import { skipClaims as skipClaimsApi } from '../utils/claimsApi';
 import { approveToast, createResponseOrder, provenanceForTopic } from '../utils/provenanceView';
 import { pushToast } from '../utils/toast';
 
@@ -11,6 +12,7 @@ export interface UseTopicProvenance {
   error: unknown | null;
   refresh: () => void;
   approve: (stage: ApprovalStage) => Promise<boolean>;
+  skipClaims: () => Promise<boolean>;
   approving: ApprovalStage | null;
 }
 
@@ -94,12 +96,33 @@ export function useTopicProvenance(topicId: number | null, refreshKey: unknown):
     [topicId],
   );
 
+  const skipClaims = useCallback(async (): Promise<boolean> => {
+    const current = provenanceRef.current;
+    if (topicId === null || current?.topicId !== topicId) return false;
+    const ticket = orderRef.current.start();
+    setApproving('claims');
+    try {
+      const next = await skipClaimsApi(topicId);
+      if (orderRef.current.accept(ticket)) setProvenance(next);
+      pushToast('Claims step skipped.', 'success');
+      return true;
+    } catch (err) {
+      const notice = toErrorNotice(err, 'Please try again.');
+      pushToast(`Could not skip claims. ${notice.message}`, 'error', { correlationId: notice.correlationId });
+      setNonce((n) => n + 1);
+      return false;
+    } finally {
+      setApproving(null);
+    }
+  }, [topicId]);
+
   return {
     provenance: shown,
     loading,
     error: errorTopicId === topicId ? error : null,
     refresh,
     approve,
+    skipClaims,
     approving,
   };
 }

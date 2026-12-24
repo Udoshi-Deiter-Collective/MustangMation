@@ -87,7 +87,13 @@ export async function grantApprovalIn(tx: TxSql, input: GrantApprovalInput): Pro
     action: 'approval.granted', outcome: 'success', actor: principalToActor(input.principal),
     target: { type: 'topic', id: String(input.topicId), label: input.topicCode },
     method: input.principal?.method ?? null, correlationId: input.correlationId,
-    details: { stage: input.stage, revision: input.revision.slice(0, 8), source: input.source, versionId: input.artifactVersionId },
+    details: {
+      stage: input.stage,
+      revision: input.revision.slice(0, 8),
+      source: input.source,
+      versionId: input.artifactVersionId,
+      ...(input.details.skipped === true ? { skipped: true } : {}),
+    },
   });
   return toRecord(row);
 }

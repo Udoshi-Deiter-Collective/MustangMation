@@ -127,6 +127,7 @@ export const AUDIT_ACTIONS = [
   'job.retried',
   'approval.granted',
   'claims.acknowledged',
+  'claims.citations_found',
   'master.requalified',
   'retention.purged',
   'calendar.connected',
@@ -216,7 +217,7 @@ export const AUDIT_ACTION_GROUPS: Record<
   job_cancelled: { label: 'Job cancelled', actions: ['job.cancelled'] },
   new_take: { label: 'New take', actions: ['job.new_take'] },
   job_retried: { label: 'Paid job retried', actions: ['job.retried'] },
-  approval: { label: 'Approval', actions: ['approval.granted', 'claims.acknowledged'] },
+  approval: { label: 'Approval', actions: ['approval.granted', 'claims.acknowledged', 'claims.citations_found'] },
   requalify: { label: 'Re-run QA', actions: ['master.requalified'] },
   retention_purge: { label: 'Retention purge', actions: ['retention.purged'] },
   calendar_schedule: {

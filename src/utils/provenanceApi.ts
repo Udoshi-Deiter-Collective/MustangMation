@@ -23,6 +23,7 @@ const nodeSchema = z.object({
   approvedBy: z.object({ userId: z.string().nullable(), label: z.string() }).nullable(),
   approvedAt: z.string().nullable(),
   legacy: z.boolean(),
+  skipped: z.boolean().optional(),
   reasons: z.array(reasonSchema),
   waitingOn: stageSchema.nullable(),
   canApprove: z.boolean(),

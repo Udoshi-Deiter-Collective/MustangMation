@@ -49,6 +49,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = [
   { method: 'POST', path: '/api/topics/:topicId/approvals', access: 'editor' },
   { method: 'GET', path: '/api/topics/:topicId/claims', access: 'editor' },
   { method: 'POST', path: '/api/topics/:topicId/claims/link-check', access: 'editor' },
+  { method: 'POST', path: '/api/topics/:topicId/claims/find-citations', access: 'editor' },
+  { method: 'POST', path: '/api/topics/:topicId/claims/skip', access: 'editor' },
   { method: 'POST', path: '/api/topics/:topicId/claims/acknowledgements', access: 'editor' },
   { method: 'GET', path: '/api/topics/:topicId/caption-timings', access: 'editor' },
   { method: 'PUT', path: '/api/topics/:topicId/caption-timings', access: 'editor' },

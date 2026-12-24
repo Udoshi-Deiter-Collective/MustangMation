@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { AlertTriangle, Check, Circle, Clock, Loader2, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, Check, Circle, Clock, Loader2, ShieldCheck, SkipForward, X } from 'lucide-react';
 import type { ApprovalNode, ApprovalStage, TopicProvenance } from '../types/provenance';
 import { formatChangedScenes, reapprovalReasonText, selectiveInvalidationSummary } from '../utils/provenanceCopy';
 import { nodeBadge, nodeMeta, stageLabel } from '../utils/provenanceView';
@@ -8,6 +8,8 @@ export interface ApprovalChainProps {
   provenance: TopicProvenance;
   approving: ApprovalStage | null;
   onApprove: (stage: ApprovalStage) => void;
+  /** One-click skip for the claims step without opening the review sheet. */
+  onSkipClaims?: () => void;
   showStoryboardAction?: boolean;
   invalidation?: { reset: ApprovalStage[]; cause: 'narration' | 'captions' | 'visuals' | 'storyboard' } | null;
   onDismissInvalidation?: () => void;
@@ -15,9 +17,9 @@ export interface ApprovalChainProps {
   claimsReviewWait?: string | null;
 }
 
-function BadgeIcon({ state }: { state: ApprovalNode['state'] }) {
+function BadgeIcon({ state, skipped }: { state: ApprovalNode['state']; skipped?: boolean }) {
   const props = { size: 12, 'aria-hidden': true } as const;
-  if (state === 'approved') return <Check {...props} />;
+  if (state === 'approved') return skipped ? <SkipForward {...props} /> : <Check {...props} />;
   if (state === 'needs_reapproval') return <AlertTriangle {...props} />;
   if (state === 'waiting') return <Clock {...props} />;
   return <Circle {...props} />;
@@ -40,7 +42,7 @@ function actionLabel(stage: ApprovalStage): string {
 }
 
 function claimsBadge(node: ApprovalNode): { label: string; tone: 'success' | 'warning' | 'neutral' } | null {
-  if (node.state === 'approved') return { label: 'Approved', tone: 'success' };
+  if (node.state === 'approved') return node.skipped ? { label: 'Skipped', tone: 'success' } : { label: 'Approved', tone: 'success' };
   if (node.state === 'needs_reapproval') return { label: 'Needs re-sign-off', tone: 'warning' };
   if (node.state === 'not_approved') return { label: 'Not signed off', tone: 'neutral' };
   return null;
@@ -63,7 +65,7 @@ function progressBarColor(state: ApprovalNode['state']): string {
 }
 
 export function ApprovalChain({
-  provenance, approving, onApprove, showStoryboardAction = false, invalidation, onDismissInvalidation, claimsReviewWait = null,
+  provenance, approving, onApprove, onSkipClaims, showStoryboardAction = false, invalidation, onDismissInvalidation, claimsReviewWait = null,
 }: ApprovalChainProps) {
   const previous = useRef<ApprovalNode[]>(provenance.chain);
   const claimsWaitId = useId();
@@ -159,7 +161,7 @@ export function ApprovalChain({
 
                 <div>
                   <span className={`ember-badge ember-badge-${badge.tone} inline-flex items-center gap-1`}>
-                    <BadgeIcon state={node.state} />
+                    <BadgeIcon state={node.state} skipped={node.skipped} />
                     {badge.label}
                   </span>
                 </div>
@@ -201,6 +203,23 @@ export function ApprovalChain({
                     {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
                     {actionLabel(node.stage)}
                   </button>
+                  {node.stage === 'claims' && onSkipClaims && (
+                    <button
+                      type="button"
+                      data-testid="approval-skip-claims"
+                      className="btn btn-ghost btn-sm w-full justify-center text-[var(--color-on-surface-variant)]"
+                      disabled={actionDisabled}
+                      aria-busy={busy}
+                      onClick={onSkipClaims}
+                    >
+                      {busy ? (
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <SkipForward className="size-3.5" aria-hidden="true" />
+                      )}
+                      Skip claims
+                    </button>
+                  )}
                   {node.stage === 'claims' && claimsReviewWait && (
                     <p id={claimsWaitId} data-testid="claims-review-wait" className="text-[11px] leading-4 text-[var(--color-on-surface-variant)]">
                       {claimsReviewWait}
@@ -211,6 +230,18 @@ export function ApprovalChain({
                       {node.blockedReason}
                     </p>
                   )}
+                </div>
+              )}
+              {!showAction && node.stage === 'claims' && node.skipped && (
+                <div className="pt-2 border-t border-[var(--color-outline-variant)]/70 flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm w-full justify-center text-[var(--color-on-surface-variant)]"
+                    disabled={claimsReviewWait !== null || approving !== null}
+                    onClick={() => onApprove('claims')}
+                  >
+                    Review claims
+                  </button>
                 </div>
               )}
             </li>

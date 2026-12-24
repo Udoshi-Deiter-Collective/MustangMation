@@ -163,7 +163,7 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
   registerTopicImportRoutes(app);
   registerPipelineRoutes(app);
   registerProvenanceRoutes(app, { sql, dataDir });
-  registerClaimsRoutes(app, { sql });
+  registerClaimsRoutes(app, { sql, dataDir });
   registerMediaQaRoutes(app, { sql, dataDir });
   registerJobRoutes(app, { sql, dataDir });
   registerCalendarRoutes(app, sql);

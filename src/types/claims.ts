@@ -30,6 +30,8 @@ export interface ClaimsSignOffDetails {
   linkChecks: LinkCheckView[];
   citationCount: number;
   fixedFlagCount: number;
+  /** True when an editor explicitly skipped the claims step instead of signing off each item. */
+  skipped?: boolean;
 }
 
 export interface ClaimsReview {
@@ -44,4 +46,21 @@ export interface ClaimsReview {
   openFlagCount: number;
   unsourcedCount: number;
   signedOff: { byLabel: string; at: string; revision: string; current: boolean; details: ClaimsSignOffDetails } | null;
+}
+
+export type FindCitationsMode = 'unsourced' | 'all';
+
+export interface FindCitationsRequest {
+  mode?: FindCitationsMode;
+  statIndices?: number[];
+}
+
+export interface FindCitationsResponse {
+  review: ClaimsReview;
+  addedCount: number;
+  matchedStats: number;
+  totalTargetStats: number;
+  provider: string;
+  groundingStatus: 'grounded' | 'no_sources';
+  linkChecks: LinkCheckView[];
 }

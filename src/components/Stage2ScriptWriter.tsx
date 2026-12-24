@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import type { ReferenceDraft } from '../utils/scriptReferences';
-import { Loader2, RefreshCw, ArrowRight, AlertTriangle, Trash2 } from 'lucide-react';
+import { Loader2, RefreshCw, ArrowRight, AlertTriangle, SearchCheck, Trash2, FileText } from 'lucide-react';
 import { CitationEditor } from './CitationEditor';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { sourcedSummary, type CitationEdit } from '../utils/citations';
 import { pushToast } from '../utils/toast';
+import type { FindCitationsMode } from '../types/claims';
 import type {
   ContentPillar,
   LearnedHookFormula,
@@ -20,6 +22,7 @@ import { ErrorReference } from './ErrorReference';
 import { ScriptTuningPanel } from './ScriptTuningPanel';
 import { Stage2CompileProgress } from './Stage2CompileProgress';
 import { Stage2HookComparison } from './Stage2HookComparison';
+import { Stage2ManifestModal } from './Stage2ManifestModal';
 
 interface Stage2ScriptWriterProps {
   topic: TopicItem;
@@ -45,6 +48,9 @@ interface Stage2ScriptWriterProps {
     expected: Pick<ResearchStat, 'value' | 'label'>,
     edit: CitationEdit,
   ) => string | null;
+  isFindingCitations?: boolean;
+  citationFinderError?: ErrorNotice | null;
+  onFindCitations?: (mode: FindCitationsMode) => void;
   onProceedToStage3: () => void;
   onDeleteTopic?: (topic: TopicItem) => void;
 }
@@ -72,12 +78,17 @@ export function Stage2ScriptWriter({
   draft, onDraftChange, scriptProvider, onGenerateScript,
   onUpdateScript,
   onEditResearchCitations,
+  isFindingCitations = false,
+  citationFinderError = null,
+  onFindCitations,
   onProceedToStage3,
   onDeleteTopic,
 }: Stage2ScriptWriterProps) {
   const script = run?.stage2;
+  const [manifestModalOpen, setManifestModalOpen] = useState(false);
   const sessionUser = useOptionalSessionUser();
   const summary = script ? sourcedSummary(script.researchStats) : null;
+  const unsourcedCount = script ? script.researchStats.filter((s) => (s.citations?.length ?? 0) === 0).length : 0;
 
   const metrics = script ? estimateScriptMetrics(script.beats, script.targetWpm) : null;
   const bannedHits = script
@@ -259,10 +270,43 @@ export function Stage2ScriptWriter({
               </span>
             </div>
 
-            {summary && (
-              <p>
-                <span className={`ember-badge ember-badge-${summary.tone}`}>{summary.text}</span>
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {summary && (
+                  <span className={`ember-badge ember-badge-${summary.tone}`}>{summary.text}</span>
+                )}
+              </div>
+              {onFindCitations && script.researchStats.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="stage2-find-citations"
+                  disabled={isFindingCitations || isGenerating}
+                  aria-busy={isFindingCitations}
+                  onClick={() => onFindCitations(unsourcedCount > 0 ? 'unsourced' : 'all')}
+                  className={unsourcedCount > 0 ? 'btn btn-secondary btn-sm' : 'btn btn-outline btn-sm'}
+                >
+                  {isFindingCitations ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <SearchCheck className="size-4" aria-hidden="true" />
+                  )}
+                  {isFindingCitations
+                    ? 'Finding citations…'
+                    : unsourcedCount > 0
+                      ? 'Find citations'
+                      : 'Find more citations'}
+                </button>
+              )}
+            </div>
+            {citationFinderError && (
+              <div role="alert" data-testid="citation-finder-error" className="ember-alert ember-alert-error">
+                <AlertTriangle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <p className="font-semibold">Citation search failed</p>
+                  <p className="text-xs mt-0.5">{citationFinderError.message}</p>
+                  <ErrorReference correlationId={citationFinderError.correlationId} className="mt-1" />
+                </div>
+              </div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {script.researchStats.map((stat, idx) => (
@@ -534,15 +578,39 @@ export function Stage2ScriptWriter({
                 </span>
               )}
             </div>
-            <button
-              type="button"
-              onClick={onProceedToStage3}
-              className="btn btn-primary shrink-0"
-            >
-              Handoff to Stage 3 Animator
-              <ArrowRight className="size-4" />
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                data-testid="stage2-export-manifest"
+                onClick={() => setManifestModalOpen(true)}
+                className="btn btn-outline shrink-0"
+              >
+                <FileText className="size-4" aria-hidden="true" />
+                Export Manifest
+              </button>
+              <button
+                type="button"
+                onClick={onProceedToStage3}
+                className="btn btn-primary shrink-0"
+              >
+                Handoff to Stage 3 Animator
+                <ArrowRight className="size-4" />
+              </button>
+            </div>
           </footer>
+
+          <Stage2ManifestModal
+            open={manifestModalOpen}
+            topic={topic}
+            pillar={pillar}
+            format={format}
+            script={script}
+            draft={draft}
+            learnedHooks={learnedHooks}
+            banList={banList}
+            bannedHits={bannedHits}
+            onClose={() => setManifestModalOpen(false)}
+          />
         </>
       )}
     </div>

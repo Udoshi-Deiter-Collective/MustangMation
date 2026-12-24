@@ -62,7 +62,9 @@ import {
   recordVoiceoverTake,
 } from './utils/productionRun';
 import { patchStatCitations } from './utils/citations';
+import { findCitations as findCitationsApi } from './utils/claimsApi';
 import { claimsReviewWait } from './utils/claimsView';
+import type { FindCitationsMode } from './types/claims';
 import { CREDENTIALS, type CredentialId } from './types/admin';
 import type { SettingsSummary } from './types/auth';
 import type { CommitTopicImportResponse } from './types/topicImport';
@@ -311,6 +313,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     `${activeRun?.updatedAt ?? ''}|${syncState.lastSyncedAt ?? ''}|${finishedJobCount}`,
   );
   const [storyboardApproving, setStoryboardApproving] = useState(false);
+  const [findingCitationsForTopic, setFindingCitationsForTopic] = useState<number | null>(null);
+  const [citationFinderError, setCitationFinderError] = useState<{ topicId: number; notice: ErrorNotice } | null>(null);
   const [ttsSubmitLock] = useState(() => createInFlightLock<number>());
   const [claimsSheetOpen, setClaimsSheetOpen] = useState(false);
   const claimsReturnFocus = useRef<HTMLElement | null>(null);
@@ -320,6 +324,45 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     if (claimsWait) return;
     claimsReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setClaimsSheetOpen(true);
+  };
+  const handleSkipClaims = () => {
+    if (claimsWait) return;
+    void (async () => {
+      await sync.flush();
+      await topicProvenance.skipClaims();
+    })();
+  };
+  const handleFindCitations = (mode: FindCitationsMode) => {
+    const topicId = activeTopic.id;
+    if (findingCitationsForTopic !== null) return;
+    setFindingCitationsForTopic(topicId);
+    setCitationFinderError(null);
+    void (async () => {
+      try {
+        await sync.flush();
+        const notice = claimsResetNotice(topicProvenance.provenance, 'research');
+        const res = await findCitationsApi(topicId, { mode });
+        await sync.refresh();
+        topicProvenance.refresh();
+        if (res.addedCount > 0) {
+          pushToast(
+            `Attached ${res.addedCount} verified ${res.addedCount === 1 ? 'citation' : 'citations'} across ${res.matchedStats} of ${res.totalTargetStats} ${res.totalTargetStats === 1 ? 'stat' : 'stats'}.`,
+            'success',
+          );
+          if (notice) pushToast(notice);
+        } else if (res.totalTargetStats === 0) {
+          pushToast('All research stats already have sources.', 'default');
+        } else {
+          pushToast('No verified sources were found for those stats. Add sources manually or try again.', 'default');
+        }
+      } catch (err) {
+        const errNotice = toErrorNotice(err, 'Could not search for citations.');
+        setCitationFinderError({ topicId, notice: errNotice });
+        pushToast(`Citation search failed. ${errNotice.message}`, 'error', { correlationId: errNotice.correlationId });
+      } finally {
+        setFindingCitationsForTopic((curr) => (curr === topicId ? null : curr));
+      }
+    })();
   };
   const [invalidation, setInvalidation] = useState<{ reset: ApprovalStage[]; cause: 'narration' | 'captions' | 'visuals' | 'storyboard' } | null>(null);
 
@@ -1570,6 +1613,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 if (notice) pushToast(notice);
                 return null;
               }}
+              isFindingCitations={findingCitationsForTopic === activeTopic.id}
+              citationFinderError={citationFinderError?.topicId === activeTopic.id ? citationFinderError.notice : null}
+              onFindCitations={handleFindCitations}
               onProceedToStage3={() => handleSelectStage(3)}
               onDeleteTopic={setDeleteTarget}
             />
@@ -1653,6 +1699,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 else if (stage === 'claims') openClaimsSheet();
                 else void topicProvenance.approve(stage);
               }}
+              onSkipClaims={handleSkipClaims}
               onRefreshProvenance={topicProvenance.refresh}
               claimsReviewWait={claimsWait}
               provenanceError={topicProvenance.error}
@@ -1709,6 +1756,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onRecordReceipts={(receipts) => handleRecordTopicReceipts(activeTopic.id, receipts)}
               onOpenPublishingAdmin={isAdmin ? () => openAdmin('publishing') : undefined}
               onReviewClaims={openClaimsSheet}
+              onSkipClaims={handleSkipClaims}
+              skippingClaims={topicProvenance.approving === 'claims'}
               claimsReviewWait={claimsWait}
               canMarkPublished={canRecordPublication(activeRun, workspace.banList, { masterCurrent: masterPublishState(activeRun, activeTopic.id, topicProvenance.provenance).masterCurrent, claimsState: claimsStateOf(topicProvenance.provenance, activeTopic.id) })}
               onMarkPublished={() => {
@@ -1887,6 +1936,10 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           open={claimsSheetOpen}
           onClose={() => setClaimsSheetOpen(false)}
           onSignedOff={() => topicProvenance.refresh()}
+          onCitationsUpdated={() => {
+            void sync.refresh();
+            topicProvenance.refresh();
+          }}
           returnFocusTo={claimsReturnFocus.current}
           savingEdits={claimsWait}
         />
