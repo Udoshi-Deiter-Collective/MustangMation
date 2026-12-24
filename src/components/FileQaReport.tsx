@@ -179,25 +179,29 @@ export function FileQaReport({ topicId, report, versionLabel, onRequalified }: F
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <caption className="sr-only">File QA results for version {versionLabel ?? 'unknown'}</caption>
-          <thead className="max-md:sr-only">
-            <tr className="text-xs text-[var(--color-on-surface-variant)]">
-              <th scope="col" className="py-2 px-4 font-semibold">Check</th>
-              <th scope="col" className="py-2 px-4 font-semibold">Measured</th>
-              <th scope="col" className="py-2 px-4 font-semibold">Target</th>
-              <th scope="col" className="py-2 px-4 font-semibold">Result</th>
-            </tr>
-          </thead>
-          <tbody data-testid="file-checks" className="max-md:block">
-            {measured.length > 0 && <GroupHeader title="Measured checks" />}
-            {measured.map((check) => <CheckRow key={check.id} check={check} />)}
-            {format.length > 0 && <GroupHeader title="Format checks" />}
-            {format.map((check) => <CheckRow key={check.id} check={check} />)}
-          </tbody>
-        </table>
-      </div>
+      {/* Open while something failed; a clean result needs no reading. */}
+      <details open={!summary.allPassed}>
+        <summary className="cursor-pointer text-sm font-semibold text-[var(--color-primary-strong)]">Show every file check</summary>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <caption className="sr-only">File QA results for version {versionLabel ?? 'unknown'}</caption>
+            <thead className="max-md:sr-only">
+              <tr className="text-xs text-[var(--color-on-surface-variant)]">
+                <th scope="col" className="py-2 px-4 font-semibold">Check</th>
+                <th scope="col" className="py-2 px-4 font-semibold">Measured</th>
+                <th scope="col" className="py-2 px-4 font-semibold">Target</th>
+                <th scope="col" className="py-2 px-4 font-semibold">Result</th>
+              </tr>
+            </thead>
+            <tbody data-testid="file-checks" className="max-md:block">
+              {measured.length > 0 && <GroupHeader title="Measured checks" />}
+              {measured.map((check) => <CheckRow key={check.id} check={check} />)}
+              {format.length > 0 && <GroupHeader title="Format checks" />}
+              {format.map((check) => <CheckRow key={check.id} check={check} />)}
+            </tbody>
+          </table>
+        </div>
+      </details>
 
       {requalify && (
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[var(--color-outline-variant)]">

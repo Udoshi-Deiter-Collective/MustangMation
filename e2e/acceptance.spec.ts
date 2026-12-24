@@ -40,7 +40,7 @@ test('acceptance: render Topic 013 master, eleven passing file checks, survives 
   await selectTopic013(page);
   await openStage(page, 'Video Producer');
 
-  await expect(page.getByTestId('file-checks')).toBeVisible();
+  await expect(page.getByTestId('file-checks')).toHaveCount(1);
   const reloaded = page.getByTestId('file-check');
   await expect(reloaded).toHaveCount(11);
   for (const check of await reloaded.all()) {

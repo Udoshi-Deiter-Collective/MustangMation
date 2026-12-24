@@ -54,7 +54,7 @@ test('publishing says what is live and how to finish the rest', async ({ page })
   await selectTopic(page, topicCode);
   await openStage(page, 'Publisher & Monitor');
 
-  await page.getByTitle(/to all 4 connected platforms/).click();
+  await page.getByRole('button', { name: 'Publish to 4 platforms' }).click();
   const dialog = page.getByTestId('publish-checkpoint-dialog');
   await expect(dialog.getByRole('listitem').filter({ hasText: 'YouTube Shorts' })).toContainText('Uploads as Unlisted');
   await expect(dialog.getByRole('listitem').filter({ hasText: 'TikTok' })).toContainText('Goes to your TikTok drafts');
@@ -70,9 +70,13 @@ test('publishing says what is live and how to finish the rest', async ({ page })
   await expect(page.getByTestId('not-public-reminder')).toContainText('were not public when uploaded');
   // Two posts are live, so the topic is published without a second step; the reminder for the others stays.
   await expect(page.getByTestId('stage5-next-bar')).toContainText('is marked published');
+  // Every connected platform has the video now, so the page no longer offers to post it again as the next step.
+  await expect(page.getByTestId('stage5-next-bar')).toContainText('Sent everywhere');
   await expect(page.getByTestId('youtube-checked')).toBeVisible();
   await feedback.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('feedback.png') });
-  await page.getByText('Platform Upload Receipts').scrollIntoViewIfNeeded();
+  const history = page.getByText('Upload history (4)');
+  await history.scrollIntoViewIfNeeded();
+  await history.click();
   await page.screenshot({ path: test.info().outputPath('receipts.png') });
 });

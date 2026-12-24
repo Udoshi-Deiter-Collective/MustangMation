@@ -55,18 +55,18 @@ test('an uploaded master the topic lost can be restored from Stage 4, then delet
   await openStage(page, 'Video Producer');
   const alert = page.getByTestId('restore-upload-alert');
   await expect(alert).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Auto-regenerate failed run' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Rebuild this video from the script' })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('before.png'), fullPage: true });
-  await alert.getByRole('button', { name: 'Restore uploaded master' }).click();
+  await page.getByTestId('stage4-next-bar').getByRole('button', { name: 'Restore uploaded video' }).click();
   await expect(alert).toBeHidden({ timeout: 60_000 });
-  await expect(page.getByTestId('file-checks')).toBeVisible();
+  await expect(page.getByTestId('file-checks')).toHaveCount(1);
   await expect(page.getByTestId('voiceover-skipped-note')).toContainText('has its own audio');
   await expect(page.getByTestId('publish-blocked-reason')).toHaveCount(0);
 
   // The emblem never applies to an upload, so toggling it must not lose the master again.
   await page.getByText('Include MustangMation corner emblem').click();
   await page.waitForTimeout(1500);
-  await expect(page.getByTestId('file-checks')).toBeVisible();
+  await expect(page.getByTestId('file-checks')).toHaveCount(1);
   await expect(alert).toBeHidden();
   await page.screenshot({ path: test.info().outputPath('after.png'), fullPage: true });
 
@@ -97,7 +97,7 @@ test('an uploaded master the topic lost can be restored from Stage 4, then delet
   await remove.click();
   await expect(page.getByRole('row').filter({ hasText: 'deleted by E2E Admin' })).toHaveCount(1, { timeout: 15_000 });
   await expect(page.getByRole('row').filter({ hasText: 'Current' })).toHaveCount(0);
-  await expect(page.getByTestId('file-checks')).toBeHidden();
+  await expect(page.getByTestId('file-checks')).toHaveCount(0);
   await expect(alert).toBeHidden();
   await expect(page.locator('video[src*="_external_"]')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('deleted.png') });

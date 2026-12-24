@@ -390,6 +390,11 @@
 }
 
 @layer base {
+  /* Keeps focused and scrolled-to elements clear of the top bar and the stage action bar. */
+  html {
+    scroll-padding-block: 80px 96px;
+  }
+
   html,
   body {
     font-family: var(--font-sans);

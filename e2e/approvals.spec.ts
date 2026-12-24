@@ -58,7 +58,7 @@ test.describe('approvals and provenance', () => {
     await expect(publishBlockers(page)).toContainText(STALE_MASTER);
     await expect(page.getByText('Narration is out of date', { exact: true })).toBeVisible();
     await expect(page.getByText(/scene 2 changed/)).toBeVisible();
-    await expect(page.getByTestId('render-master-button')).toBeDisabled();
+    await expect(page.getByTestId('render-master-button')).toHaveCount(0);
     const primary = page.locator('.btn-primary:visible');
     await expect(primary).toHaveCount(1);
     await expect(primary).toHaveText('Regenerate voiceover, then render');
@@ -68,14 +68,14 @@ test.describe('approvals and provenance', () => {
     await signIn(page);
     await selectTopic013(page);
     await openStage(page, 'Video Producer');
-    await expect(page.getByTestId('render-master-button')).toBeDisabled();
+    await expect(page.getByTestId('render-master-button')).toHaveCount(0);
     await page.getByTestId('voiceover-skip').click();
     await expect(page.getByText('Narration is out of date', { exact: true })).toBeHidden();
     await expect(page.getByTestId('voiceover-skipped-note')).toBeVisible();
     await expect(page.getByTestId('render-master-button')).toBeEnabled();
     await page.getByTestId('voiceover-unskip').click();
     await expect(page.getByText('Narration is out of date', { exact: true })).toBeVisible();
-    await expect(page.getByTestId('render-master-button')).toBeDisabled();
+    await expect(page.getByTestId('render-master-button')).toHaveCount(0);
   });
 
   test('stale render is refused over the API too', async ({ page }) => {
@@ -140,13 +140,14 @@ test.describe('approvals and provenance', () => {
 
     const storyboard = storyboardCard(page);
     await expect(storyboard).toContainText('Needs re-approval');
-    await expect(page.getByTestId('render-master-button')).toBeDisabled();
-    await expect(page.getByTestId('render-blocked-reason')).toContainText('storyboard');
-    const approve = storyboard.getByRole('button', { name: 'Approve storyboard' });
+    const bar = page.getByTestId('stage4-next-bar');
+    await expect(page.getByTestId('render-master-button')).toHaveCount(0);
+    await expect(bar).toContainText('The storyboard changed');
+    const approve = bar.getByRole('button', { name: 'Approve storyboard' });
     await expect(approve).toBeEnabled();
     await approve.click();
     await expect(page.getByText('Storyboard approved.').first()).toBeVisible();
     await expect(storyboard).toContainText('Approved by');
-    await expect(storyboard.getByRole('button', { name: 'Approve storyboard' })).toHaveCount(0);
+    await expect(approve).toHaveCount(0);
   });
 });

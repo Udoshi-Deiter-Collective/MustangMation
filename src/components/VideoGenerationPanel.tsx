@@ -86,7 +86,7 @@ export function VideoGenerationPanel({ topicId, topicCode, scenes, clips, approv
           </p>
         </div>
         {todo.length > 0 && !confirming && (
-          <button type="button" className="btn btn-primary shrink-0" disabled={blocked !== null || clips === null || submitting} onClick={() => setConfirming(true)}>
+          <button type="button" className="btn btn-secondary shrink-0" disabled={blocked !== null || clips === null || submitting} onClick={() => setConfirming(true)}>
             <Clapperboard className="size-4" aria-hidden="true" />
             {ready + running === 0 ? 'Generate video' : `Generate ${plural(todo.length)}`}
           </button>

@@ -14,11 +14,11 @@ test.describe('failure paths', () => {
   test('an unapproved storyboard cannot be rendered and the UI says why', async ({ page }) => {
     await openStage(page, 'AI Animator');
     await page.getByRole('button', { name: 'Re-open flag' }).first().click();
-    await expect(page.getByRole('button', { name: 'Approve storyboard' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve & continue' })).toBeVisible();
 
     await openStage(page, 'Video Producer');
-    await expect(page.getByTestId('render-master-button')).toBeDisabled();
-    await expect(page.getByTestId('render-blocked-reason')).toContainText('Approve the storyboard in Stage 3');
+    await expect(page.getByTestId('render-master-button')).toHaveCount(0);
+    await expect(page.getByTestId('stage4-next-bar')).toContainText(/storyboard (changed|needs your approval)/);
 
     const res = await page.request.post('/api/media/render-headless', {
       headers: { 'X-Studio-Request': '1' },
@@ -38,7 +38,6 @@ test.describe('failure paths', () => {
     await ensureStoryboardApproved(page);
     await openStage(page, 'Video Producer');
     await expect(page.getByTestId('render-master-button')).toBeEnabled();
-    await expect(page.getByTestId('render-blocked-reason')).toBeHidden();
   });
 
   test('a rendered video that passes its file checks is ready to publish with nothing else to sign', async ({ page }) => {

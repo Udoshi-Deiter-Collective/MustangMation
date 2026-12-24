@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openAdminFromMenu, openStage, signIn } from './support/studio';
+import { openAdminFromMenu, openStage, pickFromStageMenu, signIn } from './support/studio';
 
 test.describe('Topic Template Upload & AI Parser', () => {
   test('Admin parser AI selection, template downloads, progress bar, and queue import work end-to-end', async ({
@@ -139,7 +139,7 @@ test.describe('Topic Template Upload & AI Parser', () => {
     await page.getByRole('button', { name: 'Moon Landing Retroreflectors' }).first().click();
     await openStage(page, 'Publisher & Monitor');
     await expect(page.getByRole('heading', { name: /Distribution & Telemetry/i })).toBeVisible();
-    await page.getByRole('button', { name: /^Delete topic$/i }).click();
+    await pickFromStageMenu(page, 'Delete topic');
     const deleteDialog2 = page.getByRole('alertdialog');
     await expect(deleteDialog2).toBeVisible();
     await expect(deleteDialog2).toContainText('Moon Landing Retroreflectors');

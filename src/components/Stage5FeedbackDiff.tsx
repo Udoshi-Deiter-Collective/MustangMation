@@ -3,7 +3,6 @@ import type { FeedbackLoopAction } from '../types/pipeline';
 
 interface Stage5FeedbackDiffProps {
   actions: FeedbackLoopAction[];
-  isPublished: boolean;
   onApplyAction: (actionId: string) => void;
   onApplyAll: () => void;
 }
@@ -65,7 +64,6 @@ function MutationPreview({ action }: { action: FeedbackLoopAction }) {
 
 export function Stage5FeedbackDiff({
   actions,
-  isPublished,
   onApplyAction,
   onApplyAll,
 }: Stage5FeedbackDiffProps) {
@@ -99,11 +97,7 @@ export function Stage5FeedbackDiff({
           <button
             type="button"
             onClick={onApplyAll}
-            className={
-              isPublished
-                ? 'btn btn-primary shrink-0'
-                : 'btn btn-secondary shrink-0'
-            }
+            className="btn btn-secondary shrink-0"
           >
             Apply all {unappliedCount} feedback actions
           </button>

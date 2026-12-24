@@ -176,7 +176,7 @@ Plans:
   3. No platform publish occurs without an explicit per-operation approval, recorded with the receipt
   4. TikTok supports draft/inbox and audited direct publish and enforces >60.0 s for Creator Rewards posts; Instagram and Facebook Reels show processing status until finished or failed
   5. Each publishing adapter is live-verified on an authorized test account with draft and publication receipts captured
-**Early UI groundwork (quick 261220-emb, 2026-12-20)**: `PublishCheckpointDialog` (per-operation approval UI) and `PlatformScopeCards` (scope and connection status UI). OAuth flows, the claim check and live adapter verification are still open. The Zernio transport (quick 261220-i8z) is an alternative path to PUB-05 and also needs live verification.
+**Early UI groundwork (quick 261220-emb, 2026-12-20)**: `PublishCheckpointDialog` (per-operation approval UI) and `PlatformScopeCards` (scope and connection status UI; since 2026-12-24 part of `PlatformPublishCards`). OAuth flows, the claim check and live adapter verification are still open. The Zernio transport (quick 261220-i8z) is an alternative path to PUB-05 and also needs live verification.
 **Plans**: TBD
 **UI hint**: yes
 

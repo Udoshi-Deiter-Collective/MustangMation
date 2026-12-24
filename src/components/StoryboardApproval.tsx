@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, Circle, Loader2 } from 'lucide-react';
+import { AlertTriangle, Check, Circle } from 'lucide-react';
 import type { ApprovalNode, TopicProvenance } from '../types/provenance';
 import { nodeBadge, nodeMeta } from '../utils/provenanceView';
 
@@ -19,14 +19,8 @@ function StoryboardBadge({ node }: { node: ApprovalNode }) {
   );
 }
 
-interface StoryboardApprovalProps {
-  provenance: TopicProvenance;
-  approving: boolean;
-  onApprove: () => void;
-}
-
-/** The one approval the studio asks for. It is needed before rendering, so Stage 4 shows it and can give it. */
-export function StoryboardApproval({ provenance, approving, onApprove }: StoryboardApprovalProps) {
+/** The one approval the studio asks for. Stage 4 shows it, and its action bar can give it. */
+export function StoryboardApproval({ provenance }: { provenance: TopicProvenance }) {
   const node = storyboardNode(provenance);
   if (!node) return null;
   const meta = nodeMeta(node);
@@ -49,18 +43,6 @@ export function StoryboardApproval({ provenance, approving, onApprove }: Storybo
           <p className="text-xs text-[var(--color-on-surface-variant)]">{node.blockedReason}</p>
         )}
       </div>
-      {node.state !== 'approved' && (
-        <button
-          type="button"
-          className="btn btn-secondary shrink-0"
-          disabled={!node.canApprove || approving}
-          aria-busy={approving}
-          onClick={onApprove}
-        >
-          {approving && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-          Approve storyboard
-        </button>
-      )}
     </section>
   );
 }

@@ -63,7 +63,8 @@
   - `Stage2HookComparison.tsx` and `Stage2CompileProgress.tsx`: hook rubric logic in `src/utils/hookRubric.ts`.
   - `AutopilotPlanPanel.tsx`.
   - `PublishCheckpointDialog.tsx`: per-operation publish approval.
-  - `PlatformScopeCards.tsx`.
+  - `PlatformPublishCards.tsx` (one card per platform in Stage 5).
+  - `StageActionBar.tsx`, `StageMenu.tsx`: the same bar on every stage (back, status, one main button) and its "More" menu (exports, delete). `src/utils/stageActions.ts` decides the main button and is unit tested; change the order there, not in the components.
   - `Stage5TelemetryChart.tsx`.
   - `Stage5FeedbackDiff.tsx`.
   - `PlaybookMemoryPanel.tsx`.

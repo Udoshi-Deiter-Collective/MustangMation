@@ -1,4 +1,7 @@
 import { SceneClipControls } from './SceneClipControls';
+import { STAGE_PAGE, StageActionBar } from './StageActionBar';
+import { StageMenu } from './StageMenu';
+import { stage3Action } from '../utils/stageActions';
 import type { ProductionRouting } from '../types/admin';
 import { useEffect, useRef } from 'react';
 import {
@@ -7,7 +10,6 @@ import {
   RefreshCw,
   ArrowRight,
   AlertTriangle,
-  CheckCircle2,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -60,11 +62,13 @@ interface Stage3AnimatorProps {
   onFlushWorkspace: () => Promise<void>;
   onRefreshProvenance: () => void;
   onRunCriticGate: () => void;
-  onApproveStoryboard: () => void;
+  /** `thenContinue` opens Stage 4 once the server has recorded the approval. */
+  onApproveStoryboard: (opts?: { thenContinue?: boolean }) => void;
   provenance?: TopicProvenance | null;
   approving?: boolean;
   onUpdateStoryboard: (storyboard: Stage3StoryboardOutput) => void;
   onProceedToStage4: () => void;
+  onBack: () => void;
   pendingCriticProposal?: PendingCriticProposal | null;
   criticReceipt?: AppliedCriticReceipt | null;
   onApplyCriticProposal?: (keptSceneNumbers: number[]) => void;
@@ -149,6 +153,7 @@ export function Stage3Animator({
   approving = false,
   onUpdateStoryboard,
   onProceedToStage4,
+  onBack,
   pendingCriticProposal = null,
   criticReceipt = null,
   onApplyCriticProposal,
@@ -185,6 +190,30 @@ export function Stage3Animator({
     : undefined;
   const isApproved = storyboard?.verificationStatus === 'approved' && (!storyboardNode || storyboardNode.state === 'approved');
 
+  const videoPanelRef = useRef<HTMLDivElement>(null);
+  const next = stage3Action({
+    hasScript,
+    sceneCount: storyboard?.scenes.length ?? 0,
+    busy: isGeneratingStoryboard || isRunningCritic,
+    approving,
+    approved: isApproved,
+    openFlags: storyboard?.criticFlags.filter((f) => !f.resolved).length ?? 0,
+    // With no provider connected there is nothing to generate with, so it is not the next step.
+    generatesVideo: sceneClipProvider === 'omni' || (onePass && Object.values(videoProviders).some(Boolean)),
+    videoReady,
+  });
+  const runNext = () => {
+    switch (next.kind) {
+      case 'write-script': return onBack();
+      case 'create': return onGenerateStoryboard();
+      case 'approve': return onApproveStoryboard();
+      case 'approve-continue': return onApproveStoryboard({ thenContinue: true });
+      case 'generate': return videoPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      case 'continue': return onProceedToStage4();
+      case 'busy': return undefined;
+    }
+  };
+
   const handleSceneChange = (
     sceneNumber: number,
     field: keyof StoryboardScene,
@@ -217,7 +246,7 @@ export function Stage3Animator({
   };
 
   return (
-    <div className="space-y-8">
+    <div className={STAGE_PAGE}>
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
@@ -268,49 +297,30 @@ export function Stage3Animator({
             </>
           )}
 
-          {onDeleteTopic && (
-            <button
-              type="button"
-              onClick={() => onDeleteTopic(topic)}
-              disabled={isGeneratingStoryboard || isRunningCritic}
-              className="btn btn-outline text-[var(--color-error)] hover:bg-[var(--color-error-container)]/35 hover:border-[var(--color-error)]/40"
-            >
-              <Trash2 className="size-4" aria-hidden="true" />
-              Delete topic
-            </button>
-          )}
+          <StageMenu
+            items={onDeleteTopic ? [{ label: 'Delete topic', icon: Trash2, onSelect: () => onDeleteTopic(topic), disabled: isGeneratingStoryboard || isRunningCritic, destructive: true }] : []}
+          />
         </div>
       </div>
 
-      {/* 3A. Isolated 9:16 Video Output Brand Visual Bible Strip */}
-      <section className="ember-card p-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-semibold text-[var(--color-on-surface)]">
-              3A. Video Output Brand Visual Bible
-            </h2>
-            <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-              Isolated 9:16 motion-graphics output palette · Safe zone x 90–990 px, y 270–1250 px · Captions y 950–1250 px
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-4 text-xs">
-            {VIDEO_BIBLE_SWATCHES.map((swatch) => (
-              <div key={swatch.hex} className="flex items-center gap-2">
-                <span
-                  style={{ backgroundColor: swatch.hex }}
-                  className="w-4 h-4 rounded-[var(--radius-sm)] border border-[var(--color-outline)] shrink-0"
-                />
-                <div className="leading-tight">
-                  <span className="text-[var(--color-on-surface)] font-medium">{swatch.label}</span>
-                  <code className="font-mono text-[11px] text-[var(--color-on-surface-variant)] ml-1.5">
-                    {swatch.hex}
-                  </code>
-                </div>
-              </div>
-            ))}
-          </div>
+      <details className="ember-card p-5">
+        <summary className="cursor-pointer text-sm font-semibold text-[var(--color-on-surface)]">3A. Video colors and safe zones</summary>
+        <p className="text-xs text-[var(--color-on-surface-variant)] mt-3">
+          Safe zone x 90–990 px, y 270–1250 px · Captions y 950–1250 px
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-4 text-xs">
+          {VIDEO_BIBLE_SWATCHES.map((swatch) => (
+            <div key={swatch.hex} className="flex items-center gap-2">
+              <span
+                style={{ backgroundColor: swatch.hex }}
+                className="w-4 h-4 rounded-[var(--radius-sm)] border border-[var(--color-outline)] shrink-0"
+              />
+              <span className="text-[var(--color-on-surface)] font-medium">{swatch.label}</span>
+              <code className="font-mono text-[11px] text-[var(--color-on-surface-variant)]">{swatch.hex}</code>
+            </div>
+          ))}
         </div>
-      </section>
+      </details>
 
       {error && (
         <div role="alert" data-testid="stage-error" className="ember-alert ember-alert-error">
@@ -343,13 +353,6 @@ export function Stage3Animator({
           <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[56ch] mx-auto">
             AI Animator will map each script beat to Brand Visual Bible vector templates, kinetic overlays, SFX cues, and asset prompts.
           </p>
-          <button
-            type="button"
-            onClick={onGenerateStoryboard}
-            className="btn btn-primary mt-6"
-          >
-            Compile storyboard from Stage 2 script
-          </button>
         </div>
       )}
 
@@ -576,7 +579,7 @@ export function Stage3Animator({
           <section className="ember-card p-6 space-y-4">
             <div className="space-y-1.5">
               <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                3C. Verification &amp; Refinement Gate
+                3C. Critic notes and approval
               </h2>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-[var(--color-on-surface-variant)]">Status:</span>
@@ -670,79 +673,51 @@ export function Stage3Animator({
             </section>
           )}
 
-          {onePass && (
-            <WholeVideoPanel key={topic.id} topicId={topic.id} providers={videoProviders} scenes={storyboard.scenes} characters={storyboard.characters ?? ''} takes={videoTakes} inUse={topicVisuals?.mode === 'video'} approved={isApproved}
-              styles={styleLibrary} style={videoStyle} onChangeStyleInStage2={onOpenStage2Style} onFlush={prepareVideo} onChanged={onRefreshProvenance} />
-          )}
+          <div ref={videoPanelRef} className="space-y-8 scroll-mt-20">
+            {onePass && (
+              <WholeVideoPanel key={topic.id} topicId={topic.id} providers={videoProviders} scenes={storyboard.scenes} characters={storyboard.characters ?? ''} takes={videoTakes} inUse={topicVisuals?.mode === 'video'} approved={isApproved}
+                styles={styleLibrary} style={videoStyle} onChangeStyleInStage2={onOpenStage2Style} onFlush={prepareVideo} onChanged={onRefreshProvenance} />
+            )}
 
-          {sceneClipProvider === 'omni' && (
-            <VideoGenerationPanel
-              key={topic.id}
-              topicId={topic.id}
-              topicCode={topic.topicCode}
-              scenes={storyboard.scenes}
-              clips={clips}
-              approved={isApproved}
-              styles={styleLibrary}
-              style={videoStyle}
-              onChangeStyleInStage2={onOpenStage2Style}
-              onFlush={prepareVideo}
-              onReused={onRefreshProvenance}
-            />
-          )}
-
-          {/* Stage 3 Bottom Next-Action Footer */}
-          <footer
-            data-testid="stage3-next-bar"
-            className="pt-6 border-t border-[var(--color-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-          >
-            <div className="space-y-1">
-              <p className="ember-overline text-[var(--color-on-surface-variant)]">Next step · Stage 4</p>
-              <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-on-surface)]">
-                <span className="ember-data font-medium">{storyboard.scenes.length} scenes ready</span>
-                <span className="text-[var(--color-outline)]" aria-hidden="true">·</span>
-                <span
-                  className={`ember-badge ${
-                    isApproved
-                      ? 'ember-badge-success'
-                      : storyboard.verificationStatus === 'revision_requested'
-                        ? 'ember-badge-error'
-                        : 'ember-badge-warning'
-                  }`}
-                >
-                  {isApproved
-                    ? 'Approved for Stage 4 production'
-                    : storyboard.verificationStatus === 'revision_requested'
-                      ? 'Revision requested'
-                      : 'Draft — pending approval'}
-                </span>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {!isApproved && (
-                <button
-                  type="button"
-                  onClick={onApproveStoryboard}
-                  disabled={approving}
-                  aria-busy={approving}
-                  className="btn btn-primary"
-                >
-                  <CheckCircle2 className="size-4" />
-                  Approve storyboard
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onProceedToStage4}
-                className={isApproved && (!generatesVideo || videoReady) ? 'btn btn-primary' : 'btn btn-secondary'}
-              >
-                Open Stage 4 Producer
-                <ArrowRight className="size-4" />
-              </button>
-            </div>
-          </footer>
+            {sceneClipProvider === 'omni' && (
+              <VideoGenerationPanel
+                key={topic.id}
+                topicId={topic.id}
+                topicCode={topic.topicCode}
+                scenes={storyboard.scenes}
+                clips={clips}
+                approved={isApproved}
+                styles={styleLibrary}
+                style={videoStyle}
+                onChangeStyleInStage2={onOpenStage2Style}
+                onFlush={prepareVideo}
+                onReused={onRefreshProvenance}
+              />
+            )}
+          </div>
         </>
       )}
+
+      <StageActionBar
+        testId="stage3-next-bar"
+        back={{ label: 'Script', onClick: onBack }}
+        tone={next.tone}
+        status={next.status}
+      >
+        {next.kind === 'generate' && (
+          <button type="button" onClick={onProceedToStage4} className="btn btn-outline">Continue without it</button>
+        )}
+        <button
+          type="button"
+          onClick={runNext}
+          disabled={next.disabled}
+          aria-busy={next.kind === 'busy' || approving}
+          className={next.quiet ? 'btn btn-outline' : 'btn btn-primary'}
+        >
+          {next.label}
+          {['write-script', 'create', 'approve-continue', 'continue'].includes(next.kind) && <ArrowRight className="size-4" aria-hidden="true" />}
+        </button>
+      </StageActionBar>
     </div>
   );
 }

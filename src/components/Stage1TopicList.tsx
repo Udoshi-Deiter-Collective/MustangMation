@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Archive, ArrowUp, Calendar, Plus, Search, ArrowRight, Trash2, Upload, X } from 'lucide-react';
+import { STAGE_PAGE, StageActionBar } from './StageActionBar';
 import type { TextProviderId } from '../types/admin';
 import type { PublicationScheduleSlot } from '../types/calendar';
 import type { ContentPillar, ProductionRun, TopicItem, TopicStatus } from '../types/pipeline';
@@ -196,7 +197,7 @@ export function Stage1TopicList({
   };
 
   return (
-    <div className="space-y-6">
+    <div className={STAGE_PAGE}>
       {/* Page Header + Single Primary Trigger */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
@@ -709,50 +710,30 @@ export function Stage1TopicList({
       {(() => {
         const active = activeTopics.find((t) => t.id === activeTopicId) ?? activeTopics[0];
         if (!active && !nextQueued) return null;
+        const finished = active?.status === 'published';
+        // Carrying on with the selected topic comes first, unless it is already done.
+        const nextIsMain = nextQueued != null && nextQueued.id !== active?.id && (!active || finished);
         return (
-          <footer
-            data-testid="stage1-next-bar"
-            className="pt-6 border-t border-[var(--color-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          <StageActionBar
+            testId="stage1-next-bar"
+            tone="todo"
+            status={active
+              ? <>Selected: <span className="ember-data font-semibold">#{active.topicCode}</span> {active.title}{finished ? ' (published)' : ''}</>
+              : 'Select a topic to start.'}
           >
-            <div className="min-w-0">
-              <p className="ember-overline text-[var(--color-on-surface-variant)]">Next step · Stage 2</p>
-              <p className="mt-0.5 text-sm text-[var(--color-on-surface)] truncate">
-                {active ? (
-                  <>
-                    Selected:{' '}
-                    <span className="ember-data font-semibold text-[var(--color-primary-strong)] mr-1">
-                      #{active.topicCode}
-                    </span>
-                    {active.title}
-                  </>
-                ) : (
-                  'Select a topic from the queue to start Stage 2.'
-                )}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {active && (
-                <button
-                  type="button"
-                  onClick={() => onSelectTopic(active.id, true)}
-                  className={nextQueued ? 'btn btn-secondary' : 'btn btn-primary'}
-                >
-                  Open <span className="ember-data">#{active.topicCode}</span> in Stage 2
-                  <ArrowRight className="size-4" />
-                </button>
-              )}
-              {nextQueued && (
-                <button
-                  type="button"
-                  onClick={onPullNextQueued}
-                  className="btn btn-primary"
-                >
-                  Pull next seed (<span className="ember-data">#{nextQueued.topicCode}</span>)
-                  <ArrowRight className="size-4" />
-                </button>
-              )}
-            </div>
-          </footer>
+            {active && (
+              <button type="button" onClick={() => onSelectTopic(active.id, true)} className={nextIsMain ? 'btn btn-outline' : 'btn btn-primary'}>
+                Open #{active.topicCode}
+                {!nextIsMain && <ArrowRight className="size-4" aria-hidden="true" />}
+              </button>
+            )}
+            {nextQueued && nextQueued.id !== active?.id && (
+              <button type="button" onClick={onPullNextQueued} className={nextIsMain ? 'btn btn-primary' : 'btn btn-outline'}>
+                Start next topic (#{nextQueued.topicCode})
+                {nextIsMain && <ArrowRight className="size-4" aria-hidden="true" />}
+              </button>
+            )}
+          </StageActionBar>
         );
       })()}
 

@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PipelineStage, ProductionRun, TopicItem } from '../types/pipeline';
+import { finishedStages } from '../utils/stageActions';
 import { useFocusTrap } from '../utils/useFocusTrap';
 
 interface SidebarProps {
@@ -24,6 +25,8 @@ interface SidebarProps {
   onSelectStage: (stage: PipelineStage) => void;
   activeTopic: TopicItem;
   activeRun?: ProductionRun;
+  /** The active topic has a video that can be published. */
+  videoReady: boolean;
   totalTopics: number;
   publishedCount: number;
   generatedCount: number;
@@ -56,6 +59,7 @@ export function Sidebar({
   onSelectStage,
   activeTopic,
   activeRun,
+  videoReady,
   totalTopics,
   publishedCount,
   generatedCount,
@@ -89,13 +93,12 @@ export function Sidebar({
     initialFocusRef: closeDrawerRef,
   });
 
-  const stageCompletion: Record<number, boolean> = {
-    1: true,
-    2: Boolean(activeRun?.stage2),
-    3: Boolean(activeRun?.stage3),
-    4: Boolean(activeRun?.stage4),
-    5: Boolean(activeRun?.stage5),
-  };
+  const stageCompletion = finishedStages({
+    hasScript: Boolean(activeRun?.stage2),
+    storyboardApproved: activeRun?.stage3?.verificationStatus === 'approved',
+    videoReady,
+    published: activeTopic.status === 'published',
+  });
   const completedStagesCount = Object.values(stageCompletion).filter(Boolean).length;
 
   const content = (
@@ -239,7 +242,7 @@ export function Sidebar({
                         </span>
                         {isReady && item.id !== 1 && (
                           <span className="ember-badge ember-badge-success min-h-[18px] px-1.5 text-[10px] shrink-0">
-                            Ready
+                            Done
                           </span>
                         )}
                       </div>

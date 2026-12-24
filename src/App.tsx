@@ -1,5 +1,5 @@
 import { prepareReferences, type ReferenceDraft } from './utils/scriptReferences';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
 import type {
@@ -389,6 +389,11 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       activeStage: goToStage2 ? 2 : prev.activeStage,
     }));
   };
+
+  // Each stage opens at its top. Before paint and before the stage's own effects, so a jump to a section still wins.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [workspace.activeStage]);
 
   const handleSelectStage = (stage: PipelineStage) => {
     setStageError(null);
@@ -920,7 +925,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
   // Stage 3's button and Stage 4's approval chain both approve the storyboard here (P3 WR-01), so a topic that
   // needs re-approval can be re-approved from wherever the editor is sent.
-  const approveStoryboard = () => {
+  const approveStoryboard = (opts?: { thenContinue?: boolean }) => {
     if (!activeRun?.stage3) return;
     // No optimistic "approved" write (P3 CR-01): only the server's approval row approves, and it writes the
     // run's status in the same transaction. The revision sent is the one on screen (P3 WR-02); if the
@@ -946,6 +951,10 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         await sync.flush();
         await approveStageApi(activeTopic.id, { stage: 'storyboard', revision });
         pushToast('Storyboard approved.', 'success');
+        // Only if the editor is still where they approved it; they may have moved on while it saved.
+        if (opts?.thenContinue) {
+          setWorkspace((prev) => prev.activeTopicId === activeTopic.id && prev.activeStage === 3 ? { ...prev, activeStage: 4 } : prev);
+        }
       } catch (err) {
         const notice = toErrorNotice(err, 'Please try again.');
         pushToast(`Could not approve. ${notice.message}`, 'error', { correlationId: notice.correlationId });
@@ -1322,6 +1331,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         onSelectStage={handleSelectStage}
         activeTopic={activeTopic}
         activeRun={activeRun}
+        videoReady={canRecordPublication(activeRun, workspace.banList, {
+          masterCurrent: topicProvenance.provenance?.topicId === activeTopic.id ? topicProvenance.provenance.masterCurrent : null,
+        })}
         totalTopics={activeTopics.length}
         publishedCount={publishedCount}
         generatedCount={generatedCount}
@@ -1508,6 +1520,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               scrollToVideoStyle={scrollToStage2Style}
               onScrolledToVideoStyle={() => setScrollToStage2Style(false)}
               onProceedToStage3={() => handleSelectStage(3)}
+              onBack={() => handleSelectStage(1)}
               onDeleteTopic={setDeleteTarget}
             />
           )}
@@ -1578,6 +1591,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 }));
               }}
               onProceedToStage4={() => handleSelectStage(4)}
+              onBack={() => handleSelectStage(2)}
               onDeleteTopic={setDeleteTarget}
             />
           )}
@@ -1591,7 +1605,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               voiceProvider={settings?.routing.voiceover}
               captionProvider={settings?.routing.captions}
               videoProvider={settings?.routing.sceneClips}
-              onOpenStage3={() => handleSelectStage(3)}
+              onBack={() => handleSelectStage(3)}
               isGeneratingTts={isGeneratingTts}
               error={stageError}
               onGenerateVoiceover={(voice, opts) => submitVoiceoverJob(voice, activeTopic, opts)}
@@ -1627,11 +1641,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               provenance={topicProvenance.provenance}
               topic={activeTopic}
               run={activeRun}
-              monetization={workspace.monetization}
               platformReadiness={settings?.platformReadiness}
-              onUpdateMonetization={(monetization) =>
-                setWorkspace((prev) => ({ ...prev, monetization }))
-              }
               isGeneratingPackage={isGeneratingPackage}
               isGeneratingFeedback={isGeneratingFeedback}
               error={stageError}
@@ -1702,6 +1712,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               schedulingConfig={schedule.config}
               onOpenScheduleTopic={(topicId, slot) => setQuickScheduleTarget({ topicId, slot })}
               onOpenCalendar={() => handleSelectStage('calendar')}
+              onBack={() => handleSelectStage(4)}
               onDeleteTopic={setDeleteTarget}
             />
           )}
