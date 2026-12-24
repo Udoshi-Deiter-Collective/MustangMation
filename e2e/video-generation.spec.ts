@@ -36,7 +36,8 @@ test('a style can be chosen in Stage 2D, exported in the manifest, shown in Stag
   await manager.getByLabel('Style name').fill('Ink wash');
   await manager.getByLabel('How it should look').fill('Loose ink wash on rice paper');
   await manager.getByRole('button', { name: 'Save style' }).click();
-  await expect(picker.locator('option', { hasText: 'Ink wash' })).toHaveCount(1);
+  // A built-in style also has "Ink Wash" in its name.
+  await expect(picker.locator('option', { hasText: /^Ink wash$/ })).toHaveCount(1);
   await picker.selectOption({ label: 'Ink wash' });
   await expect(picker.locator('option:checked')).toHaveText('Ink wash');
 
