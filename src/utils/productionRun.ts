@@ -3,7 +3,13 @@ import type { ClaimPart } from '../types/claims';
 import { MEASURED_QA_SCHEMA, type MasterRenderResult } from '../types/media';
 import type { ApprovalNodeState, ApprovalStage, ArtifactVersionView, TopicProvenance } from '../types/provenance';
 import type { ProductionRun, Stage3StoryboardOutput, Stage4ProducerOutput, StoryboardScene } from '../types/pipeline';
+import type { VisualStyleSnapshot } from '../types/visualStyle';
 import { evaluateQAGate } from './qaValidator';
+
+/** The video style chosen for this run (preferring the run-level field set in Stage 2D, falling back to legacy stage4.videoStyle). */
+export function runVideoStyle(run: ProductionRun | undefined): VisualStyleSnapshot | null {
+  return run?.videoStyle ?? run?.stage4?.videoStyle ?? null;
+}
 
 export function buildStage4FromStoryboard(
   topicCode: string,

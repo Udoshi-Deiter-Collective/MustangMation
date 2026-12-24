@@ -7,6 +7,7 @@ import type {
   TopicItem,
   VideoFormat,
 } from '../types/pipeline';
+import type { VisualStyleSnapshot } from '../types/visualStyle';
 import type { ReferenceDraft } from '../utils/scriptReferences';
 import { buildStage2VideoManifest } from '../utils/stage2Manifest';
 import { countWords } from '../utils/qaValidator';
@@ -19,6 +20,7 @@ interface Stage2ManifestModalProps {
   pillar: ContentPillar;
   format: VideoFormat;
   script: Stage2ScriptOutput;
+  videoStyle: VisualStyleSnapshot;
   draft: ReferenceDraft;
   learnedHooks: LearnedHookFormula[];
   banList: string[];
@@ -59,6 +61,7 @@ export function Stage2ManifestModal({
   pillar,
   format,
   script,
+  videoStyle,
   draft,
   learnedHooks,
   banList,
@@ -78,11 +81,12 @@ export function Stage2ManifestModal({
         pillar,
         format,
         script,
+        videoStyle,
         draft,
         learnedHooks,
         banList,
       }),
-    [topic, pillar, format, script, draft, learnedHooks, banList],
+    [topic, pillar, format, script, videoStyle, draft, learnedHooks, banList],
   );
 
   const [manifestText, setManifestText] = useState(generatedManifest);
@@ -169,7 +173,7 @@ export function Stage2ManifestModal({
               Export Video Manifest
             </h2>
             <p className="mt-1 text-xs text-[var(--color-on-surface-variant)] max-w-[78ch]">
-              Comprehensive video brief compiled from all Stage 2 research, hooks, timed beats, and references. Edit freely below, then copy and paste into Runway or Higgsfield to produce the video with your external Pro account.
+              Comprehensive video brief compiled from all Stage 2 research, hooks, timed beats, video style, and references. Edit freely below, then copy and paste into Runway or Higgsfield to produce the video with your external Pro account.
             </p>
           </div>
           <button
@@ -194,6 +198,12 @@ export function Stage2ManifestModal({
             </span>
             <span className="ember-badge ember-badge-neutral ember-data">
               {script.beats.length} beats
+            </span>
+            <span
+              data-testid="stage2-manifest-style-badge"
+              className="ember-badge ember-badge-neutral"
+            >
+              Style: {videoStyle.name}
             </span>
             {isEdited && (
               <span className="ember-badge ember-badge-info">Edited</span>

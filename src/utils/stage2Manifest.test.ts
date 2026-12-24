@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildStage2VideoManifest, formatManifestTimecode } from './stage2Manifest';
+import {
+  BUILTIN_STYLES,
+  CLOCKWORK_AUTOMATON_STYLE,
+  CUT_PAPER_SHADOWBOX_STYLE,
+  FALLBACK_STYLE_ID,
+} from '../data/visualStyles';
+import { STYLE_NAME_MAX, STYLE_PROMPT_MAX } from '../types/visualStyle';
 import { DEFAULT_BAN_LIST, INITIAL_LEARNED_HOOKS, SAMPLE_RUN_TOPIC_13 } from '../data/sampleRun';
 import type { ContentPillar, TopicItem } from '../types/pipeline';
 
@@ -65,6 +72,7 @@ test('buildStage2VideoManifest includes all Stage 2 sections, hooks, timed beats
     pillar: SAMPLE_PILLAR,
     format: 'rapid-30s',
     script: scriptWithCitation,
+    videoStyle: CLOCKWORK_AUTOMATON_STYLE,
     draft: {
       notes: 'Use crisp high-contrast kinetic numbers with punchy micro-zooms.',
       files: [sampleFile],
@@ -90,6 +98,11 @@ test('buildStage2VideoManifest includes all Stage 2 sections, hooks, timed beats
   assert.match(manifest, /Runway \/ Higgsfield/);
   assert.match(manifest, /Pillar 02 — Fintech, Neobanks & Modern Payments/);
   assert.match(manifest, /Primary Keyword: Buy Now, Pay Later/);
+  assert.match(manifest, /Video Style: Clockwork Mechanical Automaton/);
+  assert.match(manifest, /Visual Direction: Practical macro tabletop stage of precision brass gears/);
+  assert.match(manifest, /Primary Visual Style: Clockwork Mechanical Automaton — Practical macro tabletop stage/);
+  assert.doesNotMatch(manifest, /#0E1117/);
+  assert.doesNotMatch(manifest, /2\.5D/);
 
   // Payoff, send trigger, active + alternate hooks
   assert.match(manifest, /Core Payoff/);
@@ -145,6 +158,22 @@ test('buildStage2VideoManifest notes format mismatch and ban-list hits when pres
 
   assert.match(manifest, /62\.0–68\.0 seconds/);
   assert.match(manifest, /Script was compiled for 30s Four-Beat Rapid/);
+  assert.match(manifest, /Video Style: Backlit Cut-Paper Shadowbox/);
+  assert.match(manifest, new RegExp(CUT_PAPER_SHADOWBOX_STYLE.prompt.slice(0, 40)));
   assert.match(manifest, /WARNING \(Edit Before Generating\): Current script contains ban-list term\(s\): hey guys/);
   assert.doesNotMatch(manifest, /CUSTOM STYLE DIRECTION & REFERENCES/);
+});
+
+test('BUILTIN_STYLES removes 2.5D and provides 10 valid built-in styles with Cut-Paper Shadowbox as fallback', () => {
+  assert.equal(BUILTIN_STYLES.length, 10);
+  assert.equal(FALLBACK_STYLE_ID, 'cut-paper-shadowbox');
+  assert.equal(BUILTIN_STYLES.some((s) => s.id === 'flat-2-5d' || /2\.5D/i.test(s.name) || /2\.5D/i.test(s.prompt)), false);
+  const ids = new Set(BUILTIN_STYLES.map((s) => s.id));
+  const names = new Set(BUILTIN_STYLES.map((s) => s.name.toLowerCase()));
+  assert.equal(ids.size, BUILTIN_STYLES.length);
+  assert.equal(names.size, BUILTIN_STYLES.length);
+  for (const style of BUILTIN_STYLES) {
+    assert.ok(style.name.length > 0 && style.name.length <= STYLE_NAME_MAX);
+    assert.ok(style.prompt.length > 0 && style.prompt.length <= STYLE_PROMPT_MAX);
+  }
 });

@@ -16,7 +16,7 @@ export const DEFAULT_NARRATOR = 'Conversational, sharp, 24-year-old gender-neutr
 
 /** The style chosen for this video, else the account's default. The storyboard's own 2.5D look never applies. */
 export async function videoStylePrompt(sql: Sql, run: ProductionRun): Promise<string> {
-  return run.stage4?.videoStyle?.prompt ?? (await resolveVisualStyle(sql)).prompt;
+  return run.videoStyle?.prompt ?? run.stage4?.videoStyle?.prompt ?? (await resolveVisualStyle(sql)).prompt;
 }
 
 export function clipContent(run: ProductionRun, scene: StoryboardScene, style: string) {

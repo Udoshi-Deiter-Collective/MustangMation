@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReferenceDraft } from '../utils/scriptReferences';
 import { Loader2, RefreshCw, ArrowRight, AlertTriangle, Trash2, FileText } from 'lucide-react';
 import { CitationEditor } from './CitationEditor';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { sourcedSummary, type CitationEdit } from '../utils/citations';
 import { pushToast } from '../utils/toast';
+import { defaultStyleOf } from '../data/visualStyles';
+import { useJobs } from '../hooks/useJobs';
+import type { VisualStyles } from '../hooks/useVisualStyles';
+import type { VisualStyleSnapshot } from '../types/visualStyle';
 import type {
   ContentPillar,
   LearnedHookFormula,
@@ -15,6 +19,7 @@ import type {
   TopicItem,
   VideoFormat,
 } from '../types/pipeline';
+import { runVideoStyle } from '../utils/productionRun';
 import { estimateScriptMetrics, findBannedTerms } from '../utils/qaValidator';
 import type { ErrorNotice } from '../utils/apiError';
 import { ErrorReference } from './ErrorReference';
@@ -22,6 +27,7 @@ import { ScriptTuningPanel } from './ScriptTuningPanel';
 import { Stage2CompileProgress } from './Stage2CompileProgress';
 import { Stage2HookComparison } from './Stage2HookComparison';
 import { Stage2ManifestModal } from './Stage2ManifestModal';
+import { VisualStylePicker } from './VisualStylePicker';
 
 interface Stage2ScriptWriterProps {
   topic: TopicItem;
@@ -47,6 +53,10 @@ interface Stage2ScriptWriterProps {
     expected: Pick<ResearchStat, 'value' | 'label'>,
     edit: CitationEdit,
   ) => string | null;
+  styleLibrary: VisualStyles;
+  onVideoStyleChange: (style: VisualStyleSnapshot) => void;
+  scrollToVideoStyle?: boolean;
+  onScrolledToVideoStyle?: () => void;
   onProceedToStage3: () => void;
   onDeleteTopic?: (topic: TopicItem) => void;
 }
@@ -74,11 +84,36 @@ export function Stage2ScriptWriter({
   draft, onDraftChange, scriptProvider, onGenerateScript,
   onUpdateScript,
   onEditResearchCitations,
+  styleLibrary,
+  onVideoStyleChange,
+  scrollToVideoStyle = false,
+  onScrolledToVideoStyle,
   onProceedToStage3,
   onDeleteTopic,
 }: Stage2ScriptWriterProps) {
   const script = run?.stage2;
   const [manifestModalOpen, setManifestModalOpen] = useState(false);
+  const videoStyleRef = useRef<HTMLDivElement>(null);
+  const jobs = useJobs();
+  const hasRunningClips = jobs.active.some(
+    (j) =>
+      j.topicId === topic.id &&
+      j.kind === 'scene_clip' &&
+      (j.state === 'queued' || j.state === 'running'),
+  );
+  const savedVideoStyle = runVideoStyle(run);
+  const effectiveVideoStyle = savedVideoStyle ?? defaultStyleOf(styleLibrary.styles ?? []);
+
+  useEffect(() => {
+    if (!scrollToVideoStyle || !script) return;
+    const node = videoStyleRef.current;
+    if (node) {
+      node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const select = node.querySelector<HTMLSelectElement>('#visual-style');
+      select?.focus({ preventScroll: true });
+    }
+    onScrolledToVideoStyle?.();
+  }, [scrollToVideoStyle, script, onScrolledToVideoStyle]);
   const sessionUser = useOptionalSessionUser();
   const summary = script ? sourcedSummary(script.researchStats) : null;
 
@@ -493,6 +528,29 @@ export function Stage2ScriptWriter({
                 </div>
               ))}
             </div>
+
+            {/* Video Style Selector (bottom of Section 2D — feeds Export Manifest & Stage 3D) */}
+            <div
+              id="stage2-video-style"
+              ref={videoStyleRef}
+              data-testid="stage2-video-style"
+              className="ember-card p-6 space-y-3"
+            >
+              <div>
+                <h3 className="text-base font-semibold text-[var(--color-on-surface)]">
+                  Video Style Direction
+                </h3>
+                <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)]">
+                  Sets the visual look compiled into the Export Manifest and used when Stage 3D generates video clips.
+                </p>
+              </div>
+              <VisualStylePicker
+                library={styleLibrary}
+                value={savedVideoStyle}
+                onChange={onVideoStyleChange}
+                locked={hasRunningClips}
+              />
+            </div>
           </section>
 
           {/* Learned Hook Formulas fed back from Stage 5 */}
@@ -564,6 +622,7 @@ export function Stage2ScriptWriter({
             pillar={pillar}
             format={format}
             script={script}
+            videoStyle={effectiveVideoStyle}
             draft={draft}
             learnedHooks={learnedHooks}
             banList={banList}

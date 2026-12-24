@@ -42,6 +42,8 @@ import { newIdempotencyKey } from './utils/studioRequest';
 import { useControlJob, useJobs, useJobTransitions } from './hooks/useJobs';
 import { useSchedule } from './hooks/useSchedule';
 import { useTopicProvenance } from './hooks/useTopicProvenance';
+import { useVisualStyles } from './hooks/useVisualStyles';
+import type { VisualStyleSnapshot } from './types/visualStyle';
 import type { PublicationScheduleSlot } from './types/calendar';
 import { classifyScheduleSlot } from './utils/timelinessMetrics';
 import { ClaimsSignOffSheet } from './components/ClaimsSignOffSheet';
@@ -276,6 +278,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const [criticReceipt, setCriticReceipt] = useState<AppliedCriticReceipt | null>(null);
   const [stageError, setStageError] = useState<ErrorNotice | null>(null);
   const [selectedFormat, setSelectedFormat] = useState<VideoFormat>('crosspost-65s');
+  const [scrollToStage2Style, setScrollToStage2Style] = useState(false);
+  const styleLibrary = useVisualStyles();
 
   const syncNotice = describeSyncNotice(syncState);
   const syncReference = syncState.status === 'offline' ? undefined : syncState.lastError?.correlationId;
@@ -1489,6 +1493,19 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 if (notice) pushToast(notice);
                 return null;
               }}
+              styleLibrary={styleLibrary}
+              onVideoStyleChange={(videoStyle: VisualStyleSnapshot) => upsertRun(activeTopic.id, (prev) => {
+                const base = prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() };
+                const nextStage4 = base.stage4 ? { ...base.stage4, videoStyle } : undefined;
+                return {
+                  ...base,
+                  videoStyle,
+                  ...(nextStage4 ? { stage4: nextStage4 } : {}),
+                  updatedAt: new Date().toISOString(),
+                };
+              })}
+              scrollToVideoStyle={scrollToStage2Style}
+              onScrolledToVideoStyle={() => setScrollToStage2Style(false)}
               onProceedToStage3={() => handleSelectStage(3)}
               onDeleteTopic={setDeleteTarget}
             />
@@ -1503,12 +1520,25 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               isGeneratingStoryboard={isGeneratingStoryboard}
               isRunningCritic={isRunningCritic}
               error={stageError}
+              styleLibrary={styleLibrary}
               onVideoStyleChange={(videoStyle) => upsertRun(activeTopic.id, (prev) => {
                 const base = prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() };
-                if (!base.stage3) return base;
-                const stage4 = base.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, base.stage3);
-                return { ...base, stage4: { ...stage4, videoStyle }, updatedAt: new Date().toISOString() };
+                const nextStage4 = base.stage4
+                  ? { ...base.stage4, videoStyle }
+                  : base.stage3
+                    ? { ...buildStage4FromStoryboard(activeTopic.topicCode, base.stage3), videoStyle }
+                    : undefined;
+                return {
+                  ...base,
+                  videoStyle,
+                  ...(nextStage4 ? { stage4: nextStage4 } : {}),
+                  updatedAt: new Date().toISOString(),
+                };
               })}
+              onOpenStage2Style={() => {
+                setScrollToStage2Style(true);
+                handleSelectStage(2);
+              }}
               onFlushWorkspace={() => saveBeforePaying(sync, activeTopic.id)}
               onRefreshProvenance={topicProvenance.refresh}
               onGenerateStoryboard={() => void runStage3Storyboard().catch(() => {})}
