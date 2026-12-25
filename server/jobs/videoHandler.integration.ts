@@ -7,7 +7,7 @@ import test, { after, before } from 'node:test';
 import type { JobSubmitResponse, JobView } from '../../src/types/jobs';
 import type { ProductionRun } from '../../src/types/pipeline';
 import { diffItem } from '../../src/utils/itemFields';
-import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness } from '../../src/utils/wholeVideo';
+import { NO_VIDEO_PROVIDERS, VIDEO_MODELS, type VideoProviderReadiness } from '../../src/utils/wholeVideo';
 import { stripView } from '../../src/utils/workspaceDiff';
 import { replaceWorkspaceData } from '../db/replaceWorkspace';
 import { createTestDatabase, type TestDatabase } from '../db/testDb';
@@ -18,6 +18,7 @@ import { computeProvenance } from '../provenance/chain';
 import { selectVideoTake } from '../provenance/wholeVideo';
 import { RUNWAY_API } from '../sceneClips';
 import { createSeedWorkspace } from '../storage';
+import { saveVoiceoverTake } from '../testSupport/voiceoverTake';
 import { jobConfig, type JobConfig } from './config';
 import { createVideoHandler } from './handlers/video';
 import { recoveryDecisionFor } from './recovery';
@@ -36,7 +37,6 @@ let dataDir: string;
 let mp4: Buffer;
 let runtime: JobRuntime;
 let service: JobService;
-let route: 'one-pass' | 'omni' = 'one-pass';
 let connected: VideoProviderReadiness = { ...NO_VIDEO_PROVIDERS, runway: true };
 const config: JobConfig = {
   ...jobConfig({}), pollIntervalMs: 50, clipPollIntervalMs: 1, videoPollTimeoutMs: 600_000,
@@ -104,13 +104,13 @@ const make = async (over: Record<string, unknown> = {}) => settle((await submit(
 before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'video-'));
   const file = path.join(dataDir, 'film.mp4');
-  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=72x128:r=10:d=1', '-pix_fmt', 'yuv420p', file]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=72x128:r=10:d=30', '-pix_fmt', 'yuv420p', file]);
   mp4 = fs.readFileSync(file);
   db = await createTestDatabase();
   await db.sql.begin((tx) => replaceWorkspaceData(tx, structuredClone(stripView(createSeedWorkspace()))));
   await adoptLegacyArtifacts(db.sql, { dataDir });
   const handler = createVideoHandler({
-    sql: db.sql, dataDir, config, fetchImpl, routing: () => route, ready: () => connected, omniFilm: google.api, headers: () => ({ Authorization: 'Bearer test' }),
+    sql: db.sql, dataDir, config, fetchImpl, routing: () => 'one-pass', ready: () => connected, omniFilm: google.api, headers: () => ({ Authorization: 'Bearer test' }),
     sleep: (ms, signal) => new Promise((resolve, reject) => {
       const timer = setTimeout(resolve, Math.min(ms, 5));
       signal.addEventListener('abort', () => { clearTimeout(timer); reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); }, { once: true });
@@ -138,10 +138,13 @@ test('the whole storyboard is one request, and its video becomes the picture', a
   const { promptText, ...body } = runway.bodies[0];
   assert.deepEqual(body, { model: 'muse_video_2', duration: 30, ratio: '720:1280' });
   const run = (await readItem(db.sql, 'run', TOPIC))!.value as ProductionRun;
+  assert.equal((await getJobById(db.sql, job.id))!.params.timing, 'planned');
   assert.equal(String(promptText).match(/^\[[\d.]+-[\d.]+s\]/gm)?.length, run.stage3!.scenes.length);
 
   const version = (await activeVersion(db.sql, CODE, 'video'))!;
   assert.equal(version.filename, 'VID_013_video_v1.mp4');
+  assert.equal(version.details.timing, 'planned');
+  assert.equal('voiceoverVersionId' in version.details, false);
   assert.ok(fs.existsSync(path.join(dataDir, 'renders', 'topic_013', version.filename)));
   const now = await visuals();
   assert.equal(now.mode, 'video');
@@ -203,7 +206,7 @@ test('scene clips made earlier never replace the video', async () => {
   await edit((r) => ({ ...r, stage4: { ...r.stage4!, useSceneClips: true } }));
   assert.equal((await visuals()).mode, 'video');
   const clip = await reserveVersion(db.sql, {
-    topicCode: CODE, kind: 'clip', sceneNumber: 1, fingerprint: 'c'.repeat(64), revisions: {}, jobId: null, provider: 'omni', model: null, createdBy: null, createdByLabel: 'Test',
+    topicCode: CODE, kind: 'clip', sceneNumber: 1, fingerprint: 'c'.repeat(64), revisions: {}, jobId: null, provider: 'runway', model: null, createdBy: null, createdByLabel: 'Test',
   });
   await completeVersion(db.sql, clip.id, { details: {} });
   await activateVersion(db.sql, clip.id);
@@ -227,9 +230,6 @@ test('nothing that should not be paid for reaches Runway', async () => {
   await editAction('');
   await assert.rejects(submit(), /Describe the visual action for scene/);
   await editAction('Ready again.');
-  route = 'omni';
-  await assert.rejects(submit(), /Full video in one pass/);
-  route = 'one-pass';
   await edit((r) => ({ ...r, stage3: { ...r.stage3!, verificationStatus: 'draft' } }));
   await assert.rejects(submit(), /Approve the storyboard before generating video/);
   await edit((r) => ({ ...r, stage3: { ...r.stage3!, verificationStatus: 'approved' } }));
@@ -330,7 +330,7 @@ test('an edit made while the job waited is not paid for, and one made while Runw
   await runtime.stop(500);
   const { job } = await submit();
   await editAction('After');
-  runtime = createJobRuntime({ sql: db.sql, handlers: { video: createVideoHandler({ sql: db.sql, dataDir, config, fetchImpl, routing: () => route, ready: () => connected, omniFilm: google.api, headers: () => ({}), sleep: async () => {} }) }, config, dataDir });
+  runtime = createJobRuntime({ sql: db.sql, handlers: { video: createVideoHandler({ sql: db.sql, dataDir, config, fetchImpl, routing: () => 'one-pass', ready: () => connected, omniFilm: google.api, headers: () => ({}), sleep: async () => {} }) }, config, dataDir });
   setCurrentJobRuntime(runtime);
   runtime.start();
   const refused = await settle(job);
@@ -360,7 +360,7 @@ test('a film cut off between paid steps keeps the finished ones, and continues o
   assert.match(cut.error!.message, /may have charged/);
   assert.equal(google.steps.length, 3, 'the lost step was not repeated');
   const stored = (await getJobById(db.sql, cut.id))!;
-  assert.equal(stored.provider, 'omni');
+  assert.equal(stored.provider, VIDEO_MODELS.google_omni.provider);
   assert.equal(stored.providerTaskId, '2:v1_step2');
   assert.equal(recoveryDecisionFor(createVideoHandler({ sql: db.sql, config }), stored), 'interrupt', 'a restart does not buy the rest either');
 
@@ -372,6 +372,101 @@ test('a film cut off between paid steps keeps the finished ones, and continues o
   assert.equal(google.steps[3].seconds, google.steps[2].seconds);
   const version = (await activeVersion(db.sql, CODE, 'video'))!;
   assert.equal(version.model, 'google_omni');
-  assert.equal(version.provider, 'omni');
+  assert.equal(version.provider, VIDEO_MODELS.google_omni.provider);
   connected = { ...NO_VIDEO_PROVIDERS, runway: true };
+});
+
+const storedRun = async () => (await readItem(db.sql, 'run', TOPIC))!.value as ProductionRun;
+const storedScenes = async () => (await storedRun()).stage3!.scenes;
+const promptTimes = (body: Record<string, unknown>) => String(body.promptText).match(/^\[[\d.]+-[\d.]+s\]/gm);
+const TAKE = { starts: [0, 4, 12, 21, 26.5], totalSec: 29 };
+
+test('retiming the storyboard is another purchase, not the film already bought', async () => {
+  await editAction('Planned film');
+  assert.equal((await make()).state, 'succeeded');
+  const bought = runway.bodies.length;
+  const cutAt = (sec: number) => edit((run) => ({
+    ...run, stage3: { ...run.stage3!, verificationStatus: 'approved', scenes: run.stage3!.scenes.map((s, i) => (i === 0 ? { ...s, endSec: sec } : i === 1 ? { ...s, startSec: sec } : s)) },
+  }));
+  const planned = (await storedScenes())[1].startSec;
+  assert.equal((await submit()).deduplicated, 'succeeded');
+  await cutAt(planned + 3);
+  assert.notEqual((await visuals()).blockedReason, null, 'three seconds is too far');
+  // The storyboard has to be approved again for its new times, so nothing is reused or bought by itself.
+  await assert.rejects(submit(), /Approve the storyboard/);
+  await cutAt(planned);
+  assert.equal((await visuals()).blockedReason, null);
+  assert.equal(runway.bodies.length, bought);
+});
+
+test('with a voiceover take, the shots and the seconds bought are the narration\'s, and it is bought once', async () => {
+  await editAction('Narrated film');
+  const take = await saveVoiceoverTake(db.sql, CODE, await storedScenes(), TAKE);
+  const bought = runway.bodies.length;
+  const job = await make();
+  assert.equal(job.state, 'succeeded', JSON.stringify(job.error));
+  assert.equal(runway.bodies.length, bought + 1);
+  const body = runway.bodies[bought];
+  assert.equal(body.duration, 29);
+  assert.deepEqual(promptTimes(body), ['[0-4s]', '[4-12s]', '[12-21s]', '[21-26.5s]', '[26.5-29s]']);
+
+  const { details, inputRevision } = (await activeVersion(db.sql, CODE, 'video'))!;
+  assert.deepEqual(details.shots, TAKE.starts.map((fromSec, i) => ({ sceneNumber: i + 1, fromSec, toSec: TAKE.starts[i + 1] ?? 29 })));
+  assert.deepEqual([details.totalSec, details.filmSec, details.timing, details.voiceoverVersionId], [29, 30, 'narration', take]);
+  assert.equal((await getJobById(db.sql, job.id))!.params.revision, inputRevision);
+  assert.equal((await visuals()).blockedReason, null);
+  assert.equal((await submit()).deduplicated, 'succeeded');
+
+  // A second take 0.8 s away keeps the film; one 2.5 s away does not.
+  await saveVoiceoverTake(db.sql, CODE, await storedScenes(), { ...TAKE, starts: [0, 4, 12.8, 21, 26.5] });
+  assert.equal((await visuals()).blockedReason, null);
+  await saveVoiceoverTake(db.sql, CODE, await storedScenes(), { ...TAKE, starts: [0, 4, 14.5, 21, 26.5] });
+  assert.notEqual((await visuals()).blockedReason, null);
+  assert.equal(runway.bodies.length, bought + 1);
+});
+
+test('a take made between queueing and buying is not paid for', async () => {
+  await editAction('Queued before the take');
+  await saveVoiceoverTake(db.sql, CODE, await storedScenes(), TAKE);
+  const bought = runway.bodies.length;
+  await runtime.stop(500);
+  const { job } = await submit();
+  await saveVoiceoverTake(db.sql, CODE, await storedScenes(), { ...TAKE, totalSec: 31 });
+  runtime = createJobRuntime({ sql: db.sql, handlers: { video: createVideoHandler({ sql: db.sql, dataDir, config, fetchImpl, routing: () => 'one-pass', ready: () => connected, headers: () => ({}), sleep: async () => {} }) }, config, dataDir });
+  setCurrentJobRuntime(runtime);
+  runtime.start();
+  const refused = await settle(job);
+  assert.equal(refused.state, 'failed');
+  assert.match(refused.error!.message, /voiceover changed after this video was queued/);
+  assert.equal(runway.bodies.length, bought);
+});
+
+test('a paid narration-timed film is collected by Retry without a second purchase, even after a new take', async () => {
+  await editAction('Collected later');
+  const take = await saveVoiceoverTake(db.sql, CODE, await storedScenes(), TAKE);
+  const bought = runway.bodies.length;
+  runway.file = () => new Response('x', { status: 500 });
+  const lost = await make();
+  Object.assign(runway, healthy);
+  assert.equal(lost.state, 'failed');
+  assert.equal(runway.bodies.length, bought + 1);
+  assert.ok((await getJobById(db.sql, lost.id))!.providerTaskId);
+
+  await saveVoiceoverTake(db.sql, CODE, await storedScenes(), { ...TAKE, starts: [0, 4.5, 12, 21, 26.5] });
+  const done = await settle((await service.retry(lost.id, principal, {})).job);
+  assert.equal(done.state, 'succeeded', JSON.stringify(done.error));
+  assert.equal(runway.bodies.length, bought + 1, 'bought once');
+  assert.equal((await activeVersion(db.sql, CODE, 'video'))!.details.voiceoverVersionId, take, 'recorded against the take it was timed to');
+  assert.equal((await visuals()).blockedReason, null, 'half a second away is still in sync');
+});
+
+test('a voiceover that cannot time the video is refused before anything is bought', async () => {
+  await editAction('Refused');
+  const bought = runway.bodies.length;
+  await saveVoiceoverTake(db.sql, CODE, await storedScenes(), { starts: [0, 2, 6, 10, 13], totalSec: 15 });
+  await assert.rejects(submit(), /needs at least 27/);
+  await saveVoiceoverTake(db.sql, CODE, await storedScenes(), TAKE);
+  await edit((r) => ({ ...r, stage3: { ...r.stage3!, scenes: r.stage3!.scenes.map((s, i) => (i === 1 ? { ...s, voiceover: s.voiceover.replace(/^\S+/, 'Suddenly') } : s)) } }));
+  await assert.rejects(submit(), (err: { code?: string; message: string }) => err.code === 'NARRATION_STALE' && /scene 2 changed/.test(err.message));
+  assert.equal(runway.bodies.length, bought);
 });
