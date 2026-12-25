@@ -10,7 +10,9 @@ test('defaults', () => {
   assert.equal(c.recoveryIntervalMs, 10_000);
   assert.equal(c.maxRecoveries, 2);
   assert.deepEqual(c.retry, { maxAttempts: 3, baseDelayMs: 5000, maxDelayMs: 60000, totalCapMs: 120000 });
-  assert.equal(c.renderTimeoutMs, 180_000);
+  assert.equal(c.renderTimeoutMs, 600_000);
+  assert.equal(c.renderEngine, 'canvas');
+  assert.equal(c.renderBrowserTabs, 4);
   assert.equal(c.compatWaitMs, 300_000);
   assert.equal(c.mcpWaitMaxMs, 900_000);
   assert.equal(c.workerEnabled, true);
@@ -35,4 +37,17 @@ test('worker flag and retention switch', () => {
   assert.equal(jobConfig({ JOB_WORKER_ENABLED: 'false' }).workerEnabled, false);
   assert.equal(jobConfig({ JOB_WORKER_ENABLED: 'no' }).workerEnabled, true);
   assert.equal(jobConfig({ RETENTION_INTERVAL_HOURS: '0' }).retention.intervalHours, 0);
+});
+
+test('RENDER_ENGINE picks a known renderer or refuses to start', () => {
+  assert.equal(jobConfig({ RENDER_ENGINE: 'remotion' }).renderEngine, 'remotion');
+  for (const value of ['canvas', '', ' ']) assert.equal(jobConfig({ RENDER_ENGINE: value }).renderEngine, 'canvas');
+  for (const value of ['Remotion', 'ffmpeg', 'true']) {
+    assert.throws(() => jobConfig({ RENDER_ENGINE: value }), { message: 'RENDER_ENGINE must be canvas or remotion.' });
+  }
+});
+
+test('render browser tabs clamp to 1-8', () => {
+  const tabs = (value: string) => jobConfig({ RENDER_BROWSER_TABS: value }).renderBrowserTabs;
+  assert.deepEqual(['0', '1', '6', '99', 'many'].map(tabs), [1, 1, 6, 8, 4]);
 });
