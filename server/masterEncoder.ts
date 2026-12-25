@@ -201,7 +201,7 @@ export function setRemotionEncoderLoader(loader: (() => Promise<MasterEncoder>) 
   loadRemotionEncoder = loader;
 }
 
-async function remotionEncoder(timeline: NarrationTimeline | null): Promise<MasterEncoder> {
+async function remotionEncoder(timeline: NarrationTimeline | null | 'pending'): Promise<MasterEncoder> {
   if (!loadRemotionEncoder) throw renderError(503, 'The Remotion renderer is not available in this build. Set RENDER_ENGINE=canvas.');
   if (!timeline) {
     throw renderError(400, 'The Remotion renderer needs a voiceover take with word timings. Generate the voiceover, or set RENDER_ENGINE=canvas.');
@@ -211,8 +211,9 @@ async function remotionEncoder(timeline: NarrationTimeline | null): Promise<Mast
 
 /**
  * Refuses what `encoderFor(engine)` would refuse, so a caller can find out before it pays for narration or captions.
+ * `pending` is a take that is still being made, so its timeline cannot be judged yet.
  */
-export async function assertEncoderReady(engine: RenderEngine, timeline: NarrationTimeline | null): Promise<void> {
+export async function assertEncoderReady(engine: RenderEngine, timeline: NarrationTimeline | null | 'pending'): Promise<void> {
   if (engine === 'remotion') await remotionEncoder(timeline);
 }
 

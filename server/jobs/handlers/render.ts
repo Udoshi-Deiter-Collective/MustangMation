@@ -24,6 +24,7 @@ import {
 import {
   approvedScenes, RENDER_INPUT_FIELDS, RUN_CHANGED_MESSAGE, renderHeadlessMaster, validateStoryboard, type HeadlessRenderResult,
 } from '../../headlessRenderer';
+import { assertEncoderReady, type RenderEngine } from '../../masterEncoder';
 import { timelineForTake } from '../../narrationClock';
 import { adoptTopicIfNeeded } from '../../provenance/adoption';
 import {
@@ -32,6 +33,7 @@ import {
 } from '../../provenance/artifacts';
 import { currentMasterInputs, isStoryboardApproved, narrationCheck, usableVoiceover } from '../../provenance/chain';
 import { visualsBlockedReason, visualsFor, type Visuals } from '../../provenance/visuals';
+import { videoBlockedReason } from '../../provenance/wholeVideo';
 import { jobFingerprint, masterBuild, masterInputRevision, runRevisions } from '../../provenance/revisions';
 import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath, resolveConfinedPath } from '../../storage';
 import type { JobConfig } from '../config';
@@ -41,6 +43,8 @@ import type { JobContext, JobHandler, JobHandlerResult, JobPrincipal, JobSubmitI
 import { ttsJobFingerprint } from '../ttsFingerprint';
 
 const APPROVE_MESSAGE = 'Approve a storyboard before rendering a master.';
+/** Resolved caption pages of a one-minute video are far below this; anything larger is not kept on the version row. */
+const MAX_CAPTION_LAYOUT_BYTES = 200 * 1024;
 const WORK_DIR_PREFIX = '.render-';
 const INPUTS_CHANGED = 'The storyboard, voiceover or render settings changed after this render was queued, so it was not rendered. Render again.';
 const VOICE_ROUTES: ReadonlySet<string> = new Set(['studio', 'gemini', 'elevenlabs']);
@@ -88,7 +92,7 @@ function frozenRouting(params: Record<string, unknown>): RenderRouting | null {
 }
 
 /** What a render's fingerprint is built from. `pending` is the job fingerprint of a voiceover job queued ahead of it. */
-function fingerprintInputsFor(loaded: Loaded, voiceover: ArtifactVersionRecord | null, routing: RenderRouting, pending: string | null, picture: Visuals) {
+function fingerprintInputsFor(loaded: Loaded, voiceover: ArtifactVersionRecord | null, routing: RenderRouting, pending: string | null, picture: Visuals, engine: RenderEngine) {
   const usesClips = picture.mode === 'clips';
   const voiceoverInput = usesClips
     ? { clips: true }
@@ -97,7 +101,7 @@ function fingerprintInputsFor(loaded: Loaded, voiceover: ArtifactVersionRecord |
     : voiceover
       ? { versionId: voiceover.id, fingerprint: voiceover.fingerprint ?? '' }
       : { local: { provider: routing.voiceover } };
-  const inputRevision = masterInputRevision(currentMasterInputs(loaded.run, loaded.title, pending ? null : voiceover, routing.captions, routing.voiceover, picture));
+  const inputRevision = masterInputRevision(currentMasterInputs(loaded.run, loaded.title, pending ? null : voiceover, routing.captions, routing.voiceover, picture, null, engine));
   const includeBrandMark = loaded.run.stage4?.audioDirection.includeBrandMark ?? true;
   return { inputRevision, voiceover: voiceoverInput, format: loaded.run.format, includeBrandMark };
 }
@@ -109,9 +113,16 @@ function isAbort(err: unknown, ctx: JobContext): boolean {
 /** Where the master's picture comes from, refusing generated video that does not match the storyboard. */
 async function pictureForRender(sql: Sql, code: string, run: ProductionRun): Promise<Visuals> {
   const picture = await visualsFor(sql, code, run);
-  const blocked = visualsBlockedReason(picture);
+  // The film's own reason tells an edited storyboard apart from a film that no longer fits the voiceover's timing.
+  const blocked = (picture.mode === 'video' ? videoBlockedReason(picture.video) : null) ?? visualsBlockedReason(picture);
   if (blocked) throw jobError(409, 'VALIDATION', blocked);
   return picture;
+}
+
+/** The encoder's caption pages and figure boxes, for the version's details. */
+function captionLayoutDetails(captionLayout: unknown): Record<string, unknown> {
+  if (captionLayout === undefined) return {};
+  return Buffer.byteLength(JSON.stringify(captionLayout)) > MAX_CAPTION_LAYOUT_BYTES ? { captionLayoutOmitted: true } : { captionLayout };
 }
 
 const clipIds = ({ mode, clips }: Visuals): number[] | null => (mode === 'clips' ? clips.usable.map((c) => c.version.id) : null);
@@ -154,12 +165,14 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       const usesClips = picture.mode === 'clips';
       const voiceover = usesClips ? null : usableVoiceover(loaded.run, await activeVersion(sql, code, 'voiceover'));
       const timeline = await validateAndCheck(sql, input.topicId, loaded, voiceover, !opts.afterVoiceover);
+      // Also for a render behind a voiceover job: that voiceover may be paid, so find out now.
+      await assertEncoderReady(config.renderEngine, opts.afterVoiceover ? 'pending' : timeline);
 
       const { routing: current } = getProductionSettings();
       const routing: RenderRouting = { voiceover: current.voiceover, captions: current.captions };
       const durationSec = timeline?.durationSec ?? Math.max(...(loaded.run.stage3?.scenes ?? []).map((s) => s.endSec));
       const pending = usesClips ? null : opts.afterVoiceover?.fingerprint ?? null;
-      const fingerprintInputs = fingerprintInputsFor(loaded, voiceover, routing, pending, picture);
+      const fingerprintInputs = fingerprintInputsFor(loaded, voiceover, routing, pending, picture, config.renderEngine);
       const providerBaselineCurrent = providerBaselineReusable({
         stored: loaded.run.stage4?.captionTimings,
         basis: renderCaptionBasis({
@@ -227,7 +240,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
         // WR-02: the master must be built from the inputs that were fingerprinted (dedup, provenance and the `paid`
         // flag all describe them), so a storyboard, voiceover or format change while the job waited is refused here.
         const pending = typeof ctx.job.params.afterVoiceover === 'string' ? ctx.job.params.afterVoiceover : null;
-        const sameInputs = jobFingerprint('render', code, fingerprintInputsFor(loaded, voiceover, frozen, pending, picture)) === ctx.job.fingerprint;
+        const sameInputs = jobFingerprint('render', code, fingerprintInputsFor(loaded, voiceover, frozen, pending, picture, config.renderEngine)) === ctx.job.fingerprint;
         const takeRoute = typeof voiceover?.details.captionsRoute === 'string' ? voiceover.details.captionsRoute : undefined;
         const awaitedVoiceover = !pending
           || (voiceover !== null && ttsJobFingerprint(code, voiceover.fingerprint ?? '', voiceover.provider ?? '', takeRoute) === pending);
@@ -235,7 +248,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       }
       const revs = runRevisions(run, title);
       if (!revs) throw jobError(400, 'VALIDATION', APPROVE_MESSAGE);
-      const inputRevision = masterInputRevision(currentMasterInputs(run, title, voiceover, routing.captions, routing.voiceover, picture));
+      const inputRevision = masterInputRevision(currentMasterInputs(run, title, voiceover, routing.captions, routing.voiceover, picture, null, config.renderEngine));
       const film = picture.mode === 'video' ? picture.video.selected : null;
 
       const version = await reserveVersion(sql, {
@@ -252,7 +265,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       };
 
       try {
-        const { captionTimings: renderedTimings, captionWordsUsed, fontStatus, ...result }: MasterRenderResult & HeadlessRenderResult = await renderHeadlessMaster({
+        const { captionTimings: renderedTimings, captionWordsUsed, fontStatus, captionLayout, ...result }: MasterRenderResult & HeadlessRenderResult = await renderHeadlessMaster({
           topicCode: code, title, format: run.format, storyboard: run.stage3,
           includeBrandMark: run.stage4?.audioDirection.includeBrandMark ?? true,
           voiceoverProvider: voiceover ? (voiceover.provider as MasterRenderResult['voiceoverProvider']) : undefined,
@@ -270,6 +283,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
           onStep: (step) => ctx.setStep(step),
           onProgress: (pct) => ctx.setProgress(pct),
           timeoutMs: config.renderTimeoutMs,
+          engine: config.renderEngine,
           outputFilename: version.filename,
           failedFilename: versionFilename('master', code, version.version, { failed: true }),
           dataDir,
@@ -282,7 +296,8 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
             voiceoverProvider: result.voiceoverProvider ?? null, durationSec: result.report.durationSec, sizeBytes: result.report.sizeBytes,
             ...(fontStatus ? { fontStatus } : {}),
             ...(film ? { videoVersionId: film.id } : {}),
-            ...masterBuild({ voiceoverDetails: voiceover?.details ?? null, masterDetails: null }),
+            ...masterBuild({ voiceoverDetails: voiceover?.details ?? null, masterDetails: null, engine: config.renderEngine }),
+            ...captionLayoutDetails(captionLayout),
             ...(timeline ? { timingSource: timeline.source, narrationFirst: true } : {}),
             // The words actually burned in, so Re-run QA redraws this master's layout rather than a recomputed one.
             ...(!captionWordsUsed ? { captionWordsUsed: null }

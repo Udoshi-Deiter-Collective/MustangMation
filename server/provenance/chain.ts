@@ -16,6 +16,7 @@ import type { Principal } from '../auth/context';
 import type { Sql } from '../db/pool';
 import { readItem } from '../db/workspaceRepository';
 import { getProductionSettings } from '../adminSettings';
+import type { RenderEngine } from '../masterEncoder';
 import { geminiTtsModel } from '../pipelineService';
 import { adoptTopicIfNeeded } from './adoption';
 import { latestApprovals, latestClaimsDecision, type ApprovalRecord } from './approvals';
@@ -60,12 +61,13 @@ export function currentVoiceoverSettings(run: ProductionRun): VoiceoverSettings 
  * render will actually use, or the one a queued render froze) is the input, never the provider of the previous master:
  * otherwise a fresh master is out of date as soon as Admin routing differs from the last render (P2 WR-04).
  *
- * `masterDetails` are the details of the master being judged, or null for a render about to run.
+ * `masterDetails` are the details of the master being judged, or null for a render about to run. `engine` is the renderer
+ * of a render about to run; an existing master's own details name the one that made it.
  */
 export function currentMasterInputs(
   run: ProductionRun, title: string, voiceover: ArtifactVersionRecord | null, captionProvider: CaptionProvider,
   localProvider: VoiceoverSettings['provider'] = currentVoiceoverSettings(run).provider, picture: Visuals | null = null,
-  masterDetails: Record<string, unknown> | null = null,
+  masterDetails: Record<string, unknown> | null = null, engine?: RenderEngine,
 ): MasterInputs {
   const revs = runRevisions(run, title);
   if (!revs) throw new Error('This topic has no storyboard yet.');
@@ -81,7 +83,7 @@ export function currentMasterInputs(
     voiceover: voiceover ? { versionId: voiceover.id, fingerprint: voiceover.fingerprint ?? '' } : { local: { provider: localProvider } },
     captionProvider,
     ...(picture?.mode === 'video' && picture.video.selected ? { video: picture.video.selected.id } : {}),
-    ...masterBuild({ voiceoverDetails: voiceover?.details ?? null, masterDetails }),
+    ...masterBuild({ voiceoverDetails: voiceover?.details ?? null, masterDetails, engine }),
   };
 }
 

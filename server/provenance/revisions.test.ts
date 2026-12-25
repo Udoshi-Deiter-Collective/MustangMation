@@ -209,3 +209,29 @@ test('masterBuild and storedTakeWords agree on which takes have usable words', (
     assert.equal(clock === 'narration-1', storedTakeWords(details) !== null, JSON.stringify(details).slice(0, 120));
   }
 });
+
+test('the engine is hashed only for Remotion masters, so canvas revisions keep their value', () => {
+  const h = (c: string) => c.repeat(64);
+  const inputs: MasterInputs = {
+    storyboard: h('a'), captions: h('b'), visuals: h('c'), narration: h('d'), voiceover: { versionId: 1, fingerprint: h('f') }, captionProvider: 'studio',
+  };
+  // Captured from the code as it was before the engine existed.
+  const plain = 'adbb0b1bfd91b15eba97cb80bf3a463ef99147f7e667ba8cf5f6936f4be97deb';
+  const onClock = '4dfbeddea4902602efc020c75f96c1c6e078faf3d3cafc5b6b90038a6899554e';
+  const canvas = (voiceoverDetails: Record<string, unknown> | null) => masterBuild({ voiceoverDetails, masterDetails: null, engine: 'canvas' });
+  assert.equal(masterInputRevision({ ...inputs, ...canvas(null) }), plain);
+  assert.equal(masterInputRevision({ ...inputs, ...canvas(TAKE) }), onClock);
+  assert.equal(masterInputRevision({ ...inputs, video: 9, ...canvas(TAKE) }), 'a56e442e56ca16f5fdde02e2de4eaa5b849d8d604abffa6201e87c7f667f35d1');
+  assert.notEqual(masterInputRevision({ ...inputs, ...masterBuild({ voiceoverDetails: TAKE, masterDetails: null, engine: 'remotion' }) }), onClock);
+});
+
+test('masterBuild takes a new master\'s engine from the render and an existing one\'s from its details', () => {
+  const both = { clock: 'narration-1', engine: 'remotion' } as const;
+  assert.deepEqual(masterBuild({ voiceoverDetails: TAKE, masterDetails: null, engine: 'remotion' }), both);
+  assert.deepEqual(masterBuild({ voiceoverDetails: null, masterDetails: null, engine: 'remotion' }), { engine: 'remotion' });
+  for (const engine of [undefined, 'canvas', 'remotion'] as const) {
+    assert.deepEqual(masterBuild({ voiceoverDetails: TAKE, masterDetails: { ...both }, engine }), both);
+    assert.deepEqual(masterBuild({ voiceoverDetails: TAKE, masterDetails: { clock: 'narration-1' }, engine }), { clock: 'narration-1' });
+    assert.deepEqual(masterBuild({ voiceoverDetails: TAKE, masterDetails: { engine: 'other' }, engine }), {});
+  }
+});
