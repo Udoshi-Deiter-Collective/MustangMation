@@ -31,6 +31,7 @@ import { createJobHandlers } from './server/jobs/handlers';
 import { recoverJobs } from './server/jobs/recovery';
 import { createJobRuntime, setCurrentJobRuntime } from './server/jobs/runtime';
 import { assertDataDirWritable } from './server/dataDirCheck';
+import { ensureRenderTempDir } from './server/remotion/tempDir';
 import { adoptLegacyArtifacts } from './server/provenance/adoption';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -87,6 +88,9 @@ async function createApp() {
     next();
   });
   const jobs = jobConfig();
+  // Before the worker starts: whatever writes to os.tmpdir() from here on uses the data volume.
+  const tempDir = ensureRenderTempDir(dataDir);
+  getLogger().info({ renderEngine: jobs.renderEngine, tempDir }, 'render engine selected');
   // Adoption failure must never block boot; it retries on the next start.
   await adoptLegacyArtifacts(sql, { dataDir }).catch((err: unknown) => logSwallowedError(err, 'legacy artifact adoption failed; it will retry on the next start'));
   const handlers = createJobHandlers({ sql, dataDir });
