@@ -71,6 +71,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = [
   { method: 'GET', path: '/api/media/artifacts', access: 'editor' },
   { method: 'GET', path: '/api/media/artifacts/:topicCode', access: 'editor' },
   { method: 'GET', path: '/api/media/download/:topicCode/:filename', access: 'editor' },
+  { method: 'GET', path: '/api/media/timeline/:topicCode', access: 'editor' },
   { method: 'GET', path: '/api/media/scene-clips/:topicCode/:sceneNumber', access: 'editor' },
   { method: 'POST', path: '/api/media/scene-clips/:topicCode/:sceneNumber', access: 'editor' },
   { method: 'POST', path: '/api/media/probe', access: 'editor' },
