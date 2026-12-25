@@ -211,7 +211,7 @@ Plans (listed in execution order; ids 15-21 were added in revision 1 when larger
 - [ ] 06.1-12-PLAN.md — (wave 5) Generate-video groundwork: plan and cost model, chain id, transaction enqueue, purchase record with content revision, pending inputs, ended and unusable provider tasks, cost guard (VID-07)
 - [ ] 06.1-13-PLAN.md — (wave 5) Picture choice per video in Stage 3: Illustrated, Presenter or Drawn graphics, presenter image field (VID-02)
 - [ ] 06.1-18-PLAN.md — (wave 5) Parity on the 30 s and 65 s fixtures; Re-run QA for Remotion masters; CI render timeout (VID-06)
-- [ ] 06.1-20-PLAN.md — (wave 6) Generate-video plan and execute: chained jobs, one table for every earlier attempt (resume, new, repeat charge), paid narration included; one video per topic at a time, also for direct API and MCP video jobs (VID-07)
+- [ ] 06.1-20-PLAN.md — (wave 6) Generate-video plan and execute: chained jobs, one table for every earlier attempt, grouped by purchase (resume, new, repeat charge), paid narration included; one video per topic at a time, also for direct API and MCP video jobs (VID-07)
 - [ ] 06.1-14-PLAN.md — (wave 7) The "Generate video" button and confirmation; narration-first purchase rule (VID-01, VID-07)
 - [ ] 06.1-21-PLAN.md — (wave 8) Remotion becomes the default with canvas pinned where tests mean it; one-button e2e; docs (VID-06, VID-07)
 - [ ] 06.1-22-PLAN.md — (wave 9) [checkpoint] First live paid generation (rapid Illustrated + Presenter) and operator-approved production deploy (VID-02, VID-06, VID-07)
