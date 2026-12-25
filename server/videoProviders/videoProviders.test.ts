@@ -126,6 +126,32 @@ test('fal.ai: each model gets the body its page documents, and is collected at t
   }
 });
 
+test('fal.ai: preserve queue links and their queries only on the trusted origin', async () => {
+  const base = `https://queue.fal.run/pixverse/v7/requests/${TASK}`;
+  for (const trusted of [true, false]) {
+    const address = trusted ? base : base.replace('queue.fal.run', 'queue.fal.run.example.org');
+    const status_url = `${address}/status?logs=1`;
+    const response_url = `${address}?format=json`;
+    const api = server((_, n) => {
+      if (n === 1) return Response.json({ request_id: TASK, status_url, response_url });
+      return Response.json(n === 2 ? { status: 'COMPLETED' } : { video: { url: 'https://v3.fal.media/film.mp4' } });
+    });
+    const j = job('fal_pixverse_v7');
+    await j.run(api);
+    assert.deepEqual(j.log.tasks, [TASK]);
+    assert.deepEqual(api.calls.slice(1).map((call) => call.url), trusted ? [status_url, response_url] : [`${base}/status`, base]);
+  }
+});
+
+test('fal.ai: account locks other than exhausted balance stop submission and polling without retry', async () => {
+  for (const id of [null, TASK]) {
+    const api = server(() => Response.json({ detail: 'User is locked. Reason: Monthly budget limit reached.' }, { status: 403 }));
+    const err = await failure(job('fal_pixverse_v7', id).run(api));
+    assert.equal(err.category, 'rejected');
+    assert.deepEqual(api.calls.map((call) => call.method), [id ? 'GET' : 'POST']);
+  }
+});
+
 test('fal.ai: a lost submit counts as spent and is not repeated; refusals name the reason', async () => {
   const dead = server(() => { throw new TypeError('socket hang up'); });
   const lost = job('fal_pixverse_v7');

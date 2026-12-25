@@ -29,33 +29,54 @@ function requestUrl(model: unknown, id: string): string {
   return `${FAL_QUEUE}/${path.split('/').slice(0, 2).join('/')}/requests/${encodeURIComponent(id)}`;
 }
 
+interface QueueReceipt {
+  request_id?: unknown;
+  status_url?: unknown;
+  response_url?: unknown;
+}
+
+function queueUrl(value: unknown, fallback: string): string {
+  if (typeof value !== 'string' || !URL.canParse(value)) return fallback;
+  const url = new URL(value);
+  return url.protocol === 'https:' && url.origin === FAL_QUEUE && !url.username && !url.password ? url.href : fallback;
+}
+
+async function checkAccess(response: Response): Promise<Response> {
+  if (response.status !== 403) return response;
+  const detail = (await response.text().catch(() => '')).slice(0, 2_000);
+  if (/exhausted balance/i.test(detail)) throw noCreditsError(LABEL);
+  // Never pass arbitrary provider text back to the browser.
+  const message = /budget/i.test(detail) ? 'fal.ai reached its budget limit. Check the account budget.'
+    : /archived/i.test(detail) ? 'The fal.ai account is archived. Contact its administrator.'
+    : /locked/i.test(detail) ? 'The fal.ai account is locked. Review the restriction with the account administrator.'
+    : 'fal.ai rejected the credential or account permissions. Check Admin.';
+  throw providerError(403, message, { category: 'rejected', retryable: false });
+}
+
 export function falVideo(client: { fetchImpl?: typeof fetch; sleep?: Sleep }, limits: PollLimits): VideoProviderClient {
   const { fetchImpl } = client;
 
-  async function submit(ctx: JobContext, { model, prompt, seconds }: VideoRequest): Promise<unknown> {
+  async function submit(ctx: JobContext, { model, prompt, seconds }: VideoRequest): Promise<QueueReceipt> {
     const { path, input } = MODELS[model as VideoModelOf<'fal'>];
     const response = await providerFetch(LABEL, `${FAL_QUEUE}/${path}`, {
       method: 'POST', headers: falHeaders(), body: JSON.stringify({ prompt, aspect_ratio: '9:16', ...input(seconds) }),
       signal: ctx.signal, fetchImpl, paid: true, passStatuses: [400, 403, 422],
     });
-    if (response.status === 403) {
-      // An empty balance locks the account, which fal.ai also reports as 403.
-      const detail = (await response.text().catch(() => '')).slice(0, 2_000);
-      throw /balance|locked/i.test(detail) ? noCreditsError(LABEL) : providerError(403, 'fal.ai rejected the credential or account permissions. Check Admin.', { category: 'rejected', retryable: false });
-    }
+    await checkAccess(response);
     if (!response.ok) throw providerError(502, 'fal.ai would not accept this video, and did not charge for it. Try another model.', { category: 'rejected', retryable: false });
-    return (await response.json() as { request_id?: unknown }).request_id;
+    return await response.json() as QueueReceipt;
   }
 
-  async function check(ctx: JobContext, id: string): Promise<string | null> {
+  async function check(ctx: JobContext, id: string, receipt: QueueReceipt): Promise<string | null> {
     const url = requestUrl(ctx.job.params.model, id);
-    const get = async (address: string, passStatuses?: number[]) => providerFetch(LABEL, address, { headers: falHeaders(), signal: ctx.signal, fetchImpl, passStatuses });
+    const get = async (address: string, passStatuses: number[] = []) =>
+      checkAccess(await providerFetch(LABEL, address, { headers: falHeaders(), signal: ctx.signal, fetchImpl, passStatuses: [403, ...passStatuses] }));
     const answer = await trackProviderCall({ provider: 'fal', operation: 'task_status' }, async () =>
-      await (await get(`${url}/status`)).json() as { status?: string; error?: unknown; error_type?: unknown }, () => ({ taskId: id }));
+      await (await get(queueUrl(receipt.status_url, `${url}/status`))).json() as { status?: string; error?: unknown; error_type?: unknown }, () => ({ taskId: id }));
     if (answer.status !== 'COMPLETED') return null;
     const errorType = typeof answer.error_type === 'string' ? answer.error_type.slice(0, 80) : null;
     // A rejected or broken request is also "completed"; its result is then an error that names the reason.
-    const result = await get(url, answer.error || errorType ? [400, 422, 500, 502, 503, 504] : [422]);
+    const result = await get(queueUrl(receipt.response_url, url), answer.error || errorType ? [400, 422, 500, 502, 503, 504] : [422]);
     if (!result.ok) {
       const detail = (await result.text().catch(() => '')).slice(0, 4_000);
       throw new ProviderTaskFailed(errorType ?? 'rejected', /content_policy/.test(detail));
@@ -68,14 +89,18 @@ export function falVideo(client: { fetchImpl?: typeof fetch; sleep?: Sleep }, li
 
   return {
     async make(ctx, buy) {
+      let receipt: QueueReceipt = {};
       let id = ctx.job.providerTaskId;
       if (!id) {
         const video = await buy();
-        id = await submitPaidTask(ctx, 'fal', LABEL, ID_RE, () => trackProviderCall({ provider: 'fal', operation: 'text_to_video', model: video.model }, () => submit(ctx, video)));
+        id = await submitPaidTask(ctx, 'fal', LABEL, ID_RE, async () => {
+          receipt = await trackProviderCall({ provider: 'fal', operation: 'text_to_video', model: video.model }, () => submit(ctx, video));
+          return receipt.request_id;
+        });
       }
       const taskId = id;
       await ctx.setStep('processing');
-      return { url: await pollTask(ctx, () => check(ctx, taskId), { ...limits, sleep: client.sleep }) };
+      return { url: await pollTask(ctx, () => check(ctx, taskId, receipt), { ...limits, sleep: client.sleep }) };
     },
     async cancel(job) {
       if (!job.providerTaskId) return;
