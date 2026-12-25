@@ -32,6 +32,7 @@ import { RUN_CHANGED_MESSAGE, validateStoryboard } from './headlessRenderer';
 import { idempotent, type IdempotentOptions } from './idempotency';
 import { markIdempotencySpent } from './idempotencySpend';
 import { handleMediaUpload } from './mediaUpload';
+import { handlePresenterImageUpload } from './presenterImage';
 import { probeMediaFile, transcodeMasterMp4 } from './mediaEngine';
 import { getLogger, logSwallowedError } from './logger';
 import { getCorrelationId, getRequestContext } from './requestContext';
@@ -406,6 +407,9 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
 
   // STAGE 4B: Server-Side FFmpeg Master MP4 Transcode + FFprobe QA Audit
   app.post('/api/media/upload', idempotent('media.upload'), handleMediaUpload);
+
+  app.post('/api/media/presenter-image/:topicCode', idempotent('media.presenter-image'), (req, res) =>
+    handlePresenterImageUpload(req, res, { topicIdForCode }));
 
   app.post('/api/media/transcode', idempotent('media.transcode'), async (req, res) => {
     try {
