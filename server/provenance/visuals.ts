@@ -1,8 +1,6 @@
 /**
- * Where a master's picture comes from: one generated film, joined scene clips, or the drawn graphics.
- *
- * A generated film is used rather than scene clips unless the editor chose the clips. Choosing drawn graphics in Stage 4
- * overrides both.
+ * Where a master's picture comes from: one generated film or the drawn graphics. Choosing drawn graphics in Stage 4
+ * overrides the film. Scene clips bought earlier are still listed, but no new master is joined from them.
  */
 import type { ProductionRun } from '../../src/types/pipeline';
 import type { VisualsStatus } from '../../src/types/provenance';
@@ -20,9 +18,8 @@ const VIDEO_STALE = 'The scenes, style or characters changed after the video was
 
 export async function visualsFor(sql: Sql, topicCode: string, run: ProductionRun): Promise<Visuals> {
   const [clips, video] = await Promise.all([sceneClipSet(sql, topicCode, run), wholeVideo(sql, topicCode, run)]);
-  const { visualSource, useSceneClips } = run.stage4 ?? {};
-  const prefersClips = useSceneClips === true && clips.mode === 'clips';
-  const mode = video.selected && visualSource !== 'studio' && !prefersClips ? 'video' : clips.mode;
+  // Never 'clips' (D-03, D-04): separately generated clips are not stitched, so `useSceneClips` and 'clips' are ignored.
+  const mode = video.selected && run.stage4?.visualSource !== 'studio' ? 'video' : 'studio';
   return { mode, clips, video };
 }
 
