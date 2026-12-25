@@ -148,6 +148,7 @@ else
     log "DRY-RUN:   git archive $SHA | tar -x -C $TMP_BUILD"
     log "DRY-RUN:   (cd tmp) env -u NODE_ENV npm ci --include=dev --no-audit --no-fund"
     log "DRY-RUN:   (cd tmp) npx --no-install vite build"
+    log "DRY-RUN:   (cd tmp) npx --no-install tsx scripts/build-video.ts"
     log "DRY-RUN:   write .mm-release-complete, chmod -R a-w, mv -T into $RELEASES/$SHA"
     TMP_BUILD=""
   else
@@ -158,6 +159,12 @@ else
       cd "$TMP_BUILD"
       env -u NODE_ENV npm ci --include=dev --no-audit --no-fund
       npx --no-install vite build
+      # A ref from before the video bundle has no build script and must still build. The bundle is required here, not
+      # in release_complete, so that older releases stay valid rollback targets.
+      if [ -f scripts/build-video.ts ]; then
+        npx --no-install tsx scripts/build-video.ts
+        [ -f build/video-bundle/index.html ] || die "video bundle missing from the built release"
+      fi
     )
     printf '%s\n%s\n' "$SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$TMP_BUILD/.mm-release-complete"
     chmod -R a-w "$TMP_BUILD"

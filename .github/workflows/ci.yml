@@ -48,6 +48,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
+      # After npm ci, which deletes node_modules: a cache restored earlier would be wiped.
+      - name: Cache Chrome Headless Shell
+        uses: actions/cache@v6
+        with:
+          path: node_modules/.remotion
+          key: remotion-4.0.551-${{ runner.os }}
       - name: PostgreSQL 17 client
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
@@ -89,6 +95,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core flite
+          # Shared libraries for Remotion's Chrome Headless Shell (Ubuntu 24.04 names)
+          sudo apt-get install -y --no-install-recommends libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdbus-1-3 libgbm1 libasound2t64 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 libpango-1.0-0 libcairo2
       # Credential-free narration depends on the flite filter; fail early with a clear message if absent.
       - name: Check FFmpeg capabilities
         run: |
@@ -97,6 +105,13 @@ jobs:
           flite -voice slt -t check -psdur -o none | grep -q 'pau:' || { echo "::error::flite CLI lacks -psdur or the slt voice"; exit 1; }
           for f in ebur128 loudnorm silencedetect signalstats; do ffmpeg -hide_banner -filters | grep -qw "$f" || { echo "::error::FFmpeg lacks the $f filter"; exit 1; }; done
       - run: npm ci --no-audit --no-fund
+      # After npm ci, which deletes node_modules: a cache restored earlier would be wiped.
+      - name: Cache Chrome Headless Shell
+        uses: actions/cache@v6
+        with:
+          path: node_modules/.remotion
+          key: remotion-4.0.551-${{ runner.os }}
+      - run: npx tsx scripts/build-video.ts
       - run: npm run test:render
 
   e2e:
@@ -138,6 +153,12 @@ jobs:
           flite -voice slt -t check -psdur -o none | grep -q 'pau:' || { echo "::error::flite CLI lacks -psdur or the slt voice"; exit 1; }
           for f in ebur128 loudnorm silencedetect signalstats; do ffmpeg -hide_banner -filters | grep -qw "$f" || { echo "::error::FFmpeg lacks the $f filter"; exit 1; }; done
       - run: npm ci --no-audit --no-fund
+      # After npm ci, which deletes node_modules: a cache restored earlier would be wiped.
+      - name: Cache Chrome Headless Shell
+        uses: actions/cache@v6
+        with:
+          path: node_modules/.remotion
+          key: remotion-4.0.551-${{ runner.os }}
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm run test:e2e

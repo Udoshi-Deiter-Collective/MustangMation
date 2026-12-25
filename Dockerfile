@@ -13,9 +13,12 @@ RUN npm run build
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
 
-# Install FFmpeg (includes ffprobe) and curl for container health checks
+# Install FFmpeg (includes ffprobe), curl for container health checks, and the shared libraries that
+# Remotion's Chrome Headless Shell needs (https://www.remotion.dev/docs/docker)
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl fontconfig fonts-dejavu-core flite \
+     libnss3 libdbus-1-3 libatk1.0-0 libgbm1 libasound2 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 \
+     libatk-bridge2.0-0 libpango-1.0-0 libcairo2 libcups2 \
   && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production
@@ -27,6 +30,7 @@ ENV DATA_DIR=/app/data
 COPY --from=builder --chown=node:node /app/package.json ./package.json
 COPY --from=builder --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/dist ./dist
+COPY --from=builder --chown=node:node /app/build ./build
 COPY --from=builder --chown=node:node /app/public ./public
 COPY --from=builder --chown=node:node /app/docs ./docs
 COPY --from=builder --chown=node:node /app/server.ts ./server.ts
