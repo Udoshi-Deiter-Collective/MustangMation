@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { LEGACY_WORKSPACE_ID } from '../../db/workspaceScope';
 import test, { after, before } from 'node:test';
+import express from 'express';
 import type { JobStepId } from '../../../src/types/jobs';
 import type { MasterRenderResult } from '../../../src/types/media';
-import type { ProductionRun } from '../../../src/types/pipeline';
+import type { CaptionTimingsView, ProductionRun } from '../../../src/types/pipeline';
 import { diffItem } from '../../../src/utils/itemFields';
 import { scriptTokens } from '../../../src/utils/narrationTimeline';
 import { narrationStaleMessage } from '../../../src/utils/provenanceCopy';
@@ -19,6 +21,7 @@ import { setSqlForTests } from '../../db/pool';
 import { createTestDatabase, type TestDatabase } from '../../db/testDb';
 import { applyWriteBatch, readItem, readSnapshot } from '../../db/workspaceRepository';
 import { RUN_CHANGED_MESSAGE } from '../../headlessRenderer';
+import { registerMediaQaRoutes } from '../../mediaQaRoutes';
 import { timelineForTake } from '../../narrationClock';
 import { pcmToWav } from '../../providerClient';
 import { adoptLegacyArtifacts } from '../../provenance/adoption';
@@ -29,6 +32,7 @@ import { computeProvenance } from '../../provenance/chain';
 import { assertMasterPublishable } from '../../provenance/publishGate';
 import { jobFingerprint, runRevisions, sceneNarrationHashes, sha256Canonical } from '../../provenance/revisions';
 import { getTopicRenderDir, resolveArtifactFilePath } from '../../storage';
+import { createTestUser, principalFor, withPrincipal } from '../../testSupport/authHarness';
 import { jobConfig, type JobConfig } from '../config';
 import { enqueueJob, getJobById, requestCancel, type JobRecord } from '../repository';
 import { createJobRuntime } from '../runtime';
@@ -470,6 +474,49 @@ test('a timed take sets the clock: no transcription on a paid captions route, an
       assert.equal((await computeProvenance(db.sql, TOPIC, { dataDir }))!.masterCurrent, false);
     } finally {
       await h.stop();
+    }
+  });
+});
+
+test('a timing edit saved in the editor is the timing the next render burns in', async () => {
+  await withPaidCaptions(async () => {
+    await saveTake({ lastWordSec: 28 });
+    const { user } = await createTestUser(db.sql, { role: 'editor' });
+    const app = express();
+    app.use(express.json());
+    app.use(withPrincipal(principalFor(user)));
+    registerMediaQaRoutes(app, { sql: db.sql, dataDir, align: async () => assert.fail('a timed take is not aligned again') });
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/topics/${TOPIC}/caption-timings`;
+    const h = harness();
+    try {
+      const view = (await (await fetch(url)).json()) as CaptionTimingsView;
+      const MOVED = 4;
+      const words = view.words.map((w, i) => (i === MOVED ? { start: w.start + 0.2, end: w.end + 0.2 } : { start: w.start, end: w.end }));
+      const saved = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ basis: view.basis, words }) });
+      assert.equal(saved.status, 200);
+      const edited = (await saved.json()) as CaptionTimingsView;
+      assert.equal(edited.source, 'editor');
+      assert.ok(Math.abs(edited.words[MOVED].start - view.words[MOVED].start - 0.2) < 0.01);
+
+      for (const render of ['first', 'again']) {
+        const done = await waitTerminal((await h.submit()).id);
+        assert.equal(done.state, 'succeeded', `${render}: ${done.errorMessage ?? ''}`);
+        const master = (await activeVersion(db.sql, CODE, 'master'))!;
+        assert.equal(master.id, done.result!.artifactVersionId);
+        assert.deepEqual(master.details.captionWordsUsed, edited.words, render);
+        assert.equal((await computeProvenance(db.sql, TOPIC, { dataDir }))!.masterCurrent, true);
+      }
+
+      await saveTake({ lastWordSec: 28 });
+      const next = (await (await fetch(url)).json()) as CaptionTimingsView;
+      assert.notEqual(next.basis, view.basis);
+      assert.notEqual(next.source, 'editor', 'a new take drops the edits');
+    } finally {
+      await h.stop();
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
     }
   });
 });

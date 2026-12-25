@@ -12,6 +12,7 @@ import type { CaptionWord, MasterRenderResult } from '../src/types/media';
 import type { RequalifyResult } from '../src/types/media';
 import type { CaptionTimings, CaptionTimingsView, ProductionRun, StoryboardScene } from '../src/types/pipeline';
 import { diffItem, fieldsOf } from '../src/utils/itemFields';
+import { timedScenes, type NarrationTimeline } from '../src/utils/narrationTimeline';
 import { buildStage4ForExternalUpload, buildStage4FromStoryboard, recordMasterRender } from '../src/utils/productionRun';
 import { renderVideoFrame } from '../src/utils/canvasRenderer';
 import { getProductionSettings } from './adminSettings';
@@ -23,7 +24,7 @@ import { workspaceId } from './db/workspaceScope';
 import { registerBrandFonts } from './brandFonts';
 import {
   baselineCacheKey, computeCaptionBaseline, effectiveCaptionWords, renderCaptionBasis, storedCaptionWords, takeReproducible,
-  type CaptionBaseline,
+  timelineBaseline, timelineCaptionBasis, type CaptionBaseline,
 } from './captionTimings';
 import { fliteAvailable, type AlignmentResult } from './captionAlign';
 import { LAYOUT_SAMPLE_EVERY_N_FRAMES, type FontStatus, type MasterSource } from './fileQa';
@@ -32,10 +33,12 @@ import { validateStoryboard } from './headlessRenderer';
 import { idempotent } from './idempotency';
 import { getLogger } from './logger';
 import { probeMediaFile } from './mediaEngine';
+import { timelineForTake } from './narrationClock';
 import { activeVersion, completeVersion, type ArtifactVersionRecord } from './provenance/artifacts';
 import { placeClipNarration } from './clipMedia';
 import { visualsBlockedReason, visualsFor } from './provenance/visuals';
 import { computeProvenance, usableVoiceover } from './provenance/chain';
+import { masterBuild } from './provenance/revisions';
 import { fail, httpError, topicIdOf } from './provenance/routes';
 import { getCorrelationId } from './requestContext';
 import { resolveArtifactFilePath } from './storage';
@@ -140,6 +143,24 @@ async function loadTopic(sql: Sql, topicId: number): Promise<Loaded> {
 
 const sortedScenes = (run: ProductionRun): StoryboardScene[] => [...(run.stage3?.scenes ?? [])].sort((a, b) => a.sceneNumber - b.sceneNumber);
 const durationOf = (scenes: StoryboardScene[]): number => scenes.reduce((m, s) => Math.max(m, s.endSec), 0);
+
+/**
+ * The timeline of a take with stored words; null when the take has none, so the storyboard's planned times apply.
+ * Throws the reason when the take cannot be used for this script and format, as a render would refuse it.
+ */
+function takeTimeline(run: ProductionRun, voiceover: ArtifactVersionRecord | null): NarrationTimeline | null {
+  const scenes = run.stage3?.scenes ?? [];
+  if (!voiceover || !scenes.some((s) => s.voiceover.trim())) return null;
+  const clock = timelineForTake(scenes, run.format, voiceover.details);
+  if (clock && 'problem' in clock) throw httpError(409, clock.problem, 'TIMINGS_UNAVAILABLE');
+  return clock;
+}
+
+/** Who measured a take's words, for the editor's source label. */
+function takeWordsProvider(timeline: NarrationTimeline, voiceover: ArtifactVersionRecord): { provider?: 'deepgram' | 'elevenlabs' } {
+  const name = timeline.source === 'provider' ? voiceover.provider : timeline.source === 'transcript' ? voiceover.details.captionsRoute : null;
+  return name === 'deepgram' || name === 'elevenlabs' ? { provider: name } : {};
+}
 
 function labelOf(res: Response): string {
   const p = getPrincipal(res);
@@ -250,6 +271,14 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
     const usesClips = picture.mode === 'clips' && visualsBlockedReason(picture) === null;
     const voiceover = usesClips ? null : usableVoiceover(run, await activeVersion(sql, topicCode, 'voiceover'));
     const routing = { ...getProductionSettings().routing, ...(captionsRoute ? { captions: captionsRoute } : {}) } as { voiceover: string; captions: string };
+    // The same test the render makes: a take with stored words is the clock, so nothing is aligned or transcribed here.
+    const timeline = takeTimeline(run, voiceover);
+    if (timeline && voiceover) {
+      return {
+        basis: timelineCaptionBasis({ scenes, voiceover }), scenes: timedScenes(scenes, timeline), voiceover, routing, reproducible: true, timed: true,
+        baseline: { ...timelineBaseline(timeline), ...takeWordsProvider(timeline, voiceover) } as CaptionBaseline,
+      };
+    }
     const basis = renderCaptionBasis({
       scenes,
       voiceover: voiceover ? { id: voiceover.id, fingerprint: voiceover.fingerprint, provider: voiceover.provider ?? '' } : null,
@@ -276,7 +305,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       if (baseline.available && !retry) remember(key, baseline);
     }
     const reproducible = takeReproducible({ hasSavedVoiceover: usesClips || voiceover !== null, voiceRoute: routing.voiceover });
-    return { basis, baseline, scenes, voiceover, routing, reproducible };
+    return { basis, baseline, scenes, voiceover, routing, reproducible, timed: false };
   }
 
   function viewOf(
@@ -317,7 +346,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       const body = parsed.data;
       const loaded = await loadTopic(sql, topicId);
       const { run, version, topicCode } = loaded;
-      const { basis, baseline, scenes, reproducible } = await timingsFor(topicId, loaded);
+      const { basis, baseline, scenes, reproducible, timed } = await timingsFor(topicId, loaded);
       if (body.basis !== basis) {
         throw httpError(409, 'The narration changed since these timings were loaded. Reload and try again.', 'TIMINGS_STALE');
       }
@@ -331,13 +360,14 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       let next: CaptionTimings | undefined;
       if ('reset' in body) {
         const { edited: _dropped, ...rest } = stored ?? ({} as CaptionTimings);
-        // Free (flite/estimated) timings are recomputed, so only a paid provider transcript is worth keeping.
-        next = stored && stored.baselineSource === 'provider' ? rest as CaptionTimings : undefined;
+        // Free (flite/estimated) timings are recomputed, so only a paid provider transcript is worth keeping. A timed
+        // take's words live on the take, so there may be no transcript here at all.
+        next = stored && stored.baselineSource === 'provider' && (!timed || stored.baseline?.length) ? rest as CaptionTimings : undefined;
       } else {
         const checked = validateTimingEdit(baseline.words, body.words, durationOf(scenes));
         if (!checked.ok) throw httpError(400, checked.message);
         const edited = { basis, words: checked.words, by: labelOf(res), at: now().toISOString() };
-        next = baseline.source === 'provider' && stored
+        next = baseline.source === 'provider' && stored && !timed
           ? { ...stored, edited }
           : { basis, baselineSource: baseline.source, edited };
       }
@@ -437,7 +467,10 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
    */
   async function redrawLayout(topicId: number, loaded: Loaded, master: ArtifactVersionRecord): Promise<LayoutSample[]> {
     const { run, title, topicCode } = loaded;
-    const { scenes, frameCount } = validateStoryboard(run.stage3, run.format);
+    // A master made on the narration clock was drawn at its take's times; a current master still has that take.
+    const { clock } = masterBuild({ voiceoverDetails: null, masterDetails: master.details });
+    const timeline = clock ? takeTimeline(run, usableVoiceover(run, await activeVersion(sql, topicCode, 'voiceover'))) : null;
+    const { scenes, frameCount } = validateStoryboard(run.stage3, run.format, timeline ?? undefined);
     const details = master.details.captionProvider;
     const captionsRoute = typeof details === 'string' ? details : run.stage4?.masterRender?.captionProvider ?? 'studio';
     let captionWords: CaptionWord[] | undefined;
