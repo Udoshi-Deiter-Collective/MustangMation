@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_BAN_LIST, SAMPLE_RUN_TOPIC_13 } from '../data/sampleRun';
 import type { MasterRenderResult } from '../types/media';
-import type { ProductionRun } from '../types/pipeline';
+import type { ProductionRun, Stage4ProducerOutput } from '../types/pipeline';
 import type { TopicProvenance } from '../types/provenance';
 import {
   attachVoiceoverAudio,
@@ -320,6 +320,44 @@ test('an accepted out-of-sync film stays accepted after the storyboard is edited
   const edited = invalidateDownstreamApproval({ ...run, stage4: { ...run.stage4!, videoSyncAccepted } }, '013');
   assert.deepEqual(edited.stage4!.videoSyncAccepted, videoSyncAccepted);
   assert.equal('videoSyncAccepted' in invalidateDownstreamApproval(run, '013').stage4!, false);
+});
+
+type OptionalKeys<T> = { [K in keyof T]-?: undefined extends T[K] ? K : never }[keyof T];
+/** The finished files belong to the storyboard they were made from, so an edit drops them on purpose. */
+type DroppedOnEdit = 'masterRender' | 'exportedVideoUrl';
+
+/**
+ * Every optional stage 4 field an edit must keep. The type lists them from Stage4ProducerOutput, so a field added there
+ * and forgotten here (or in buildStage4FromStoryboard) fails the type check or this test.
+ */
+const KEPT_ON_EDIT: Required<Pick<Stage4ProducerOutput, Exclude<OptionalKeys<Stage4ProducerOutput>, DroppedOnEdit>>> = {
+  ttsAudioBase64: 'AAAA',
+  ttsMimeType: 'audio/wav',
+  ttsGeneratedAt: '2026-01-01T00:00:00.000Z',
+  ttsProvider: 'studio',
+  ttsFilename: 'VID_013_voiceover_v1.wav',
+  ttsVersionId: 7,
+  ttsFingerprint: 'f'.repeat(64),
+  voiceoverSkipped: true,
+  visualSource: 'clips',
+  useSceneClips: true,
+  videoSyncAccepted: { videoVersionId: 12, voiceoverVersionId: 7 },
+  pictureKind: 'presenter',
+  presenterImage: { versionId: 9, filename: 'VID_013_presenter_v1.png', sha256: 'a'.repeat(64), width: 1080, height: 1920 },
+  videoStyle: { id: 'flat', name: 'Flat', prompt: 'Flat shapes.' } as NonNullable<Stage4ProducerOutput['videoStyle']>,
+  captionTimings: { basis: 'b'.repeat(64), baselineSource: 'flite' },
+};
+
+test('a storyboard edit keeps every optional stage 4 field but the finished files, and adds none', () => {
+  const run = readyRun();
+  const kept = { ...run, stage4: { ...run.stage4!, ...KEPT_ON_EDIT, exportedVideoUrl: 'https://example.org/v.mp4' } };
+  const edited = invalidateDownstreamApproval(kept, '013').stage4! as unknown as Record<string, unknown>;
+  for (const [field, value] of Object.entries(KEPT_ON_EDIT)) assert.deepEqual(edited[field], value, field);
+  assert.equal(edited.masterRender, undefined);
+  assert.equal(edited.exportedVideoUrl, undefined);
+
+  const bare = invalidateDownstreamApproval(run, '013').stage4!;
+  for (const field of ['pictureKind', 'presenterImage', 'videoSyncAccepted']) assert.equal(field in bare, false, field);
 });
 
 test('the corner emblem invalidates a studio render but never an uploaded master', () => {
