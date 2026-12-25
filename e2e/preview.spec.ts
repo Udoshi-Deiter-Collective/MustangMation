@@ -90,7 +90,8 @@ test('narration preview', async ({ page }) => {
   await expect(page.getByTestId('preview-length')).toHaveText('Length: 27.0 s (from the voiceover)');
   await expect(panelOf(page)).not.toContainText('No voiceover yet');
   await playerOf(page).getByRole('button', { name: 'Play' }).click();
-  await expect(playerOf(page).getByText(/clear plastic cup|Freeze it overnight/).first()).toBeVisible();
+  // On a busy host the first playback has taken more than 7 s to start.
+  await expect(playerOf(page).getByText(/clear plastic cup|Freeze it overnight/).first()).toBeVisible({ timeout: 30_000 });
   expect(audioStatuses.length).toBeGreaterThan(0);
   expect(audioStatuses.every((status) => status === 200 || status === 206)).toBe(true);
 
