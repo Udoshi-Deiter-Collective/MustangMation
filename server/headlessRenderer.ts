@@ -9,7 +9,8 @@ import { getCorrelationId } from './requestContext';
 import { parseGraphicLabels } from '../src/data/visualTemplates';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { CaptionWord, MasterRenderResult } from '../src/types/media';
-import type { CaptionTimings, Stage3StoryboardOutput, VideoFormat } from '../src/types/pipeline';
+import type { CaptionTimings, Stage3StoryboardOutput, StoryboardScene, VideoFormat } from '../src/types/pipeline';
+import { FORMAT_WINDOWS, timedScenes, type NarrationTimeline } from '../src/utils/narrationTimeline';
 import { renderVideoFrame } from '../src/utils/canvasRenderer';
 import { getProductionSettings } from './adminSettings';
 import { jobConfig } from './jobs/config';
@@ -70,6 +71,8 @@ export interface HeadlessRenderOptions {
   captionTimings?: CaptionTimings;
   /** The active voiceover take, for the caption basis. */
   voiceoverVersion?: { id: number; fingerprint: string | null } | null;
+  /** The saved take's timeline (D-01): it sets the length, the scene cuts and the caption words. Not used with `clips`. */
+  timeline?: NarrationTimeline;
 }
 
 /** Render result plus internal caption-timing facts; the job handler strips these before storing the master record. */
@@ -88,7 +91,8 @@ function renderError(statusCode: number, message: string) {
   return Object.assign(new Error(message), { statusCode, safeMessage: true });
 }
 
-export function validateStoryboard(storyboard: Stage3StoryboardOutput | undefined, format: VideoFormat) {
+/** Everything about a storyboard that does not depend on how long the master will be. */
+export function approvedScenes(storyboard: Stage3StoryboardOutput | undefined): StoryboardScene[] {
   if (storyboard?.verificationStatus !== 'approved' || !Array.isArray(storyboard.scenes) || !storyboard.scenes.length) {
     throw renderError(400, 'Approve a storyboard before rendering a master.');
   }
@@ -108,12 +112,21 @@ export function validateStoryboard(storyboard: Stage3StoryboardOutput | undefine
   if (!scenes.some((scene) => scene.voiceover.trim())) {
     throw renderError(400, 'Add narration to the storyboard before rendering.');
   }
-  const duration = Math.max(...scenes.map((scene) => scene.endSec));
-  const [min, max] = format === 'rapid-30s' ? [27, 32] : [62, 68];
+  return scenes;
+}
+
+/**
+ * With a timeline the narration is the clock: its length is judged against the format, and the returned scenes are
+ * copies carrying its times. The planned times only have to be well formed (D-17).
+ */
+export function validateStoryboard(storyboard: Stage3StoryboardOutput | undefined, format: VideoFormat, timeline?: NarrationTimeline) {
+  const scenes = approvedScenes(storyboard);
+  const duration = timeline ? timeline.durationSec : Math.max(...scenes.map((scene) => scene.endSec));
+  const { minSec: min, maxSec: max } = FORMAT_WINDOWS[format];
   if (duration < min || duration > max) {
-    throw renderError(400, `Storyboard duration is ${duration.toFixed(2)}s. This format requires ${min}–${max}s.`);
+    throw renderError(400, `${timeline ? 'Narration' : 'Storyboard'} duration is ${duration.toFixed(2)}s. This format requires ${min}–${max}s.`);
   }
-  return { scenes, frameCount: Math.round(duration * FPS) };
+  return { scenes: timeline ? timedScenes(scenes, timeline) : scenes, frameCount: Math.round(duration * FPS) };
 }
 
 interface EncodeOptions {
@@ -207,7 +220,9 @@ async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputP
 
 export async function renderHeadlessMaster(options: HeadlessRenderOptions): Promise<HeadlessRenderResult> {
   const { topicCode, title, format, storyboard, includeBrandMark, dataDir } = options;
-  const { scenes, frameCount } = validateStoryboard(storyboard, format);
+  const timeline = options.clips ? undefined : options.timeline;
+  if (timeline && !options.voiceoverPath) throw renderError(400, 'Generate a voiceover before rendering on the narration clock.');
+  const { scenes, frameCount } = validateStoryboard(storyboard, format, timeline);
   const code = assertSafeTopicCode(topicCode);
   const capabilities = await detectMediaBinaries();
   if (!capabilities.ffmpegAvailable || !capabilities.ffprobeAvailable) {
@@ -270,6 +285,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       durationSec: frameCount / FPS,
       workDir,
       savedVoiceover: narration,
+      narrationSpeed: timeline?.speed,
       clipNarration,
       needDryNarration: routing.captions !== 'studio',
       signal,
