@@ -201,70 +201,11 @@ test('Admin offers every video provider, and OpenArt explains its sign-in instea
   await page.screenshot({ path: test.info().outputPath('admin-providers.png') });
 });
 
-test('with Google Omni chosen in Admin, video is still bought one clip per scene', async ({ page }) => {
-  await page.route('**/api/settings/summary', async (route) => {
-    const body = (await (await route.fetch()).json()) as { routing: Record<string, string> };
-    await route.fulfill({ json: { ...body, routing: { ...body.routing, sceneClips: 'omni' } } });
-  });
-  const submitted: { sceneNumber: number; prompt?: string }[] = [];
-  let clips: SceneClipView[] = [];
-  let blockedReason: string | null = null;
-  // Google is never contacted: submissions are answered here and the finished clips are reported by the provenance reply.
-  await page.route('**/api/jobs', async (route) => {
-    if (route.request().method() !== 'POST') return route.continue();
-    const body = route.request().postDataJSON() as { topicId: number; sceneNumber: number };
-    submitted.push(body);
-    const job = makeJob({
-      id: randomUUID(), kind: 'scene_clip', topicId: body.topicId, topicCode, sceneNumber: body.sceneNumber, steps: ['queued', 'processing'],
-      provider: 'omni', paid: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-    });
-    return route.fulfill({ status: 202, json: { job, deduplicated: null, chained: null } });
-  });
-  await page.route('**/api/topics/*/provenance', async (route) => {
-    const body = (await (await route.fetch()).json()) as TopicProvenance;
-    await route.fulfill({ json: { ...body, visuals: { mode: clips.length ? 'clips' : 'studio', clips, videoTakes: [], blockedReason } } });
-  });
-
+test('posting a scene clip is refused', async ({ page }) => {
   await signIn(page);
-  await selectTopic(page, topicCode);
-  await openStage(page, 'AI Animator');
-  const panel = page.getByTestId('video-generation');
-  await expect(panel).toContainText('Approve the storyboard to generate its video.');
-  await expect(panel.getByRole('button', { name: 'Generate video' })).toBeDisabled();
-  await page.getByRole('button', { name: /Approve storyboard/i }).first().click();
-  await expect(panel.getByRole('button', { name: 'Generate video' })).toBeEnabled();
-  await panel.getByRole('button', { name: 'Generate video' }).click();
-  await expect(page.getByTestId('video-confirm')).toContainText(/costs about \$\d+\.\d\d, charged to your Google account/);
-  expect(submitted).toHaveLength(0);
-  await panel.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: test.info().outputPath('confirm.png') });
-  await panel.getByRole('button', { name: /^Generate for about/ }).click();
-  await expect(panel).toContainText(/, \d+ being made/);
-  // The confirmation closes once every scene has been submitted.
-  await expect(page.getByTestId('video-confirm')).toHaveCount(0);
-  await expect(page.getByText('Approved for Stage 4 production').first()).toBeVisible();
-  const sceneNumbers = submitted.map((s) => s.sceneNumber);
-  expect(new Set(sceneNumbers).size).toBe(sceneNumbers.length);
-  expect(submitted.every((s) => s.prompt === undefined)).toBe(true);
-  await expect(panel.getByRole('button', { name: 'Generate video' })).toHaveCount(0);
-
-  clips = sceneNumbers.map((sceneNumber, i) => ({
-    sceneNumber, versionId: 900 + i, downloadUrl: `/api/media/download/${topicCode}/clip-${sceneNumber}.mp4`, provider: 'omni', state: i === 1 ? 'stale' : 'current',
-  }));
-  blockedReason = `Scene ${sceneNumbers[1]} changed after the video was made.`;
-  await page.reload();
-  await openStage(page, 'AI Animator');
-  await expect(page.locator('[data-testid^="scene-video-"]')).toHaveCount(sceneNumbers.length);
-  // The clips have their own row; the storyboard keeps its drawings.
-  await expect(panel.locator('video')).toHaveCount(sceneNumbers.length);
-  await expect(page.locator('main video')).toHaveCount(sceneNumbers.length);
-  await expect(page.locator('main canvas')).toHaveCount(sceneNumbers.length);
-  await expect(page.getByText('Out of date', { exact: true })).toHaveCount(1);
-  await expect(panel).toContainText('1 scene out of date');
-  await page.screenshot({ path: test.info().outputPath('storyboard.png'), fullPage: true });
-  await openStage(page, 'Video Producer');
-  await expect(page.getByTestId('visual-source')).toContainText('joins your generated clips');
-  await expect(page.getByText('The generated video has its own narration, so no voiceover is needed.')).toBeVisible();
-  await expect(page.getByText(blockedReason).first()).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('stage4.png') });
+  const res = await page.request.post(`/api/media/scene-clips/${topicCode}/1`, { headers: { 'X-Studio-Request': '1' }, data: {} });
+  expect(res.status()).toBe(400);
+  expect(((await res.json()) as { error: string }).error).toBe(
+    'Scene clips are no longer generated. The studio makes the whole video in one pass: use Generate video on the storyboard.',
+  );
 });
