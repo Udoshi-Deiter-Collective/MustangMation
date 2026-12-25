@@ -82,6 +82,7 @@ export async function pollTask<T>(ctx: JobContext, check: () => Promise<T | null
       failures = 0;
     } catch (err) {
       if (ctx.signal.aborted || (err as { name?: string }).name === 'AbortError' || err instanceof ProviderTaskFailed) throw err;
+      if (isProviderError(err) && err.retryable === false) throw err;
       failures += 1;
       if (failures > MAX_POLL_FAILURES) throw err;
     }
