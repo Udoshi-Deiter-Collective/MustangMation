@@ -212,6 +212,7 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
         serialKey: old.serialKey, forced: false, paid: old.paid, provider: old.provider, params: old.params, steps: old.steps,
         maxAttempts: config.retry.maxAttempts, dependsOn: null, createdBy: principal.userId, createdByLabel: principal.label,
         createdVia: principal.via, correlationId: opts.correlationId ?? null, providerTaskId: resume ? old.providerTaskId : null,
+        providerUploads: resume ? old.providerUploads : [],
       };
       const onCreated = needsConfirm
         ? (tx: TxSql, created: JobRecord) =>

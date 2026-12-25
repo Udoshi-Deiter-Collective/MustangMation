@@ -54,6 +54,9 @@ export interface JobContext {
   setProgress(pct: number): void;
   /** Persists the task id and spent_at before anything else happens. */
   setProviderTask(provider: string, taskId: string): Promise<void>;
+  /** Records what was uploaded to the provider, before the paid request that uses it. Throws LeaseLostError when another instance holds the job. */
+  setProviderUploads(urls: string[]): Promise<void>;
+  clearProviderUploads(): Promise<void>;
   markSpent(): Promise<void>;
   /** Throws LeaseLostError when another instance holds the job. */
   assertOwned(): Promise<void>;

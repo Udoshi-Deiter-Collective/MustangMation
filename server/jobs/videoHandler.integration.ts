@@ -17,14 +17,16 @@ import { activateVersion, activeVersion, completeVersion, reserveVersion } from 
 import { computeProvenance } from '../provenance/chain';
 import { selectVideoTake } from '../provenance/wholeVideo';
 import { RUNWAY_API } from '../sceneClips';
+import { workspaceId } from '../db/workspaceScope';
 import { createSeedWorkspace } from '../storage';
 import { saveVoiceoverTake } from '../testSupport/voiceoverTake';
 import { jobConfig, type JobConfig } from './config';
 import { createVideoHandler } from './handlers/video';
 import { recoveryDecisionFor } from './recovery';
-import { getJobById } from './repository';
+import { enqueueJob, getJobById, type NewJob } from './repository';
 import { createJobRuntime, setCurrentJobRuntime, type JobRuntime } from './runtime';
 import { createJobService, type JobService } from './service';
+import type { JobContext } from './types';
 
 const TOPIC = 13;
 const CODE = '013';
@@ -469,4 +471,83 @@ test('a voiceover that cannot time the video is refused before anything is bough
   await edit((r) => ({ ...r, stage3: { ...r.stage3!, scenes: r.stage3!.scenes.map((s, i) => (i === 1 ? { ...s, voiceover: s.voiceover.replace(/^\S+/, 'Suddenly') } : s)) } }));
   await assert.rejects(submit(), (err: { code?: string; message: string }) => err.code === 'NARRATION_STALE' && /scene 2 changed/.test(err.message));
   assert.equal(runway.bodies.length, bought);
+});
+
+const LINKS = ['https://v3b.fal.media/files/b/x/narration-1.wav', 'https://v3b.fal.media/files/b/x/presenter-1.png'];
+
+/** A job row on its own, without going through prepare. */
+async function seedJob(seed: string, over: Partial<NewJob> = {}): Promise<string> {
+  const { job } = await enqueueJob(db.sql, {
+    workspaceId: workspaceId(), kind: 'video', topicId: TOPIC, topicCode: CODE, sceneNumber: null, fingerprint: seed.repeat(64), serialKey: `video:${seed}`, forced: false,
+    paid: true, provider: 'fal', params: { model: 'fal_pixverse_v7' }, steps: ['queued', 'submitted'], maxAttempts: 3, dependsOn: null, createdBy: null, createdByLabel: 'Test',
+    createdVia: 'api', correlationId: null, ...over,
+  }, { reuseSucceeded: () => false });
+  return job.id;
+}
+
+test('a retry that resumes the paid task keeps its upload links; one that buys again has none; no view shows them', async () => {
+  await runtime.stop(500);
+  const resumable = await seedJob('a', { providerTaskId: taskId(900), providerUploads: LINKS });
+  const lost = await seedJob('b', { providerUploads: LINKS });
+  await db.sql`update studio.jobs set state = 'failed', finished_at = now(), spent_at = now() where id in ${db.sql([resumable, lost])}`;
+
+  const resumed = await service.retry(resumable, principal, {});
+  assert.notEqual(resumed.job.id, resumable);
+  assert.deepEqual((await getJobById(db.sql, resumed.job.id))!.providerUploads, LINKS);
+  const bought = await service.retry(lost, principal, { confirmPaid: true });
+  assert.deepEqual((await getJobById(db.sql, bought.job.id))!.providerUploads, []);
+
+  const shown = [resumed, await service.get(resumed.job.id, admin), await service.list(admin, { topicId: TOPIC })];
+  assert.doesNotMatch(JSON.stringify(shown), /providerUploads|provider_uploads|fal\.media/);
+  const audits = await db.sql`select * from studio.audit_events`;
+  assert.doesNotMatch(JSON.stringify(audits), /fal\.media/);
+
+  await db.sql`update studio.jobs set provider_uploads = ${db.sql.json(['http://a.example/x', 'https://u:p@a.example/x', 7, LINKS[0]])} where id = ${bought.job.id}`;
+  assert.deepEqual((await getJobById(db.sql, bought.job.id))!.providerUploads, [LINKS[0]], 'only plain https links are read back');
+  for (const { job } of [resumed, bought]) await service.cancel(job.id, admin);
+});
+
+const ANOTHER = taskId(999);
+
+/** Runs one seeded job on a runtime of its own. */
+async function runAlone(id: string, run: (ctx: JobContext) => Promise<void>): Promise<string> {
+  const handler = { ...createVideoHandler({ sql: db.sql, dataDir, config, fetchImpl }), run: async (ctx: JobContext) => { await run(ctx); return { result: {}, artifactVersionId: null }; } };
+  const alone = createJobRuntime({ sql: db.sql, handlers: { video: handler }, config, dataDir });
+  alone.start();
+  try {
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      const { state } = (await getJobById(db.sql, id))!;
+      if (state !== 'queued' && state !== 'running') return state;
+      if ((await getJobById(db.sql, id))!.lockedBy === ANOTHER) return 'taken';
+      assert.ok(Date.now() < deadline, 'job stuck');
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  } finally {
+    await alone.stop(500);
+  }
+}
+
+test('upload links are written at once and cleared again; a run that lost the job may not record any', async () => {
+  const seen: string[][] = [];
+  const id = await seedJob('c');
+  const links = async () => seen.push((await getJobById(db.sql, id))!.providerUploads);
+  assert.equal(await runAlone(id, async (ctx) => {
+    await ctx.setProviderUploads(LINKS);
+    await links();
+    await ctx.clearProviderUploads();
+    await links();
+  }), 'succeeded');
+  assert.deepEqual(seen, [LINKS, []]);
+
+  const stolen = await seedJob('d');
+  let paid = false;
+  assert.equal(await runAlone(stolen, async (ctx) => {
+    await db.sql`update studio.jobs set locked_by = ${ANOTHER} where id = ${stolen}`;
+    await ctx.setProviderUploads(LINKS);
+    paid = true;
+  }), 'taken');
+  assert.equal(paid, false);
+  assert.deepEqual((await getJobById(db.sql, stolen))!.providerUploads, []);
+  await db.sql`delete from studio.jobs where id = ${stolen}`;
 });
