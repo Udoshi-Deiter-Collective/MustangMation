@@ -1066,8 +1066,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       );
     };
 
-    // Google Omni speaks the narration in each clip, so a separate paid voiceover would never be used.
-    const omniNarrates = settings?.routing.sceneClips === 'omni';
     setAutopilotRun({
       topicId: targetTopic.id,
       topicCode: targetTopic.topicCode,
@@ -1077,7 +1075,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         { id: 'script', stage: 2, label: 'Stage 2 · Research & script', status: 'running' },
         { id: 'storyboard', stage: 3, label: 'Stage 3 · Storyboard', status: 'upcoming' },
         { id: 'critic', stage: 3, label: 'Stage 3 · AI Critic gate', status: 'upcoming' },
-        ...(omniNarrates ? [] : [{ id: 'voiceover', stage: 4 as const, label: 'Stage 4 · Voiceover job', status: 'upcoming' as const }]),
+        { id: 'voiceover', stage: 4, label: 'Stage 4 · Voiceover job', status: 'upcoming' },
         { id: 'package', stage: 5, label: 'Stage 5 · Cross-platform package', status: 'upcoming' },
       ],
     });
@@ -1110,15 +1108,13 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       const refined = await runStage3Critic(targetTopic, storyboard, { autoApply: true });
       updateStep('critic', 'done', `${(refined?.criticFlags ?? []).length} flags reviewed`, Date.now() - stepStartedAt);
 
-      if (!omniNarrates) {
-        currentStep = 'voiceover';
-        stepStartedAt = Date.now();
-        updateStep('voiceover', 'running');
-        setWorkspace((prev) => ({ ...prev, activeStage: 4 }));
-        setAutopilotLabel(`Stage 4/5 · Synthesizing Voiceover`);
-        await submitVoiceoverJob('Kore', targetTopic, { scenes: (refined ?? storyboard).scenes });
-        updateStep('voiceover', 'done', 'Queued narration take', Date.now() - stepStartedAt);
-      }
+      currentStep = 'voiceover';
+      stepStartedAt = Date.now();
+      updateStep('voiceover', 'running');
+      setWorkspace((prev) => ({ ...prev, activeStage: 4 }));
+      setAutopilotLabel(`Stage 4/5 · Synthesizing Voiceover`);
+      await submitVoiceoverJob('Kore', targetTopic, { scenes: (refined ?? storyboard).scenes });
+      updateStep('voiceover', 'done', 'Queued narration take', Date.now() - stepStartedAt);
 
       currentStep = 'package';
       stepStartedAt = Date.now();
@@ -1126,7 +1122,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       setWorkspace((prev) => ({ ...prev, activeStage: 5 }));
       setAutopilotLabel(`Stage 5/5 · Compiling Cross-Platform Package`);
       await runStage5Package(targetTopic, script);
-      updateStep('package', 'done', omniNarrates || settings?.routing.sceneClips === 'one-pass' ? '4 platforms compiled. Next: approve the storyboard and generate its video in Stage 3' : '4 platforms compiled', Date.now() - stepStartedAt);
+      updateStep('package', 'done', '4 platforms compiled. Next: approve the storyboard and generate its video in Stage 3', Date.now() - stepStartedAt);
 
       setAutopilotRun((prev) => (prev ? { ...prev, status: 'done' } : prev));
       setAutopilotLabel('');
@@ -1591,7 +1587,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 3 && (
             <Stage3Animator
-              sceneClipProvider={settings?.routing.sceneClips}
               videoProviders={settings?.videoProviders}
               topic={activeTopic}
               run={activeRun}
@@ -1613,12 +1608,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                   ...(nextStage4 ? { stage4: nextStage4 } : {}),
                   updatedAt: new Date().toISOString(),
                 };
-              })}
-              onUseSceneClipsChange={(useSceneClips) => upsertRun(activeTopic.id, (prev) => {
-                const base = prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() };
-                if (!base.stage3) return base;
-                const stage4 = base.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, base.stage3);
-                return { ...base, stage4: { ...stage4, useSceneClips }, updatedAt: new Date().toISOString() };
               })}
               onOpenStage2Style={() => {
                 setScrollToStage2Style(true);
@@ -1669,7 +1658,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               banList={workspace.banList}
               voiceProvider={settings?.routing.voiceover}
               captionProvider={settings?.routing.captions}
-              videoProvider={settings?.routing.sceneClips}
               onBack={() => handleSelectStage(3)}
               isGeneratingTts={isGeneratingTts}
               error={stageError}
