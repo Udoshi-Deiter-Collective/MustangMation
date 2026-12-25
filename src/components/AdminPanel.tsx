@@ -1198,6 +1198,8 @@ export function AdminPanel({
                         {(Object.keys(ROUTES) as ProductionRoute[]).map((task) => {
                           const route = ROUTES[task];
                           const selected = settings.routing[task];
+                          // Video is only made in one pass, so there is nothing to choose here (D-04).
+                          const fixed = task === 'sceneClips';
                           const credential = PROVIDERS[selected].key;
                           const isTextRoute =
                             task === 'parser' || task === 'script' || task === 'storyboard' || task === 'publishing';
@@ -1214,53 +1216,61 @@ export function AdminPanel({
                           return (
                             <div key={task} className="grid gap-3 py-4 sm:grid-cols-[1fr_1fr] sm:items-center">
                               <div>
-                                <label htmlFor={`route-${task}`} className="field-label">
-                                  {route.label}
-                                </label>
+                                {fixed ? (
+                                  <p className="field-label">{route.label}</p>
+                                ) : (
+                                  <label htmlFor={`route-${task}`} className="field-label">
+                                    {route.label}
+                                  </label>
+                                )}
                                 <p className="field-helper mt-0.5">{route.detail}</p>
                               </div>
                               <div>
-                                <select
-                                  id={`route-${task}`}
-                                  disabled={busy}
-                                  className="field-select"
-                                  value={selected}
-                                  onChange={(event) =>
-                                    setSettings({
-                                      ...settings,
-                                      routing: { ...settings.routing, [task]: event.target.value },
-                                    })
-                                  }
-                                >
-                                  {isTextRoute ? (
-                                    <>
-                                      <optgroup label="Local Subscription CLI (This Machine Only)">
-                                        <option value="claude-cli">{PROVIDERS['claude-cli'].label}</option>
-                                      </optgroup>
-                                      <optgroup label="Global LLM & Router Providers">
-                                        {(['gemini', 'anthropic', 'openai', 'openrouter'] as const).map((id) => (
-                                          <option key={id} value={id}>
-                                            {PROVIDERS[id].label}
-                                          </option>
-                                        ))}
-                                      </optgroup>
-                                      <optgroup label="Top Chinese Model Providers">
-                                        {(['deepseek', 'qwen', 'moonshot', 'zhipu', 'minimax'] as const).map((id) => (
-                                          <option key={id} value={id}>
-                                            {PROVIDERS[id].label}
-                                          </option>
-                                        ))}
-                                      </optgroup>
-                                    </>
-                                  ) : (
-                                    route.choices.map((id) => (
-                                      <option key={id} value={id}>
-                                        {PROVIDERS[id].label}
-                                        {id === 'studio' ? ' (local)' : ''}
-                                      </option>
-                                    ))
-                                  )}
-                                </select>
+                                {fixed ? (
+                                  <p className="text-sm text-[var(--color-on-surface)]">Video is generated in one pass</p>
+                                ) : (
+                                  <select
+                                    id={`route-${task}`}
+                                    disabled={busy}
+                                    className="field-select"
+                                    value={selected}
+                                    onChange={(event) =>
+                                      setSettings({
+                                        ...settings,
+                                        routing: { ...settings.routing, [task]: event.target.value },
+                                      })
+                                    }
+                                  >
+                                    {isTextRoute ? (
+                                      <>
+                                        <optgroup label="Local Subscription CLI (This Machine Only)">
+                                          <option value="claude-cli">{PROVIDERS['claude-cli'].label}</option>
+                                        </optgroup>
+                                        <optgroup label="Global LLM & Router Providers">
+                                          {(['gemini', 'anthropic', 'openai', 'openrouter'] as const).map((id) => (
+                                            <option key={id} value={id}>
+                                              {PROVIDERS[id].label}
+                                            </option>
+                                          ))}
+                                        </optgroup>
+                                        <optgroup label="Top Chinese Model Providers">
+                                          {(['deepseek', 'qwen', 'moonshot', 'zhipu', 'minimax'] as const).map((id) => (
+                                            <option key={id} value={id}>
+                                              {PROVIDERS[id].label}
+                                            </option>
+                                          ))}
+                                        </optgroup>
+                                      </>
+                                    ) : (
+                                      route.choices.map((id) => (
+                                        <option key={id} value={id}>
+                                          {PROVIDERS[id].label}
+                                          {id === 'studio' ? ' (local)' : ''}
+                                        </option>
+                                      ))
+                                    )}
+                                  </select>
+                                )}
                                 <AdminRouteMetaStrip
                                   task={task}
                                   selected={selected}

@@ -116,9 +116,6 @@ export const PROVIDERS = {
   minimax: { label: 'MiniMax', key: 'minimax' },
   elevenlabs: { label: 'ElevenLabs', key: 'elevenlabs' },
   deepgram: { label: 'Deepgram', key: 'deepgram' },
-  runway: { label: 'Runway Gen-4.5', key: 'runway' },
-  veo: { label: 'Google Veo 3.1 Fast via Runway', key: 'runway' },
-  omni: { label: 'Google Omni', key: 'gemini' },
   'one-pass': { label: 'Full video in one pass', key: null },
 } as const satisfies Record<string, { label: string; key: CredentialId | null }>;
 
@@ -153,8 +150,8 @@ export const ROUTES = {
   },
   sceneClips: {
     label: 'Video generation',
-    detail: 'Turns the approved storyboard into video. One pass makes the whole film at once, with the provider and model chosen in Stage 3; Google Omni makes a clip per scene and joins them; Runway Gen-4.5 and Veo make silent previews',
-    choices: ['one-pass', 'omni', 'runway', 'veo', 'studio'],
+    detail: 'The whole video in one pass, with the provider and model chosen in Stage 3',
+    choices: ['one-pass'],
   },
   voiceover: {
     label: 'Voiceover',

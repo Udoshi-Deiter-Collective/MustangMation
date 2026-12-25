@@ -1,9 +1,23 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import postgres from 'postgres';
+import { databaseUrlFor, TEST_DB_NAME_RE } from '../server/db/testDb';
+import { LEGACY_WORKSPACE_ID } from '../server/db/workspaceScope';
+import { SAMPLE_RUN_TOPIC_13 } from '../src/data/sampleRun';
+import { CUT_PAPER_SHADOWBOX_STYLE } from '../src/data/visualStyles';
+import type { AdminSettings } from '../src/types/admin';
 import type { SceneClipView, TopicProvenance, VideoTakeView } from '../src/types/provenance';
 import { makeJob } from '../src/utils/jobFixture';
 import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/sampleTopic';
-import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness } from '../src/utils/wholeVideo';
+import { formatUsd } from '../src/utils/videoClips';
+import {
+  NO_VIDEO_PROVIDERS, VIDEO_MODELS, VIDEO_PROVIDERS, defaultVideoModel, estimateVideoCostUsd, videoModelName, videoSeconds, videoShots,
+  type VideoModelId, type VideoProviderReadiness,
+} from '../src/utils/wholeVideo';
+import { expectNoSeriousViolations } from './support/axe';
 import { openAdminFromMenu, openStage, signIn } from './support/studio';
 
 let topicCode = '';
@@ -16,6 +30,32 @@ async function connectProviders(page: Page, connected: () => Partial<VideoProvid
     const body = (await (await route.fetch()).json()) as Record<string, unknown>;
     await route.fulfill({ json: { ...body, videoProviders: { ...NO_VIDEO_PROVIDERS, ...connected() } } });
   });
+}
+
+/** The storyboard every topic here holds, in the default style. */
+const SAMPLE_CONTENT = {
+  style: CUT_PAPER_SHADOWBOX_STYLE.prompt, characters: SAMPLE_RUN_TOPIC_13.stage3!.characters ?? '', ...videoShots(SAMPLE_RUN_TOPIC_13.stage3!.scenes),
+};
+
+/** What the confirmation says about the cost, from the catalogue. */
+function costSentence(model: VideoModelId): string {
+  const provider = VIDEO_PROVIDERS[VIDEO_MODELS[model].provider];
+  const usd = estimateVideoCostUsd(model, videoSeconds(model, SAMPLE_CONTENT.totalSec)!);
+  return usd === null
+    ? `with ${videoModelName(model)}. It uses credits from the ${provider.account} account signed in on the studio server`
+    : `with ${videoModelName(model)} and costs about ${formatUsd(usd)}, charged to your ${provider.account} account.`;
+}
+
+/** Writes what an earlier version of the studio left behind, straight into this run's scratch database. */
+async function withScratchDb<T>(work: (sql: postgres.Sql) => Promise<T>): Promise<T> {
+  const name = process.env.E2E_DATABASE_NAME ?? '';
+  if (!TEST_DB_NAME_RE.test(name)) throw new Error('This test writes to the scratch database only.');
+  const sql = postgres(databaseUrlFor(name), { max: 1, onnotice: () => {} });
+  try {
+    return await work(sql);
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
 }
 
 test('a style can be chosen in Stage 2D, exported in the manifest, shown in Stage 3D, and managed', async ({ page }) => {
@@ -146,13 +186,13 @@ test('the whole video is one purchase, made only after the cost is accepted', as
   // The chosen model already has a video of this storyboard, so buying again is named as another take.
   await expect(panel.getByRole('button', { name: 'Make another take' })).toBeEnabled();
 
-  // Scene clips made earlier stay available: Stage 4 offers them as another picture.
+  // Scene clips made earlier are never offered as the picture.
   clips = [{ sceneNumber: 1, versionId: 800, downloadUrl: null, provider: 'omni', state: 'current' }];
   await page.reload();
   await openStage(page, 'Video Producer');
   const source = page.getByTestId('visual-source');
   await expect(source).toContainText('uses your generated video as its picture, and adds the voiceover');
-  await expect(source.getByRole('button')).toHaveText(['Use the scene clips', 'Use drawn graphics instead']);
+  await expect(source.getByRole('button')).toHaveText(['Use drawn graphics instead']);
   await source.screenshot({ path: test.info().outputPath('stage4-source.png') });
   await expect(page.getByText(blockedReason).first()).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('stage4-whole.png') });
@@ -173,14 +213,24 @@ test('the model list follows the connected providers, and says how each one char
   await expect(panel.getByTestId('video-blocked')).toContainText('No video provider is connected yet.');
   await expect(panel.getByRole('button', { name: 'Generate video' })).toBeDisabled();
 
+  // Omni is the default only when nothing else is connected.
+  connected = { omni: true };
+  await page.reload();
+  await openStage(page, 'AI Animator');
+  await expect(model).toHaveValue('google_omni');
+  await panel.getByRole('button', { name: 'Generate video' }).click();
+  await expect(page.getByTestId('video-confirm')).toContainText(costSentence('google_omni'));
+
   connected = { omni: true, openart: true };
+  const preferred = defaultVideoModel(SAMPLE_CONTENT, { ...NO_VIDEO_PROVIDERS, ...connected });
+  expect(VIDEO_MODELS[preferred].provider).toBe('openart');
   await page.reload();
   await openStage(page, 'AI Animator');
   await expect(model.locator('optgroup')).toHaveCount(2);
-  await expect(model).toHaveValue('google_omni');
+  await expect(model).toHaveValue(preferred);
   await expect(panel.getByTestId('video-providers-missing')).toContainText('Not connected: Runway, Higgsfield and fal.ai.');
   await panel.getByRole('button', { name: 'Generate video' }).click();
-  await expect(page.getByTestId('video-confirm')).toContainText('with Google Omni 1.2 and costs about $2.09, charged to your Google Gemini API account.');
+  await expect(page.getByTestId('video-confirm')).toContainText(costSentence(preferred));
   await model.selectOption('openart_pixverse_v7');
   await panel.getByRole('button', { name: 'Generate video' }).click();
   await expect(page.getByTestId('video-confirm')).toContainText('It uses credits from the OpenArt account signed in on the studio server');
@@ -208,4 +258,86 @@ test('posting a scene clip is refused', async ({ page }) => {
   expect(((await res.json()) as { error: string }).error).toBe(
     'Scene clips are no longer generated. The studio makes the whole video in one pass: use Generate video on the storyboard.',
   );
+});
+
+test('a saved Omni setting shows one-pass', async ({ page }) => {
+  test.skip(Boolean(process.env.E2E_BASE_URL), 'needs this run\'s own scratch database');
+  // The voice id shows when the server has read the seeded row, since the setting itself always reads as one-pass.
+  const marker = `e2eVoice${Date.now()}`;
+  const before = await withScratchDb(async (sql) => {
+    await sql`insert into studio.admin_settings (id, value) values (1, '{}'::jsonb) on conflict (id) do nothing`;
+    const [row] = await sql<{ value: postgres.JSONValue }[]>`select value from studio.admin_settings where id = 1`;
+    await sql`update studio.admin_settings set version = version + 1,
+      value = value || ${sql.json({ elevenLabsVoiceId: marker })} || jsonb_build_object('routing', coalesce(value -> 'routing', '{}'::jsonb) || '{"sceneClips":"omni"}'::jsonb)
+      where id = 1`;
+    return row.value;
+  });
+  try {
+    await signIn(page);
+    await expect.poll(async () => ((await (await page.request.get('/api/admin/settings')).json()) as AdminSettings).elevenLabsVoiceId, { timeout: 20_000 }).toBe(marker);
+    const [stored] = await withScratchDb((sql) => sql<{ route: string }[]>`select value -> 'routing' ->> 'sceneClips' as route from studio.admin_settings where id = 1`);
+    expect(stored.route).toBe('omni');
+
+    await openAdminFromMenu(page);
+    await page.locator('aside[aria-label="Admin categories"]').getByRole('button', { name: /Overview & Routing/ }).click();
+    const form = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Production provider routing' }) });
+    await expect(form.getByText('Video is generated in one pass')).toBeVisible();
+    await expect(form.locator('#route-sceneClips')).toHaveCount(0);
+    await expect(form.locator('#route-script')).toBeVisible();
+    await expect(form.locator('option').filter({ hasText: /Omni|Runway|Veo/ })).toHaveCount(0);
+    await page.getByTestId('route-meta-sceneClips').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath('admin-one-pass.png') });
+
+    await page.goto('/studio');
+    await selectTopic(page, topicCode);
+    await openStage(page, 'AI Animator');
+    await expect(page.getByTestId('whole-video')).toBeVisible();
+    await expect(page.getByRole('button', { name: /scene clip|this scene/i })).toHaveCount(0);
+    await expect(page.getByTestId('earlier-scene-clips')).toHaveCount(0);
+  } finally {
+    await withScratchDb((sql) => sql`update studio.admin_settings set value = ${sql.json(before)}, version = version + 1 where id = 1`);
+  }
+});
+
+test('earlier scene clips stay downloadable', async ({ page }) => {
+  test.skip(Boolean(process.env.E2E_BASE_URL), 'needs this run\'s own scratch database and files');
+  // Scene 9 is not in the storyboard any more; its clip must still be listed.
+  const seeded = [
+    { scene: 1, version: 1, provider: 'runway', status: 'superseded' },
+    { scene: 1, version: 2, provider: 'omni', status: 'active' },
+    { scene: 9, version: 1, provider: 'veo', status: 'active' },
+  ].map((clip) => ({ ...clip, filename: `VID_${topicCode}_scene_${clip.scene}_v${clip.version}.mp4` }));
+  await withScratchDb(async (sql) => {
+    const [topic] = await sql<{ workspace_id: string }[]>`select workspace_id from studio.topics where topic_code = ${topicCode} and deleted_at is null and value ->> 'title' like 'Video generation e2e%'`;
+    const dataDir = process.env.E2E_DATA_DIR!;
+    const root = topic.workspace_id === LEGACY_WORKSPACE_ID ? dataDir : path.join(dataDir, 'workspaces', topic.workspace_id);
+    const dir = path.join(root, 'renders', `topic_${topicCode}`);
+    mkdirSync(dir, { recursive: true });
+    for (const { scene, version, provider, status, filename } of seeded) {
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=teal:s=90x160:r=30:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', path.join(dir, filename)]);
+      await sql`insert into studio.artifact_versions (workspace_id, topic_code, kind, scene_number, version, filename, status, provider, created_by_label, created_at, superseded_at)
+        values (${topic.workspace_id}, ${topicCode}, 'clip', ${scene}, ${version}, ${filename}, ${status}, ${provider}, 'E2E Admin', '2026-12-23T12:00:00Z', ${status === 'superseded' ? sql`now()` : null})`;
+    }
+  });
+
+  await signIn(page);
+  await selectTopic(page, topicCode);
+  await openStage(page, 'AI Animator');
+  const list = page.getByTestId('earlier-scene-clips');
+  await list.getByText('Earlier scene clips (3)').click();
+  await expect(list).toContainText('Scene clips are no longer generated or used in new videos.');
+  await expect(list.getByRole('listitem')).toHaveText([/^Scene 1 · Google Omni · Dec 23, 2026/, /^Scene 1 · Runway · Dec 23, 2026Replaced · v1/, /^Scene 9 · Veo · Dec 23, 2026/]);
+  await expect(list.getByRole('button')).toHaveCount(0);
+  for (const name of ['Download scene 1 clip', 'Download scene 1 clip, version 1', 'Download scene 9 clip']) {
+    const href = await list.getByRole('link', { name, exact: true }).getAttribute('href');
+    const res = await page.request.get(href!);
+    expect(res.status(), name).toBe(200);
+    expect((await res.body()).length, name).toBeGreaterThan(0);
+  }
+  await expectNoSeriousViolations(page, test.info(), { label: 'earlier scene clips', mode: 'gate', include: '[data-testid="earlier-scene-clips"]' });
+  await list.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('earlier-clips.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await list.screenshot({ path: test.info().outputPath('earlier-clips-phone.png') });
 });
