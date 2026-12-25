@@ -29,7 +29,7 @@ interface Body {
   problem: string | null;
   planned: { durationSec: number; scenes: { sceneNumber: number; startSec: number; endSec: number }[] };
   timingSource: string | null;
-  voiceover: { versionId: number; filename: string } | null;
+  voiceover: { versionId: number; filename: string; leadTrimSec: number } | null;
   picture: { versionId: number; filename: string; filmSec: number | null; sync: { inSync: boolean; reason: string | null } | null } | null;
 }
 
@@ -129,7 +129,7 @@ test('a take answers its timeline and how the film fits it, and nothing private'
   assert.deepEqual(body.timeline!.scenes.map((s) => s.startSec), STARTS);
   assert.equal(body.timeline!.words[0].start, 0);
   assert.equal(body.timingSource, 'flite');
-  assert.deepEqual(body.voiceover, { versionId: take, filename: 'VID_013_voiceover_v1.wav' });
+  assert.deepEqual(body.voiceover, { versionId: take, filename: 'VID_013_voiceover_v1.wav', leadTrimSec: 0 });
   assert.deepEqual(body.picture, { versionId: film.id, filename: 'VID_013_video_v1.mp4', filmSec: 29, sync: { inSync: true, reason: null } });
   assert.deepEqual(Object.keys(body).sort(), ['picture', 'planned', 'problem', 'timeline', 'timingSource', 'voiceover']);
   for (const hidden of [dataDir, 'renders/', 'provider-data', 'Private Name', 'sceneNarration', 'fingerprint', run.stage3!.scenes[0].voiceover]) {

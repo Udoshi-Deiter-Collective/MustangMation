@@ -1,3 +1,4 @@
+import type { TimingSource } from '../utils/narrationTimeline';
 export type QaCheckStatus = 'pass' | 'fail' | 'not_measured' | 'not_assessed';
 export const MEASURED_QA_SCHEMA = 'measured-1';
 
@@ -40,8 +41,8 @@ export interface MasterRenderResult {
   externalSourceTool?: string;
   uploadedAt?: string;
   captionProvider?: 'studio' | 'deepgram' | 'elevenlabs';
-  /** The take's word timings are an estimate, so the captions may drift from the speech. */
-  captionsEstimated?: boolean;
+  /** What timed the captions and cuts, when the voiceover take did. */
+  timingSource?: TimingSource;
   voiceoverProvider?: 'studio' | 'gemini' | 'elevenlabs';
   /** Present when a saved or generated voiceover was used. speed above 1 means it was sped up to fit; below 1, slowed down. */
   narrationTiming?: { sourceSec: number; speed: number; leadTrimSec?: number };

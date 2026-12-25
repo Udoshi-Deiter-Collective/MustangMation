@@ -252,10 +252,10 @@ export function Stage4VideoProducer({
     renderBlocker(run, { storyboardState }) ?? visuals?.blockedReason ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
   const lostUpload = lostUploadedMaster(run, provenance);
   // `captionProvider` is the Admin route, not what timed the captions: a master made from a saved voiceover is captioned
-  // from that take's own words. The take's source is only known to be the master's while the master is up to date.
+  // from that take's own words. A master from before `timingSource` was recorded names none.
   const master = stage4.masterRender;
-  const masterCaptions = master?.captionsEstimated ? CAPTION_TIMINGS.estimated
-    : master?.narration === 'saved-voiceover' ? (provenance?.masterCurrent && timing?.timingSource ? CAPTION_TIMINGS[timing.timingSource] : null)
+  const masterCaptions = master?.timingSource ? CAPTION_TIMINGS[master.timingSource]
+    : master?.narration === 'saved-voiceover' ? null
       : master?.captionProvider ? PROVIDERS[master.captionProvider].label : null;
   const masterSources = [
     ...(masterCaptions ? [`Captions: ${masterCaptions}`] : []),

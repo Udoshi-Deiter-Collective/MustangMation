@@ -21,7 +21,8 @@ const timelineResponseSchema = z.object({
   problem: z.string().nullable(),
   planned: z.object({ durationSec: z.number(), scenes: sceneWindows }),
   timingSource: timingSource.nullable(),
-  voiceover: z.object({ versionId: z.number(), filename: z.string() }).nullable(),
+  /** `leadTrimSec` is the silence at the start of the file, which the timeline's times leave out. */
+  voiceover: z.object({ versionId: z.number(), filename: z.string(), leadTrimSec: z.number().nonnegative() }).nullable(),
   picture: z.object({
     versionId: z.number(),
     filename: z.string(),
@@ -46,6 +47,8 @@ export type Preview =
     estimated: boolean;
     /** Tempo at which the take has to play to stay with the captions. */
     narrationSpeed: number;
+    /** Where in the file the narration starts, in seconds. */
+    narrationLeadSec: number;
   }
   | { mode: 'problem'; input: null; problem: string };
 
@@ -98,7 +101,7 @@ export function previewInput({ response, topicCode, useFilm, ...show }: {
       picture: film && { durationSec: film.filmSec, playbackRate: film.filmSec / timeline.durationSec },
     });
     return {
-      mode: narrated ? 'narration' : 'planned', input, narrationSpeed: timeline.speed,
+      mode: narrated ? 'narration' : 'planned', input, narrationSpeed: timeline.speed, narrationLeadSec: narrated ? response.voiceover?.leadTrimSec ?? 0 : 0,
       estimated: narrated !== null && response.timingSource === 'estimated',
     };
   } catch (err) {

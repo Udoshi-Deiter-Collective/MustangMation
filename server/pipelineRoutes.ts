@@ -644,6 +644,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       const clock = await takeClock(sql, code, run);
       const { selected, sync } = await wholeVideo(sql, code, run, clock);
       const planned = videoShots(run.stage3?.scenes ?? []);
+      const take = clock.voiceover ? storedTakeWords(clock.voiceover.details) : null;
       const filmSec = selected?.details.filmSec ?? selected?.details.durationSec;
       res.json({
         timeline: clock.timeline,
@@ -652,8 +653,10 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
           durationSec: planned.totalSec,
           scenes: planned.shots.map((s) => ({ sceneNumber: s.sceneNumber, startSec: s.fromSec, endSec: s.toSec })),
         },
-        timingSource: clock.voiceover ? storedTakeWords(clock.voiceover.details)?.timingSource ?? null : null,
-        voiceover: clock.voiceover ? { versionId: clock.voiceover.id, filename: clock.voiceover.filename } : null,
+        timingSource: take?.timingSource ?? null,
+        voiceover: clock.voiceover ? {
+          versionId: clock.voiceover.id, filename: clock.voiceover.filename, leadTrimSec: take?.leadTrimSec ?? 0,
+        } : null,
         picture: selected
           ? { versionId: selected.id, filename: selected.filename, filmSec: typeof filmSec === 'number' ? filmSec : null, sync }
           : null,

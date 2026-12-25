@@ -122,7 +122,7 @@ export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimelin
           </label>
           <div className="mx-auto w-full max-w-[300px]">
             <Suspense fallback={<p className="text-sm text-[var(--color-on-surface-variant)]">Loading preview…</p>}>
-              <PreviewPlayer input={preview.input} narrationSpeed={preview.narrationSpeed} label="Video preview" />
+              <PreviewPlayer input={preview.input} narrationSpeed={preview.narrationSpeed} narrationLeadSec={preview.narrationLeadSec} label="Video preview" />
             </Suspense>
           </div>
           <p data-testid="preview-length" className="text-sm text-center text-[var(--color-on-surface)]">

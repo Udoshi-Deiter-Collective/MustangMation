@@ -11,14 +11,15 @@ import { measureLayout } from './layout';
 import { MasterComposition } from './MasterComposition';
 import type { MasterInput, MasterProps } from './props';
 
-type PreviewProps = MasterProps & { narrationSpeed: number };
+type PreviewProps = MasterProps & { narrationSpeed: number; narrationLeadSec: number };
 
-/** The render is given a take already at the timeline's tempo; here the stored take is played at that tempo instead. */
-function PreviewComposition({ narrationSpeed, ...props }: PreviewProps) {
+/** The render is given a take already trimmed and at the timeline's tempo; here the stored take is played that way instead. */
+function PreviewComposition({ narrationSpeed, narrationLeadSec, ...props }: PreviewProps) {
   return (
     <>
       <MasterComposition {...props} audio={null} />
-      {props.audio && props.assets.audio ? <Html5Audio src={props.assets.audio} playbackRate={narrationSpeed} /> : null}
+      {props.audio && props.assets.audio
+        ? <Html5Audio src={props.assets.audio} playbackRate={narrationSpeed} trimBefore={Math.round(narrationLeadSec * FPS)} /> : null}
     </>
   );
 }
@@ -111,7 +112,9 @@ function ReadyPlayer({ props }: { props: PreviewProps }) {
   );
 }
 
-export function PreviewPlayer({ input, narrationSpeed, label }: { input: MasterInput; narrationSpeed: number; label: string }) {
+export function PreviewPlayer({ input, narrationSpeed, narrationLeadSec, label }: {
+  input: MasterInput; narrationSpeed: number; narrationLeadSec: number; label: string;
+}) {
   const [ready, setReady] = useState<PreviewProps | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -121,12 +124,12 @@ export function PreviewPlayer({ input, narrationSpeed, label }: { input: MasterI
     void loadBrandFonts()
       .then(() => {
         if (controller.signal.aborted) return;
-        setReady({ ...input, narrationSpeed, layout: measureLayout(input) });
+        setReady({ ...input, narrationSpeed, narrationLeadSec, layout: measureLayout(input) });
         setFailed(false);
       })
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [input, narrationSpeed]);
+  }, [input, narrationSpeed, narrationLeadSec]);
 
   const missingFonts = useMemo(() => Object.values(ready?.layout?.fonts ?? {}).some((loaded) => !loaded), [ready]);
   return (

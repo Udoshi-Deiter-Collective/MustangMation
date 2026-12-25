@@ -265,6 +265,8 @@ test('an edit to render inputs during the render fails with RUN_CHANGED and keep
     };
     const job = await h.submit();
     const done = await waitTerminal(job.id);
+    // A second attempt means the first one failed for another reason, and only its retry met the edited storyboard.
+    assert.equal(done.attempt, 1, `the first attempt did not finish: ${done.errorMessage ?? ''}`);
     assert.equal(done.state, 'failed');
     assert.equal(done.errorCode, 'RUN_CHANGED');
     assert.match(done.errorMessage ?? '', /run changed/i);
@@ -382,7 +384,7 @@ test('a Gemini voiceover and the render chained to it both succeed', async () =>
     assert.equal(rendered.state, 'succeeded', rendered.errorMessage ?? '');
     // Gemini returns no word times and captions are local, so the timings are an estimate and the page can say so.
     const result = rendered.result as { kind: 'render'; master: MasterRenderResult };
-    assert.equal(result.master.captionsEstimated, true);
+    assert.equal(result.master.timingSource, 'estimated');
     const master = (await activeVersion(db.sql, CODE, 'master'))!;
     assert.deepEqual([master.details.clock, master.details.timingSource, master.details.narrationFirst], ['narration-1', 'estimated', true]);
     assert.equal((await computeProvenance(db.sql, TOPIC, { dataDir }))!.masterCurrent, true);
@@ -460,7 +462,7 @@ test('a timed take sets the clock: no transcription on a paid captions route, an
       assert.deepEqual(spentBeforeEncoding, [null]);
       const { master: result } = done.result as { kind: 'render'; master: MasterRenderResult };
       assert.ok(Math.abs(result.report.durationSec - timeline.durationSec) < 0.05, String(result.report.durationSec));
-      assert.equal(result.captionsEstimated, undefined);
+      assert.equal(result.timingSource, 'transcript');
 
       const master = (await activeVersion(db.sql, CODE, 'master'))!;
       assert.equal(master.id, done.result!.artifactVersionId);

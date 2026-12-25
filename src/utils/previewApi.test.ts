@@ -25,7 +25,7 @@ const narrated: TimelineResponse = {
     words: [{ text: 'Why', start: 0.1, end: 0.4 }],
   },
   timingSource: 'flite',
-  voiceover: { versionId: 4, filename: 'VID_013_voiceover_v1.wav' },
+  voiceover: { versionId: 4, filename: 'VID_013_voiceover_v1.wav', leadTrimSec: 0.4 },
 };
 const film = { versionId: 9, filename: 'VID_013_video_v2.mp4', filmSec: 30 };
 
@@ -53,6 +53,7 @@ test('a voiceover take gives its own clock, sound and speed', () => {
   assert.ok(preview.mode === 'narration');
   assert.equal(preview.input.timeline.durationSec, 27);
   assert.equal(preview.narrationSpeed, 0.9);
+  assert.equal(preview.narrationLeadSec, 0.4);
   assert.equal(preview.estimated, false);
   assert.deepEqual(preview.input.assets, { audio: '/api/media/download/013/VID_013_voiceover_v1.wav' });
   assert.equal(preview.input.picture, null);
@@ -115,11 +116,11 @@ test('what cannot be shown is explained, not thrown', () => {
 
 test('a file name that could leave the topic folder is refused', () => {
   for (const filename of ['../secret.wav', 'a/b.wav', 'a\\b.wav', '..']) {
-    assert.throws(() => build({ ...narrated, voiceover: { versionId: 1, filename } }), /file name/);
+    assert.throws(() => build({ ...narrated, voiceover: { versionId: 1, filename, leadTrimSec: 0 } }), /file name/);
   }
 });
 
 test('names are encoded, so one cannot add a query', () => {
-  const preview = build({ ...narrated, voiceover: { versionId: 1, filename: 'take?x=1.wav' } });
+  const preview = build({ ...narrated, voiceover: { versionId: 1, filename: 'take?x=1.wav', leadTrimSec: 0 } });
   assert.equal(preview.mode, 'problem');
 });

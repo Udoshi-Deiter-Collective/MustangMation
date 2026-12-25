@@ -103,13 +103,18 @@ test('narration preview', async ({ page }) => {
   expect(before!.pitch).toBe(true);
   expect(before!.rate).toBeGreaterThan(0.86);
   expect(before!.rate).toBeLessThan(0.93);
-  expect(Math.abs(before!.time - (await position(page)) * before!.rate)).toBeLessThan(0.5);
+  // The captions leave out the silence at the start of the take, so the sound has to skip it.
+  const timing = await page.request.get(`/api/media/timeline/${topicCode}`, { headers: { 'X-Studio-Request': '1' } });
+  const { voiceover } = (await timing.json()) as { voiceover: { leadTrimSec: number } };
+  expect(voiceover.leadTrimSec).toBeGreaterThan(0.05);
+  const soundAt = (sec: number) => voiceover.leadTrimSec + sec * before!.rate;
+  expect(Math.abs(before!.time - soundAt(await position(page)))).toBeLessThan(0.5);
   await playerOf(page).getByRole('button', { name: 'Pause' }).click();
 
   // Scrubbing moves the sound too.
   await playerOf(page).getByLabel('Preview position').fill('20');
   await expect(playerOf(page).getByText(/more space\. Same|mass, more space/).first()).toBeVisible();
-  await expect.poll(async () => Math.abs(((await narration(page))?.time ?? 0) - 20 * before!.rate)).toBeLessThan(0.3);
+  await expect.poll(async () => Math.abs(((await narration(page))?.time ?? 0) - soundAt(20))).toBeLessThan(0.1);
   if (SHOTS) await panelOf(page).screenshot({ path: `${SHOTS}/preview-stage3.png` });
   expect(violations).toEqual([]);
 });

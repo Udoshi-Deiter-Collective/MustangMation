@@ -241,7 +241,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       narration: clips ? 'generated-clips' : savedVoiceover ? 'saved-voiceover' : narration ? 'generated-voiceover' : 'local-synthesis',
       voiceoverProvider,
       captionProvider: routing.captions,
-      ...(timeline?.source === 'estimated' ? { captionsEstimated: true } : {}),
+      ...(timeline ? { timingSource: timeline.source } : {}),
       fontStatus: { loaded: [...fonts.loaded], missing: [...fonts.missing] },
       ...(narrationTiming ? { narrationTiming } : {}),
       ...(clipNarration?.notes.length ? { clipNotes: clipNarration.notes } : pictureNote ? { clipNotes: [pictureNote] } : {}),
