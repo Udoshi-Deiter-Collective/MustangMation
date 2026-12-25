@@ -1,26 +1,32 @@
-import { loadFont } from '@remotion/fonts';
-import { AbsoluteFill, staticFile } from 'remotion';
+import { AbsoluteFill } from 'remotion';
+import { PALETTE } from './brand';
+import { BrandMark } from './layers/BrandMark';
+import { CaptionLayer } from './layers/CaptionLayer';
+import { GuideOverlay } from './layers/GuideOverlay';
+import { HookTitle } from './layers/HookTitle';
+import { PictureLayer } from './layers/PictureLayer';
+import { StatLayer } from './layers/StatLayer';
+import type { MasterProps } from './props';
 
-export type MasterProps = { title: string; caption: string };
-
-// loadFont holds the render until the face is ready, so no frame is drawn with a fallback font.
-void loadFont({ family: 'Bricolage Grotesque', url: staticFile('fonts/bricolage-grotesque-latin-700-normal.woff2'), weight: '700' });
-void loadFont({ family: 'DM Sans', url: staticFile('fonts/dm-sans-latin-700-normal.woff2'), weight: '700' });
-
-export function MasterComposition({ title, caption }: MasterProps) {
+/**
+ * The one composition, for the app's preview and the server render. It never measures: calculateMetadata or the
+ * preview supplies `layout`, and without it only the picture is drawn.
+ */
+export function MasterComposition(props: MasterProps) {
+  const { layout } = props;
+  const overFilm = props.picture !== null;
   return (
-    <AbsoluteFill style={{ backgroundColor: '#0E1117', color: '#FFFFFF', textAlign: 'center', fontWeight: 700 }}>
-      <div style={{ position: 'absolute', left: 90, top: 270, width: 900, fontFamily: '"Bricolage Grotesque"', fontSize: 84 }}>
-        {title}
-      </div>
-      <div
-        style={{
-          position: 'absolute', left: 90, top: 950, width: 900, height: 300,
-          display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: '"DM Sans"', fontSize: 56,
-        }}
-      >
-        {caption}
-      </div>
+    <AbsoluteFill style={{ backgroundColor: PALETTE.background }}>
+      <PictureLayer props={props} />
+      {layout ? (
+        <>
+          <StatLayer layout={layout} overFilm={overFilm} />
+          <HookTitle texts={layout.texts} overFilm={overFilm} />
+          <CaptionLayer captions={layout.captions} />
+          {props.includeBrandMark && layout.brandMark ? <BrandMark box={layout.brandMark} /> : null}
+        </>
+      ) : null}
+      {props.guides === true ? <GuideOverlay /> : null}
     </AbsoluteFill>
   );
 }
