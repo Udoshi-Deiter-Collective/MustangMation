@@ -1,261 +1,164 @@
 # MustangMation Studio development checklist
 
-Phase-by-phase delivery plan: [.planning/ROADMAP.md](.planning/ROADMAP.md).
+Phase-by-phase delivery plan: [.planning/ROADMAP.md](.planning/ROADMAP.md) · Live phase status: [.planning/STATE.md](.planning/STATE.md) · Full screenshot tour: [README.md](README.md#studio-tour).
 
-The first milestone is a local prototype that takes an approved storyboard through a downloadable MP4 and measured file QA. Topic 013, the seeded Buy Now, Pay Later episode, provides a repeatable 30-second demo. A 65-second fixture verifies the cross-post path. Use the editorial source material in `background/` and the architecture and Phase 2 contracts in [HANDOFF.md](HANDOFF.md).
+## Current status snapshot — 2026-12-25
 
-## Run the prototype
+- **Phases 1–5 complete and deployed** on `kylo-ren` (release `d2a3711`, immutable release directories under `/srv/mustangmation/releases/`, PostgreSQL 16+ schema `studio` with 12 migrations `0001`–`0012`).
+- **Phase 6 (Shared Beta Exit) is `11/17` plans complete and deployed** (`06-01`..`06-11`: live announcer, focus management, keyboard-only E2E spec, axe-core CI gate, `DATA_DIR` startup check, configurable compose UID, DinD fresh-clone & UID 1000/1001 bind-mount proofs, provider failure drill tooling, usability protocol). Six operator-led live checkpoints remain (`06-12`..`06-17`).
+- **Recent platform additions (Dec 20–25):** Emberline UX Waves 0–4, Studio Home, multi-format topic import, Stage 1 pillar coverage strip, Schedule & Calendar with auto-publish confirmation (`0009`), split Video Catalogue & Analytics, per-user Zernio publishing (`0010`) + automatic 48 h Zernio telemetry sweep, skippable Stage 4A voiceover & master version deletion, Visual Style Registry (`0011`), multi-provider whole-video one-pass mode (`0012`: Runway, Higgsfield, fal.ai — HTTP 200 connectivity checked 2026-12-25, Google Omni — live clip verified 2026-12-23, OpenArt), two-gate publish simplification + optional non-blocking Claims check, and unified bottom `StageActionBar`.
+
+| Stage / Surface | Current screenshot (2026-12-25, Topic 013 rendered 11/11 QA) |
+| --- | --- |
+| Studio Home & Queue | [Login](docs/screenshots/01-login.png) · [Studio Home](docs/screenshots/02-studio-home.png) · [Stage 1 — The List](docs/screenshots/03-stage1-the-list.png) |
+| Production Pipeline | [Stage 2 — Script Writer](docs/screenshots/04-stage2-script-writer.png) · [Stage 3 — Animator](docs/screenshots/05-stage3-animator.png) · [Stage 4 — Video Producer](docs/screenshots/06-stage4-video-producer.png) · [Stage 5 — Publisher](docs/screenshots/07-stage5-publisher-monitor.png) |
+| Library, Ops & Admin | [Video Catalogue](docs/screenshots/08-video-catalogue.png) · [Schedule & Calendar](docs/screenshots/09-schedule-calendar.png) · [Analytics](docs/screenshots/10-analytics.png) · [Admin](docs/screenshots/11-admin.png) |
+
+![Stage 4 Video Producer — Topic 013 rendered with 11 passing measured file checks](docs/screenshots/06-stage4-video-producer.png)
+
+## Run the studio locally
 
 ```bash
 npm ci
+# PostgreSQL 16+ is required. Set DATABASE_URL in .env (see .env.example).
+npm run db:migrate
 npm run dev
 ```
 
-Open `http://localhost:3000`, sign in with `admin / admin` on the local prototype, and select **Video Producer → Master MP4 (FFmpeg)** on Topic 013. The sample works without a Gemini key. The server uses a saved voiceover when present and local flite narration otherwise. A master typically takes several dozen seconds.
+Open `http://localhost:3000`, sign in with the development seed account `admin@localhost` / `admin` (only active outside `production` when no admin exists), open Topic 013, and select **Video Producer → Render master**. The sample works without any API keys: the server uses a saved voiceover when present and local `flite` narration otherwise. A master typically takes 15–30 seconds and runs all 11 measured file checks.
 
-Use **Admin** to set provider routes and keys. The separate HTTP MCP endpoint requires a configured bearer token. For Docker, run `docker compose up --build -d`. Compose binds to localhost and stores the workspace and media in the `studio-data` named volume. To retain the original project-folder bind mount, create `./data` owned by the deployment UID, and set `MUSTANGMATION_DATA_MOUNT=./data` plus `MUSTANGMATION_UID` / `MUSTANGMATION_GID` (default 1000) in `.env`.
+Use **Admin** to set provider routes and encrypted keys. The separate HTTP MCP endpoint requires a personal MCP token (from **Account → MCP tokens**) or the deprecated `MCP_API_TOKEN`. For Docker, run `docker compose up --build -d`. Compose binds to localhost and stores PostgreSQL data and media in named volumes. To retain a host bind mount, create `./data` owned by the deployment UID, and set `MUSTANGMATION_DATA_MOUNT=./data` plus `MUSTANGMATION_UID` / `MUSTANGMATION_GID` (default 1000) in `.env`.
 
-Run `npm run test:render` to generate and probe both formats in temporary directories. For a single stored run over stdio MCP:
+Run `npm run test:render` to generate and probe both formats (plus load/restart job tests) in temporary directories. Run `npm run test:e2e` (Playwright; `npx playwright install chromium` once) for the automated acceptance, accessibility (`axe-core`), keyboard, roles, calendar, and failure-path suite against an isolated, credential-free server.
 
-Run `npm run test:e2e` (Playwright; `npx playwright install chromium` once) for the automated acceptance run against an isolated, credential-free server.
+For a single stored run over stdio MCP (requires a running web process with `JOB_WORKER_ENABLED=true` against the same `DATABASE_URL`):
 
 ```bash
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"render_master_mp4","arguments":{"topicId":13}}}' |
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"render_master_mp4","arguments":{"topicId":13,"waitSeconds":0}}}' |
   npm run --silent mcp
 ```
 
-In a Docker deployment, use `docker compose exec -T studio npm run --silent mcp` as the command after the pipe to use the container's workspace.
+In a Docker deployment, use `docker compose exec -T studio npm run --silent mcp` as the command after the pipe.
 
 ## 1. Reproducible local setup
 
-- [x] Use Node 22.12+ with npm, FFmpeg and FFprobe. FFmpeg needs libx264, AAC, and the flite filter for credential-free narration.
-- [x] Install with `npm ci`, run `npm run lint`, `npm test`, and `npm run build`.
-- [x] Start with `npm run dev`. For production, build then run `NODE_ENV=production npm start`.
+- [x] Use Node 22.12+ with npm, PostgreSQL 16+, FFmpeg and FFprobe. FFmpeg needs libx264, AAC, and the flite filter for credential-free narration.
+- [x] Install with `npm ci`, migrate with `npm run db:migrate`, and verify `npm run lint`, `npm test`, and `npm run build`.
+- [x] Start with `npm run dev`. For production, build then run `NODE_ENV=production npm start` (or deploy via `scripts/deploy.sh`).
 - [x] Build and run with Docker Compose as the non-root runtime user. Verify health, render Topic 013, restart, and confirm the MP4 and QA metadata remain available.
-- [x] Verify a custom host bind mount with the target deployment UID. (Phase 6, 06-FRESH-CLONE-RUN.md)
-- [x] Keep credentials server-side. Set `GEMINI_API_KEY` for AI generation and `MCP_API_TOKEN` for bearer authentication on the HTTP MCP endpoint.
+- [x] Verify a custom host bind mount with the target deployment UID (`06-FRESH-CLONE-RUN.md`, UID 1000 and 1001 + startup writability refusal).
+- [x] Keep credentials server-side (`STUDIO_SETTINGS_KEY`, AES-256-GCM at rest in PostgreSQL, never in `VITE_*`).
 
 ## 2. Workspace and editorial flow
 
-- [x] Seed 144 topics in 12 pillars and load Topic 013 with script, storyboard, example telemetry, and feedback.
-- [x] Verify the seeded workflow, navigation, queue priority updates, and content and file QA controls.
-- [ ] Exercise workspace import/export and a full run of a newly created topic with live Gemini generation.
-- [x] Load disk state before browser autosave. Detect stale browser saves and preserve the user's local copy for export and recovery.
+- [x] Seed 144 topics in 12 pillars and load Topic 013 with script, storyboard, example telemetry, and feedback; support multi-format topic import (`.doc`, `.docx`, `.xls`, `.xlsx`, `.md`, `.pdf`, `.csv`), topic delete, and Stage 1 pillar coverage strip.
+- [x] Verify the seeded workflow, navigation, queue priority updates, unified `StageActionBar`, and content and file QA controls.
+- [ ] Exercise workspace import/export and a full run of a newly created topic with live Gemini generation on a scratch production instance (Phase 6 checkpoint `06-12`).
+- [x] Replace whole-workspace JSON writes with PostgreSQL transactional storage (`studio` schema, 12 migrations), per-item field-level three-way merge, conflict drafts, 12 s change feed, idempotency keys, per-account workspaces, and lossless migration from `workspace.json` (Phase 2).
 - [x] Keep new media metadata compatible with older workspace JSON.
-- [ ] Before adding workers, replace whole-workspace writes with transactional updates on topics, runs, artifacts, receipts, telemetry, and feedback. Test concurrent writes, retry idempotency, and migration from JSON.
 
 ## 3. Render, audio, and QA
 
 - [x] Run the same canvas scene renderer in Stage 4 preview and the server renderer. Generate frame timestamps from frame number at 30 fps.
-- [x] Render at native 1080×1920. Preserve brand palette, templates, safe zones, and burned captions. Review exported frames against the checklist.
-- [x] Use local spoken narration for a credential-free run and identify the source in the render result. Mix the 112 BPM bed and normalize toward −14 LUFS.
-- [ ] Verify a newly generated Gemini voiceover through browser playback, the saved WAV path, and a rendered master.
-- [x] Produce H.264/AAC in MP4. Probe duration (27–32 seconds rapid, 62–68 cross-post), dimensions, frame rate, codecs, bitrate (at least 5 Mbps), and silence stretches (at most 0.5 seconds).
-- [x] Return measured QA on failed artifacts, and require successful content and file checks for the Stage 4 publish action. Treat the YouTube unlisted claim review as a manual check in the prototype.
-- [x] Expose the same headless renderer in Stage 4, `POST /api/media/render-headless`, and MCP `render_master_mp4`. Display saved QA after reload and publish artifacts atomically after encoding.
-- [x] Verify that the browser downloads a full-length WebM and that the legacy transcode route accepts it. The rapid sample transcoded at 30.05 seconds.
-- [ ] Before automating production, measure audio loudness, frame and text safe zones, word-level alignment, and first spoken word and proof timing against the actual file. Add versioned artifact provenance and invalidate approvals on upstream edits.
+- [x] Render at native 1080×1920 with bundled OFL brand fonts (JetBrains Mono, Bricolage Grotesque, DM Sans), brand palette, templates, safe zones, and burned captions (Phase 5).
+- [x] Use local spoken narration (`flite`) for a credential-free run and identify the source in the render result; allow skipping Stage 4A voiceover when appropriate. Mix the 112 BPM bed and normalize with two-pass linear loudnorm toward −14 LUFS.
+- [ ] Verify a newly generated Gemini voiceover through browser playback, the saved WAV path, and a rendered master in the Phase 6 live production run (checkpoint `06-16`; previously verified over stdio MCP on Topic 001 on 2026-12-15).
+- [x] Produce H.264/AAC in MP4 and run 11 measured file checks (`qaSchema: 'measured-1'`): 6 format checks (duration, dimensions, frame rate, codecs, bitrate ≥5 Mbps, silence ≤0.5 s) plus 5 measured checks (loudness −14 LUFS ±1, first speech ≤0.33 s, first proof <5 s, safe zones & caption band, bundled fonts) (Phase 5).
+- [x] Return measured QA on failed artifacts (`_failed.mp4`), expose no-cost Re-run QA (`POST /api/topics/:topicId/master/requalify`), and enforce two publish gates only (approved storyboard + current master passing all 11 measured file checks).
+- [x] Expose the same headless renderer in Stage 4, `POST /api/media/render-headless`, and MCP `render_master_mp4`, backed by durable jobs and numbered artifact versions (Phase 4).
+- [x] Support word-level caption alignment (`flite -psdur` / cloud transcript) and in-app editor word-timing corrections (Phase 5).
+- [x] Support external video upload, thumbnail preservation, restore of lost uploaded masters, and safe master version deletion with publish-lock protection (PR #21/#25/#29/#30).
+- [x] Support multi-provider video generation in Stage 3 (whole-video one-pass mode and per-scene clips across Runway, Higgsfield, fal.ai, Google Omni, and OpenArt) plus Visual Style Registry (PR #31–#38, `4242275`).
 
 ## 4. Publishing and telemetry
 
-- [x] Verify the seeded four-platform package and sample feedback application to queue priorities, hook formulas, and visual templates.
-- [ ] Exercise manual telemetry editing and publication receipts on an unpublished episode in an authorized publishing test.
-- [ ] Verify live Gemini generation with an authorized key, including model availability, response schema, TTS MIME and decoding, quota failures, and user-visible errors. Ground research and return citations before relying on generated facts.
-- [ ] Verify platform API and account permissions before implementing OAuth publishing. Request minimal scopes, encrypt refresh tokens, and capture draft and publication receipts. (Adapters built in 29c2bb0; live verification on authorized accounts pending — Phase 7.)
-- [ ] Implement YouTube unlisted upload, human or authorized claim review, and explicit publication approval. Verify which claim signals the account can access through official interfaces. (Adapters built in 29c2bb0; live verification on authorized accounts pending — Phase 7.)
-- [ ] Implement TikTok draft/upload and audited publish where supported. Implement Instagram and Facebook Reels transfers and processing status via the APIs available to the account. (Adapters built in 29c2bb0; live verification on authorized accounts pending — Phase 7.)
-- [ ] Add platform analytics collectors, store reach and views independently, and schedule retries and a T+48h snapshot from each publish receipt. Test with sandbox or explicitly authorized accounts.
-- [ ] Make feedback analysis reviewable, preserve history, and apply actions idempotently. Add explicit opt-in to automatic feedback.
+- [x] Verify the seeded four-platform package, publish-first Stage 5 cards, publish-outcome clarity, Schedule & Calendar with auto-publish confirmation, and sample feedback application to queue priorities, hook formulas, and visual templates.
+- [x] Implement direct publishing adapters (YouTube Data API v3, TikTok Content Posting API v2, Meta Graph Reels) and per-user Zernio transport (`Account → Zernio`, migration `0010`), plus automatic 48 h Zernio telemetry collection (`server/analytics/telemetryCollector.ts`) and dedicated Analytics & Timeliness views.
+- [x] Ground Stage 2 research with Google Search citations, optional **Find sources** web search, SSRF-safe link checking, per-stat citation editor, and optional non-blocking Claims check (`Review` / `Skip claims`) on Stages 3 and 5 (Phase 5 + PR #39/#40).
+- [ ] Exercise live publishing and receipts on authorized social accounts (Phase 7 — both direct adapters and Zernio are built and unit/E2E tested, not yet live-published).
+- [ ] Add in-app OAuth authorization flows with minimal scopes for YouTube, TikTok, and Meta, plus automated YouTube unlisted claim-status polling before public flip (Phase 7).
+- [ ] Add direct-adapter platform analytics collectors (YouTube Analytics, TikTok, Meta Insights) alongside the shipped Zernio collector, and wire the autonomous daily pipeline scheduler with `AUTO_APPLY_FEEDBACK` off by default (Phase 8).
+- [x] Make feedback analysis reviewable (`Stage5FeedbackDiff`) with history and undo in Playbook memory (`PlaybookMemoryPanel`) (PR #17).
 
 ## 5. Operational readiness
 
-- [x] Verify development and production startup, authenticated HTTP MCP, and stdio MCP.
-- [ ] Exercise renderer timeout and concurrent-request recovery under load.
-- [ ] Put render, upload, and telemetry jobs in a persistent queue with progress, retries, cancellation, and deduplication. Add retention policies for drafts and artifacts.
-- [ ] Add deployment access controls, per-operation authorization for publishing, secret rotation, request and upload limits, durable logs, and backup/restore testing. Request and upload limits, structured JSON logs and correlation IDs are done (see APPLICATION_ARCHITECTURE.md); durable log storage, access controls, secret rotation and backup/restore remain.
-- [ ] Connect outbound MCP for grounded research or editorial sync only after provider access, tool permissions, trust boundaries, and cancellation behavior are verified.
+- [x] Verify development and production startup, authenticated HTTP MCP (personal tokens + deprecated shared token), and stdio MCP.
+- [x] Put renders, voiceovers, scene clips, and whole-video generation in a PostgreSQL-backed durable job queue (`studio.jobs`) with progress, spend-safe retries, cancellation, deduplication, restart recovery, load/timeout tests, and scheduled artifact retention (Phase 4).
+- [x] Add named accounts/roles, persisted sessions, optional Authentik OIDC, per-operation publish confirmation, external `STUDIO_SETTINGS_KEY` + rotation CLI, request/upload limits, structured pino JSON logs with correlation IDs, append-only audit trail, `backup:create`/`backup:restore` CLI, and immutable release-directory production deploys (`scripts/deploy.sh`, systemd PostgreSQL ordering drop-in) (Phases 1, 3, PR #18/#40).
+- [ ] Run the live provider failure drill retries (`06-13`), Orca screen-reader pass (`06-14`), GitHub fresh-clone proof (`06-15`), two live production episodes (`06-16`), and 3–5 editor usability run (`06-17`).
+- [ ] Connect outbound MCP client for grounded research or editorial calendar sync after trust boundaries are verified (Phase 8).
 
 ## Prototype acceptance run
 
-1. Start the studio and open Topic 013. Visit script, storyboard, and publishing metadata.
-2. Open **Video Producer → Master MP4 (FFmpeg)**. Verify the six measured file checks, download and play the master, and reload to confirm it remains available.
-3. Apply sample feedback and confirm the refreshed queue and learned hooks/templates. Use the sample's existing status and telemetry for this walkthrough.
-4. Run MCP `render_master_mp4` with `{"topicId":13}` from the same data directory. Run the cross-post fixture and verify all six checks at 65 seconds.
-5. Try a failing input or unset a manual approval and confirm the failure reads clearly in the UI.
+1. Start the studio and open Topic 013. Visit Studio Home, Stage 1, Stage 2, Stage 3, and Stage 5.
+2. Open **Video Producer → Render master**. Verify all 11 measured file checks pass, download and play the master, and reload to confirm it remains available in Stage 4 and the Video Catalogue.
+3. Review and apply sample feedback in Stage 5 and confirm the refreshed queue and learned hooks/templates.
+4. Run MCP `render_master_mp4` with `{"topicId":13}` against a running worker. Run `npm run test:render` to verify both 30 s rapid and 65 s cross-post paths plus job load and restart recovery.
+5. Run `npm run test:e2e` to exercise acceptance, accessibility (`axe-core`), keyboard-only navigation, roles, scheduling, claims check, and failure paths.
 
 ## Verification results
 
 | Run | Entry point | Duration | Video bitrate | File QA |
 | --- | --- | ---: | ---: | --- |
-| Topic 013 (rapid sample) | Stage 4 and Docker REST | 30.00 s | 5.98 Mbps | 6/6 |
-| Cross-post fixture | stdio MCP | 65.00 s | 5.99 Mbps | 6/6 |
+| Topic 013 (rapid sample) | Stage 4 (2026-12-25 screenshot capture & `e2e/acceptance.spec.ts`) | 30.00 s | ~5.98 Mbps | 11/11 measured |
+| Cross-post fixture | `npm run test:render` / stdio MCP | 65.00 s | ~5.99 Mbps | 11/11 measured |
 
-Both outputs measured 1080×1920 with H.264/AAC at 30 fps. The rapid sample measured −14.08 LUFS integrated in a separate audio probe. Browser verification covered file QA display after reload, the manual unlisted-check control, seeded feedback, and rejection of a stale workspace write. The fixture uses local narration and repeats test scenes to exercise the long-form render path.
+Both outputs measure 1080×1920 with H.264/AAC at 30 fps, two-pass linear loudnorm at −14 LUFS ±1, first speech ≤0.33 s, first proof <5 s, safe-zone compliance, and bundled OFL brand fonts.
 
-## Readiness review — 2026-12-15
+## Historical Readiness Review — 2026-12-15 (Baseline)
 
-Reviewed by Claude Code (Opus 5.5) on the initial import to `Udoshi-Deiter-Collective/mustangmation`. Covers the full source tree, the three design documents, and a clean verification run on Ubuntu 24.04 with Node 22.22.1 and FFmpeg 8.0.1 (flite enabled).
+Reviewed by Claude Code (Opus 5.5) on initial import to `Udoshi-Deiter-Collective/mustangmation`. Preserved below with resolution status for all original findings R1–R13.
 
-### Verdict
+### Findings resolution (R1–R13)
 
-| Milestone | Status | Basis |
-| --- | --- | --- |
-| Supervised local pilot (seeded Topic 013, single operator) | **Ready** | All automated gates pass; the render path produces QA-passing 30 s and 65 s masters headlessly. |
-| Shared / invited beta | **Not ready** | Single shared admin login, in-memory sessions, whole-document JSON persistence with a silent data-loss path (R1), no CI, and no live-provider verification. |
-| Production automation (OAuth publishing, analytics, scheduler) | **Partly built** | Publishing adapters (YouTube Data API v3, TikTok Content Posting API v2, Meta Graph Reels), external video upload, the Video Catalogue and categorized Admin connectivity probes shipped in commit 29c2bb0 but are not live-verified. Analytics collectors, scheduler and outbound MCP remain design-only. |
-
-The prototype is well built for its stage. Shell-free FFmpeg invocation, path confinement, AES-256-GCM credential storage, constant-time token comparison, host-header allow-listing, same-origin mutation checks, and a production CSP are already in place. What remains is mostly multi-user hardening and the live integrations, not rework.
-
-### Verification run
-
-| Gate | Command | Result |
-| --- | --- | --- |
-| Type check | `npm run lint` | Pass, 0 errors |
-| Strict type check | `npx tsc --noEmit --strict` | Pass, 0 errors. `strict` is now enabled in `tsconfig.json` (R6). |
-| Unit tests | `npm test` | 19/19 pass |
-| Production build | `npx vite build` | Pass, 404.5 kB JS (121.1 kB gzip) |
-| Render integration | `npm run test:render` | Pass. Rapid sample and 65 s fixture both 6/6 file checks, 30.6 s wall time. |
-| Secret scan | grep for provider key patterns, excluding `node_modules`/`dist` | Clean. No `.env` present. `data/` and `dist/` are git-ignored. |
-
-### New findings (not already tracked above or in BETA_READINESS.md)
-
-| ID | Priority | Finding | Fix |
+| ID | Priority | Finding | Status (2026-12-25) |
 | --- | --- | --- | --- |
-| R1 | **P0** | `loadWorkspaceFromDisk()` returns a fresh seed workspace when `workspace.json` fails to parse or has an empty `topics` array. The next autosave or MCP write passes the revision check against that seed and overwrites the original file, so a truncated or corrupt workspace is lost with no backup. | Fail loudly on parse errors (HTTP 500 plus a clear UI state). Move the bad file to `workspace.corrupt-<ts>.json` before anything can reseed. Keep the last N good revisions on every save. |
-| R2 | **P0** | `PUT /api/workspace` skips the stale-write check when `If-Match` is absent. It validates only that `topics` is a non-empty array, so any signed-in client can replace the whole workspace with arbitrary JSON. | Require `If-Match` (HTTP 428 if missing). Validate the payload against a Zod schema derived from `src/types/pipeline.ts`. |
-| R3 | **P0** before any proxied deploy | The login and reveal rate limiter keys on `req.ip`, and Express `trust proxy` is unset. Behind the HTTPS reverse proxy that a non-local origin requires, every client shares the proxy's IP, so 8 bad attempts lock everyone out for 15 minutes. Setting `trust proxy` too broadly would instead let clients spoof `X-Forwarded-For`. | Set `trust proxy` to the exact proxy hop count or address. Add a per-username limiter alongside the per-IP one. |
-| R4 | P1 | `formatApiError()` returns the raw `err.message` on HTTP 500. Filesystem paths, FFmpeg stderr, or provider error bodies can reach the browser and MCP callers. | Log the full error server-side with a correlation ID. Return a generic message plus that ID. **Done in Phase 1.** |
-| R5 | P1 | No CI. All gates above are manual. | Add a GitHub Actions workflow: `npm ci`, `lint`, `test`, `build`, and `test:render` (apt `ffmpeg` on `ubuntu-24.04` includes libflite). Add `docker build` as a separate job. Protect `main`. |
-| R6 | P1 | `tsconfig.json` does not set `strict`. The code already passes strict mode, so enabling it now costs nothing and prevents regressions. | Add `"strict": true`. Consider `noUncheckedIndexedAccess` next. |
-| R7 | P1 | Test depth is thin. The 19 unit tests are server- and utility-focused. There are no React component tests and no browser E2E, and the prototype acceptance run above is entirely manual. | Automate the acceptance run with Playwright: sign in, open Topic 013, render, reload, verify QA. Add tests for R1–R3 when fixing them. **Done in Phase 1.** |
-| R8 | P2 | Two lockfiles: `bun.lock` and `package-lock.json`. Docker and the docs use npm. | Delete `bun.lock`, or document why it exists. **Done in Phase 1.** |
-| R9 | P2 | The runtime image copies all of `node_modules` (dev dependencies included) plus `src/`, and compiles TypeScript at startup through `tsx`. | Bundle the server (esbuild or `tsc`) into `dist-server/`, run plain `node`, and install with `npm ci --omit=dev` in the runtime stage. |
-| R10 | P2 | About 24 MB of binaries are committed. The 4096×4096 brand PNG appears in both `background/` and `public/assets/aistudio/` (10.4 MB served to browsers). | Serve a downscaled logo (512 px is enough). Move source-resolution media to Git LFS or release assets before history grows. |
-| R11 | P2 | No `README.md` or `LICENSE` at the repo root, so the GitHub landing page is blank. | Add a short README that points to this checklist and the three design documents. Record a license decision for the collective. |
-| R12 | P2 | Documentation drift. HANDOFF.md §1–2 still says Compose mounts `./data` (it now uses the `studio-data` named volume) and lists P2.1 (headless renderer) as future work, although it shipped. Its verification command list omits `adminProviders.test.ts` and `headlessRenderer.test.ts`. | Mark P2.1 done, fix the mount description, and point the command list at `npm test`. **Done in Phase 1.** |
-| R13 | P2 | Model IDs are hard-coded in the provider layer (`gemini-4-hydrogen`, `gemini-3.8-flash-lite-tts`, Runway Gen-4.5, Veo 3.1 Fast). | Move them to Admin settings or env with defaults, and include them in the live-provider verification below. |
+| R1 | P0 | Silent reseed on corrupt `workspace.json` | **Resolved** (PR #3 + replaced by PostgreSQL in Phase 2) |
+| R2 | P0 | Missing `If-Match` / schema validation on workspace writes | **Resolved** (PR #3 + per-item merge & Zod schemas in Phase 2) |
+| R3 | P0 | `trust proxy` and per-account login rate limiting | **Resolved** (PR #3 + Phase 3 PG sessions & named accounts) |
+| R4 | P1 | Raw `err.message` on HTTP 500 | **Resolved** (Phase 1 correlation IDs + pino JSON logging) |
+| R5 | P1 | No CI | **Resolved** (`.github/workflows/ci.yml`: lint, test, build, render, e2e, Docker) |
+| R6 | P1 | `tsconfig.json` missing `strict` | **Resolved** (`"strict": true`) |
+| R7 | P1 | Thin test depth / no browser E2E | **Resolved** (Playwright suite covering acceptance, a11y, keyboard, roles, jobs, scheduling, publish, telemetry, visual) |
+| R8 | P2 | Duplicate lockfile (`bun.lock`) | **Resolved** (Phase 1; CI guard) |
+| R9 | P2 | Runtime Docker image includes devDependencies & `tsx` | **Open** (Phase 8) |
+| R10 | P2 | 24 MB source-resolution binaries in git / served logo | **Open** (Phase 8) |
+| R11 | P2 | Missing `README.md` / `LICENSE` | **README done** (updated 2026-12-25 with screenshots); **LICENSE decision still open** |
+| R12 | P2 | Documentation drift | **Resolved** (Phase 1 + refreshed 2026-12-25) |
+| R13 | P2 | Hard-coded provider model IDs | **Resolved for Gemini & video models** (Admin routing + whole-video model selector; OpenAI model ID remains fixed) |
 
-### Live provider check — 2026-12-15
+### Historical live provider checks
 
-A first live run used a **free-tier** Gemini key, driven over stdio MCP on a new topic (Topic 001, Rule of 72, rapid format). It did not get past Stage 2. `pull_next_topic` worked. `generate_script` failed three times:
+- **2026-12-15 (Gemini paid tier, `gemini-4-carbon`):** Topic 001 (*The Rule of 72*, rapid format) completed end to end over stdio MCP (script 15.6 s, storyboard + critic 60 s, Gemini TTS 5.4 s, master render 9.8 s, publish package 39.5 s). Free-tier Gemini keys were unusable (503/429/404).
+- **2026-12-15 (Runway):** Key valid (`GET /v1/organization` 200), but API credit balance is `0`; out-of-credits handling verified live (HTTP 402 with actionable message, no charge).
+- **2026-12-23 (Google Omni):** One live video clip (#015 scene 1, 3 s) generated inline at 1080×1920, 24 fps in 33 s (PR #31; prompt color-name leak fixed in PR #32).
+- **2026-12-25 (fal.ai):** Server-side `FAL_KEY` configured; local Studio connectivity check returned connected from read-only pricing endpoint (HTTP 200); queue link validation and permanent error stop added (`4242275`, `fed78c7`). Paid generation not yet run.
 
-| Model | Result |
-| --- | --- |
-| `gemini-4-hydrogen` (text default at the time) | HTTP 503 "high demand" on every attempt; the pipeline waited 116–260 s before failing |
-| `gemini-3.8-flash` (via `GEMINI_TEXT_MODEL`) | Answered a one-word probe in 73–118 s, then returned 503 inside the pipeline |
-| `gemini-4-carbon`, `gemini-4-neon` | HTTP 429: the free-tier quota is 0 (carbon: 0 requests per day) |
-| `gemini-4-argon` | HTTP 404: no longer available to new users |
-| `gemini-3.8-flash-lite-tts` (TTS default) | Works, 1.9 s |
+## Path to completion
 
-Follow-ups:
+**Milestone A — Supervised local pilot**
+- [x] R1, R5, R6, R8, R12, CI pipeline, local Docker & custom UID bind-mount proofs (`06-FRESH-CLONE-RUN.md`).
+- [ ] Protect `main` and require CI checks (blocked by GitHub free plan on private repos — 403; rule is merge only when CI is green).
+- [ ] Run GitHub fresh-clone acceptance proof on a second machine (`06-15`) and live import/export round-trip (`06-12`).
 
-- [x] Text default changed to `gemini-4-carbon` ([SU] decision, 2026-12-15). Carbon has no free-tier quota, so the default requires a paid-tier key; free-tier operators must pick another model in Admin.
-- [x] Re-run Milestone A's live-generation items with a billing-enabled (paid-tier) Gemini key. See the next section.
+**Milestone B — Shared beta exit (Phases 1–6)**
+- [x] Phase 1: Correlation IDs, structured JSON logs, Playwright CI, request/upload limits (completed 2026-12-17).
+- [x] Phase 2: PostgreSQL transactional storage, per-item merge, conflict drafts, idempotency, backups (completed 2026-12-17, live on `kylo-ren`).
+- [x] Phase 3: Named accounts/roles, persisted sessions, OIDC, audit trail, external `STUDIO_SETTINGS_KEY` + rotation, `backup:create`/`restore` (completed 2026-12-17, live on `kylo-ren`).
+- [x] Phase 4: Durable PostgreSQL jobs, numbered artifact versions, stale-narration refusal, retention purge (completed 2026-12-18, live on `kylo-ren`).
+- [x] Phase 5: Grounded Stage 2 citations, 11-check measured file QA, word-level caption timing, bundled OFL brand fonts (completed 2026-12-19, live on `kylo-ren`).
+- [x] Phase 6 engineering (`06-01`..`06-11`): Live announcer, focus management, keyboard-only E2E spec, axe-core CI gate, DinD fresh-clone & UID bind-mount proof, provider drill tooling, usability protocol (merged & deployed 2026-12-24 at `d2a3711`).
+- [ ] Phase 6 operator checkpoints (`06-12`..`06-17`): live import/export round-trip, live provider failure retries, Orca screen-reader pass, GitHub fresh-clone proof, two live production episodes (1 rapid + 1 cross-post), and 3–5 editor usability run.
 
-### Live end-to-end episode — 2026-12-15 (paid tier, `gemini-4-carbon`)
+**Milestone C — Production automation (Phases 7–8)**
+- [ ] Phase 7: In-app OAuth for YouTube/TikTok/Meta, automated YouTube claim-status verification, live-verified publishing on authorized accounts (direct adapters and/or per-user Zernio).
+- [ ] Phase 8: Direct-adapter analytics collectors (alongside shipped Zernio 48 h collector), autonomous daily scheduler (`AUTO_APPLY_FEEDBACK=false` default), outbound MCP client, R9 compiled runtime image, R10 downscaled/LFS assets, and repo license selection.
 
-Topic 001 "The Rule of 72", rapid format, driven entirely over stdio MCP. Every stage passed.
+## Open product questions
 
-| Stage | Time | Result |
-| --- | ---: | --- |
-| `generate_script` | 15.6 s | 4 stats, 4 bullets, 3 hooks, 5 timed beats. Every figure checked by hand (72÷8 = 9, 72÷0.1 = 720, 72÷24 = 3, Pacioli 1494, ±0.1 yr accuracy at 6–10%). No citations returned. |
-| `generate_storyboard` + `run_critic_gate` | 39 s + 21 s | 5 scenes, approved, 3 resolved flags. On-screen figures (`graphicLabels`) filled with topic-correct values. |
-| `synthesize_voiceover` | 5.4 s | Gemini TTS, 30.4 s WAV, 24 kHz mono. |
-| `render_master_mp4` | 9.8 s | 30.00 s, 1080×1920, 30 fps, H.264/AAC, 5.98 Mbps, 6/6 file checks, −15.4 LUFS integrated. Narration sped up 1.9% to fit. |
-| `generate_publish_package` | 39.5 s | TikTok, YouTube Shorts, Instagram and Facebook metadata. No banned phrases. |
-
-Defects found by the live run, and fixed:
-
-- [x] **Narration truncation.** A saved or generated voiceover longer than the storyboard was cut at the storyboard length (`-t` in `headlessAudio.ts`), silently dropping the closing send trigger and loop CTA. The first live voiceover ran 33.3 s against 30 s. Narration is now sped up to fit, up to 15%; past that the render fails with an actionable 422. The render result reports `narrationTiming`, and Stage 4 says when narration was sped up.
-- [x] **Sample figures on every topic.** Five templates drew hard-coded Topic 013 text ("CARD NETWORK", "BNPL: UP TO 6%", "4× PAY", "$BILLIONS"), so the Rule of 72 master showed BNPL fees. Templates now draw per-scene `graphicLabels`, which the storyboard model fills and the critic verifies. Scenes missing required labels fall back to a callout of their own kinetic text. Stage 3 has an "On-screen figures" editor. Older workspaces get the Topic 013 labels restored on load, for exact sample scenes only.
-- [x] **Missing glyphs.** → ↑ ↻ ≈ rendered as empty boxes because headless fallback fonts lacked them. Font stacks now include DejaVu Sans / DejaVu Sans Mono (installed in the Docker image).
-
-Still open from this run:
-
-- [x] Publishing copy overstates precision (Phase 5 added a claim lint; the sign-off and its publish gate were removed 2026-12-24): "reveals exactly how many years" and "the exact years", for an approximation. Add an editorial claims review before publishing, and have the Stage 5 prompt and critic flag absolute claims.
-- [x] A changed storyboard keeps the old saved voiceover (fixed in Phase 4: stale narration is refused, `NARRATION_STALE`); the renderer reused stale narration until it was regenerated by hand. Invalidate the voiceover (and approvals) when scene voiceover text changes.
-- [x] Headless masters use DejaVu, not the brand fonts (fixed in Phase 5: OFL fonts bundled in `public/fonts` and registered with a load proof) (JetBrains Mono, Bricolage Grotesque, DM Sans). Bundle the OFL font files and register them for preview parity.
-- [x] Add retry with backoff and a clear operator message for provider 503/429 responses. Root cause: Interactions calls ignore the client's `httpOptions.retryOptions` and use the SDK's own loop, which by default makes 4 retries, retries 429s and timeouts, and honors Retry-After. Even Admin's "one attempt" checks were retrying. Every Interactions call now passes `geminiRequestOptions()` ([server/geminiPolicy.ts](server/geminiPolicy.ts)):
-  - Generation retries only 500/502/503/504, `GEMINI_RETRY_ATTEMPTS` times in total (default 3), with 2–8 s backoff.
-  - Retry-After is capped at 8 s.
-  - Quota errors and timed-out attempts fail at once.
-  - Admin checks make exactly one request.
-- [x] Show the provider error category in Stage 2 and in MCP results, not the raw text.
-  - Studio routes return `{error, category, retryable}`. Categories: `overloaded`, `no_quota`, `rate_limited`, `model_unavailable`, `rejected`, `timed_out`, `failed`.
-  - MCP tool failures come back as `isError` results with the same body, instead of JSON-RPC internal errors.
-  - Messages name the model and the next step.
-  - Provider auth failures return 502, so they never read as a studio sign-in failure.
-  - Wrapped SDK errors no longer pass through as "safe" because they carry a numeric `statusCode`. Our own errors are now marked explicitly.
-
-### Runway key check — 2026-12-15
-
-- [x] The key is valid (`GET /v1/organization` returns 200). `gen4.5` and `veo3.1_fast` are enabled at 1 concurrent generation and 50 per day.
-- [ ] **The API credit balance is 0.** Runway API credits are prepaid in the developer portal, separately from any Runway app subscription. Scene clips cannot generate until credits are added. Once they are, run one live clip from Stage 3 (Topic 001, scene 2) through to download.
-- [x] An out-of-credits response used to surface as "Runway returned HTTP 400". It now returns 402 with "Runway has no API credits left. Add credits to the Runway developer account, then try again." Verified live through the studio's scene-clip path; no credits were charged at zero balance.
-
-### Path to completion
-
-Items marked ↑ are already tracked in sections 1–5 above. They are repeated here only to put them in milestone order.
-
-**Milestone A — Supervised local pilot (remaining)**
-
-- [x] R1: Remove the silent reseed on a corrupt workspace and keep rolling backups. Damaged files now return HTTP 503 and are preserved; saves keep throttled copies in `DATA_DIR/backups/`.
-- [x] R6: Enable `strict` in `tsconfig.json`.
-- [x] R5: Add CI (`.github/workflows/ci.yml`: lint, test, build, render, Docker build).
-- [ ] Protect `main` and require the CI checks. Blocked: GitHub offers branch protection on private repositories only on a paid plan (API returns 403 on the current free plan). Until then, merge only after CI is green.
-- [ ] ↑ Exercise workspace import/export and one newly created topic end to end with a live Gemini key.
-- [ ] ↑ Verify a Gemini voiceover through browser playback, the saved WAV, and a rendered master.
-- [ ] Run the prototype acceptance run above on a second machine from a fresh clone. Confirm the README/runbook alone is sufficient. (Phase 6: passed from a git-bundle clone in an isolated second machine, 06-FRESH-CLONE-RUN.md; GitHub-clone proof pending 06-15.)
-
-**Milestone B — Shared beta exit (all P0 gates in BETA_READINESS.md plus the following)**
-
-- [x] R2: Require `If-Match` and schema-validate workspace writes.
-  - A missing `If-Match` returns 428. Bodies are checked against a Zod schema ([src/utils/workspaceSchema.ts](src/utils/workspaceSchema.ts)); invalid ones return 400 naming up to five fields, and the file is left untouched.
-  - Fields filled from model output stay bounded strings, not enums. For example, the live critic returned "Retention Rules", which is outside the TypeScript union.
-  - Unknown top-level keys are dropped rather than rejected, so an older browser copy can still save.
-  - Validated against the seed, the live-pilot workspace and its backups, and real browser saves including an on-screen figure edit. The studio now shows the server's reason when a save is rejected.
-- [x] R3: Configure `trust proxy` correctly and add a per-username limiter.
-  - New setting `STUDIO_TRUST_PROXY`: a hop count of 1–5, `loopback`, or proxy IPs/CIDRs ([server/trustProxy.ts](server/trustProxy.ts)).
-  - `true`, `*` and zero-length prefixes are refused at startup.
-  - A non-local origin refuses to start without the setting, because the server speaks plain HTTP, so an HTTPS origin implies a proxy.
-  - Limits: 8 failures per client address and 20 per account in 15 minutes. Only attempts on the real account name count toward the account limit, so made-up usernames cannot fill memory or lock the account.
-  - Trade-off: a distributed guess can lock the real admin out for up to 15 minutes. That is accepted over unlimited guessing, because a correct password that bypassed the account limit would make it useless. Recovery: wait out the window, or restart the server (limits are in memory).
-  - IPv6 clients count per /64, so rotating addresses inside one network doesn't reset the limit. The limiter keeps at most 10,000 entries and never evicts the account counter.
-  - The hop count must equal the real number of proxies. A higher value lets a client pick its own address through `X-Forwarded-For`, and the code cannot detect that.
-- [x] Security review follow-ups (PR #3):
-  - Unclassified errors (fs, network, parser, FFmpeg stderr with temp paths) now return a fixed 500 message, with the detail in the server log. Model-parse failures are categorized `failed` with a retry hint.
-  - Imported bundles are checked against the same schema at import time, and the reason is shown in a notice on every stage. Previously a bad bundle failed every autosave afterwards, and import errors on Stage 1 were never shown.
-  - The schema chunk loads only on import, so the main bundle size is unchanged.
-  - Covered by HTTP tests through a real Express listener: per-client isolation behind a proxy, spoofed `X-Forwarded-For` without one, and the account limit.
-- [x] R4: Return generic 500 messages with correlation IDs and add structured server logs.
-  - Correlation IDs on every error response and in the UI; pino JSON logs with redaction; provider-call logging.
-- [x] R7: Automate the acceptance run with Playwright in CI.
-  - `npm run test:e2e` (Playwright) runs sign-in → Topic 013 → render → reload → six passing checks plus failure paths; CI job `E2E acceptance (Playwright)`.
-- [x] ↑ Named accounts and roles. Built in Phase 3: default `admin/admin` removed (dev seed only outside production), PostgreSQL-backed sessions with expiry and revocation, audit of secret changes and reveals (HANDOFF.md, Accounts and roles). **Production rollout is pending** the operator runbook (HANDOFF.md, Phase 3 rollout runbook); not yet applied to www.mustangmation.com.
-- [x] ↑ Hold `STUDIO_SETTINGS_KEY` outside the data volume. Built in Phase 3: external key with production boot guards, `settings:rotate-key`, `backup:create` / `backup:restore` with a daily timer unit (HANDOFF.md, Settings key and Backup and restore). **Production rollout is pending**; the restore drill is run during that rollout.
-- [ ] ↑ Replace whole-workspace writes with transactional storage (SQLite or PostgreSQL per HANDOFF P2.4) and a migration from `workspace.json`.
-- [ ] ↑ Put renders, clips, and TTS behind a durable job queue with progress, retry, cancellation, deduplication, and restart recovery. The in-memory `activeRenders`, scene-clip locks, and sessions do not survive a restart.
-- [ ] ↑ Produce one new rapid episode and one new cross-post episode from a blank topic with live providers. Include cited research, editorial sign-off, caption review, and measured loudness, safe-zone, and first-word timing on the actual file.
-- [x] ↑ Verify a custom host bind mount with the target deployment UID. (Phase 6, 06-FRESH-CLONE-RUN.md)
-- [ ] ↑ Complete the keyboard and screen-reader pass and a 3–5 editor usability run.
-
-**Milestone C — Production automation (HANDOFF P2.2–P2.5)**
-
-- [ ] ↑ YouTube: unlisted upload, claim check, explicit approval, publish. (Adapters built in 29c2bb0; live verification pending.)
-- [ ] ↑ TikTok draft/upload and Meta Reels container publishing, with encrypted OAuth tokens and minimal scopes. (Adapters built in 29c2bb0; live verification pending.)
-- [ ] ↑ Analytics collectors and the T+48h snapshot scheduler, with `AUTO_APPLY_FEEDBACK` off by default.
-- [ ] ↑ Outbound MCP client for grounded research and editorial sync, after trust boundaries are verified.
-- [ ] R9: Ship a compiled, dev-dependency-free runtime image.
-- [x] R11: Add a root README. A license decision is still open.
-- [x] R13: Gemini text and voice models are configurable in Admin (with model listing and a per-model test) or through `GEMINI_TEXT_MODEL` and `GEMINI_TTS_MODEL`. Runway and OpenAI model IDs are still fixed.
-- [x] R8: Single npm lockfile (bun.lock removed; CI guard).
-- [x] R12: Doc drift fixed for commit 29c2bb0.
-- [ ] R10: LFS or downscaled assets.
-
-## Open product questions (Phase 5)
-
-- [ ] Ratify the claim lint word list (D-20); it is a starting list, not an editorial policy.
-- [ ] Caption words per line is measured and capped at 7, but the 5-word minimum is reported, not gated (D-21). Decide whether it should gate.
-- [ ] Re-run QA treats pre-Phase 5 font use as not assessed; decide whether such masters need a fresh render instead.
-- [ ] Preview audio in the word-timing editor uses the master mix; decide whether it needs a voice-only track.
-- [ ] Operator-run grounding spike: confirm Gemini returns `url_citation` annotations in JSON mode and replace the synthetic fixture `server/testSupport/fixtures/grounding/interaction-json.json`.
+- [x] ~~Editorial claims sign-off gate~~ — Removed 2026-12-24 (`261224-eoe`); replaced with an optional, non-blocking Claims check (`Review` / `Skip claims`) on Stages 3 and 5 (`87faa1e`).
+- [ ] Ratify the claim lint word list (`src/utils/claimLint.ts`); it is a starting list, not a final editorial policy.
+- [ ] Caption words per line is measured and capped at 7, while the 5-word minimum is reported rather than gated; decide whether it should gate.
+- [ ] Decide whether pre-Phase 5 masters whose font check is "Not assessed" need a fresh render.
+- [ ] Decide whether preview audio in the word-timing editor should remain the master mix or use a voice-only track.
+- [ ] Operator-run grounding spike: confirm live Gemini `url_citation` annotations in JSON mode and replace the synthetic fixture `server/testSupport/fixtures/grounding/interaction-json.json`.
