@@ -190,24 +190,31 @@ Plans:
 **Goal:** One button turns an approved storyboard into a finished master: one verbatim narration track sets the timing, one picture pass (illustrated or presenter) follows it, and a Remotion composition, previewable before rendering, adds rule-checked captions, figures and the brand layer.
 **Requirements**: VID-01, VID-02, VID-03, VID-04, VID-05, VID-06, VID-07, VID-08
 **Depends on:** Phase 6
-**Plans:** 15 plans
+**Plans:** 22 plans in 9 waves
 
-Plans:
-- [ ] 06.1-01-PLAN.md — Requirements VID-01..VID-08 and decisions D-15..D-21 on record; caption pager with real-script tests (VID-05)
-- [ ] 06.1-02-PLAN.md — Narration timeline; word-timing sources (ElevenLabs timestamps, flite, transcript); words stored on the take (VID-01)
-- [ ] 06.1-03-PLAN.md — One-pass only on the server: setting migrated on load, scene-clip refusals, MCP, no joined clips for new masters (VID-03)
-- [ ] 06.1-04-PLAN.md — Remotion toolchain: pinned packages, bundle build, Chrome in Docker/CI/deploy, licence and telemetry disclosure (VID-04, VID-06)
-- [ ] 06.1-05-PLAN.md — The Remotion composition: props schema, measured layout, picture/caption/stat/title/brand/guide layers (VID-04, VID-05)
-- [ ] 06.1-06-PLAN.md — Render path on the narration timeline; caption-basis-2; pager in the canvas renderer and timing editor (VID-01, VID-05)
-- [ ] 06.1-07-PLAN.md — Picture path on the timeline: shot times, whole-video-2, sync judgement, catalogue rules, timeline route (VID-01, VID-02)
-- [ ] 06.1-08-PLAN.md — One-pass only on the client: type narrowed, per-scene controls removed, earlier scene clips listed (VID-03)
-- [ ] 06.1-09-PLAN.md — Remotion encoder behind the renderer interface: asset listener, caps, retry seam, QA layout, parity on 30 s and 65 s (VID-04, VID-06)
-- [ ] 06.1-10-PLAN.md — Free preview Player in Stage 3 and Stage 4 with safe-zone and caption-band overlays (VID-04, VID-08)
-- [ ] 06.1-11-PLAN.md — Presenter path on the server: image upload, catalogue kinds, fal upload/submit/cleanup, presenter video job (VID-02)
-- [ ] 06.1-12-PLAN.md — Generate-video plan and execute: chained jobs, cost guard, step-alone retry, chain id (VID-07)
-- [ ] 06.1-13-PLAN.md — Picture choice per video in Stage 3: Illustrated, Presenter or Drawn graphics, presenter image field (VID-02)
-- [ ] 06.1-14-PLAN.md — The "Generate video" button and confirmation; narration-first purchase rule; Remotion default; docs (VID-01, VID-06, VID-07)
-- [ ] 06.1-15-PLAN.md — [checkpoint] First live paid generation (rapid Illustrated + Presenter) and operator-approved production deploy (VID-02, VID-06, VID-07)
+Plans (listed in execution order; ids 15-21 were added in revision 1 when larger plans were split, so ids are not in wave order):
+- [ ] 06.1-01-PLAN.md — (wave 1) Requirements VID-01..VID-08 and decisions D-15..D-21 on record; caption pager with real-script tests (VID-05)
+- [ ] 06.1-02-PLAN.md — (wave 1) Narration timeline; word-timing sources; words stored on the take; one voiceover-job fingerprint helper; paid take saved before timings (VID-01)
+- [ ] 06.1-03-PLAN.md — (wave 1) One-pass only on the server: setting migrated on load, no joined clips for new masters, integration tests rewritten (VID-03)
+- [ ] 06.1-04-PLAN.md — (wave 1) Remotion toolchain: pinned packages, bundle build, Chrome in Docker/CI/deploy, licence and telemetry disclosure (VID-04, VID-06)
+- [ ] 06.1-15-PLAN.md — (wave 1) Scene-clip refusals in the job handler, REST route and MCP tool; dedup tests moved to the whole-video handler (VID-03)
+- [ ] 06.1-05-PLAN.md — (wave 2) The Remotion composition: props schema, measured layout, picture/caption/stat/title/brand/guide layers (VID-04, VID-05)
+- [ ] 06.1-06-PLAN.md — (wave 2) Render path on the narration timeline; caption-basis-2; chain and publish gate agree on the clock; timing edits under the timeline basis (VID-01)
+- [ ] 06.1-07-PLAN.md — (wave 2) Picture path on the timeline: shot times, whole-video-2, sync judgement, catalogue rules, timeline route (VID-01, VID-02)
+- [ ] 06.1-08-PLAN.md — (wave 2) One-pass only on the client: type narrowed, per-scene controls removed, earlier scene clips listed (VID-03)
+- [ ] 06.1-16-PLAN.md — (wave 2) Caption pager in the canvas renderer and timing editor; file QA recognises captions by role (VID-05)
+- [ ] 06.1-09-PLAN.md — (wave 3) Renderer interface and RENDER_ENGINE flag; engine in fingerprints, input revisions and the provenance chain (VID-04, VID-06)
+- [ ] 06.1-10-PLAN.md — (wave 3) Free preview Player in Stage 3 and Stage 4 with safe-zone and caption-band overlays (VID-04, VID-08)
+- [ ] 06.1-11-PLAN.md — (wave 3) Picture choice on the server: run fields kept through saves, presenter image upload, render follows the chosen kind (VID-02)
+- [ ] 06.1-17-PLAN.md — (wave 4) Remotion encoder: temp dir on the data volume, loopback asset server with CORS, caps, one network re-render, QA layout (VID-04, VID-06)
+- [ ] 06.1-19-PLAN.md — (wave 4) Presenter provider path: catalogue kinds, fal upload/submit with safe cleanup, presenter video job (VID-02)
+- [ ] 06.1-12-PLAN.md — (wave 5) Generate-video groundwork: plan and cost model, chain id, transaction enqueue, purchase record, pending inputs, cost guard (VID-07)
+- [ ] 06.1-13-PLAN.md — (wave 5) Picture choice per video in Stage 3: Illustrated, Presenter or Drawn graphics, presenter image field (VID-02)
+- [ ] 06.1-18-PLAN.md — (wave 5) Parity on the 30 s and 65 s fixtures; Re-run QA for Remotion masters; CI render timeout (VID-06)
+- [ ] 06.1-20-PLAN.md — (wave 6) Generate-video plan and execute: chained jobs, resume versus new, repeat-charge confirmation, one video per topic at a time (VID-07)
+- [ ] 06.1-14-PLAN.md — (wave 7) The "Generate video" button and confirmation; narration-first purchase rule (VID-01, VID-07)
+- [ ] 06.1-21-PLAN.md — (wave 8) Remotion becomes the default with canvas pinned where tests mean it; one-button e2e; docs (VID-06, VID-07)
+- [ ] 06.1-22-PLAN.md — (wave 9) [checkpoint] First live paid generation (rapid Illustrated + Presenter) and operator-approved production deploy (VID-02, VID-06, VID-07)
 
 ### Phase 7: Live Publishing
 **Goal**: Approved masters can be published to YouTube, TikTok, Instagram and Facebook on authorized accounts, safely and with receipts.
