@@ -29,7 +29,7 @@ after(async () => {
   await rm(workDir, { recursive: true, force: true });
 });
 
-test('renders the 60-frame composition from a read-only bundle', { timeout: 180_000 }, async () => {
+test('renders 60 frames of the composition from a read-only bundle', { timeout: 180_000 }, async () => {
   const built = bundlePath(); // throws, and so fails the test, when the bundle has not been built
   workDir = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-toolchain-test-'));
   const readOnly = path.join(workDir, 'bundle');
@@ -39,14 +39,14 @@ test('renders the 60-frame composition from a read-only bundle', { timeout: 180_
 
   const serveUrl = bundlePath();
   assert.equal(serveUrl, readOnly);
-  const inputProps = { title: 'MustangMation', caption: 'Toolchain check' };
+  const inputProps = { title: 'Toolchain check' };
   const chromiumOptions: ChromiumOptions = { gl: 'swangle' };
   assert.equal('disableWebSecurity' in chromiumOptions, false);
   const composition = await selectComposition({ serveUrl, id: 'Master', inputProps, chromiumOptions, logLevel: 'error' });
   const outputLocation = path.join(workDir, 'master.mp4');
   await renderMedia({
     composition, serveUrl, inputProps, codec: 'h264', pixelFormat: 'yuv420p', outputLocation, overwrite: true,
-    concurrency: 2, chromiumOptions, licenseKey: 'free-license', logLevel: 'warn',
+    frameRange: [0, 59], concurrency: 2, chromiumOptions, licenseKey: 'free-license', logLevel: 'warn',
   });
 
   const { stdout } = await run('ffprobe', [
