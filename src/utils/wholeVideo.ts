@@ -4,6 +4,7 @@
  * Shared by Stage 3 and the server so the page refuses exactly what the server would, before anything is paid for.
  */
 import type { StoryboardScene } from '../types/pipeline';
+import type { NarrationTimeline } from './narrationTimeline';
 import { plainColours } from './videoClips';
 
 export interface VideoProvider { label: string; site: string; account: string }
@@ -37,7 +38,7 @@ export interface VideoModel {
 }
 
 const MUSE = { label: 'Muse Video 2', minSec: 4, maxSec: 30, quality: '720p', promptMax: 32_000, promptUnit: 'characters', note: 'Rated highest in blind comparisons, and among the cheapest. Up to 30 seconds; enlarged from 720p.' } as const;
-const PIXVERSE = { label: 'PixVerse V7', minSec: 3, maxSec: 60, quality: '1080p', promptMax: 20_000, promptUnit: 'characters', note: 'The only one that makes 60 seconds in one pass.' } as const;
+const PIXVERSE = { label: 'PixVerse V7', minSec: 3, maxSec: 60, quality: '1080p', promptMax: 20_000, promptUnit: 'characters', note: 'The only one that covers 62 to 68 second masters in one pass: it films 60 seconds, slowed slightly to fit.' } as const;
 const HAPPYWAN = { label: 'HappyWan', minSec: 2, maxSec: 45, quality: '1080p', promptMax: 25_000, promptUnit: 'characters', note: 'Full 1080p with room for detailed scene descriptions. Up to 45 seconds.' } as const;
 const KLING = { label: 'Kling 4.5 Preview', minSec: 3, maxSec: 45, quality: '1080p', promptMax: 52_000, promptUnit: 'characters', note: 'The newest Kling, still a preview. Full 1080p, up to 45 seconds.' } as const;
 
@@ -49,11 +50,11 @@ export const VIDEO_MODELS = {
   fal_pixverse_v7: { ...PIXVERSE, provider: 'fal', usdPerSec: 0.14208 },
   pixverse_v7: {
     ...PIXVERSE, provider: 'runway', usdPerSec: 0.14208, promptMax: 2048, promptUnit: 'bytes',
-    note: 'The only one that makes 60 seconds in one pass. Runway accepts short scene descriptions only; fal.ai runs the same model with room for long ones.',
+    note: 'The only one that covers 62 to 68 second masters in one pass: it films 60 seconds, slowed slightly to fit. Runway accepts short scene descriptions only; fal.ai runs the same model with room for long ones.',
   },
   google_omni: {
     provider: 'omni', label: 'Google Omni 1.2', minSec: 3, maxSec: 30, usdPerSec: 0.0695, quality: '720p', promptMax: 20_000, promptUnit: 'characters',
-    note: 'Films up to 15 seconds, then continues its own film in one or two more steps. It looks back 10 seconds each time, so details can drift more than in a true single pass. Google does not say how it bills the added steps: past 15 seconds, the cost could be more than twice the estimate.',
+    note: 'Continues its own film in steps: up to 15 seconds first, then one or two more. It looks back 10 seconds each time, so details can drift more than in a true single pass. Google does not say how it bills the added steps: past 15 seconds, the cost could be more than twice the estimate.',
   },
   happywan: { ...HAPPYWAN, provider: 'runway', usdPerSec: 0.2 },
   higgsfield_happywan: { ...HAPPYWAN, provider: 'higgsfield', usdPerSec: 0.2 },
@@ -83,6 +84,11 @@ export function isVideoModelId(value: unknown): value is VideoModelId {
 /** How far the picture may be slowed to fill the storyboard; more than this starts to look like slow motion. */
 export const MAX_VIDEO_STRETCH = 1.15;
 
+/** How far a shot may land from where the current timing puts it before the film counts as out of sync. */
+export const MAX_SHOT_DRIFT_SEC = 1.5;
+
+export const NO_ONE_PASS_MODEL = 'No connected model films this length in one pass, and clips are never joined. Use Presenter, or the drawn graphics.';
+
 /** Whole seconds to request, or null when the model cannot cover the storyboard in one pass. */
 export function videoSeconds(model: VideoModelId, totalSec: number): number | null {
   const { minSec, maxSec } = VIDEO_MODELS[model];
@@ -107,10 +113,18 @@ export interface VideoContent { style: string; characters: string; shots: VideoS
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
-/** Each scene runs until the next one starts, as it does in the finished video. */
-export function videoShots(scenes: readonly StoryboardScene[]): Pick<VideoContent, 'shots' | 'totalSec'> {
-  const ordered = [...scenes].sort((a, b) => a.startSec - b.startSec || a.sceneNumber - b.sceneNumber);
-  const totalSec = ordered.reduce((max, s) => Math.max(max, s.endSec), 0);
+/**
+ * Each scene runs until the next one starts, as it does in the finished video. With a voiceover take's timeline the
+ * times and the length are the narration's; without one they are the storyboard's planned times.
+ */
+export function videoShots(
+  scenes: readonly StoryboardScene[], timeline?: Pick<NarrationTimeline, 'scenes' | 'durationSec'>,
+): Pick<VideoContent, 'shots' | 'totalSec'> {
+  const spoken = new Map(timeline?.scenes.map((s) => [s.sceneNumber, s.startSec]));
+  const ordered = scenes
+    .map((scene) => ({ ...scene, startSec: spoken.get(scene.sceneNumber) ?? scene.startSec }))
+    .sort((a, b) => a.startSec - b.startSec || a.sceneNumber - b.sceneNumber);
+  const totalSec = timeline?.durationSec ?? ordered.reduce((max, s) => Math.max(max, s.endSec), 0);
   return {
     totalSec,
     shots: ordered.map((scene, i) => ({
@@ -120,6 +134,29 @@ export function videoShots(scenes: readonly StoryboardScene[]): Pick<VideoConten
       action: oneLine(scene.visualAction ?? ''),
     })),
   };
+}
+
+/** The timing a film was made for: its shots without their text. */
+export interface FilmTiming { shots: Pick<VideoShot, 'sceneNumber' | 'fromSec' | 'toSec'>[]; totalSec: number }
+export type FilmSync = { inSync: true } | { inSync: false; reason: string };
+
+const SYNC_EPSILON = 1e-6;
+
+/** Whether a film made for one timing still fits another, so a small re-timing never costs a new video. */
+export function filmSync(madeFor: FilmTiming, now: Pick<VideoContent, 'shots' | 'totalSec'>, filmSec: number): FilmSync {
+  const sameScenes = madeFor.shots.length === now.shots.length && madeFor.shots.every((shot, i) => shot.sceneNumber === now.shots[i].sceneNumber);
+  if (!sameScenes) return { inSync: false, reason: 'The video was made for other scenes, or for another scene order.' };
+  const worst = madeFor.shots.reduce(
+    (max, shot, i) => Math.max(max, Math.abs(shot.fromSec - now.shots[i].fromSec), Math.abs(shot.toSec - now.shots[i].toSec)), 0,
+  );
+  if (!(worst <= MAX_SHOT_DRIFT_SEC + SYNC_EPSILON)) {
+    return { inSync: false, reason: `The shots in the video are up to ${clock(worst)} seconds away from the current timing.` };
+  }
+  const stretch = Math.max(now.totalSec / filmSec, filmSec / now.totalSec);
+  if (!(filmSec > 0 && stretch <= MAX_VIDEO_STRETCH + SYNC_EPSILON)) {
+    return { inSync: false, reason: `The video runs ${clock(filmSec)} seconds and must fill ${clock(now.totalSec)} seconds, which is too far to stretch.` };
+  }
+  return { inSync: true };
 }
 
 /** Several providers read @name as a reference to an attached picture, and none is attached. */
@@ -155,10 +192,15 @@ function fits(model: VideoModelId, content: VideoContent): boolean {
 
 const isReady = (ready: VideoProviderReadiness) => (id: VideoModelId): boolean => ready[VIDEO_MODELS[id].provider];
 
+/** Google Omni films in steps rather than in one pass, so it is offered only after every other model. */
+const PREFERRED_MODEL_IDS: readonly VideoModelId[] = [
+  ...VIDEO_MODEL_IDS.filter((id) => id !== 'google_omni'), ...VIDEO_MODEL_IDS.filter((id) => id === 'google_omni'),
+];
+
 /** The first model that can film this storyboard, among the connected providers when any is connected. */
 export function defaultVideoModel(content: VideoContent, ready: VideoProviderReadiness): VideoModelId {
-  const connected = VIDEO_MODEL_IDS.filter(isReady(ready));
-  const choices = connected.length > 0 ? connected : VIDEO_MODEL_IDS;
+  const connected = PREFERRED_MODEL_IDS.filter(isReady(ready));
+  const choices = connected.length > 0 ? connected : PREFERRED_MODEL_IDS;
   return choices.find((id) => fits(id, content)) ?? choices.find((id) => videoSeconds(id, content.totalSec) !== null) ?? choices[0];
 }
 
@@ -168,11 +210,14 @@ export function videoProblem(model: VideoModelId, content: VideoContent, ready: 
   if (content.shots.length === 0) return 'The storyboard has no scenes.';
   if (!VIDEO_PROVIDER_IDS.some((id) => ready[id])) return 'No video provider is connected yet. An admin can connect one in Admin, under AI & Media.';
   if (!ready[provider]) return `${VIDEO_PROVIDERS[provider].label} is not connected. An admin can connect it in Admin, under AI & Media.`;
-  const other = VIDEO_MODEL_IDS.filter(isReady(ready)).find((id) => id !== model && fits(id, content));
+  const others = PREFERRED_MODEL_IDS.filter((id) => id !== model && isReady(ready)(id));
+  const other = others.find((id) => fits(id, content));
   const seconds = videoSeconds(model, content.totalSec);
   if (seconds === null) {
-    const next = other ? `Choose ${videoModelName(other)} instead.` : 'No connected provider makes one this long.';
-    return `${label} makes at most ${maxSec} seconds in one pass, and this storyboard is ${clock(content.totalSec)} seconds. ${next}`;
+    // A model that covers the length is worth choosing even if the text must be shortened for it afterwards.
+    const longer = other ?? others.find((id) => videoSeconds(id, content.totalSec) !== null);
+    const next = longer ? `Choose ${videoModelName(longer)} instead.` : NO_ONE_PASS_MODEL;
+    return `${label} makes at most ${maxSec} seconds in one pass, and this video is ${clock(content.totalSec)} seconds. ${next}`;
   }
   const empty = content.shots.filter((s) => !s.action).map((s) => s.sceneNumber);
   if (empty.length > 0) return `Describe the visual action for scene ${empty.join(', ')} first.`;

@@ -272,6 +272,8 @@ export interface Stage4ProducerOutput {
   visualSource?: 'clips' | 'studio';
   /** Of the generated video, join the scene clips even though a video of the whole storyboard exists. */
   useSceneClips?: boolean;
+  /** The editor accepted this film with this voiceover take although the two are out of sync. Another film or take needs its own. */
+  videoSyncAccepted?: { videoVersionId: number; voiceoverVersionId: number };
   /** Style the video is generated in; absent = the account's default. The storyboard is always drawn in flat 2.5D. */
   videoStyle?: VisualStyleSnapshot;
   youtubeUnlistedVerified: boolean;

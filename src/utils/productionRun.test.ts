@@ -8,6 +8,7 @@ import {
   attachVoiceoverAudio,
   buildStage4FromStoryboard,
   externalMasterStillUrl,
+  invalidateDownstreamApproval,
   canRecordPublication,
   MASTER_CHECK_PENDING,
   MASTER_QA_NOT_MEASURED,
@@ -311,6 +312,14 @@ test('the voiceover skip survives a storyboard rebuild', () => {
   const next = buildStage4FromStoryboard('013', run.stage3!, { ...run.stage4!, voiceoverSkipped: true });
   assert.equal(next.voiceoverSkipped, true);
   assert.equal('voiceoverSkipped' in buildStage4FromStoryboard('013', run.stage3!, run.stage4!), false);
+});
+
+test('an accepted out-of-sync film stays accepted after the storyboard is edited', () => {
+  const run = readyRun();
+  const videoSyncAccepted = { videoVersionId: 12, voiceoverVersionId: 7 };
+  const edited = invalidateDownstreamApproval({ ...run, stage4: { ...run.stage4!, videoSyncAccepted } }, '013');
+  assert.deepEqual(edited.stage4!.videoSyncAccepted, videoSyncAccepted);
+  assert.equal('videoSyncAccepted' in invalidateDownstreamApproval(run, '013').stage4!, false);
 });
 
 test('the corner emblem invalidates a studio render but never an uploaded master', () => {
