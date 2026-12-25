@@ -91,6 +91,6 @@ test('earlier scene clips are still listed with their download links', async () 
   const status = visualsStatus(await visualsFor(db.sql, CLIPS_ONLY, seedRun()));
   const scenes = seedRun().stage3!.scenes;
   assert.deepEqual(status.clips.map((c) => [c.sceneNumber, c.state]), scenes.map((s) => [s.sceneNumber, 'current']));
-  assert.ok(status.clips.every((c) => c.downloadUrl.startsWith(`/api/media/download/${CLIPS_ONLY}/`)));
+  assert.ok(status.clips.every((c) => c.downloadUrl?.startsWith(`/api/media/download/${CLIPS_ONLY}/`)));
   assert.equal(status.blockedReason, null);
 });

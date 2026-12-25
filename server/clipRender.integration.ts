@@ -151,6 +151,7 @@ test('clips bought earlier are still listed and every file still downloads', asy
   const { visuals } = await provenance();
   assert.deepEqual(visuals!.clips.map((c) => [c.versionId, c.state]), clipVersions.map((v) => [v.id, 'current']));
   for (const [i, clip] of visuals!.clips.entries()) {
+    assert.ok(clip.downloadUrl);
     await downloads(clip.downloadUrl, clipVersions[i].filename);
     const status = await (await fetch(`${base}/api/media/scene-clips/${CODE}/${clip.sceneNumber}`)).json() as { status: string; downloadUrl: string };
     assert.equal(status.status, 'ready');
