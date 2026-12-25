@@ -199,7 +199,10 @@ export interface CaptionStats {
 // Caption lines are 64px apart; word centres drift by ~12px with ascenders and descenders, so group within 24px.
 const LINE_GROUP_TOLERANCE_PX = 24;
 
-export function captionLineStats(layout: LayoutSample[], captionFont: string = CAPTION_FONT): CaptionStats {
+/** Captions are found by role; a layout stored before captions carried one is read by the font they were drawn in. */
+export function captionLineStats(layout: LayoutSample[]): CaptionStats {
+  const hasRole = layout.some((sample) => sample.boxes.some((box) => box.role === 'caption'));
+  const isCaption = (box: TextBox) => (hasRole ? box.role === 'caption' : box.font === CAPTION_FONT);
   let maxLines = 0;
   let maxWords = 0;
   let minWords = Number.POSITIVE_INFINITY;
@@ -207,7 +210,7 @@ export function captionLineStats(layout: LayoutSample[], captionFont: string = C
   for (const sample of layout) {
     const lines: Array<{ y: number; seen: Set<string>; words: number }> = [];
     for (const box of sample.boxes) {
-      if (box.font !== captionFont) continue;
+      if (!isCaption(box)) continue;
       if (box.y0 < CAPTION_BAND.y0 || box.y1 > CAPTION_BAND.y1) outOfBand.push(box);
       const y = (box.y0 + box.y1) / 2;
       let line = lines.find((candidate) => Math.abs(candidate.y - y) <= LINE_GROUP_TOLERANCE_PX);
@@ -592,7 +595,7 @@ export async function measureMaster(file: string, options: MeasureMasterOptions)
     // Pixels outside the safe zone belong to the video, so the drawn text's own boxes are judged instead.
     const offenders = offenderNames(layout);
     const luma = offenders.length > 0 ? 255 : 0;
-    const safe = safeZoneCheck({ regionMaxLuma: { top: luma, bottom: 0, left: 0, right: 0 }, captions: captionLineStats(layout, CAPTION_FONT), offenders }, source);
+    const safe = safeZoneCheck({ regionMaxLuma: { top: luma, bottom: 0, left: 0, right: 0 }, captions: captionLineStats(layout), offenders }, source);
     return [...checks, footageProofCheck(), safe, fontsCheck(fonts, source)];
   }
 
@@ -600,7 +603,7 @@ export async function measureMaster(file: string, options: MeasureMasterOptions)
     attempt('outside-zone', () => measureOutsideZoneLuma(file, run), signal),
     attempt('caption-lines', () => measureCaptionLines(file, run), signal),
   ]);
-  const stats = captionLineStats(layout, CAPTION_FONT);
+  const stats = captionLineStats(layout);
   const safeInput: SafeZoneInput | null =
     regions && pixelCaptions
       ? {
