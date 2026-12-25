@@ -35,6 +35,7 @@ import type { ClaimsDecision, TopicProvenance } from '../types/provenance';
 import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness } from '../utils/wholeVideo';
 import { CHARACTERS_MAX, type VisualStyleSnapshot } from '../types/visualStyle';
 import { EarlierSceneClips } from './EarlierSceneClips';
+import { VideoPreviewPanel } from './VideoPreviewPanel';
 import { WholeVideoPanel } from './WholeVideoPanel';
 import type { VisualStyles } from '../hooks/useVisualStyles';
 import { defaultStyleOf } from '../data/visualStyles';
@@ -554,6 +555,10 @@ export function Stage3Animator({
               ))}
             </div>
           </section>
+
+          {run && storyboard.scenes.length > 0 && (
+            <VideoPreviewPanel key={topic.id} topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} />
+          )}
 
           {/* 3C. Verification and Refinement Gate */}
           <section className="ember-card p-6 space-y-4">
