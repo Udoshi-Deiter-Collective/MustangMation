@@ -71,7 +71,10 @@ import { StageMenu } from './StageMenu';
 import { stage4Action } from '../utils/stageActions';
 import { requalifyMaster } from '../utils/mediaQaApi';
 import { RestoreUploadAlert } from './RestoreUploadAlert';
+import { VideoPreviewPanel } from './VideoPreviewPanel';
 import { WordTimingEditor } from './WordTimingEditor';
+import { timedScenes, type TimingSource } from '../utils/narrationTimeline';
+import type { TimelineResponse } from '../utils/previewApi';
 import { renderVideoFrame, type OverlayTemplate } from '../utils/canvasRenderer';
 import { ClaimFreeAudioEngine } from '../utils/audioEngine';
 import {
@@ -118,6 +121,14 @@ const OVERLAY_OPTIONS: ExpandingTabItem<OverlayTemplate>[] = [
   { id: 'reels', label: 'IG Reels', icon: Clapperboard },
   { id: 'shorts', label: 'YT Shorts', icon: Tv },
 ];
+
+/** Where a take's caption timings came from, to finish "Captions use …". */
+const CAPTION_TIMINGS: Record<TimingSource, string> = {
+  provider: 'word timings from the voice provider',
+  transcript: 'word timings from a transcript of the voiceover',
+  flite: 'word timings measured from the studio voice',
+  estimated: 'estimated word timings',
+};
 
 function QaCheckList({ checks }: { checks: QAGateCheck[] }) {
   return (
@@ -167,11 +178,15 @@ export function Stage4VideoProducer({
   provenanceError = null,
   onDeleteTopic,
 }: Stage4VideoProducerProps) {
-  const scenes = run?.stage3?.scenes ?? [];
-  const totalDuration = useMemo(
-    () => Math.max(scenes.reduce((max, s) => Math.max(max, s.endSec), 0), 1),
-    [scenes],
+  const [timing, setTiming] = useState<TimelineResponse | null>(null);
+  const narration = timing?.timeline ?? null;
+  const plannedScenes = run?.stage3?.scenes;
+  const scenes = useMemo(
+    () => (plannedScenes && narration ? timedScenes(plannedScenes, narration) : plannedScenes ?? []),
+    [plannedScenes, narration],
   );
+  const plannedDuration = Math.max((plannedScenes ?? []).reduce((max, s) => Math.max(max, s.endSec), 0), 1);
+  const totalDuration = narration?.durationSec ?? plannedDuration;
 
   const stage4: Stage4ProducerOutput = run?.stage4 ?? {
     audioDirection: {
@@ -189,7 +204,7 @@ export function Stage4VideoProducer({
     manifest: {
       asset_id: `VID_${topic.topicCode}_V1_FINAL`,
       file_path: `/renders/2026-12/VID_${topic.topicCode}_1080x1920_30fps.webm`,
-      duration_sec: Number(totalDuration.toFixed(1)),
+      duration_sec: Number(plannedDuration.toFixed(1)),
       resolution: '1080x1920',
       fps: 30,
       bitrate_mbps: 6.0,
@@ -236,6 +251,16 @@ export function Stage4VideoProducer({
   const renderBlockedReason =
     renderBlocker(run, { storyboardState }) ?? visuals?.blockedReason ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
   const lostUpload = lostUploadedMaster(run, provenance);
+  // `captionProvider` is the Admin route, not what timed the captions: a master made from a saved voiceover is captioned
+  // from that take's own words. The take's source is only known to be the master's while the master is up to date.
+  const master = stage4.masterRender;
+  const masterCaptions = master?.captionsEstimated ? CAPTION_TIMINGS.estimated
+    : master?.narration === 'saved-voiceover' ? (provenance?.masterCurrent && timing?.timingSource ? CAPTION_TIMINGS[timing.timingSource] : null)
+      : master?.captionProvider ? PROVIDERS[master.captionProvider].label : null;
+  const masterSources = [
+    ...(masterCaptions ? [`Captions: ${masterCaptions}`] : []),
+    ...(master?.voiceoverProvider ? [`Voiceover: ${PROVIDERS[master.voiceoverProvider].label}`] : []),
+  ];
   const blockers = publicationBlockers(run, banList, { masterCurrent: provenance?.masterCurrent ?? null })
     .map((blocker) => (lostUpload && (blocker === MASTER_FILE_QA_FAILED || blocker === EXTERNAL_FILE_QA_FAILED) ? 'Restore the uploaded video.' : blocker));
 
@@ -1137,7 +1162,7 @@ export function Stage4VideoProducer({
                 <div className="flex items-center justify-between text-xs ember-data text-[var(--color-on-surface-variant)]">
                   <span>{currentTime.toFixed(1)}s</span>
                   <span>1080×1920 · 30fps · 9:16</span>
-                  <span>{totalDuration.toFixed(1)}s</span>
+                  <span>{totalDuration.toFixed(1)}s{narration ? '' : ' planned'}</span>
                 </div>
                 <input
                   type="range"
@@ -1202,7 +1227,9 @@ export function Stage4VideoProducer({
                   <span className="ember-data">{stage4.audioDirection.targetLufs} LUFS</span>
                 </p>
                 <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)]">
-                  {captionProvider && captionProvider !== 'studio'
+                  {narration && timing?.timingSource
+                    ? `Captions use ${CAPTION_TIMINGS[timing.timingSource]}.`
+                    : captionProvider && captionProvider !== 'studio'
                     ? `MP4 captions use ${PROVIDERS[captionProvider].label} transcription. The preview uses storyboard timing.`
                     : 'Captions use storyboard timing.'}
                 </p>
@@ -1356,6 +1383,10 @@ export function Stage4VideoProducer({
             )}
           </section>
 
+          {run && !usesUploadedAudio && (
+            <VideoPreviewPanel topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} onTimeline={setTiming} />
+          )}
+
           {/* Automated QA Gate */}
           {qaResult && (
             <section ref={qaSectionRef} className="ember-card p-6 space-y-4 scroll-mt-20">
@@ -1426,12 +1457,8 @@ export function Stage4VideoProducer({
 
             {binaryReport && (
               <div className="pt-4 border-t border-[var(--color-outline-variant)] space-y-3">
-                {stage4.masterRender?.captionProvider && (
-                  <p className="text-xs text-[var(--color-on-surface-variant)]">
-                    Captions · {PROVIDERS[stage4.masterRender.captionProvider].label}
-                    {stage4.masterRender.voiceoverProvider &&
-                      ` · Voiceover · ${PROVIDERS[stage4.masterRender.voiceoverProvider].label}`}
-                  </p>
+                {masterSources.length > 0 && (
+                  <p data-testid="master-sources" className="text-xs text-[var(--color-on-surface-variant)]">{masterSources.join(' · ')}</p>
                 )}
                 <FileQaReport
                   topicId={topic.id}
