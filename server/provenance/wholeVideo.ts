@@ -83,7 +83,8 @@ export interface WholeVideo {
   current: boolean;
   /**
    * The selected take against the current timing. Null when that cannot be judged: no film, a film made before its shot
-   * times were recorded, other scenes than the storyboard's, or a voiceover that cannot time this video.
+   * times were recorded, other scenes than the storyboard's, a voiceover that cannot time this video, or a presenter
+   * film, which follows its take exactly.
    */
   sync: FilmSyncView | null;
   takes: VideoTakeView[];
@@ -91,11 +92,13 @@ export interface WholeVideo {
 
 export const NO_VIDEO: WholeVideo = { selected: null, current: false, sync: null, takes: [] };
 
+const PRESENTER_CHANGED = 'The voiceover or the presenter image changed after the presenter video was made. Generate it again, or choose another picture in Stage 4.';
 const VIDEO_CHANGED = 'The scenes, style or characters changed after the video was made. Generate the video again in Stage 3, or choose another picture in Stage 4.';
 
 /** Why the selected film cannot be used, telling an edited storyboard apart from a film that no longer fits the timing. */
 export function videoBlockedReason(video: WholeVideo): string | null {
   if (!video.selected || video.current) return null;
+  if (isPresenterFilm(video.selected)) return PRESENTER_CHANGED;
   return video.sync?.reason
     ? `${video.sync.reason} Generate the video again in Stage 3, or choose another picture in Stage 4.`
     : VIDEO_CHANGED;
@@ -104,9 +107,22 @@ export function videoBlockedReason(video: WholeVideo): string | null {
 const sameTiming = (a: FilmTiming, b: FilmTiming): boolean => a.totalSec === b.totalSec && a.shots.length === b.shots.length
   && a.shots.every((s, i) => s.sceneNumber === b.shots[i].sceneNumber && s.fromSec === b.shots[i].fromSec && s.toSec === b.shots[i].toSec);
 
+const isPresenterFilm = (film: ArtifactVersionRecord): boolean => film.details.pictureKind === 'presenter';
+
+/**
+ * A presenter's lips fit one take and one face, so it is current for exactly those. The storyboard is not in it, drift
+ * does not apply, and accepting an out-of-sync film (`videoSyncAccepted`) cannot make another voice fit.
+ */
+function presenterCurrent({ details }: ArtifactVersionRecord, { run, clock }: Now): boolean {
+  const image = run.stage4?.presenterImage;
+  return clock.voiceover !== null && details.voiceoverVersionId === clock.voiceover.id && image !== undefined && details.imageHash === image.sha256;
+}
+
 interface Now { run: ProductionRun; clock: TakeClock; content: VideoContent; revision: string; legacyRevision: string }
 
-function judgeFilm(film: ArtifactVersionRecord, { run, clock, content, revision, legacyRevision }: Now): Pick<WholeVideo, 'current' | 'sync'> {
+function judgeFilm(film: ArtifactVersionRecord, now: Now): Pick<WholeVideo, 'current' | 'sync'> {
+  if (isPresenterFilm(film)) return { current: presenterCurrent(film, now), sync: null };
+  const { run, clock, content, revision, legacyRevision } = now;
   const made = filmTimingSchema.safeParse(film.details);
   if (!made.success) return { current: film.inputRevision === revision || film.inputRevision === legacyRevision, sync: null };
   if (film.inputRevision !== revision) return { current: false, sync: null };
