@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import type { ProductionRun } from '../../src/types/pipeline';
+import type { PictureKind, ProductionRun } from '../../src/types/pipeline';
+import { buildStage4FromStoryboard } from '../../src/utils/productionRun';
 import { stripView } from '../../src/utils/workspaceDiff';
+import { runSchema } from '../../src/utils/workspaceSchema';
 import { replaceWorkspaceData } from '../db/replaceWorkspace';
 import { createTestDatabase, type TestDatabase } from '../db/testDb';
 import { createSeedWorkspace } from '../storage';
 import { activateVersion, completeVersion, reserveVersion, type ReserveInput } from './artifacts';
+import { currentMasterInputs } from './chain';
 import { clipContentRevision, videoStylePrompt } from './clips';
+import { masterInputRevision, sha256Canonical } from './revisions';
 import { visualsBlockedReason, visualsFor, visualsStatus } from './visuals';
 import { videoContent, videoContentRevision } from './wholeVideo';
 
@@ -14,6 +18,10 @@ import { videoContent, videoContentRevision } from './wholeVideo';
 const CLIPS_ONLY = '013';
 const CLIPS_AND_FILM = '113';
 const PARTIAL_CLIPS = '213';
+const NO_FILM = '313';
+const ILLUSTRATED_FILM = CLIPS_AND_FILM;
+const PRESENTER_FILM = '413';
+const STALE_FILM = '513';
 
 let db: TestDatabase;
 
@@ -23,9 +31,9 @@ const withStage4 = (over: Partial<NonNullable<ProductionRun['stage4']>>): Produc
   return { ...run, stage4: { ...run.stage4!, ...over } };
 };
 
-async function add(over: Pick<ReserveInput, 'topicCode' | 'kind' | 'sceneNumber' | 'provider' | 'revisions'>): Promise<void> {
+async function add(over: Pick<ReserveInput, 'topicCode' | 'kind' | 'sceneNumber' | 'provider' | 'revisions'>, details: Record<string, unknown> = {}): Promise<void> {
   const version = await reserveVersion(db.sql, { fingerprint: null, jobId: null, model: null, createdBy: null, createdByLabel: 'Test', ...over });
-  await completeVersion(db.sql, version.id, { details: {} });
+  await completeVersion(db.sql, version.id, { details });
   await activateVersion(db.sql, version.id);
 }
 
@@ -40,10 +48,10 @@ async function addClips(topicCode: string, count?: number): Promise<void> {
   }
 }
 
-const addFilm = async (topicCode: string): Promise<void> => add({
+const addFilm = async (topicCode: string, details: Record<string, unknown> = {}, run = seedRun()): Promise<void> => add({
   topicCode, kind: 'video', sceneNumber: null, provider: 'runway',
-  revisions: { input: videoContentRevision(await videoContent(db.sql, seedRun())) },
-});
+  revisions: { input: videoContentRevision(await videoContent(db.sql, run)) },
+}, details);
 
 before(async () => {
   db = await createTestDatabase();
@@ -52,6 +60,9 @@ before(async () => {
   await addClips(CLIPS_AND_FILM);
   await addFilm(CLIPS_AND_FILM);
   await addClips(PARTIAL_CLIPS, 1);
+  await addFilm(PRESENTER_FILM, { pictureKind: 'presenter' });
+  const other = seedRun();
+  await addFilm(STALE_FILM, {}, { ...other, stage3: { ...other.stage3!, characters: 'Somebody else' } });
 });
 
 after(async () => {
@@ -93,4 +104,72 @@ test('earlier scene clips are still listed with their download links', async () 
   assert.deepEqual(status.clips.map((c) => [c.sceneNumber, c.state]), scenes.map((s) => [s.sceneNumber, 'current']));
   assert.ok(status.clips.every((c) => c.downloadUrl?.startsWith(`/api/media/download/${CLIPS_ONLY}/`)));
   assert.equal(status.blockedReason, null);
+});
+
+const NOT_ILLUSTRATED = 'The picture is set to Illustrated, but the current film is a presenter video. Generate the video again, or choose Presenter.';
+const NOT_PRESENTER = 'The picture is set to Presenter, but the current film is an illustrated video. Generate the video again, or choose Illustrated.';
+
+test('the picture follows the chosen kind, and a film of the other kind is refused', async () => {
+  const table: [PictureKind | undefined, topicCode: string, mode: 'studio' | 'video', blocked: string | null][] = [
+    ['drawn', NO_FILM, 'studio', null],
+    ['drawn', ILLUSTRATED_FILM, 'studio', null],
+    ['drawn', PRESENTER_FILM, 'studio', null],
+    ['illustrated', NO_FILM, 'studio', null],
+    ['illustrated', ILLUSTRATED_FILM, 'video', null],
+    ['illustrated', PRESENTER_FILM, 'video', NOT_ILLUSTRATED],
+    ['presenter', NO_FILM, 'studio', null],
+    ['presenter', ILLUSTRATED_FILM, 'video', NOT_PRESENTER],
+    ['presenter', PRESENTER_FILM, 'video', null],
+    [undefined, NO_FILM, 'studio', null],
+    [undefined, ILLUSTRATED_FILM, 'video', null],
+    [undefined, PRESENTER_FILM, 'video', null],
+  ];
+  for (const [pictureKind, topicCode, mode, blocked] of table) {
+    const visuals = await visualsFor(db.sql, topicCode, pictureKind ? withStage4({ pictureKind }) : seedRun());
+    assert.deepEqual([visuals.mode, visualsBlockedReason(visuals)], [mode, blocked], `${pictureKind} ${topicCode}`);
+    assert.equal(visualsStatus(visuals).blockedReason, blocked);
+    assert.equal(visualsStatus(visuals).videoTakes.length, topicCode === NO_FILM ? 0 : 1);
+  }
+});
+
+test('the chosen kind wins over the earlier picture setting, which only decides runs without a kind', async () => {
+  const modeOf = async (over: Partial<NonNullable<ProductionRun['stage4']>>) => (await visualsFor(db.sql, ILLUSTRATED_FILM, withStage4(over))).mode;
+  assert.equal(await modeOf({ pictureKind: 'illustrated', visualSource: 'studio' }), 'video');
+  assert.equal(await modeOf({ pictureKind: 'drawn', visualSource: 'clips' }), 'studio');
+  assert.equal(await modeOf({ visualSource: 'studio' }), 'studio');
+  assert.equal(await modeOf({ visualSource: 'clips' }), 'video');
+});
+
+test('a film of a storyboard that changed since keeps its reason, unless the drawings were chosen', async () => {
+  for (const over of [{}, { pictureKind: 'illustrated' as const }]) {
+    assert.match(visualsBlockedReason(await visualsFor(db.sql, STALE_FILM, withStage4(over))) ?? '', /^The scenes, style or characters changed after the video was made\./);
+  }
+  assert.equal(visualsBlockedReason(await visualsFor(db.sql, STALE_FILM, withStage4({ pictureKind: 'drawn' }))), null);
+});
+
+/** Hashes taken from the code before `pictureKind` existed (31a555b). If one moves, masters saved earlier go out of date. */
+const BEFORE_PICTURE_KIND = {
+  drawnMaster: 'c4a69d181390db030b69783904fe2576eafb60961abeaf969df4a8baff5d9eba',
+  filmMaster: '02382d51465c5d300a513a04ef176f2173bf70a55b1467255281ee146136bc95',
+  savedRun: '9d15d77440158e3c5662d6f7c24686793541ef12f53411b2ef2a5c0148fd22ad',
+  editedStage4: '5875fda7063aea696f6b11621e36b08d2d52d227486d43231f3c72a7692d5813',
+};
+
+test('runs saved before the picture kind keep the exact inputs of their masters', async () => {
+  const saved = [{}, { visualSource: 'clips' as const }, { visualSource: 'studio' as const }, { useSceneClips: true }];
+  for (const topicCode of [NO_FILM, ILLUSTRATED_FILM]) {
+    for (const over of saved) {
+      const run = withStage4(over);
+      const picture = await visualsFor(db.sql, topicCode, run);
+      const inputs = currentMasterInputs(run, 'Saved before', null, 'studio', 'studio', picture);
+      // The row id depends on the order of this file's fixtures, so the take number stands in for it.
+      const stable = inputs.video ? { ...inputs, video: picture.video.selected!.version } : inputs;
+      const film = topicCode === ILLUSTRATED_FILM && over.visualSource !== 'studio';
+      assert.equal(masterInputRevision(stable), film ? BEFORE_PICTURE_KIND.filmMaster : BEFORE_PICTURE_KIND.drawnMaster, `${topicCode} ${JSON.stringify(over)}`);
+    }
+  }
+  const run = seedRun();
+  assert.equal(sha256Canonical(runSchema.parse(run)), BEFORE_PICTURE_KIND.savedRun);
+  const stage4 = { ...run.stage4!, visualSource: 'studio' as const, videoSyncAccepted: { videoVersionId: 1, voiceoverVersionId: 2 } };
+  assert.equal(sha256Canonical(buildStage4FromStoryboard('013', run.stage3!, stage4)), BEFORE_PICTURE_KIND.editedStage4);
 });
