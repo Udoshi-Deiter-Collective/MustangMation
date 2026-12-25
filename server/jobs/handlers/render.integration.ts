@@ -7,20 +7,27 @@ import path from 'node:path';
 import { LEGACY_WORKSPACE_ID } from '../../db/workspaceScope';
 import test, { after, before } from 'node:test';
 import type { JobStepId } from '../../../src/types/jobs';
+import type { MasterRenderResult } from '../../../src/types/media';
 import type { ProductionRun } from '../../../src/types/pipeline';
 import { diffItem } from '../../../src/utils/itemFields';
+import { scriptTokens } from '../../../src/utils/narrationTimeline';
 import { narrationStaleMessage } from '../../../src/utils/provenanceCopy';
+import { getProductionSettings, updateProductionSettings } from '../../adminSettings';
+import { initAdminSettings, resetAdminSettingsCacheForTests } from '../../adminSettingsStore';
 import { bootstrapStorage } from '../../db/firstStart';
 import { setSqlForTests } from '../../db/pool';
 import { createTestDatabase, type TestDatabase } from '../../db/testDb';
 import { applyWriteBatch, readItem, readSnapshot } from '../../db/workspaceRepository';
 import { RUN_CHANGED_MESSAGE } from '../../headlessRenderer';
+import { timelineForTake } from '../../narrationClock';
 import { pcmToWav } from '../../providerClient';
 import { adoptLegacyArtifacts } from '../../provenance/adoption';
 import {
   activateVersion, activeVersion, completeVersion, listVersions, reserveVersion,
 } from '../../provenance/artifacts';
-import { jobFingerprint, runRevisions, sceneNarrationHashes } from '../../provenance/revisions';
+import { computeProvenance } from '../../provenance/chain';
+import { assertMasterPublishable } from '../../provenance/publishGate';
+import { jobFingerprint, runRevisions, sceneNarrationHashes, sha256Canonical } from '../../provenance/revisions';
 import { getTopicRenderDir, resolveArtifactFilePath } from '../../storage';
 import { jobConfig, type JobConfig } from '../config';
 import { enqueueJob, getJobById, requestCancel, type JobRecord } from '../repository';
@@ -346,8 +353,8 @@ test('a render is refused with 409 NARRATION_STALE naming the changed scenes', a
 });
 
 test('a Gemini voiceover and the render chained to it both succeed', async () => {
-  // A 20 s tone, so the take is audible and fits inside the storyboard without a tempo change.
-  const pcm = Buffer.alloc(24000 * 20 * 2);
+  // A 29 s tone: audible, and inside the 27-32 s window its narration timeline has to meet.
+  const pcm = Buffer.alloc(24000 * 29 * 2);
   for (let i = 0; i < pcm.length / 2; i += 1) pcm.writeInt16LE(Math.round(6000 * Math.sin((2 * Math.PI * 220 * i) / 24000)), i * 2);
   const tts = createTtsHandler({
     sql: db.sql, dataDir, config: baseConfig,
@@ -369,7 +376,138 @@ test('a Gemini voiceover and the render chained to it both succeed', async () =>
     const rendered = await waitTerminal(submitted.chained.id);
     assert.notEqual(rendered.errorCode, 'RUN_CHANGED');
     assert.equal(rendered.state, 'succeeded', rendered.errorMessage ?? '');
+    // Gemini returns no word times and captions are local, so the timings are an estimate and the page can say so.
+    const result = rendered.result as { kind: 'render'; master: MasterRenderResult };
+    assert.equal(result.master.captionsEstimated, true);
+    const master = (await activeVersion(db.sql, CODE, 'master'))!;
+    assert.deepEqual([master.details.clock, master.details.timingSource, master.details.narrationFirst], ['narration-1', 'estimated', true]);
+    assert.equal((await computeProvenance(db.sql, TOPIC, { dataDir }))!.masterCurrent, true);
   } finally {
     await rt.stop(500);
+  }
+});
+
+/** Saves and activates a take of the current narration: a tone, with words spread evenly up to `lastWordSec` unless `timed` is false. */
+async function saveTake(opts: { lastWordSec: number; timed?: boolean }): Promise<number> {
+  const run = await currentRun();
+  const scenes = run.stage3!.scenes;
+  const pcm = Buffer.alloc(24000 * Math.ceil(opts.lastWordSec) * 2);
+  for (let i = 0; i < pcm.length / 2; i += 1) pcm.writeInt16LE(Math.round(6000 * Math.sin((2 * Math.PI * 220 * i) / 24000)), i * 2);
+  const tokens = scenes.flatMap((s) => scriptTokens(s.voiceover));
+  const step = opts.lastWordSec / tokens.length;
+  const reserved = await reserveVersion(db.sql, {
+    topicCode: CODE, kind: 'voiceover', sceneNumber: null, fingerprint: 'b'.repeat(64), revisions: {}, jobId: null,
+    provider: 'gemini', model: null, createdBy: null, createdByLabel: 'Test',
+  });
+  fs.writeFileSync(resolveArtifactFilePath(CODE, reserved.filename, dataDir), pcmToWav(pcm, 24000));
+  await completeVersion(db.sql, reserved.id, { details: {
+    sceneNarration: sceneNarrationHashes(scenes),
+    ...(opts.timed === false ? {} : {
+      words: tokens.map((text, i) => ({ text, start: i * step, end: (i + 1) * step })), timingSource: 'transcript', leadTrimSec: 0,
+    }),
+  } });
+  await activateVersion(db.sql, reserved.id);
+  return reserved.id;
+}
+
+/** Routes captions to Deepgram and fails the test if anything reaches a provider while `work` runs. */
+async function withPaidCaptions(work: () => Promise<void>): Promise<void> {
+  await initAdminSettings(db.sql, { refreshMs: 0 });
+  const { routing, elevenLabsVoiceId } = getProductionSettings();
+  const before = { ...routing };
+  assert.equal(await updateProductionSettings({ ...before, captions: 'deepgram' }, elevenLabsVoiceId), true);
+  const realFetch = globalThis.fetch;
+  const outside: string[] = [];
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.startsWith('http://127.0.0.1:')) return realFetch(input, init);
+    outside.push(url);
+    throw new Error('no provider call is allowed in this test');
+  }) as typeof fetch;
+  try {
+    await work();
+    assert.deepEqual(outside, [], 'no transcription or other provider call');
+  } finally {
+    globalThis.fetch = realFetch;
+    await updateProductionSettings(before, elevenLabsVoiceId);
+    resetAdminSettingsCacheForTests();
+  }
+}
+
+test('a timed take sets the clock: no transcription on a paid captions route, and the master is current', async () => {
+  await withPaidCaptions(async () => {
+    const takeId = await saveTake({ lastWordSec: 28 });
+    const run = await currentRun();
+    const take = (await activeVersion(db.sql, CODE, 'voiceover'))!;
+    const timeline = timelineForTake(run.stage3!.scenes, run.format, take.details);
+    assert.ok(timeline && !('problem' in timeline));
+    const h = harness();
+    try {
+      const spentBeforeEncoding: unknown[] = [];
+      let jobId = '';
+      h.onStep = async (step) => { if (step === 'encoding') spentBeforeEncoding.push((await getJobById(db.sql, jobId))!.spentAt); };
+      const job = await h.submit();
+      jobId = job.id;
+      assert.deepEqual([job.paid, job.provider], [false, null]);
+      assert.equal(job.params.durationSec, timeline.durationSec);
+      const done = await waitTerminal(job.id);
+      assert.equal(done.state, 'succeeded', done.errorMessage ?? '');
+      // A finished master marks its own job spent; what matters is that nothing was paid for before the encoding.
+      assert.deepEqual(spentBeforeEncoding, [null]);
+      const { master: result } = done.result as { kind: 'render'; master: MasterRenderResult };
+      assert.ok(Math.abs(result.report.durationSec - timeline.durationSec) < 0.05, String(result.report.durationSec));
+      assert.equal(result.captionsEstimated, undefined);
+
+      const master = (await activeVersion(db.sql, CODE, 'master'))!;
+      assert.equal(master.id, done.result!.artifactVersionId);
+      assert.deepEqual([master.details.clock, master.details.timingSource, master.details.narrationFirst], ['narration-1', 'transcript', true]);
+      assert.deepEqual(master.details.captionWordsUsed, timeline.words);
+      assert.deepEqual((await currentRun()).stage3!.scenes, run.stage3!.scenes, 'the storyboard keeps its planned times');
+      assert.equal((await computeProvenance(db.sql, TOPIC, { dataDir }))!.masterCurrent, true);
+      await assertMasterPublishable(db.sql, { topicCode: CODE, filename: master.filename, topicId: TOPIC, dataDir });
+
+      assert.notEqual(await saveTake({ lastWordSec: 28 }), takeId);
+      assert.equal((await computeProvenance(db.sql, TOPIC, { dataDir }))!.masterCurrent, false);
+    } finally {
+      await h.stop();
+    }
+  });
+});
+
+test('a take this format cannot use refuses the render with the reason', async () => {
+  await saveTake({ lastWordSec: 20 });
+  const handler = createRenderHandler({ sql: db.sql, dataDir, config: baseConfig });
+  await assert.rejects(
+    handler.prepare({ kind: 'render', topicId: TOPIC }, principal),
+    (e: { statusCode?: number; code?: string; message: string }) => e.statusCode === 409 && e.code === 'VALIDATION' && /needs at least 27/.test(e.message),
+  );
+});
+
+test('a take without stored words renders on the planned times with the inputs it always had', async () => {
+  const takeId = await saveTake({ lastWordSec: 20, timed: false });
+  const run = await currentRun();
+  const title = ((await readItem(db.sql, 'topic', TOPIC))!.value as { title: string }).title;
+  const revs = runRevisions(run, title)!;
+  const inputRevision = sha256Canonical({
+    v: 'master-input-1', storyboard: revs.storyboard, captions: revs.captions, visuals: revs.visuals, narration: revs.narration,
+    voiceover: { versionId: takeId, fingerprint: 'b'.repeat(64) }, captionProvider: 'studio',
+  });
+  const h = harness();
+  try {
+    const prepared = await h.handler.prepare({ kind: 'render', topicId: TOPIC }, principal);
+    assert.deepEqual(prepared.fingerprintInputs, {
+      inputRevision, voiceover: { versionId: takeId, fingerprint: 'b'.repeat(64) }, format: run.format,
+      includeBrandMark: run.stage4?.audioDirection.includeBrandMark ?? true,
+    });
+    const done = await waitTerminal((await h.submit()).id);
+    assert.equal(done.state, 'succeeded', done.errorMessage ?? '');
+    const master = (await activeVersion(db.sql, CODE, 'master'))!;
+    assert.equal(master.inputRevision, inputRevision);
+    for (const key of ['clock', 'timingSource', 'narrationFirst']) assert.equal(key in master.details, false, key);
+    const planned = Math.max(...run.stage3!.scenes.map((s) => s.endSec));
+    assert.ok(Math.abs(Number(master.details.durationSec) - planned) < 0.05);
+    assert.equal((await computeProvenance(db.sql, TOPIC, { dataDir }))!.masterCurrent, true);
+  } finally {
+    await h.stop();
   }
 });

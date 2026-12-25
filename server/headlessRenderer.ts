@@ -20,7 +20,8 @@ import { wavDurationSec } from './jobs/handlers/tts';
 import { assembleClipVideo, filmPictureTrack, placeClipNarration, type ClipSource } from './clipMedia';
 import { renderMasterAudio } from './headlessAudio';
 import {
-  computeCaptionBaseline, effectiveCaptionWords, providerBaselineReusable, renderCaptionBasis, takeReproducible, type CaptionBaseline,
+  computeCaptionBaseline, effectiveCaptionWords, providerBaselineReusable, renderCaptionBasis, takeReproducible,
+  timelineBaseline, timelineCaptionBasis, type CaptionBaseline,
 } from './captionTimings';
 import { detectMediaBinaries, finalizeMasterArtifact } from './mediaEngine';
 import { registerBrandFonts } from './brandFonts';
@@ -221,7 +222,7 @@ async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputP
 export async function renderHeadlessMaster(options: HeadlessRenderOptions): Promise<HeadlessRenderResult> {
   const { topicCode, title, format, storyboard, includeBrandMark, dataDir } = options;
   const timeline = options.clips ? undefined : options.timeline;
-  if (timeline && !options.voiceoverPath) throw renderError(400, 'Generate a voiceover before rendering on the narration clock.');
+  if (timeline && !(options.voiceoverPath && options.voiceoverVersion)) throw renderError(400, 'Generate a voiceover before rendering on the narration clock.');
   const { scenes, frameCount } = validateStoryboard(storyboard, format, timeline);
   const code = assertSafeTopicCode(topicCode);
   const capabilities = await detectMediaBinaries();
@@ -243,20 +244,22 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     const savedVoiceover = clips ? undefined : options.voiceoverPath ?? undefined;
     const clipVersionIds = clips ? clips.map((c) => c.versionId) : null;
     const routing = options.routing ?? getProductionSettings().routing;
-    const basis = renderCaptionBasis({
-      scenes,
-      voiceover: savedVoiceover && options.voiceoverVersion
-        ? { id: options.voiceoverVersion.id, fingerprint: options.voiceoverVersion.fingerprint, provider: options.voiceoverProvider ?? '' }
-        : null,
-      routing, clipVersionIds,
-    });
+    const basis = timeline && options.voiceoverVersion
+      ? timelineCaptionBasis({ scenes, voiceover: options.voiceoverVersion })
+      : renderCaptionBasis({
+        scenes,
+        voiceover: savedVoiceover && options.voiceoverVersion
+          ? { id: options.voiceoverVersion.id, fingerprint: options.voiceoverVersion.fingerprint, provider: options.voiceoverProvider ?? '' }
+          : null,
+        routing, clipVersionIds,
+      });
     // A clip's narration is a stored file, so it is the same take on every render, like a saved voiceover.
     const fixedTake = Boolean(savedVoiceover) || clips !== null;
     const reuseProviderBaseline = providerBaselineReusable({
       stored: options.captionTimings, basis, captionsRoute: routing.captions, hasSavedVoiceover: fixedTake, voiceRoute: routing.voiceover,
     });
-    // A stored transcript needs no credential; every other provider route fails fast before any paid voice call.
-    if (routing.captions !== 'studio' && !reuseProviderBaseline) {
+    // A timed take or a stored transcript needs no credential; every other provider route fails fast before any paid voice call.
+    if (!timeline && routing.captions !== 'studio' && !reuseProviderBaseline) {
       requireCredential(routing.captions, routing.captions === 'deepgram' ? 'Deepgram' : 'ElevenLabs');
     }
     let narration = savedVoiceover;
@@ -287,13 +290,15 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       savedVoiceover: narration,
       narrationSpeed: timeline?.speed,
       clipNarration,
-      needDryNarration: routing.captions !== 'studio',
+      needDryNarration: !timeline && routing.captions !== 'studio',
       signal,
     });
     if (signal?.aborted) throw abortError();
     await onStep?.('captions');
     let baseline: CaptionBaseline;
-    if (routing.captions === 'studio') {
+    if (timeline) {
+      baseline = timelineBaseline(timeline);
+    } else if (routing.captions === 'studio') {
       baseline = await computeCaptionBaseline({
         scenes, placement, voiceoverPath: narration ?? null,
         voiceoverIsStudio: Boolean(savedVoiceover) && voiceoverProvider === 'studio',
@@ -361,6 +366,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       narration: clips ? 'generated-clips' : savedVoiceover ? 'saved-voiceover' : narration ? 'generated-voiceover' : 'local-synthesis',
       voiceoverProvider,
       captionProvider: routing.captions,
+      ...(timeline?.source === 'estimated' ? { captionsEstimated: true } : {}),
       fontStatus: { loaded: [...fonts.loaded], missing: [...fonts.missing] },
       ...(narrationTiming ? { narrationTiming } : {}),
       ...(clipNarration?.notes.length ? { clipNotes: clipNarration.notes } : film?.note ? { clipNotes: [film.note] } : {}),
@@ -368,7 +374,8 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
         captionTimings: {
           basis,
           baselineSource: baseline.source,
-          ...(baseline.source === 'provider' ? { provider: baseline.provider, baseline: baseline.words } : {}),
+          // A timeline's words are stored on the take itself.
+          ...(baseline.source === 'provider' && !timeline ? { provider: baseline.provider, baseline: baseline.words } : {}),
         },
         captionWordsUsed: captionWords,
       } : {}),

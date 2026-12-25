@@ -17,8 +17,10 @@ import { activateVersion, completeVersion, recordImportedMasterVersion, reserveV
 import {
   computeProvenance, currentMasterInputs, isStoryboardApproved, narrationCheck, usableVoiceover,
 } from './chain';
-import { masterInputRevision, runRevisions, sceneNarrationHashes, voiceoverFingerprint } from './revisions';
-import { activeVersion } from './artifacts';
+import { jobFingerprint, masterInputRevision, runRevisions, sceneNarrationHashes, voiceoverFingerprint } from './revisions';
+import { activeVersion, type ArtifactVersionRecord } from './artifacts';
+import { assertMasterPublishable } from './publishGate';
+import { scriptTokens } from '../../src/utils/narrationTimeline';
 import { readItem } from '../db/workspaceRepository';
 
 interface F { db: TestDatabase; dataDir: string; title: string; principal: Principal }
@@ -270,5 +272,85 @@ test('an uploaded master needs no voiceover and counts as current', async () => 
     await approveStoryboard(f);
     const p = await prov(f);
     assert.equal(p.masterCurrent, true);
+  } finally { await cleanup(f); }
+});
+
+test('inputs of a master without stored take words keep the hashes they had before the narration clock', () => {
+  const scene = (n: number) => ({
+    sceneNumber: n, startSec: (n - 1) * 5, endSec: n * 5, voiceover: `Narration ${n}`, visualAction: `Action ${n}`, kineticText: `Text ${n}`,
+    audioSfx: 'whoosh', visualTemplate: 'metric-callout', hasFace: false, highlightWords: ['save'], assetPrompt: `Prompt ${n}`,
+  });
+  const run = {
+    topicId: 13, format: 'rapid-30s', updatedAt: 'x',
+    stage3: { generatedAt: 'x', verificationStatus: 'approved', scenes: [scene(1), scene(2), scene(3)], criticFlags: [] },
+  } as unknown as ProductionRun;
+  const take = { id: 7, fingerprint: 'f'.repeat(64), provider: 'gemini', details: { durationSec: 29 } } as unknown as ArtifactVersionRecord;
+  // Captured from the code as it was before this change.
+  const saved = masterInputRevision(currentMasterInputs(run, 'T', take, 'studio', 'studio'));
+  assert.equal(saved, '864e12c12ac1424fa58c380627ae7e628bdbec14ec445b6f11637d11d5c43c2b');
+  assert.equal(
+    masterInputRevision(currentMasterInputs(run, 'T', null, 'deepgram', 'gemini')),
+    '13daaf504e1ca23f707fc527868ed28422d15870b013e1ba382fee7b6a88cf01',
+  );
+  assert.equal(
+    jobFingerprint('render', '013', {
+      inputRevision: saved, voiceover: { versionId: 7, fingerprint: 'f'.repeat(64) }, format: 'rapid-30s', includeBrandMark: true,
+    }),
+    '8fdebb06cd4191b7feb15f17e99a87239ac7be3a7669ca9494b29acb34ef2aa9',
+  );
+  // A master from before the clock is judged the same way even if its take gains words later.
+  const timed = { ...take, details: { ...take.details, words: [{ text: 'Narration', start: 0, end: 1 }], timingSource: 'flite', leadTrimSec: 0 } };
+  assert.equal(masterInputRevision(currentMasterInputs(run, 'T', timed, 'studio', 'studio', null, { passedAllHardChecks: true })), saved);
+  assert.notEqual(masterInputRevision(currentMasterInputs(run, 'T', timed, 'studio', 'studio')), saved);
+});
+
+/** Gives a take the word timings a voiceover job stores. */
+async function timeTake(f: F, id: number): Promise<void> {
+  const tokens = (await getRun(f)).stage3!.scenes.flatMap((s) => scriptTokens(s.voiceover));
+  const words = tokens.map((text, i) => ({ text, start: i * 0.37, end: (i + 1) * 0.37 }));
+  await completeVersion(f.db.sql, id, { details: { words, timingSource: 'flite', leadTrimSec: 0 } });
+}
+
+const publishable = async (f: F): Promise<void> => {
+  const master = (await activeVersion(f.db.sql, '013', 'master'))!;
+  await assertMasterPublishable(f.db.sql, { topicCode: '013', filename: master.filename, topicId: 13, dataDir: f.dataDir });
+};
+const notCurrent = (err: Error & { code?: string }) => err.code === 'MASTER_NOT_CURRENT';
+
+test('a master made on the narration clock is current and publishable until the take changes', async () => {
+  const f = await fixture();
+  try {
+    await timeTake(f, await addVoiceover(f));
+    const take = await activeVersion(f.db.sql, '013', 'voiceover');
+    const run = await getRun(f);
+    const inputs = currentMasterInputs(run, f.title, take, 'studio');
+    assert.equal(inputs.clock, 'narration-1');
+    const master = await addMaster(f);
+    // The input revision was computed with the clock; without the clock on record the master would read out of date.
+    assert.equal((await prov(f)).masterCurrent, false);
+    await completeVersion(f.db.sql, master, { details: { clock: 'narration-1', qaSchema: 'measured-1' } });
+    assert.equal((await prov(f)).masterCurrent, true);
+    await publishable(f);
+
+    await timeTake(f, await addVoiceover(f));
+    assert.equal((await prov(f)).masterCurrent, false);
+    await assert.rejects(publishable(f), notCurrent);
+  } finally { await cleanup(f); }
+});
+
+test('a master and take from before the narration clock keep their status', async () => {
+  const f = await fixture();
+  try {
+    const take = await addVoiceover(f);
+    const master = await addMaster(f);
+    await completeVersion(f.db.sql, master, { details: { qaSchema: 'measured-1' } });
+    assert.equal((await prov(f)).masterCurrent, true);
+    await publishable(f);
+    await timeTake(f, take);
+    assert.equal((await prov(f)).masterCurrent, true, 'words on the take do not change what the master was made from');
+
+    await addVoiceover(f);
+    assert.equal((await prov(f)).masterCurrent, false);
+    await assert.rejects(publishable(f), notCurrent);
   } finally { await cleanup(f); }
 });

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { StoryboardScene, CaptionTimings } from '../src/types/pipeline';
+import type { NarrationTimeline } from '../src/utils/narrationTimeline';
 import type { AlignmentResult } from './captionAlign';
 import {
-  baselineCacheKey, captionBasis, carriedCaptionTimings, computeCaptionBaseline, effectiveCaptionWords, takeReproducible,
+  baselineCacheKey, captionBasis, carriedCaptionTimings, computeCaptionBaseline, effectiveCaptionWords, renderCaptionBasis, takeReproducible,
+  timelineBaseline, timelineCaptionBasis,
 } from './captionTimings';
 import { sceneSpeed } from './headlessAudio';
 
@@ -137,4 +139,48 @@ test('the timing cache key changes when a render stores a new provider transcrip
   assert.equal(first, baselineCacheKey('ws|13|b', stored([{ text: 'a', start: 0, end: 1 }])));
   assert.notEqual(first, baselineCacheKey('ws|13|b', stored([{ text: 'a', start: 0.1, end: 1 }])));
   assert.notEqual(first, baselineCacheKey('ws|13|b', undefined));
+});
+
+test('the basis of a render without stored take words keeps its earlier value', () => {
+  const plain = [1, 2].map((n) => ({ ...scene(n), voiceover: `Find rainbows ${n}` }));
+  // Captured from the code as it was before the narration clock.
+  assert.equal(
+    renderCaptionBasis({ scenes: plain, voiceover: { id: 3, fingerprint: 'f'.repeat(64), provider: 'gemini' }, routing: { voiceover: 'gemini', captions: 'studio' } }),
+    'bf869d63e41dea6dc61693f081bfc57e3faa00de266fff4748bde7a6e45c0758',
+  );
+  assert.equal(
+    renderCaptionBasis({ scenes: plain, voiceover: null, routing: { voiceover: 'studio', captions: 'deepgram' } }),
+    '767c0301407d4a67e8786731a6191df392f479c2c965fe1e1429f57b3323eb0b',
+  );
+});
+
+test('the timeline basis follows the take and the narration, never the planned scene times', () => {
+  const voiceover = { id: 3, fingerprint: 'f'.repeat(64) };
+  const basis = timelineCaptionBasis({ scenes, voiceover });
+  assert.match(basis, /^[a-f0-9]{64}$/);
+  assert.equal(timelineCaptionBasis({ scenes: scenes.map((s) => ({ ...s, startSec: s.startSec * 2, endSec: s.endSec * 2, kineticText: 'x' })), voiceover }), basis);
+  assert.notEqual(timelineCaptionBasis({ scenes: [scene(1, { voiceover: 'other' }), scene(2)], voiceover }), basis);
+  assert.notEqual(timelineCaptionBasis({ scenes, voiceover: { ...voiceover, id: 4 } }), basis);
+  assert.notEqual(timelineCaptionBasis({ scenes, voiceover: { ...voiceover, fingerprint: null } }), basis);
+});
+
+test('timing edits survive a re-render of the same take and are dropped for a new take or an older basis', () => {
+  const words = [{ text: 'a', start: 0, end: 1 }];
+  const edited = [{ text: 'a', start: 0.2, end: 1 }];
+  const baseline = timelineBaseline({ words, source: 'flite' } as NarrationTimeline);
+  const basis = timelineCaptionBasis({ scenes, voiceover: { id: 3, fingerprint: 'f' } });
+  const savedUnder = (value: string): CaptionTimings => ({ basis: value, baselineSource: 'flite', edited: { basis: value, words: edited, by: 'u', at: 't' } });
+  assert.equal(effectiveCaptionWords(savedUnder(basis), basis, baseline), edited);
+  assert.equal(effectiveCaptionWords(savedUnder(basis), timelineCaptionBasis({ scenes, voiceover: { id: 4, fingerprint: 'f' } }), baseline), words);
+  const older = renderCaptionBasis({ scenes, voiceover: { id: 3, fingerprint: 'f', provider: 'studio' }, routing: { voiceover: 'studio', captions: 'studio' } });
+  assert.equal(effectiveCaptionWords(savedUnder(older), basis, baseline), words);
+});
+
+test('a timeline names where its caption words came from', () => {
+  const words = [{ text: 'a', start: 0, end: 1 }];
+  const of = (source: NarrationTimeline['source']) => timelineBaseline({ words, source } as NarrationTimeline);
+  assert.deepEqual(of('provider'), { available: true, words, source: 'provider' });
+  assert.equal(of('transcript').source, 'provider');
+  assert.equal(of('flite').source, 'flite');
+  assert.equal(of('estimated').source, 'estimated');
 });

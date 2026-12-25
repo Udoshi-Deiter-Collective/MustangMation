@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AudioDirection, ProductionRun, StoryboardScene } from '../../src/types/pipeline';
+import { storedTakeWords } from '../narrationClock';
 import {
-  captionRevision, changedNarrationScenes, jobFingerprint, masterInputRevision, narrationRevision, runRevisions, sceneNarrationHashes,
+  captionRevision, changedNarrationScenes, jobFingerprint, masterBuild, masterInputRevision, narrationRevision, runRevisions, sceneNarrationHashes,
   sha256Canonical, shortRevision, storyboardApprovalRevision, storyboardRevision, visualRevision, voiceoverFingerprint,
   type MasterInputs, type VoiceoverSettings,
 } from './revisions';
@@ -179,4 +180,32 @@ test('edited caption timings change the caption revision; by/at do not', () => {
   assert.notEqual(base, GOLDEN_CAPTION_REVISION);
   assert.notEqual(runRevisions(runWith(edited([words[0], { ...words[1], start: 0.45 }])), 'T')?.captions, base);
   assert.equal(runRevisions(runWith(edited(words, 'u2', '2027-02-02')), 'T')?.captions, base);
+});
+
+const TAKE = { words: [{ text: 'Ice', start: 0, end: 0.4 }], timingSource: 'flite', leadTrimSec: 0.1 };
+
+test('masterBuild decides a new master by its take and an existing one by what it recorded', () => {
+  assert.deepEqual(masterBuild({ voiceoverDetails: TAKE, masterDetails: null }), { clock: 'narration-1' });
+  assert.deepEqual(masterBuild({ voiceoverDetails: { durationSec: 29 }, masterDetails: null }), {});
+  assert.deepEqual(masterBuild({ voiceoverDetails: null, masterDetails: null }), {});
+  // An existing master keeps its own clock whatever its take holds now.
+  assert.deepEqual(masterBuild({ voiceoverDetails: TAKE, masterDetails: { passedAllHardChecks: true } }), {});
+  assert.deepEqual(masterBuild({ voiceoverDetails: { durationSec: 29 }, masterDetails: { clock: 'narration-1' } }), { clock: 'narration-1' });
+  assert.deepEqual(masterBuild({ voiceoverDetails: TAKE, masterDetails: { clock: 'something-else' } }), {});
+});
+
+test('masterBuild and storedTakeWords agree on which takes have usable words', () => {
+  const word = TAKE.words[0];
+  const cases: Record<string, unknown>[] = [
+    TAKE, { ...TAKE, timingSource: 'provider' }, { ...TAKE, timingSource: 'transcript' }, { ...TAKE, timingSource: 'estimated' },
+    { ...TAKE, words: Array.from({ length: 2000 }, () => word) }, { ...TAKE, words: Array.from({ length: 2001 }, () => word) },
+    {}, { ...TAKE, words: undefined }, { ...TAKE, words: [] }, { ...TAKE, words: 'Ice' }, { ...TAKE, words: [null] }, { ...TAKE, words: [{ ...word, extra: 1 }] },
+    { ...TAKE, words: [{ ...word, text: 1 }] }, { ...TAKE, words: [{ ...word, start: -1 }] }, { ...TAKE, words: [{ ...word, end: '1' }] },
+    { ...TAKE, words: [{ ...word, end: Number.NaN }] }, { ...TAKE, words: [{ ...word, end: Number.POSITIVE_INFINITY }] },
+    { ...TAKE, timingSource: 'guess' }, { ...TAKE, timingSource: undefined }, { ...TAKE, leadTrimSec: -1 }, { ...TAKE, leadTrimSec: undefined },
+  ];
+  for (const details of cases) {
+    const { clock } = masterBuild({ voiceoverDetails: details, masterDetails: null });
+    assert.equal(clock === 'narration-1', storedTakeWords(details) !== null, JSON.stringify(details).slice(0, 120));
+  }
 });
