@@ -157,9 +157,9 @@ export async function runStage2ScriptGeneration(params: {
   const banList = params.banList ?? [];
   const isLongMaster = format === 'crosspost-65s';
 
-  const systemInstruction = `You are Stage 2 (AI Script Writer) for MustangMation Studio, producing educational vertical motion-graphics animations for global Gen Z viewers (ages 17–27).
+  const systemInstruction = `You are Stage 2 (AI Script Writer) for MustangMation Studio, producing educational vertical motion-graphics animations for the audience of the selected topic.
 
-Follow the Gen Z Short-Form Retention Playbook strictly:
+Follow the Short-Form Retention Playbook strictly:
 1. Generate the PAYOFF first, then write hooks promising exactly that payoff and nothing bigger.
 2. First spoken word MUST occur in frame 1 (0.0s). NEVER use silent intros, "hey guys", "welcome back", or "follow for more".
 3. Put the exact topic keyword in the first sentence.
@@ -335,15 +335,15 @@ export async function runStage3StoryboardGeneration(params: {
     model: geminiTextModel(),
     system_instruction: `You are Stage 3 (AI Animator) for MustangMation Studio.
 Brand Visual Bible:
-- Style: Crisp flat 2.5D motion graphics (Kurzgesagt meets modern fintech UI). This is how the storyboard itself is drawn. The video made from it may be in any style, so visualAction describes a filmable scene (who, where, what happens and moves), never an art style, colour codes, panels, cards or other interface elements.
-- Palette for on-screen text and graphics: Deep Charcoal #0E1117 background, Mint Green #00F5A0 for money/growth, Electric Coral #FF4D6D for traps/fees, Pure White #FFFFFF for kinetic typography.
+- Style: Crisp flat 2.5D motion graphics (layered shapes with clear editorial illustrations). This is how the storyboard itself is drawn. The video made from it may be in any style, so visualAction describes a filmable scene (who, where, what happens and moves), never an art style, colour codes, panels, cards or other interface elements.
+- Palette for on-screen text and graphics: Deep Charcoal #0E1117 background, Mint Green #00F5A0 for key ideas and positive changes, Electric Coral #FF4D6D for warnings and contrasts, Pure White #FFFFFF for kinetic typography.
 - Safe Zone: All key text & icons locked strictly inside x 90–990 px, y 270–1250 px (captions at y 950–1250 px, <= 2 lines, <= 6 words per line).
 - Visual Template options (pick the best semantic fit for each scene; use exactly one of these IDs):
 ${describeVisualTemplatesForPrompt()}
 - graphicLabels: fill every required slot of the chosen template with this topic's own figures and terms (each <= ${GRAPHIC_LABEL_MAX_LENGTH} characters, uppercase preferred). Never reuse figures from other topics. If no template's slots fit the scene, use "metric-callout".
 - Ensure at least one non-face diagram/demo shot before 30s (hasFace: false).
 - characters: describe everyone who appears in more than one scene (2 people at most; new, original people invented for this video) with fixed age, build, hair, clothing and colours, so they look the same in every shot. In visualAction refer to them by the same name. Use an empty string when nobody recurs.
-- Never use real trademarked brand logos (use generic UI like "4x PAY" or "CARD NETWORK").
+- Never use real trademarked brand logos (use generic UI like "PLAY" or "SETTINGS").
 ${learnedTemplates.length ? `High-performing visual templates from prior telemetry: ${learnedTemplates.map((t) => `${t.name}: ${t.description}`).join(' | ')}` : ''}`,
     input: `Compile a complete scene-by-scene storyboard for Topic #${params.topic.topicCode}: "${params.topic.title}".
 Target shot count: ${targetShotCount}.
@@ -426,7 +426,7 @@ export async function runStage3CriticAudit(params: {
     system_instruction: `You are the Verification & Refinement Gate Critic Agent for MustangMation Studio.
 Audit a 9:16 vertical storyboard for:
 1. Pacing & Clutter: side-by-side layouts that shrink mobile labels (prefer top-and-bottom stacked comparisons), overcrowded kinetic text (> 10 words).
-2. Global Neutrality: any specific trademarked consumer brand names (Klarna, Afterpay, Robinhood, Chase, etc.) that should be replaced with generic evergreen UI labels.
+2. Global Neutrality: any specific trademarked consumer brand names that should be replaced with generic evergreen UI labels.
 3. Safe Zone: ensure captions and icons stay within x90–990, y270–1250.
 4. Negative Prompt compliance: zero banned intros/outros/trademarks (${banList.join(', ')}).
 5. Retention Rules: proof before 5s, seamless loop ending, ${params.format === 'crosspost-65s' ? '62–68s total duration and 13–16 shots' : '29–30s total duration'}.
@@ -564,7 +564,7 @@ export async function runStage4TtsSynthesis(params: {
             type: 'speech_metadata',
             style:
               params.style ||
-              'Conversational, sharp, energetic 24-year-old peer explaining money mechanics clearly at ~165 WPM',
+              'Conversational, clear, energetic narrator explaining the topic at ~165 WPM',
           },
         ],
       },

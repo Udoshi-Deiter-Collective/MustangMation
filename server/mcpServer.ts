@@ -665,8 +665,8 @@ async function handleMcpRequest(
               resolution: '1080x1920 (9:16), 30fps, H.264/AAC',
               palette: {
                 background: '#0E1117',
-                moneyAndGrowth: '#00F5A0',
-                trapsAndFees: '#FF4D6D',
+                keyIdeas: '#00F5A0',
+                warnings: '#FF4D6D',
                 kineticTypography: '#FFFFFF',
               },
               safeZone: 'x 90–990 px, y 270–1250 px (captions at y 950–1250 px, <= 2 lines, <= 6 words per line)',
@@ -677,7 +677,7 @@ async function handleMcpRequest(
             graphicLabelMaxLength: GRAPHIC_LABEL_MAX_LENGTH,
             criticGateChecklist: [
               'Pacing & Clutter: stacked top/bottom comparisons instead of cramped side-by-side mobile layouts; kineticText <= 10 words.',
-              'Global Neutrality: zero trademarked consumer brands (Klarna, Afterpay, Robinhood, Chase, etc.); use evergreen generic UI labels.',
+              'Global Neutrality: zero trademarked consumer brands; use evergreen generic UI labels.',
               'Safe Zone: captions and visual graphics fit inside x 90–990, y 270–1250.',
               'Negative Prompt Ban List: zero occurrences of any term in banList.',
               'Retention Rules: frame-1 speech (<= 0.33s), concrete proof < 5.0s, seamless loop ending, exact format duration & shot count.',
@@ -1008,7 +1008,7 @@ async function executeMcpTool(
         numeric_id: next.id,
         pillar: `Pillar ${pillar.code}: ${pillar.name}`,
         title: next.title,
-        target_demographic: 'Global, Ages 17–27',
+        target_demographic: 'General audience',
         format:
           format === 'crosspost-65s'
             ? '62–68s cross-post vertical 2.5D master (1080x1920, 30fps)'

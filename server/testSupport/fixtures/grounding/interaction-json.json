@@ -6,7 +6,7 @@
       "type": "google_search_call",
       "arguments": {
         "queries": [
-          "roth ira contribution limit 2024"
+          "cloud height and coverage"
         ]
       }
     },
@@ -23,35 +23,35 @@
       "content": [
         {
           "type": "text",
-          "text": "{\"topicKeyword\":\"Roth IRA\",\"payoffStatement\":\"Start early and let compounding work.\",\"sendTriggerLine\":\"Send this to a friend who \\\"needs\\\" it { really }\",\"researchStats\":[{\"value\":\"$7,000\",\"label\":\"IRA limit for 2024 – under age 50\"},{\"value\":\"12%\",\"label\":\"share saving € of income, a {brace} test\"},{\"value\":\"2x\",\"label\":\"doubling every ~10 years at 7%\"}]}",
+          "text": "{\"topicKeyword\":\"Cloud cover\",\"payoffStatement\":\"Cloud height varies by type.\",\"sendTriggerLine\":\"Send this to a friend who \\\"needs\\\" it { really }\",\"researchStats\":[{\"value\":\"7,000\",\"label\":\"Cloud height in meters – sample layer\"},{\"value\":\"12%\",\"label\":\"share of clear skies, a {brace} test\"},{\"value\":\"2x\",\"label\":\"twice the height of the lower layer\"}]}",
           "annotations": [
             {
               "type": "url_citation",
               "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AAA",
-              "title": "irs.gov",
-              "start_index": 199,
-              "end_index": 217
+              "title": "noaa.gov",
+              "start_index": 192,
+              "end_index": 214
             },
             {
               "type": "url_citation",
               "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/BBB",
-              "title": "Fidelity",
-              "startIndex": 182,
-              "endIndex": 188
+              "title": "SkyWatch",
+              "startIndex": 176,
+              "endIndex": 181
             },
             {
               "type": "url_citation",
               "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/CCC",
-              "title": "Investopedia",
-              "start_index": 329,
-              "end_index": 343
+              "title": "Cloud Atlas",
+              "start_index": 320,
+              "end_index": 336
             },
             {
               "type": "url_citation",
               "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/DDD",
               "title": "",
-              "start_index": 66,
-              "end_index": 82
+              "start_index": 49,
+              "end_index": 68
             }
           ]
         }

@@ -61,7 +61,7 @@ test.describe('visual and accessibility regression', () => {
   });
 
   test('sign-in screen layout and theme toggle', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/studio');
     await page.locator('input[name="email"]').waitFor();
     await assertNoHorizontalOverflow(page, 'Sign-In desktop');
     await assertAtMostOnePrimaryButton(page, 'Sign-In');

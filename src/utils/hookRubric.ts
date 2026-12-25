@@ -22,7 +22,7 @@ export function scoreHook(variant: HookVariant, targetWpm: number, banList: stri
   const words = countHookWords(variant.line);
   const wpm = Math.max(targetWpm || 160, 100);
   const spokenSec = Number(((words / wpm) * 60).toFixed(1));
-  const hasConcreteNumber = /[$%]|\b\d+/.test(variant.line);
+  const hasConcreteNumber = /\b\d+/.test(variant.line);
   const hasQuestion = variant.line.includes('?');
   const bannedHits = findBannedTerms([variant.line], banList);
 

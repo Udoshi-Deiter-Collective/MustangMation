@@ -129,7 +129,7 @@ Reviewed by Claude Code (Opus 5.5) on initial import to `Udoshi-Deiter-Collectiv
 
 ### Historical live provider checks
 
-- **2026-12-15 (Gemini paid tier, `gemini-4-carbon`):** Topic 001 (*The Rule of 72*, rapid format) completed end to end over stdio MCP (script 15.6 s, storyboard + critic 60 s, Gemini TTS 5.4 s, master render 9.8 s, publish package 39.5 s). Free-tier Gemini keys were unusable (503/429/404).
+- **2026-12-15 (Gemini paid tier, `gemini-4-carbon`):** Topic 001 (*the original pilot*, rapid format) completed end to end over stdio MCP (script 15.6 s, storyboard + critic 60 s, Gemini TTS 5.4 s, master render 9.8 s, publish package 39.5 s). Free-tier Gemini keys were unusable (503/429/404).
 - **2026-12-15 (Runway):** Key valid (`GET /v1/organization` 200), but API credit balance is `0`; out-of-credits handling verified live (HTTP 402 with actionable message, no charge).
 - **2026-12-23 (Google Omni):** One live video clip (#015 scene 1, 3 s) generated inline at 1080×1920, 24 fps in 33 s (PR #31; prompt color-name leak fixed in PR #32).
 - **2026-12-25 (fal.ai):** Server-side `FAL_KEY` configured; local Studio connectivity check returned connected from read-only pricing endpoint (HTTP 200); queue link validation and permanent error stop added (`4242275`, `fed78c7`). Paid generation not yet run.

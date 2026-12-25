@@ -13,20 +13,20 @@ import { publishEpisodeToAll, publishEpisodeToPlatform, type FetchLike } from '.
 
 const SAMPLE_PACKAGE: PublishingPackage = {
   tiktok: {
-    caption: 'BNPL debt trap math explained in 64 seconds. #personalfinance',
-    pinnedComment: 'Have you ever stacked 3+ pay-in-4 plans at once?',
+    caption: 'Why ice floats, explained in 64 seconds. #science',
+    pinnedComment: 'What else floats in water?',
   },
   youtubeShorts: {
-    title: 'Why 0% Pay-in-4 Quietly Triggers $34 Overdraft Fees',
-    description: 'Clean math breakdown of stacked bi-weekly installments.',
-    relatedVideoLink: 'Playlist: Debt & Credit Traps',
+    title: 'Why Ice Floats While Most Solids Sink',
+    description: 'A close look at how water molecules line up as they freeze.',
+    relatedVideoLink: 'Playlist: Water & Weather',
   },
   instagramReels: {
-    caption: 'Send this to a friend before their next 4-part checkout split.',
-    coverFrameSpec: 'Centered 1:1 crop of checkout vault headline.',
+    caption: 'Send this to a friend who likes science experiments.',
+    coverFrameSpec: 'Centered 1:1 crop of ice crystal headline.',
   },
   facebookReels: {
-    caption: 'The hidden cash-flow math behind stacked 0% installments.',
+    caption: 'The hidden structure of ice inside a frozen lake.',
     fastTrackSlotDay: 7,
   },
 };
@@ -226,7 +226,7 @@ test('checkServiceConnectivity verifies all 10 services and flags zero-credit Ru
       }
       if (url.startsWith('https://www.googleapis.com/youtube/v3/channels')) {
         assert.equal(headers.get('authorization'), 'Bearer yt-fresh-access');
-        return Response.json({ items: [{ snippet: { title: 'MustangMation Money' } }] });
+        return Response.json({ items: [{ snippet: { title: 'MustangMation Science' } }] });
       }
       if (url === 'https://open.tiktokapis.com/v2/post/publish/creator_info/query/') {
         if (headers.get('authorization') === 'Bearer tt-expired-token') {
@@ -278,7 +278,7 @@ test('checkServiceConnectivity verifies all 10 services and flags zero-credit Ru
     assert.equal(byId.runway.ok, false);
     assert.equal(byId.runway.status, 'no_quota');
     assert.equal(byId.youtube.ok, true);
-    assert.equal(byId.youtube.accountLabel, 'MustangMation Money');
+    assert.equal(byId.youtube.accountLabel, 'MustangMation Science');
     assert.equal(byId.tiktok.ok, true);
     assert.equal(byId.tiktok.accountLabel, '@mustangmation');
     assert.equal(byId.instagram.ok, true);

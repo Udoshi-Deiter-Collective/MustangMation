@@ -3,7 +3,7 @@
 
 **MustangMation Studio**
 
-A studio for producing short educational finance videos for Gen Z (ages 17–27) on TikTok, YouTube Shorts, Instagram Reels and Facebook Reels. It moves a topic through five stages: topic queue, researched script, storyboard with critic review, rendered 1080×1920 MP4 with measured file QA, and a publishing package with a telemetry feedback loop. Today it is a working prototype for a supervised, single-operator local pilot. This project takes it to an invited multi-editor beta, then to production publishing automation.
+A studio for producing short educational videos for a general audience on TikTok, YouTube Shorts, Instagram Reels and Facebook Reels. It moves a topic through five stages: topic queue, researched script, storyboard with critic review, rendered 1080×1920 MP4 with measured file QA, and a publishing package with a telemetry feedback loop. Today it is a working prototype for a supervised, single-operator local pilot. This project takes it to an invited multi-editor beta, then to production publishing automation.
 
 **Core Value:** An editor can take any topic from the queue to a policy-compliant, QA-passing master and a publication record, repeatably and without losing work. If everything else fails, the topic → verified MP4 → publish path must hold.
 

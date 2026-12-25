@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { AlertTriangle, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
-import App from '../App';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
+import { AlertTriangle, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { AuthCardShell } from './AuthCardShell';
 import { OneTimeLinkPage } from './OneTimeLinkPage';
 import { SessionUserProvider } from './SessionUserContext';
@@ -24,6 +23,9 @@ import { setExpectedUser } from '../utils/studioRequest';
 import { pushToast } from '../utils/toast';
 import { SIGN_IN_TITLE } from '../utils/stageFocus';
 import type { LinkPurpose, SessionResponse, SessionUser } from '../types/auth';
+
+const Overview = lazy(() => import('../overview/Overview'));
+const App = lazy(() => import('../App'));
 
 const TOKEN_PATH = /^\/(invite|reset)\/([^/]+)\/?$/;
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
@@ -57,10 +59,14 @@ function readLinkRoute(): { purpose: LinkPurpose; token: string } | null {
 }
 
 export function StudioLogin() {
+  const [showOverview, setShowOverview] = useState(() =>
+    window.location.pathname === '/' && !parseSsoResult(window.location.search)
+  );
   const [linkRoute, setLinkRoute] = useState(readLinkRoute);
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [revealPassword, setRevealPassword] = useState(false);
   const [error, setError] = useState<ErrorNotice | null>(null);
   const [banner, setBanner] = useState<Banner | null>(null);
   const [busy, setBusy] = useState(false);
@@ -76,6 +82,7 @@ export function StudioLogin() {
     let alive = true;
     fetchSession().then((state) => {
       if (!alive) return;
+      if (typeof state?.authenticated !== 'boolean') throw new Error('Invalid studio session response');
       // Bound before App mounts so its first requests already carry the identity (WR-C01).
       if (state.authenticated && state.user) setExpectedUser(state.user.id);
       setSession(state);
@@ -154,8 +161,12 @@ export function StudioLogin() {
 
   const showingSignIn = !(session?.authenticated && session.user) && !(linkRoute && session);
   useEffect(() => {
-    if (showingSignIn) document.title = SIGN_IN_TITLE;
-  }, [showingSignIn]);
+    if (showingSignIn) {
+      document.title = showOverview && !banner
+        ? 'MustangMation Studio — Animated videos'
+        : SIGN_IN_TITLE;
+    }
+  }, [showingSignIn, showOverview, banner]);
 
   function enterApp(user: SessionUser) {
     setEnteredBySignIn(true);
@@ -197,6 +208,7 @@ export function StudioLogin() {
 
   async function handleSignOut() {
     await signOut();
+    setShowOverview(false);
     const next: SessionResponse = { ...(sessionRef.current ?? SIGNED_OUT), authenticated: false, user: null, endedReason: null };
     sessionRef.current = next;
     setSession(next);
@@ -207,7 +219,9 @@ export function StudioLogin() {
       <>
         <SessionUserProvider user={session.user}>
           {/* Keyed by user: another identity always gets a fresh sync engine bound to its own storage namespace. */}
-          <App key={session.user.id} onSignOut={handleSignOut} focusHeadingOnMount={enteredBySignIn} />
+          <Suspense fallback={<p role="status" className="p-6">Opening studio…</p>}>
+            <App key={session.user.id} onSignOut={handleSignOut} focusHeadingOnMount={enteredBySignIn} />
+          </Suspense>
         </SessionUserProvider>
         <ToastRegion />
       </>
@@ -223,62 +237,105 @@ export function StudioLogin() {
     );
   }
 
+  if (showOverview && !banner) {
+    const loading = <p role="status" className="p-6">Loading MustangMation…</p>;
+    return session ? (
+      <Suspense fallback={loading}>
+        <Overview />
+      </Suspense>
+    ) : loading;
+  }
+
   return (
     <>
       <AuthCardShell>
         <form onSubmit={handleSignIn}>
-          <h1 className="text-[32px] leading-[40px] font-semibold tracking-[-0.015em] text-[var(--color-on-surface)]">
-            Sign in
-          </h1>
-          <p className="mt-2 text-sm text-[var(--color-on-surface-variant)]">
-            Open your production workspace.
-          </p>
+          <div className="mm-auth-head">
+            <div className="mm-auth-head__row">
+              <h1>Sign in</h1>
+              <span className="mm-auth-tag">
+                <span
+                  className={
+                    session?.usesDefaultLogin
+                      ? 'mm-auth-dot mm-auth-dot--gold'
+                      : 'mm-auth-dot mm-auth-dot--ember'
+                  }
+                  aria-hidden="true"
+                />
+                {session?.usesDefaultLogin ? 'Local dev' : 'Invite-only beta'}
+              </span>
+            </div>
+            <p className="mm-auth-lede">
+              Open your MustangMation production workspace and pick up right where you left off.
+            </p>
+          </div>
 
           {banner && (
-            <div role="status" className={`ember-alert ${banner.tone === 'error' ? 'ember-alert-error' : 'ember-alert-warning'} mt-4`}>
+            <div role="status" className={`ember-alert ${banner.tone === 'error' ? 'ember-alert-error' : 'ember-alert-warning'} mt-5`}>
               <AlertTriangle className="size-4 shrink-0 mt-0.5" />
               <p className="text-sm">{banner.message}</p>
             </div>
           )}
 
-          <div className="mt-8 space-y-4">
-            <div>
-              <label htmlFor="studio-email" className="field-label">
+          <div className="mm-auth-form">
+            <div className="mm-auth-field">
+              <label htmlFor="studio-email" className="mm-auth-label">
                 Email
               </label>
-              <input
-                id="studio-email"
-                required
-                autoFocus
-                type="email"
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? 'sign-in-error' : undefined}
-                inputMode="email"
-                name="email"
-                autoComplete="username"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                className="field-input mt-1"
-              />
+              <div className="mm-auth-input-wrap">
+                <span className="mm-auth-input-icon" aria-hidden="true">
+                  <Mail className="size-4" />
+                </span>
+                <input
+                  id="studio-email"
+                  required
+                  autoFocus
+                  type="email"
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? 'sign-in-error' : undefined}
+                  inputMode="email"
+                  name="email"
+                  autoComplete="username"
+                  placeholder="you@studio.com"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  className="mm-auth-input"
+                />
+              </div>
             </div>
 
-            <div>
-              <label htmlFor="studio-password" className="field-label">
+            <div className="mm-auth-field">
+              <label htmlFor="studio-password" className="mm-auth-label">
                 Password
               </label>
-              <input
-                id="studio-password"
-                ref={passwordRef}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? 'sign-in-error' : undefined}
-                required
-                type="password"
-                name="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className="field-input mt-1"
-              />
+              <div className="mm-auth-input-wrap">
+                <span className="mm-auth-input-icon" aria-hidden="true">
+                  <Lock className="size-4" />
+                </span>
+                <input
+                  id="studio-password"
+                  ref={passwordRef}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? 'sign-in-error' : undefined}
+                  required
+                  type={revealPassword ? 'text' : 'password'}
+                  name="password"
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  className="mm-auth-input mm-auth-input--has-action"
+                />
+                <button
+                  type="button"
+                  className="mm-auth-input-action"
+                  aria-label={revealPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={revealPassword}
+                  onClick={() => setRevealPassword((prev) => !prev)}
+                >
+                  {revealPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -296,7 +353,7 @@ export function StudioLogin() {
             type="submit"
             disabled={!session || busy}
             aria-busy={busy}
-            className="btn btn-primary btn-lg mt-6 w-full"
+            className="mm-auth-btn mm-auth-btn--primary mm-auth-btn--lg btn-primary mt-6"
           >
             {busy ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
             {busy ? 'Signing in…' : 'Sign in'}
@@ -304,12 +361,10 @@ export function StudioLogin() {
 
           {session?.oidc.enabled && (
             <>
-              <div role="separator" aria-label="or" className="mt-4 flex items-center gap-3">
-                <span className="h-px flex-1 bg-[var(--color-outline-variant)]" />
-                <span className="text-xs text-[var(--color-on-surface-variant)]">or</span>
-                <span className="h-px flex-1 bg-[var(--color-outline-variant)]" />
+              <div role="separator" aria-label="or" className="mm-auth-divider">
+                <span>or continue with</span>
               </div>
-              <a href={oidcStartUrl('signin')} className="btn btn-outline btn-lg mt-4 w-full">
+              <a href={oidcStartUrl('signin')} className="mm-auth-btn mm-auth-btn--soft mm-auth-btn--lg mt-4">
                 <ShieldCheck className="size-4" />
                 Sign in with {session.oidc.label || 'Authentik'}
               </a>
@@ -322,8 +377,8 @@ export function StudioLogin() {
                 Local development login. Not available in production.
               </p>
               {session.devLoginEmail && (
-                <p className="mt-2 text-xs text-[var(--color-on-surface-variant)]">
-                  <code className="font-mono text-[var(--color-on-surface)]">{session.devLoginEmail}</code>
+                <p className="mt-2 text-xs text-[var(--mm-ink-secondary)]">
+                  <code className="font-mono text-[var(--mm-ink-primary)]">{session.devLoginEmail}</code>
                 </p>
               )}
             </>

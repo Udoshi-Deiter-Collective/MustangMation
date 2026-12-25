@@ -98,23 +98,23 @@ const proofBox = (text: string, y0: number, y1: number, px: number): TextBox => 
 test('first proof ignores digit-free boxes and small kicker digits', () => {
   const layout: LayoutSample[] = [
     { timeSec: 0, boxes: [proofBox('HOOK', 400, 460, 84), proofBox('26 kicker', 1190, 1210, 26)] },
-    { timeSec: 0.1, boxes: [proofBox('0% APR', 417, 481, 84)] },
+    { timeSec: 0.1, boxes: [proofBox('0% ICE', 417, 481, 84)] },
   ];
   const found = findFirstProof(layout);
   assert.equal(found?.timeSec, 0.1);
-  assert.equal(found?.box.text, '0% APR');
+  assert.equal(found?.box.text, '0% ICE');
   assert.equal(findFirstProof([layout[0]]), null);
 });
 
 test('first proof counts only boxes the renderer tagged as a proof figure', () => {
   const layout: LayoutSample[] = [
     { timeSec: 0, boxes: [box('SCENE 01', 417, 450, 32), box('2024', 1010, 1050, 48, CAPTION_FONT), { ...box('3 WAYS', 520, 580, 62), role: 'label' }] },
-    { timeSec: 0.1, boxes: [{ ...proofBox('$25', 540, 580, 42), alpha: 0 }] },
-    { timeSec: 0.2, boxes: [proofBox('0% APR', 417, 481, 84)] },
+    { timeSec: 0.1, boxes: [{ ...proofBox('25°', 540, 580, 42), alpha: 0 }] },
+    { timeSec: 0.2, boxes: [proofBox('0% ICE', 417, 481, 84)] },
   ];
   const found = findFirstProof(layout);
   assert.equal(found?.timeSec, 0.2, 'untagged, label, caption and invisible boxes are not proof');
-  assert.equal(found?.box.text, '0% APR');
+  assert.equal(found?.box.text, '0% ICE');
 });
 
 const sceneBase = { visualAction: '', audioSfx: '', hasFace: false, highlightWords: [] as string[], assetPrompt: '' };
@@ -134,8 +134,8 @@ function recordLayout(scenes: StoryboardScene[], durationSec: number): LayoutSam
 
 test('a metric-callout storyboard with no stat has no proof figure, despite SCENE 01 and digit captions', () => {
   const scenes = [
-    { ...sceneBase, sceneNumber: 1, startSec: 0, endSec: 3, voiceover: 'In 2024 checkout felt free for 3 reasons.', kineticText: 'WHY CHECKOUT FEELS FREE', visualTemplate: 'metric-callout' },
-    { ...sceneBase, sceneNumber: 2, startSec: 3, endSec: 6, voiceover: 'It is a loan.', kineticText: 'IT IS A LOAN', visualTemplate: 'metric-callout' },
+    { ...sceneBase, sceneNumber: 1, startSec: 0, endSec: 3, voiceover: 'In 2024 we saw rainbows on 3 days.', kineticText: 'WHY RAINBOWS FORM', visualTemplate: 'metric-callout' },
+    { ...sceneBase, sceneNumber: 2, startSec: 3, endSec: 6, voiceover: 'Light bends.', kineticText: 'LIGHT BENDS', visualTemplate: 'metric-callout' },
   ] as StoryboardScene[];
   const layout = recordLayout(scenes, 6);
   assert.ok(layout[0].boxes.some((b) => b.text === 'SCENE 01'), 'the decorative scene label is drawn');
@@ -145,11 +145,11 @@ test('a metric-callout storyboard with no stat has no proof figure, despite SCEN
 
 test('a stat value in scene 1 is the first proof figure', () => {
   const scenes = [
-    { ...sceneBase, sceneNumber: 1, startSec: 0, endSec: 3, voiceover: 'Zero percent sounds free.', kineticText: '0% INTEREST', visualTemplate: 'checkout-vault', graphicLabels: { label: 'CHECKOUT', value: '0% APR' } },
-    { ...sceneBase, sceneNumber: 2, startSec: 3, endSec: 6, voiceover: 'It is a loan.', kineticText: 'IT IS A LOAN', visualTemplate: 'metric-callout' },
+    { ...sceneBase, sceneNumber: 1, startSec: 0, endSec: 3, voiceover: 'Zero percent is frozen.', kineticText: '0% FROZEN', visualTemplate: 'reveal-card', graphicLabels: { label: 'ICE', value: '0% ICE' } },
+    { ...sceneBase, sceneNumber: 2, startSec: 3, endSec: 6, voiceover: 'Light bends.', kineticText: 'LIGHT BENDS', visualTemplate: 'metric-callout' },
   ] as StoryboardScene[];
   const found = findFirstProof(recordLayout(scenes, 6));
-  assert.equal(found?.box.text, '0% APR');
+  assert.equal(found?.box.text, '0% ICE');
   assert.equal(found?.box.role, 'proof');
   assert.equal(found?.timeSec, 0);
 });
@@ -205,7 +205,7 @@ test('speech onset verdicts', () => {
 });
 
 test('proof verdicts', () => {
-  const found = { timeSec: 3.8, box: box('0% APR', 417, 481, 84), verifiedLuma: 235 };
+  const found = { timeSec: 3.8, box: box('0% ICE', 417, 481, 84), verifiedLuma: 235 };
   const pass = proofCheck(found, 'studio-render');
   assert.equal(pass.passed, true);
   assert.equal(pass.measured, '3.8 s');
@@ -233,7 +233,7 @@ test('safe zone verdicts', () => {
   assert.equal(ok.measured, 'All text inside');
   assert.equal(ok.secondary, 'Captions: up to 2 lines, 1–5 words per line');
   const outside = safeZoneCheck(
-    { regionMaxLuma: { top: 33, bottom: 210, left: 31, right: 33 }, captions: clean, offenders: ["'BNPL: UP TO 6%' bottom edge y=1262"] },
+    { regionMaxLuma: { top: 33, bottom: 210, left: 31, right: 33 }, captions: clean, offenders: ["'ICE: UP TO 6%' bottom edge y=1262"] },
     'studio-render',
   );
   assert.equal(outside.passed, false);

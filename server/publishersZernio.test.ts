@@ -137,14 +137,14 @@ const UPLOAD_URL = 'https://acct.r2.cloudflarestorage.com/temp/x?sig=1';
 const POLL = { intervalMs: 0, timeoutMs: 1_000 };
 
 const PKG: PublishingPackage = {
-  tiktok: { caption: 'BNPL debt trap math explained in 64 seconds. #personalfinance', pinnedComment: 'Q?' },
+  tiktok: { caption: 'Why ice floats, explained in 64 seconds. #science', pinnedComment: 'Q?' },
   youtubeShorts: {
-    title: 'Why 0% Pay-in-4 Quietly Triggers $34 Overdraft Fees',
-    description: 'Clean math breakdown of stacked bi-weekly installments.',
-    relatedVideoLink: 'Playlist: Debt & Credit Traps',
+    title: 'Why Ice Floats While Most Solids Sink',
+    description: 'A close look at how water molecules line up as they freeze.',
+    relatedVideoLink: 'Playlist: Water & Weather',
   },
   instagramReels: { caption: 'Send this to a friend.', coverFrameSpec: 'x' },
-  facebookReels: { caption: 'The hidden cash-flow math.', fastTrackSlotDay: 7 },
+  facebookReels: { caption: 'The hidden structure of ice.', fastTrackSlotDay: 7 },
 };
 
 interface Recorded { url: string; method: string; headers: Record<string, string>; body: unknown }

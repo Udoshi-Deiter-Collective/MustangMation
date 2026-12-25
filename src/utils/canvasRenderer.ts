@@ -108,8 +108,8 @@ function drawSceneGraphic(
 
   ctx.save();
   switch (resolveSceneTemplate(scene)) {
-    case 'checkout-vault': {
-      // Checkout card with 0% APR morphing into spinning mint vault
+    case 'reveal-card': {
+      // Headline card with a spinning dial
       drawRoundedRect(ctx, 180, 320, 720, 210, 28);
       ctx.fillStyle = '#151B26';
       ctx.fill();
@@ -139,7 +139,7 @@ function drawSceneGraphic(
       ctx.lineTo(558, 594);
       ctx.stroke();
 
-      // Vault circle
+      // Dial
       const cx = 540;
       const cy = 760;
       const r = 110 + e * 18;
@@ -179,14 +179,14 @@ function drawSceneGraphic(
       break;
     }
 
-    case 'stacked-fee-comparison': {
+    case 'stacked-comparison': {
       // Top-and-bottom stacked comparison bars (verification gate refined layout)
       ctx.textAlign = 'left';
       ctx.fillStyle = '#94A3B8';
       ctx.font = '600 28px "JetBrains Mono", "DejaVu Sans Mono", monospace';
       fillFitted(ctx, labels.label ?? '', 150, 380, 780);
 
-      // Bar 1 ($100 with 2.5% grey slice)
+      // Comparison bar 1
       drawRoundedRect(ctx, 150, 405, 780, 128, 20);
       ctx.fillStyle = '#151B26';
       ctx.fill();
@@ -208,7 +208,7 @@ function drawSceneGraphic(
       ctx.font = '600 32px "DM Sans", "DejaVu Sans", sans-serif';
       fillProof(ctx, labels.note ?? '', 540, 585, 780);
 
-      // Bar 2 ($100 with 6% Electric Coral wedge)
+      // Comparison bar 2
       ctx.textAlign = 'left';
       ctx.fillStyle = '#94A3B8';
       ctx.font = '600 28px "JetBrains Mono", "DejaVu Sans Mono", monospace';
@@ -237,8 +237,8 @@ function drawSceneGraphic(
       break;
     }
 
-    case 'price-tag-slice': {
-      // $100 tag sliced into 4 x $25 mint squares + wireframe cart
+    case 'four-parts': {
+      // Block divided into four equal squares
       drawRoundedRect(ctx, 290, 330, 500, 120, 20);
       ctx.fillStyle = '#151B26';
       ctx.fill();
@@ -260,7 +260,7 @@ function drawSceneGraphic(
       ctx.lineTo(835, 395);
       ctx.stroke();
 
-      // 4 x $25 mint squares
+      // Four equal pieces
       const sqW = 165;
       const gap = 24;
       const startX = 540 - (sqW * 4 + gap * 3) / 2;
@@ -278,32 +278,13 @@ function drawSceneGraphic(
       }
       ctx.globalAlpha = 1;
 
-      // Wireframe shopping cart with +20% lift
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.moveTo(395, 710);
-      ctx.lineTo(445, 710);
-      ctx.lineTo(485, 835);
-      ctx.lineTo(660, 835);
-      ctx.lineTo(695, 740);
-      ctx.lineTo(458, 740);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(510, 875, 16, 0, Math.PI * 2);
-      ctx.arc(635, 875, 16, 0, Math.PI * 2);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
-
-      // Extra items dropping into cart
-      const dropY = 670 + e * 46;
-      drawRoundedRect(ctx, 515, dropY, 54, 54, 10);
+      // Reassemble the four pieces as a square.
       ctx.strokeStyle = '#00F5A0';
       ctx.lineWidth = 5;
-      ctx.stroke();
-      drawRoundedRect(ctx, 592, dropY - 12, 54, 54, 10);
-      ctx.stroke();
+      for (let i = 0; i < 4; i++) {
+        drawRoundedRect(ctx, 448 + (i % 2) * 96, 684 + Math.floor(i / 2) * 96, 84, 84, 10);
+        ctx.stroke();
+      }
 
       ctx.fillStyle = '#00F5A0';
       ctx.font = '700 40px "JetBrains Mono", "DejaVu Sans Mono", monospace';
@@ -311,8 +292,8 @@ function drawSceneGraphic(
       break;
     }
 
-    case 'calendar-late-fee': {
-      // 2x2 calendar tiles with 4th flipping coral LATE FEE + coins
+    case 'calendar-highlight': {
+      // Highlight the final tile in a two-by-two grid
       const positions = [
         [235, 340],
         [565, 340],
@@ -320,17 +301,17 @@ function drawSceneGraphic(
         [565, 515],
       ];
       positions.forEach(([x, y], idx) => {
-        const isLate = idx === 3 && progress > 0.25;
+        const highlighted = idx === 3 && progress > 0.25;
         drawRoundedRect(ctx, x, y, 280, 145, 20);
-        ctx.fillStyle = isLate ? '#FF4D6D' : '#151B26';
+        ctx.fillStyle = highlighted ? '#FF4D6D' : '#151B26';
         ctx.fill();
-        ctx.strokeStyle = isLate ? '#FF4D6D' : '#00F5A0';
+        ctx.strokeStyle = highlighted ? '#FF4D6D' : '#00F5A0';
         ctx.lineWidth = 4;
         ctx.stroke();
 
         ctx.fillStyle = '#FFFFFF';
         ctx.textAlign = 'center';
-        if (isLate) {
+        if (highlighted) {
           ctx.font = '700 38px "Bricolage Grotesque", "DejaVu Sans", sans-serif';
           const [first, ...rest] = (labels.note ?? '').split(/\s+/);
           if (rest.length) {
@@ -345,7 +326,7 @@ function drawSceneGraphic(
         }
       });
 
-      // Coin output tray
+      // Progress markers
       drawRoundedRect(ctx, 290, 720, 500, 110, 20);
       ctx.fillStyle = '#151B26';
       ctx.fill();
@@ -363,13 +344,13 @@ function drawSceneGraphic(
         ctx.fillStyle = '#0E1117';
         ctx.font = '700 36px "JetBrains Mono", "DejaVu Sans Mono", monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('$', cx, 893 + bounce);
+        ctx.fillText(String(i + 1), cx, 893 + bounce);
       }
       break;
     }
 
-    case 'checkout-loop': {
-      // Zoom checkout button "4x PAY" + hovering cursor + loop arrow
+    case 'replay-loop': {
+      // Zoom replay button + hovering cursor + loop arrow
       drawRoundedRect(ctx, 180, 340, 720, 420, 32);
       ctx.fillStyle = '#151B26';
       ctx.fill();
@@ -385,7 +366,7 @@ function drawSceneGraphic(
       ctx.fillStyle = '#FFFFFF';
       if (labels.note) fillProof(ctx, labels.note, 845, 410, 240);
 
-      // Pulsing mint 4x PAY button
+      // Pulsing mint button
       const pulse = 1 + Math.sin(timeSec * 6) * 0.025;
       ctx.save();
       ctx.translate(540, 595);
@@ -422,7 +403,7 @@ function drawSceneGraphic(
       break;
     }
 
-    case 'compound-curve': {
+    case 'growth-curve': {
       // Exponential mint curve vs flat coral baseline
       drawRoundedRect(ctx, 140, 340, 800, 540, 26);
       ctx.fillStyle = '#151B26';
@@ -467,7 +448,7 @@ function drawSceneGraphic(
       ctx.fillStyle = '#00F5A0';
       ctx.font = '700 40px "Bricolage Grotesque", "DejaVu Sans", sans-serif';
       ctx.textAlign = 'left';
-      fillFitted(ctx, labels.label || 'COMPOUND GROWTH', 200, 420, 700);
+      fillFitted(ctx, labels.label || 'GROWTH OVER TIME', 200, 420, 700);
       break;
     }
 
@@ -483,10 +464,10 @@ function drawSceneGraphic(
       ctx.fillStyle = '#00F5A0';
       ctx.font = '700 34px "JetBrains Mono", "DejaVu Sans Mono", monospace';
       ctx.textAlign = 'left';
-      fillFitted(ctx, labels.label || '01 · LEVERAGE', 200, 435, 680);
+      fillFitted(ctx, labels.label || '01 · BEFORE', 200, 435, 680);
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '600 42px "DM Sans", "DejaVu Sans", sans-serif';
-      ctx.fillText(scene.kineticText.split('/')[0]?.trim() || 'SMART MECHANIC', 200, 515);
+      ctx.fillText(scene.kineticText.split('/')[0]?.trim() || 'FIRST VIEW', 200, 515);
 
       drawRoundedRect(ctx, 150, 625, 780, 220, 24);
       ctx.fillStyle = 'rgba(255,77,109,0.09)';
@@ -497,10 +478,10 @@ function drawSceneGraphic(
 
       ctx.fillStyle = '#FF4D6D';
       ctx.font = '700 34px "JetBrains Mono", "DejaVu Sans Mono", monospace';
-      fillFitted(ctx, labels.compareLabel || '02 · HIDDEN COST', 200, 705, 680);
+      fillFitted(ctx, labels.compareLabel || '02 · AFTER', 200, 705, 680);
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '600 42px "DM Sans", "DejaVu Sans", sans-serif';
-      ctx.fillText(scene.kineticText.split('/')[1]?.trim() || 'SILENT DRAIN', 200, 785);
+      ctx.fillText(scene.kineticText.split('/')[1]?.trim() || 'SECOND VIEW', 200, 785);
       break;
     }
 
@@ -602,7 +583,7 @@ function drawBurnedCaptions(
       const isPower = highlightSet.has(normalized);
       const isSpoken = globalWordIdx === activeWordInScene;
 
-      if (isPower && /FEE|LATE|TRAP|6%|OVERSPEND|LOSE|TANK/i.test(normalized)) {
+      if (isPower && /STOP|RISK|WARNING|LESS|LOSE|DANGER/i.test(normalized)) {
         ctx.fillStyle = '#FF4D6D';
       } else if (isPower || isSpoken) {
         ctx.fillStyle = '#00F5A0';

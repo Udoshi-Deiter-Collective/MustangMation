@@ -16,10 +16,10 @@ test('fillText is recorded with its measured box, size and font', () => {
   const { ctx, boxes } = recordTextBoxes(real);
   ctx.font = '700 84px "DejaVu Sans"';
   ctx.textAlign = 'center';
-  ctx.fillText('0% APR', 540, 460);
+  ctx.fillText('0% ICE', 540, 460);
   assert.equal(boxes.length, 1);
   const [box] = boxes;
-  assert.equal(box.text, '0% APR');
+  assert.equal(box.text, '0% ICE');
   assert.equal(box.px, 84);
   assert.ok(box.x0 < 540 && box.x1 > 540);
   assert.ok(box.y0 < 460);
@@ -70,8 +70,8 @@ test('a rendered frame records the caption font and a digit box', () => {
   const { ctx, boxes } = recordTextBoxes(real);
   renderVideoFrame(ctx, {
     scenes: SAMPLE_RUN_TOPIC_13.stage3!.scenes,
-    timeSec: 0.5,
-    topicTitle: 'Buy Now, Pay Later',
+    timeSec: 5,
+    topicTitle: 'Why Ice Floats',
     overlay: 'none',
     includeBrandMark: false,
   });

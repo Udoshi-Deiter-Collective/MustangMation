@@ -116,7 +116,7 @@ export function buildStage2VideoManifest({
   lines.push(`- Topic: #${topic.topicCode} — ${topic.title}`);
   lines.push(`- Content Pillar: Pillar ${pillar.code} — ${pillar.name}`);
   lines.push(`- Primary Keyword: ${script.topicKeyword}`);
-  lines.push(`- Target Audience: Gen Z & Young Millennials (ages 17–27), mobile-first vertical feed`);
+  lines.push(`- Target Audience: Viewers interested in this topic on a mobile-first vertical feed`);
   lines.push(`- Format: ${spec.label}`);
   if (script.format !== format) {
     lines.push(`- Note: Script was compiled for ${formatSpecFor(script.format).label}; adapt pacing to ${spec.durationWindow} if needed.`);

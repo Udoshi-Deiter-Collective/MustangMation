@@ -114,7 +114,7 @@ test('Outlook OAuth code exchange, token refresh, calendar list, upsert, and pul
           value: [
             {
               id: 'ms-evt-1',
-              subject: '#013 (YT Shorts): BNPL',
+              subject: '#013 (YT Shorts): Why Ice Floats',
               isAllDay: false,
               isCancelled: false,
               start: { dateTime: '2026-12-26T17:00:00.0000000' },
@@ -161,7 +161,7 @@ test('Outlook OAuth code exchange, token refresh, calendar list, upsert, and pul
     calendarId: 'primary',
     event: {
       scheduleId: 'sched-uuid-1',
-      title: '#013 (YT Shorts): BNPL',
+      title: '#013 (YT Shorts): Why Ice Floats',
       description: 'Test',
       startsAt: '2026-12-26T17:00:00.000Z',
       endsAt: '2026-12-26T17:30:00.000Z',

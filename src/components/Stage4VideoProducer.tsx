@@ -177,7 +177,7 @@ export function Stage4VideoProducer({
 
   const stage4: Stage4ProducerOutput = run?.stage4 ?? {
     audioDirection: {
-      voicePersona: 'Conversational, sharp, 24-year-old gender-neutral narrator.',
+      voicePersona: 'Conversational, curious narrator with clear pacing.',
       voiceName: 'Kore',
       musicBedDescription: 'Minimalist lo-fi synth pluck at 112 BPM, claim-free synthesis.',
       musicBpm: 112,
@@ -200,7 +200,7 @@ export function Stage4VideoProducer({
       loop_seamless: true,
       claim_free_audio: true,
       youtube_unlisted_verified: false,
-      compliance_check: 'PASS (Educational only; no personalized financial advice)',
+      compliance_check: 'PASS (General educational content)',
     },
   };
 

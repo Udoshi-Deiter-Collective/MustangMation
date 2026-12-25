@@ -73,7 +73,7 @@ The unit tests cover pluck shapes, a short first word, silence, too little data 
 **Files modified:** `src/utils/canvasRenderer.ts`, `server/frameLayout.ts`, `server/fileQa.ts`, `server/fileQa.test.ts`, `server/fileQa.integration.ts`, `server/headlessRenderer.integration.ts`, `APPLICATION_ARCHITECTURE.md`
 **Commit:** c0f90d5
 **Applied fix:** The renderer tags each text draw with a semantic role through a `TEXT_ROLE` symbol (`withTextRole` / `fillProof`):
-- `proof`: the figure-template values `value`, `compareValue`, `unit`, the stacked-fee rate notes, the calendar penalty and the checkout-loop amount.
+- `proof`: the figure-template values `value`, `compareValue`, `unit`, the stacked-comparison annotations, the calendar highlight and the replay-loop label.
 - `caption`: burned captions.
 - `label`: everything else, including `SCENE 0n`, headlines, footers and the kicker.
 
@@ -82,7 +82,7 @@ The layout recorder records the role and the draw-time `globalAlpha`. The role i
 **Tests:**
 - A metric-callout storyboard with no stat returns `null` from `findFirstProof`, even though `SCENE 01` and the digit captions "2024"/"3" are drawn. This goes through the real renderer and recorder.
 - The same storyboard through a full headless render gives `bin-proof` = fail, "None found", and the master is kept as `_failed`.
-- A checkout-vault scene 1 with value `0% APR` is found at 0 s with role `proof`.
+- A reveal-card scene 1 with value `9% MORE` is found at 0 s with role `proof`.
 - The existing "all eleven checks pass" render still passes.
 
 ### WR-01: A missing `silence_end` or exponent-formatted timestamp yields a passing onset of 0
