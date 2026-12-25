@@ -4,7 +4,7 @@
  * Shared by Stage 3 and the server so the page refuses exactly what the server would, before anything is paid for.
  */
 import type { StoryboardScene } from '../types/pipeline';
-import type { NarrationTimeline } from './narrationTimeline';
+import type { NarrationTimeline, TimingSource } from './narrationTimeline';
 import { plainColours } from './videoClips';
 
 export interface VideoProvider { label: string; site: string; account: string }
@@ -25,6 +25,8 @@ export const NO_VIDEO_PROVIDERS: VideoProviderReadiness = { runway: false, higgs
 
 export interface VideoModel {
   provider: VideoProviderId;
+  /** Illustrated models film the storyboard from text; presenter models make one image speak the narration. */
+  kind: 'illustrated' | 'presenter';
   label: string;
   minSec: number;
   maxSec: number;
@@ -37,10 +39,10 @@ export interface VideoModel {
   note: string;
 }
 
-const MUSE = { label: 'Muse Video 2', minSec: 4, maxSec: 30, quality: '720p', promptMax: 32_000, promptUnit: 'characters', note: 'Rated highest in blind comparisons, and among the cheapest. Up to 30 seconds; enlarged from 720p.' } as const;
-const PIXVERSE = { label: 'PixVerse V7', minSec: 3, maxSec: 60, quality: '1080p', promptMax: 20_000, promptUnit: 'characters', note: 'The only one that covers 62 to 68 second masters in one pass: it films 60 seconds, slowed slightly to fit.' } as const;
-const HAPPYWAN = { label: 'HappyWan', minSec: 2, maxSec: 45, quality: '1080p', promptMax: 25_000, promptUnit: 'characters', note: 'Full 1080p with room for detailed scene descriptions. Up to 45 seconds.' } as const;
-const KLING = { label: 'Kling 4.5 Preview', minSec: 3, maxSec: 45, quality: '1080p', promptMax: 52_000, promptUnit: 'characters', note: 'The newest Kling, still a preview. Full 1080p, up to 45 seconds.' } as const;
+const MUSE = { kind: 'illustrated', label: 'Muse Video 2', minSec: 4, maxSec: 30, quality: '720p', promptMax: 32_000, promptUnit: 'characters', note: 'Rated highest in blind comparisons, and among the cheapest. Up to 30 seconds; enlarged from 720p.' } as const;
+const PIXVERSE = { kind: 'illustrated', label: 'PixVerse V7', minSec: 3, maxSec: 60, quality: '1080p', promptMax: 20_000, promptUnit: 'characters', note: 'The only one that covers 62 to 68 second masters in one pass: it films 60 seconds, slowed slightly to fit.' } as const;
+const HAPPYWAN = { kind: 'illustrated', label: 'HappyWan', minSec: 2, maxSec: 45, quality: '1080p', promptMax: 25_000, promptUnit: 'characters', note: 'Full 1080p with room for detailed scene descriptions. Up to 45 seconds.' } as const;
+const KLING = { kind: 'illustrated', label: 'Kling 4.5 Preview', minSec: 3, maxSec: 45, quality: '1080p', promptMax: 52_000, promptUnit: 'characters', note: 'The newest Kling, still a preview. Full 1080p, up to 45 seconds.' } as const;
 
 /** From each provider's own model and price pages, December 2026, in order of preference. */
 export const VIDEO_MODELS = {
@@ -53,7 +55,7 @@ export const VIDEO_MODELS = {
     note: 'The only one that covers 62 to 68 second masters in one pass: it films 60 seconds, slowed slightly to fit. Runway accepts short scene descriptions only; fal.ai runs the same model with room for long ones.',
   },
   google_omni: {
-    provider: 'omni', label: 'Google Omni 1.2', minSec: 3, maxSec: 30, usdPerSec: 0.0695, quality: '720p', promptMax: 20_000, promptUnit: 'characters',
+    provider: 'omni', kind: 'illustrated', label: 'Google Omni 1.2', minSec: 3, maxSec: 30, usdPerSec: 0.0695, quality: '720p', promptMax: 20_000, promptUnit: 'characters',
     note: 'Continues its own film in steps: up to 15 seconds first, then one or two more. It looks back 10 seconds each time, so details can drift more than in a true single pass. Google does not say how it bills the added steps: past 15 seconds, the cost could be more than twice the estimate.',
   },
   happywan: { ...HAPPYWAN, provider: 'runway', usdPerSec: 0.2 },
@@ -63,22 +65,38 @@ export const VIDEO_MODELS = {
   fal_kling_4_5: { ...KLING, provider: 'fal', usdPerSec: 0.246 },
   fal_seedance_2_6: {
     // Billed per token: 720 x 1280 x 24 / 1024 tokens a second at $0.0234 per 1,000.
-    provider: 'fal', label: 'Seedance 2.6', minSec: 4, maxSec: 30, usdPerSec: 0.50544, quality: '720p', promptMax: 20_000, promptUnit: 'characters',
+    provider: 'fal', kind: 'illustrated', label: 'Seedance 2.6', minSec: 4, maxSec: 30, usdPerSec: 0.50544, quality: '720p', promptMax: 20_000, promptUnit: 'characters',
     note: 'ByteDance\'s best model for fast action, and by far the most expensive here. Up to 30 seconds.',
   },
   openart_muse_video_2: { ...MUSE, provider: 'openart', usdPerSec: null },
   openart_pixverse_v7: { ...PIXVERSE, provider: 'openart', usdPerSec: null },
   openart_happywan: { ...HAPPYWAN, provider: 'openart', usdPerSec: null },
   openart_kling_4_5: { ...KLING, provider: 'openart', usdPerSec: null },
+  fal_heygen_avatar_6_turbo: {
+    kind: 'presenter', provider: 'fal', label: 'HeyGen Avatar 6 Turbo', minSec: 4, maxSec: 120, usdPerSec: 0.05, quality: '1080p', promptMax: 1_200, promptUnit: 'characters',
+    note: 'The lower-cost talking presenter, in 1080p. HeyGen does not publish its longest video; the 120 second limit here is unconfirmed.',
+  },
+  fal_omnihuman_v2: {
+    // No prompt is sent to it, so it has no prompt limit to keep.
+    kind: 'presenter', provider: 'fal', label: 'OmniHuman v2', minSec: 4, maxSec: 300, usdPerSec: 0.105, quality: 'size not published', promptMax: 0, promptUnit: 'characters',
+    note: 'A talking presenter for up to 300 seconds, at about twice the price. ByteDance does not publish the size of the finished video.',
+  },
 } as const satisfies Record<string, VideoModel>;
 
 export type VideoModelId = keyof typeof VIDEO_MODELS;
 /** The models one provider runs, so each adapter's table is checked for completeness. */
 export type VideoModelOf<P extends VideoProviderId> = { [K in VideoModelId]: (typeof VIDEO_MODELS)[K]['provider'] extends P ? K : never }[VideoModelId];
-export const VIDEO_MODEL_IDS = Object.keys(VIDEO_MODELS) as VideoModelId[];
+export type PresenterModelId = { [K in VideoModelId]: (typeof VIDEO_MODELS)[K]['kind'] extends 'presenter' ? K : never }[VideoModelId];
+/** The illustrated models. Presenter models need other inputs, so they are listed apart in PRESENTER_MODEL_IDS. */
+export const VIDEO_MODEL_IDS = (Object.keys(VIDEO_MODELS) as VideoModelId[]).filter((id) => !isPresenterModelId(id));
+export const PRESENTER_MODEL_IDS = (Object.keys(VIDEO_MODELS) as VideoModelId[]).filter(isPresenterModelId);
 
 export function isVideoModelId(value: unknown): value is VideoModelId {
   return typeof value === 'string' && Object.hasOwn(VIDEO_MODELS, value);
+}
+
+export function isPresenterModelId(value: unknown): value is PresenterModelId {
+  return isVideoModelId(value) && (VIDEO_MODELS[value] as VideoModel).kind === 'presenter';
 }
 
 /** How far the picture may be slowed to fill the storyboard; more than this starts to look like slow motion. */
@@ -226,4 +244,26 @@ export function videoProblem(model: VideoModelId, content: VideoContent, ready: 
   const over = promptOverrun(model, buildVideoPrompt(content, seconds));
   if (over === 0) return null;
   return `The scene descriptions, style and characters are about ${over} characters too long for ${videoModelName(model)}. Shorten the visual actions${other ? `, or choose ${videoModelName(other)}` : ''}.`;
+}
+
+/** Shown before a presenter video is made (D-20). */
+export const PRESENTER_UPLOAD_NOTICE = 'To make a presenter video, the narration audio and the presenter image are uploaded to fal.ai. They are deleted when fal.ai finishes the video; if the job is interrupted or deletion fails, they expire within 24 hours. Until then anyone with the link could open them.';
+
+/** Connected presenter models, in order of preference. */
+export function presenterModels(ready: VideoProviderReadiness): PresenterModelId[] {
+  return PRESENTER_MODEL_IDS.filter(isReady(ready));
+}
+
+/** What a presenter video is made from. The narration values are null until there is a voiceover with word timings. */
+export interface PresenterInputs { narrationSec: number | null; timingSource: TimingSource | null; hasImage: boolean }
+
+/** Why this model cannot make the presenter video, in words for the editor; null when it can. The video is exactly as long as the narration. */
+export function presenterProblem(model: PresenterModelId, { narrationSec, timingSource, hasImage }: PresenterInputs, ready: VideoProviderReadiness): string | null {
+  const { label, minSec, maxSec, provider } = VIDEO_MODELS[model];
+  if (!ready[provider]) return `${VIDEO_PROVIDERS[provider].label} is not connected. An admin can connect it in Admin, under AI & Media.`;
+  if (narrationSec === null || timingSource === null) return 'Generate the voiceover first: the presenter is lip-synced to it.';
+  if (!hasImage) return 'Upload a presenter image.';
+  if (narrationSec >= minSec && narrationSec <= maxSec) return null;
+  const longer = narrationSec > maxSec ? presenterModels(ready).find((id) => VIDEO_MODELS[id].maxSec >= narrationSec) : undefined;
+  return `${label} makes ${minSec} to ${maxSec} seconds, and this narration is ${clock(narrationSec)} seconds.${longer ? ` Choose ${videoModelName(longer)} instead.` : ''}`;
 }

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after, before } from 'node:test';
 import { GoogleGenAI } from '@google/genai';
-import { NO_VIDEO_PROVIDERS, VIDEO_MODELS, VIDEO_MODEL_IDS, buildVideoPrompt, type VideoModelId } from '../../src/utils/wholeVideo';
+import { NO_VIDEO_PROVIDERS, VIDEO_MODELS, VIDEO_MODEL_IDS, buildVideoPrompt, type PresenterModelId, type VideoModelId } from '../../src/utils/wholeVideo';
 import { checkServiceConnectivity } from '../connectivityChecker';
 import type { JobContext } from '../jobs/types';
 import type { OpenArtResult } from '../openartCli';
@@ -17,6 +17,7 @@ import { createVideoProviders, type VideoProviderDeps } from './index';
 import { googleOmniFilm } from './omni';
 import { omniStepCount, omniStepLengths, omniSteps } from './omniSteps';
 import { checkOpenArtForm, findOpenArtModel } from './openart';
+import type { PresenterRequest } from './types';
 
 const content = {
   style: 'Ink wash.', characters: 'Maya, 19, red scarf.', totalSec: 30,
@@ -37,7 +38,7 @@ after(() => {
 function job(model: VideoModelId, providerTaskId: string | null = null) {
   const log = { spent: 0, tasks: [] as string[], bought: 0 };
   const controller = new AbortController();
-  const record = { id: 'job-1', params: { model, durationSec: seconds }, providerTaskId, firstAttemptAt: new Date() };
+  const record = { id: 'job-1', params: { model, durationSec: seconds }, providerTaskId, providerUploads: [] as string[], firstAttemptAt: new Date() };
   const ctx = {
     job: record, signal: controller.signal, setStep: async () => {},
     markSpent: async () => { log.spent += 1; },
@@ -420,4 +421,174 @@ test('Higgsfield: retrying a job whose answer was lost asks for the same video, 
     await failure(j.run(server(({ headers }) => { keys.push(headers['Idempotency-Key']); return new Response('', { status: 401 }); })));
   }
   assert.deepEqual(keys, ['first-submit', 'first-submit']);
+});
+
+const AUDIO_LINK = 'https://v3b.fal.media/files/b/x/narration.wav';
+const IMAGE_LINK = 'https://v3b.fal.media/files/b/x/presenter.png';
+const FILM = 'https://v3.fal.media/files/talking.mp4';
+const QUEUE = 'https://queue.fal.run/';
+const DELETE = 'https://rest.fal.ai/storage/files/delete';
+
+type PresenterStep = 'initiate' | 'put' | 'submit' | 'status' | 'result' | 'delete' | 'cancel';
+/** fal.ai's storage and queue. An override replaces one kind of answer; `n` counts the calls of that kind. */
+function falPresenter(model: PresenterModelId, over: Partial<Record<PresenterStep, (n: number) => Response | Promise<Response>>> = {}, stored: { task: string; uploads: string[] } | null = null) {
+  const steps: PresenterStep[] = [];
+  const calls: { step: PresenterStep; url: string; headers: Record<string, string>; body: unknown }[] = [];
+  const healthy: Record<PresenterStep, (n: number) => Response> = {
+    initiate: (n) => Response.json({ upload_url: `https://upload.fal.media/put/${n}?sig=s`, file_url: n === 1 ? AUDIO_LINK : IMAGE_LINK }),
+    put: () => new Response(null, { status: 200 }),
+    submit: () => Response.json({ request_id: TASK }),
+    status: () => Response.json({ status: 'COMPLETED' }),
+    result: () => Response.json({ video: { url: FILM } }),
+    delete: () => Response.json({}),
+    cancel: () => Response.json({ status: 'CANCELLATION_REQUESTED' }, { status: 202 }),
+  };
+  const stepOf = (url: string, method: string): PresenterStep => {
+    if (url === DELETE) return 'delete';
+    if (url.startsWith('https://rest.fal.ai/')) return 'initiate';
+    if (url.startsWith('https://upload.fal.media/')) return 'put';
+    assert.ok(url.startsWith(QUEUE), `unexpected address ${url}`);
+    if (method === 'PUT') return 'cancel';
+    return method === 'POST' ? 'submit' : url.endsWith('/status') ? 'status' : 'result';
+  };
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    init?.signal?.throwIfAborted();
+    const url = String(input);
+    const step = stepOf(url, init?.method ?? 'GET');
+    steps.push(step);
+    calls.push({ step, url, headers: init?.headers as Record<string, string>, body: typeof init?.body === 'string' ? JSON.parse(init.body) as unknown : init?.body });
+    return (over[step] ?? healthy[step])(steps.filter((s) => s === step).length);
+  }) as typeof fetch;
+  const { ctx, log, controller } = job(model, stored?.task ?? null);
+  const events: string[] = [];
+  let links = stored?.uploads ?? [];
+  (ctx.job as { providerUploads: string[] }).providerUploads = links;
+  Object.assign(ctx, {
+    setProviderUploads: async (urls: string[]) => { links = urls; events.push(`links before ${steps.length} calls`); },
+    clearProviderUploads: async () => { links = []; },
+  });
+  const request: PresenterRequest = {
+    kind: 'presenter', model, seconds: 65, audio: { bytes: Buffer.from('RIFFwave'), contentType: 'audio/wav' },
+    image: { bytes: Buffer.from('PNGbytes'), contentType: 'image/png', ext: 'png' }, motionPrompt: 'm'.repeat(1_300),
+  };
+  const run = (limits = { timeoutMs: 60_000 }) => createVideoProviders({ fetchImpl, sleep: async () => {} }, { pollIntervalMs: 1, onTimeout: () => new Error('timed out'), ...limits })
+    .fal.makePresenter!(ctx, async () => { log.bought += 1; return request; });
+  return { run, steps, calls, log, ctx, controller, events, links: () => links, fetchImpl, deleted: () => calls.filter((c) => c.step === 'delete').map((c) => c.body) };
+}
+const UPLOADS: PresenterStep[] = ['initiate', 'put', 'initiate', 'put'];
+const BOTH_DELETED = [{ file_url: AUDIO_LINK }, { file_url: IMAGE_LINK }];
+
+test('presenter: uploads, one paid request, then the uploads are deleted', async () => {
+  const cases = {
+    fal_heygen_avatar_6_turbo: ['heygen/avatar-6', 'heygen/avatar-6/turbo/image-to-video', { image_url: IMAGE_LINK, audio_url: AUDIO_LINK, resolution: '1080p', motion_prompt: 'm'.repeat(1_200) }],
+    fal_omnihuman_v2: ['bytedance/omnihuman', 'bytedance/omnihuman/v2', { image_url: IMAGE_LINK, audio_url: AUDIO_LINK }],
+  } as const satisfies Record<PresenterModelId, unknown>;
+  for (const [model, [app, path, body]] of Object.entries(cases) as [PresenterModelId, readonly [string, string, object]][]) {
+    const fal = falPresenter(model);
+    assert.deepEqual(await fal.run(), { url: FILM, uploads: 'deleted' });
+    assert.deepEqual(fal.steps, [...UPLOADS, 'submit', 'status', 'result', 'delete', 'delete']);
+    assert.deepEqual(fal.events, ['links before 4 calls'], 'recorded after the uploads and before the paid request');
+    const [first, put, second, putImage, submit, status] = fal.calls;
+    for (const call of [first, second]) {
+      assert.equal(call.url, 'https://rest.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3');
+      assert.equal(call.headers.Authorization, 'Key fal-key');
+      for (const name of ['X-Fal-Object-Lifecycle', 'X-Fal-Object-Lifecycle-Preference']) assert.equal(call.headers[name], '{"expiration_duration_seconds":86400}');
+    }
+    assert.match(JSON.stringify(first.body), /^\{"content_type":"audio\/wav","file_name":"narration-[0-9a-f-]{36}\.wav"\}$/);
+    assert.match(JSON.stringify(second.body), /^\{"content_type":"image\/png","file_name":"presenter-[0-9a-f-]{36}\.png"\}$/);
+    assert.deepEqual([put.headers, putImage.headers], [{ 'Content-Type': 'audio/wav' }, { 'Content-Type': 'image/png' }], 'the account key is not sent to the upload address');
+    assert.equal(Buffer.from(put.body as Uint8Array).toString(), 'RIFFwave');
+    assert.equal(Buffer.from(putImage.body as Uint8Array).toString(), 'PNGbytes');
+    assert.equal(submit.url, QUEUE + path);
+    assert.deepEqual(submit.body, body);
+    assert.equal(status.url, `${QUEUE}${app}/requests/${TASK}/status`);
+    assert.deepEqual(fal.deleted(), BOTH_DELETED);
+    assert.deepEqual([fal.log, fal.links()], [{ spent: 0, tasks: [TASK], bought: 1 }, []]);
+  }
+});
+
+test('presenter: a stored task is only polled, and its recorded uploads are deleted at the end', async () => {
+  const fal = falPresenter('fal_omnihuman_v2', {}, { task: TASK, uploads: [AUDIO_LINK, IMAGE_LINK] });
+  assert.deepEqual(await fal.run(), { url: FILM, uploads: 'deleted' });
+  assert.deepEqual(fal.steps, ['status', 'result', 'delete', 'delete']);
+  assert.deepEqual(fal.deleted(), BOTH_DELETED);
+  assert.deepEqual([fal.log.bought, fal.links()], [0, []]);
+});
+
+test('presenter: whatever fal.ai turned away or finished without a film leaves no upload behind', async () => {
+  const failed = falPresenter('fal_omnihuman_v2', { result: () => Response.json({ detail: [{ type: 'content_policy_violation' }] }, { status: 422 }) });
+  const err = await failure(failed.run());
+  assert.ok(err instanceof ProviderTaskFailed && err.blocked);
+  assert.deepEqual([failed.deleted(), failed.links()], [BOTH_DELETED, []]);
+
+  for (const [name, submit, category] of [
+    ['refused input', () => Response.json({}, { status: 422 }), 'rejected'],
+    ['locked account', () => Response.json({ detail: 'User is locked. Reason: Exhausted balance.' }, { status: 403 }), 'no_credits'],
+    ['rate limit', () => Response.json({}, { status: 429 }), 'rate_limited'],
+  ] as const) {
+    const fal = falPresenter('fal_heygen_avatar_6_turbo', { submit });
+    assert.equal((await failure(fal.run())).category, category, name);
+    assert.deepEqual([fal.steps, fal.log.spent], [[...UPLOADS, 'submit', 'delete', 'delete'], 0], name);
+  }
+
+  const half = falPresenter('fal_omnihuman_v2', { put: (n) => new Response(null, { status: n === 2 ? 500 : 200 }) });
+  await failure(half.run());
+  assert.deepEqual([half.steps, half.deleted(), half.log.spent], [[...UPLOADS, 'delete'], [{ file_url: AUDIO_LINK }], 0], 'nothing was submitted');
+
+  const lostJob = falPresenter('fal_omnihuman_v2');
+  Object.assign(lostJob.ctx, { setProviderUploads: async () => { throw new Error('This job is now owned by another studio instance.'); } });
+  assert.match((await failure(lostJob.run())).message, /another studio instance/);
+  assert.deepEqual([lostJob.steps.includes('submit'), lostJob.deleted()], [false, BOTH_DELETED]);
+});
+
+test('presenter: while the paid task may still be running, nothing is deleted and the links stay on the job', async () => {
+  const running = () => Response.json({ status: 'IN_PROGRESS' });
+  const aborted = falPresenter('fal_omnihuman_v2', { status: () => { aborted.controller.abort(); return running(); } });
+  const timedOut = falPresenter('fal_omnihuman_v2', { status: running });
+  const unreachable = falPresenter('fal_omnihuman_v2', { status: () => new Response(null, { status: 500 }) });
+  const lostAnswer = falPresenter('fal_omnihuman_v2', { submit: () => { throw new TypeError('socket hang up'); } });
+  const unreadable = falPresenter('fal_omnihuman_v2', { submit: () => Response.json({}) });
+  const gateway = falPresenter('fal_omnihuman_v2', { submit: () => new Response(null, { status: 502 }) });
+  const stopped = falPresenter('fal_omnihuman_v2', { submit: () => { stopped.controller.abort(); throw new DOMException('stopped', 'AbortError'); } });
+  const cases = { aborted, timedOut, unreachable, lostAnswer, unreadable, gateway, stopped };
+  for (const [name, fal] of Object.entries(cases)) {
+    await failure(fal.run(name === 'timedOut' ? { timeoutMs: -1 } : undefined));
+    assert.deepEqual([fal.deleted(), fal.links()], [[], [AUDIO_LINK, IMAGE_LINK]], name);
+    assert.equal(fal.steps.filter((s) => s === 'submit').length, 1, name);
+    assert.equal(fal.log.spent + fal.log.tasks.length, 1, `${name}: recorded as paid`);
+  }
+});
+
+test('presenter: a failed delete never costs the film, and the links are kept for another try', async () => {
+  const fal = falPresenter('fal_omnihuman_v2', { delete: (n) => new Response(null, { status: n === 2 ? 403 : 200 }) });
+  assert.deepEqual(await fal.run(), { url: FILM, uploads: 'expiring' });
+  assert.deepEqual(fal.links(), [AUDIO_LINK, IMAGE_LINK]);
+  const unsaved = falPresenter('fal_omnihuman_v2');
+  Object.assign(unsaved.ctx, { clearProviderUploads: async () => { throw new Error('no database'); } });
+  assert.deepEqual(await unsaved.run(), { url: FILM, uploads: 'deleted' });
+});
+
+test('presenter: cancelling deletes the uploads only once fal.ai answered that the task has ended', async () => {
+  const stored = { task: TASK, uploads: [AUDIO_LINK, IMAGE_LINK] };
+  for (const [name, cancel, deleted] of [
+    ['accepted', undefined, 2],
+    ['already finished', () => Response.json({ status: 'ALREADY_COMPLETED' }, { status: 400 }), 2],
+    ['refused', () => Response.json({ detail: 'bad request' }, { status: 400 }), 0],
+    ['failed', () => new Response(null, { status: 500 }), 0],
+  ] as const) {
+    const fal = falPresenter('fal_heygen_avatar_6_turbo', cancel ? { cancel } : {}, stored);
+    await clients({ fetchImpl: fal.fetchImpl }).fal.cancel(fal.ctx.job);
+    assert.equal(fal.calls[0].url, `${QUEUE}heygen/avatar-6/requests/${TASK}/cancel`);
+    assert.equal(fal.deleted().length, deleted, name);
+  }
+});
+
+test('presenter: an upload address that is not plain https is refused before any file is sent', async () => {
+  for (const bad of ['http://upload.fal.media/x', 'https://user:pass@upload.fal.media/x', 'file:///etc/passwd', undefined]) {
+    for (const answer of [{ upload_url: bad, file_url: AUDIO_LINK }, { upload_url: 'https://upload.fal.media/put/1', file_url: bad }]) {
+      const fal = falPresenter('fal_omnihuman_v2', { initiate: () => Response.json(answer) });
+      assert.match((await failure(fal.run())).message, /usable upload address/);
+      assert.deepEqual(fal.steps, ['initiate']);
+    }
+  }
 });
