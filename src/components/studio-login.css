@@ -288,7 +288,8 @@ html:has(.mm-auth-viewer[open]) {
   font-family: inherit;
   font-size: 0.9375rem;
   line-height: 1.4;
-  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  /* The focus ring is not animated: a keyboard user must see it as soon as focus arrives. */
+  transition: border-color 160ms ease, background-color 160ms ease;
 }
 
 .mm-auth-input--has-action {
@@ -308,6 +309,14 @@ html:has(.mm-auth-viewer[open]) {
   outline: none;
   border-color: var(--mm-ember);
   box-shadow: 0 0 0 3px var(--mm-input-focus-ring);
+}
+
+/* High-contrast modes drop box shadows, so the ring has to be an outline there. */
+@media (forced-colors: active) {
+  .mm-auth-input:focus {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 .mm-auth-input-action {

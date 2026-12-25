@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SAMPLE_RUN_TOPIC_13 } from '../data/sampleRun';
-import { cleanGraphicLabels, parseGraphicLabels, resolveSceneTemplate } from '../data/visualTemplates';
+import { cleanGraphicLabels, currentTemplateId, parseGraphicLabels, resolveSceneTemplate, templateSpec, VISUAL_TEMPLATES } from '../data/visualTemplates';
 import type { StoryboardScene } from '../types/pipeline';
 import { renderVideoFrame } from './canvasRenderer';
 
@@ -82,5 +82,28 @@ test('template IDs that name Object prototype members fall back instead of throw
     const scene = { ...SAMPLE_RUN_TOPIC_13.stage3!.scenes[0], visualTemplate: id as StoryboardScene['visualTemplate'] };
     assert.equal(resolveSceneTemplate(scene), 'metric-callout');
     assert.doesNotThrow(() => drawnText(scene));
+  }
+});
+
+test('storyboards saved with a retired template name still draw their graphic', () => {
+  const renamed = {
+    'checkout-vault': 'reveal-card',
+    'stacked-fee-comparison': 'stacked-comparison',
+    'price-tag-slice': 'four-parts',
+    'calendar-late-fee': 'calendar-highlight',
+    'checkout-loop': 'replay-loop',
+    'compound-curve': 'growth-curve',
+  };
+  const graphicLabels = {
+    label: 'A', value: 'B', note: 'C', compareLabel: 'D', compareValue: 'E', compareNote: 'F', unit: 'G', footer: 'H',
+  };
+  for (const [retired, current] of Object.entries(renamed)) {
+    const base = { ...SAMPLE_RUN_TOPIC_13.stage3!.scenes[0], graphicLabels };
+    const saved = { ...base, visualTemplate: retired as StoryboardScene['visualTemplate'] };
+    assert.equal(currentTemplateId(retired), current);
+    assert.equal(resolveSceneTemplate(saved), current);
+    assert.equal(templateSpec(retired), VISUAL_TEMPLATES[current as StoryboardScene['visualTemplate']]);
+    assert.equal(drawnText(saved), drawnText({ ...base, visualTemplate: current as StoryboardScene['visualTemplate'] }));
+    assert.equal(saved.visualTemplate, retired, 'the saved scene is not rewritten');
   }
 });

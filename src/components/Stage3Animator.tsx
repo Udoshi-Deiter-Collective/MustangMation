@@ -2,6 +2,7 @@ import { SceneClipControls } from './SceneClipControls';
 import { ClaimsCheck } from './ClaimsCheck';
 import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
 import { StageMenu } from './StageMenu';
+import { currentTemplateId } from '../data/visualTemplates';
 import { stage3Action } from '../utils/stageActions';
 import type { ProductionRouting } from '../types/admin';
 import { useEffect, useRef } from 'react';
@@ -454,7 +455,7 @@ export function Stage3Animator({
                         </label>
                         <select
                           id={`scene-tpl-${scene.sceneNumber}`}
-                          value={scene.visualTemplate}
+                          value={currentTemplateId(scene.visualTemplate) ?? scene.visualTemplate}
                           onChange={(e) =>
                             handleSceneChange(scene.sceneNumber, 'visualTemplate', e.target.value)
                           }

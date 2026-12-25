@@ -1,5 +1,5 @@
 import { AlertTriangle } from 'lucide-react';
-import { GRAPHIC_LABEL_MAX_LENGTH, resolveSceneTemplate, templateSpec } from '../data/visualTemplates';
+import { currentTemplateId, GRAPHIC_LABEL_MAX_LENGTH, resolveSceneTemplate, templateSpec } from '../data/visualTemplates';
 import type { GraphicLabelSlot, SceneGraphicLabels, StoryboardScene } from '../types/pipeline';
 
 const SLOT_NAMES: Record<GraphicLabelSlot, string> = {
@@ -16,7 +16,7 @@ export function SceneLabelFields({ scene, onChange }: {
   const slots = Object.entries(spec?.slots ?? {}) as [GraphicLabelSlot, string][];
   if (!spec || !slots.length) return null;
   const labels = scene.graphicLabels ?? {};
-  const fallsBack = resolveSceneTemplate(scene) !== scene.visualTemplate;
+  const fallsBack = resolveSceneTemplate(scene) !== currentTemplateId(scene.visualTemplate);
   const idPrefix = `scene-${scene.sceneNumber}-label`;
 
   return (

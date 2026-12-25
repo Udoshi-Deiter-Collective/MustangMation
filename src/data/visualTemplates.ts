@@ -59,9 +59,31 @@ export const VISUAL_TEMPLATES: Record<SceneVisualTemplate, VisualTemplateSpec> =
   },
 };
 
-/** Own-property lookup: visualTemplate comes from model output, so "constructor" must not resolve. */
+/**
+ * Names used before the templates became subject-neutral. Saved storyboards keep them: the name is part of the
+ * revision fingerprint, so rewriting stored scenes would void their approvals. They are translated on read instead.
+ */
+const RETIRED_TEMPLATE_IDS: Readonly<Record<string, SceneVisualTemplate>> = {
+  'checkout-vault': 'reveal-card',
+  'stacked-fee-comparison': 'stacked-comparison',
+  'price-tag-slice': 'four-parts',
+  'calendar-late-fee': 'calendar-highlight',
+  'checkout-loop': 'replay-loop',
+  'compound-curve': 'growth-curve',
+};
+
+/**
+ * The current name of a template, or undefined when it is unknown.
+ * Own-property lookups: visualTemplate comes from model output, so "constructor" must not resolve.
+ */
+export function currentTemplateId(id: string): SceneVisualTemplate | undefined {
+  if (Object.hasOwn(VISUAL_TEMPLATES, id)) return id as SceneVisualTemplate;
+  return Object.hasOwn(RETIRED_TEMPLATE_IDS, id) ? RETIRED_TEMPLATE_IDS[id] : undefined;
+}
+
 export function templateSpec(id: string): VisualTemplateSpec | undefined {
-  return Object.hasOwn(VISUAL_TEMPLATES, id) ? VISUAL_TEMPLATES[id as SceneVisualTemplate] : undefined;
+  const current = currentTemplateId(id);
+  return current && VISUAL_TEMPLATES[current];
 }
 
 function hasSlot(labels: SceneGraphicLabels | undefined, slot: GraphicLabelSlot) {
@@ -73,9 +95,9 @@ function hasSlot(labels: SceneGraphicLabels | undefined, slot: GraphicLabelSlot)
  * without them the scene falls back to a callout of its own text rather than showing another topic's numbers.
  */
 export function resolveSceneTemplate(scene: Pick<StoryboardScene, 'visualTemplate' | 'graphicLabels'>): SceneVisualTemplate {
-  const spec = templateSpec(scene.visualTemplate);
-  if (!spec) return 'metric-callout';
-  return spec.required.every((slot) => hasSlot(scene.graphicLabels, slot)) ? scene.visualTemplate : 'metric-callout';
+  const current = currentTemplateId(scene.visualTemplate);
+  if (!current) return 'metric-callout';
+  return VISUAL_TEMPLATES[current].required.every((slot) => hasSlot(scene.graphicLabels, slot)) ? current : 'metric-callout';
 }
 
 /** Template guide embedded in the storyboard and critic prompts. */
