@@ -15,6 +15,7 @@ import { setSqlForTests } from '../../db/pool';
 import { createTestDatabase, type TestDatabase } from '../../db/testDb';
 import { applyWriteBatch, readItem, readSnapshot } from '../../db/workspaceRepository';
 import { RUN_CHANGED_MESSAGE } from '../../headlessRenderer';
+import { pcmToWav } from '../../providerClient';
 import { adoptLegacyArtifacts } from '../../provenance/adoption';
 import {
   activateVersion, activeVersion, completeVersion, listVersions, reserveVersion,
@@ -25,7 +26,9 @@ import { jobConfig, type JobConfig } from '../config';
 import { enqueueJob, getJobById, requestCancel, type JobRecord } from '../repository';
 import { createJobRuntime } from '../runtime';
 import type { JobContext, JobHandler, JobPrincipal } from '../types';
+import { createJobService } from '../service';
 import { createRenderHandler } from './render';
+import { createTtsHandler } from './tts';
 
 const TOPIC = 13;
 const CODE = '013';
@@ -340,4 +343,33 @@ test('a render is refused with 409 NARRATION_STALE naming the changed scenes', a
   assert.equal((await listVersions(db.sql, CODE)).length, versionsBefore);
   // Touch the snapshot reader so a regression in the fixture surfaces here rather than in teardown.
   assert.ok((await readSnapshot(db.sql)).workspace.runs[TOPIC]);
+});
+
+test('a Gemini voiceover and the render chained to it both succeed', async () => {
+  // A 20 s tone, so the take is audible and fits inside the storyboard without a tempo change.
+  const pcm = Buffer.alloc(24000 * 20 * 2);
+  for (let i = 0; i < pcm.length / 2; i += 1) pcm.writeInt16LE(Math.round(6000 * Math.sin((2 * Math.PI * 220 * i) / 24000)), i * 2);
+  const tts = createTtsHandler({
+    sql: db.sql, dataDir, config: baseConfig,
+    settings: () => ({ provider: 'gemini', voice: 'Kore', style: '', model: 'm', elevenLabsVoiceId: null }),
+    captionsRoute: () => 'studio',
+    synthesize: async () => ({ audioBase64: pcmToWav(pcm, 24000).toString('base64'), mimeType: 'audio/wav', generatedAt: new Date().toISOString(), provider: 'gemini' }),
+    transcribe: async () => assert.fail('captions are routed to studio'),
+  });
+  const handlers = { tts, render: createRenderHandler({ sql: db.sql, dataDir, config: baseConfig }) };
+  const service = createJobService({ sql: db.sql, handlers, config: baseConfig });
+  const rt = createJobRuntime({ sql: db.sql, handlers, config: baseConfig, dataDir });
+  rt.start();
+  try {
+    const submitted = await service.submit({ kind: 'tts', topicId: TOPIC, then: 'render' }, principal);
+    assert.ok(submitted.chained, 'the render waits for the voiceover');
+    rt.kick();
+    const voiced = await waitTerminal(submitted.job.id);
+    assert.equal(voiced.state, 'succeeded', voiced.errorMessage ?? '');
+    const rendered = await waitTerminal(submitted.chained.id);
+    assert.notEqual(rendered.errorCode, 'RUN_CHANGED');
+    assert.equal(rendered.state, 'succeeded', rendered.errorMessage ?? '');
+  } finally {
+    await rt.stop(500);
+  }
 });

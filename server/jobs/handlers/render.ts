@@ -34,6 +34,7 @@ import type { JobConfig } from '../config';
 import { jobError } from '../errors';
 import type { JobRecord } from '../repository';
 import type { JobContext, JobHandler, JobHandlerResult, JobPrincipal, JobSubmitInput, PreparedJob, RecoveryDecision } from '../types';
+import { ttsJobFingerprint } from '../ttsFingerprint';
 
 const APPROVE_MESSAGE = 'Approve a storyboard before rendering a master.';
 const WORK_DIR_PREFIX = '.render-';
@@ -210,7 +211,9 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
         // flag all describe them), so a storyboard, voiceover or format change while the job waited is refused here.
         const pending = typeof ctx.job.params.afterVoiceover === 'string' ? ctx.job.params.afterVoiceover : null;
         const sameInputs = jobFingerprint('render', code, fingerprintInputsFor(loaded, voiceover, frozen, pending, picture)) === ctx.job.fingerprint;
-        const awaitedVoiceover = !pending || (voiceover !== null && jobFingerprint('tts', code, { fingerprint: voiceover.fingerprint ?? '' }) === pending);
+        const takeRoute = typeof voiceover?.details.captionsRoute === 'string' ? voiceover.details.captionsRoute : undefined;
+        const awaitedVoiceover = !pending
+          || (voiceover !== null && ttsJobFingerprint(code, voiceover.fingerprint ?? '', voiceover.provider ?? '', takeRoute) === pending);
         if (!sameInputs || !awaitedVoiceover) throw jobError(409, 'RUN_CHANGED', INPUTS_CHANGED);
       }
       const revs = runRevisions(run, title);
