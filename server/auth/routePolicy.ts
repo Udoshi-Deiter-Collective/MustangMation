@@ -78,6 +78,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = [
   { method: 'POST', path: '/api/media/render-headless', access: 'editor' },
   { method: 'POST', path: '/api/media/transcode', access: 'editor' },
   { method: 'POST', path: '/api/media/upload', access: 'editor' },
+  { method: 'POST', path: '/api/media/presenter-image/:topicCode', access: 'editor' },
   { method: 'POST', path: '/api/publish/all', access: 'editor' },
   { method: 'POST', path: '/api/publish/:platform', access: 'editor' },
   { method: 'GET', path: '/api/account', access: 'editor' },

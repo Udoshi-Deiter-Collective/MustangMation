@@ -1,7 +1,7 @@
 /**
  * Versioned artifact store (D-16, PROV-01).
  *
- * Every master, voiceover and scene clip is a numbered version with a file name of its own, so a new take never
+ * Every master, voiceover, scene clip, film and presenter image is a numbered version with a file name of its own, so a new take never
  * overwrites the previous file. The number and file name are reserved before work starts; the version becomes
  * active (superseding the previous one in the same transaction) or failed/cancelled when work ends. The database
  * (artifact_versions_active_key) guarantees at most one active version per topic, kind and scene.
@@ -88,11 +88,14 @@ export function toRecord(r: Row): ArtifactVersionRecord {
 
 const MAX_RESERVE_ATTEMPTS = 5;
 
+export const PRESENTER_IMAGE_EXTS = ['png', 'jpg', 'webp'] as const;
+export type PresenterImageExt = (typeof PRESENTER_IMAGE_EXTS)[number];
+
 export function versionFilename(
   kind: ArtifactKind,
   topicCode: string,
   version: number,
-  opts: { sceneNumber?: number; taskId?: string; failed?: boolean } = {},
+  opts: { sceneNumber?: number; taskId?: string; failed?: boolean; ext?: PresenterImageExt } = {},
 ): string {
   const code = assertSafeTopicCode(topicCode);
   let name: string;
@@ -102,6 +105,9 @@ export function versionFilename(
     name = `VID_${code}_voiceover_v${version}.wav`;
   } else if (kind === 'video') {
     name = `VID_${code}_video_v${version}.mp4`;
+  } else if (kind === 'presenter_image') {
+    if (!opts.ext || !PRESENTER_IMAGE_EXTS.includes(opts.ext)) throw new Error('A presenter image needs a file type.');
+    name = `VID_${code}_presenter_v${version}.${opts.ext}`;
   } else {
     if (!Number.isInteger(opts.sceneNumber) || (opts.sceneNumber as number) < 1) throw new Error('A scene clip needs a scene number.');
     const suffix = opts.taskId ? `_${opts.taskId}` : `_v${version}`;
@@ -122,6 +128,8 @@ export interface ReserveInput {
   createdBy: string | null;
   createdByLabel: string;
   taskId?: string;
+  /** File type of a presenter image; the other kinds have one type each. */
+  ext?: PresenterImageExt;
   legacy?: boolean;
   filename?: string;
 }
@@ -140,7 +148,7 @@ export async function reserveVersion(sql: Db, input: ReserveInput): Promise<Arti
     const run = async (db: Db): Promise<ArtifactVersionRecord> => {
       const [{ next }] = await db<{ next: number }[]>`select coalesce(max(version), 0) + 1 as next from studio.artifact_versions
         where workspace_id = ${scope} and topic_code = ${topicCode} and kind = ${input.kind} and coalesce(scene_number, 0) = ${scene ?? 0}`;
-      const filename = explicit ?? versionFilename(input.kind, topicCode, next, { sceneNumber: scene ?? undefined, taskId: input.taskId });
+      const filename = explicit ?? versionFilename(input.kind, topicCode, next, { sceneNumber: scene ?? undefined, taskId: input.taskId, ext: input.ext });
       const rows = await db<Row[]>`insert into studio.artifact_versions
         (workspace_id, topic_code, kind, scene_number, version, filename, status, legacy, fingerprint, storyboard_revision, voiceover_revision,
          caption_revision, visual_revision, input_revision, job_id, provider, model, created_by, created_by_label)

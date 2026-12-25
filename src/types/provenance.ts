@@ -19,7 +19,7 @@ export interface ApprovalNode {
   blockedReason: string | null;
 }
 
-export type ArtifactKind = 'master' | 'voiceover' | 'clip' | 'video';
+export type ArtifactKind = 'master' | 'voiceover' | 'clip' | 'video' | 'presenter_image';
 export type ArtifactVersionStatus = 'pending' | 'active' | 'superseded' | 'failed' | 'cancelled' | 'purged';
 
 export interface ArtifactVersionView {
