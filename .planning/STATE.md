@@ -95,7 +95,8 @@ Progress: 5/8 phases merged and deployed (Phase 5 at c645f06). Phase 6-8 UI grou
 | 261224-1vp | Whole videos from Higgsfield, fal.ai, Google Omni and OpenArt as well as Runway (no live provider call yet) | 2026-12-24 | see branch | [261224-1vp-more-video-providers](./quick/261224-1vp-more-video-providers/) |
 | 261224-eoe | Remove the claims gate and extra approvals; auto-publish confirmation; topics publish themselves; Find sources; one action bar on every stage; Stage 5 reordered | 2026-12-24 | see branch | [261224-eoe-remove-claims-gate-and-simplify-publish](./quick/261224-eoe-remove-claims-gate-and-simplify-publish/) |
 | 261224-rec | Reconcile all branches onto main; optional claims check with Review and Skip claims (deployed 2026-12-24, release d2a3711) | 2026-12-24 | d2a3711 | [261224-eoe-remove-claims-gate-and-simplify-publish](./quick/261224-eoe-remove-claims-gate-and-simplify-publish/) |
-| 261225-bnh | Stage 2: Export manifest button back in the bottom action bar | 2026-12-25 | see branch | [261225-bnh-stage-2-export-manifest-button-back-in-t](./quick/261225-bnh-stage-2-export-manifest-button-back-in-t/) |
+| 261225-bnh | Stage 2: Export manifest button back in the bottom action bar | 2026-12-25 | 42b8a7d | [261225-bnh-stage-2-export-manifest-button-back-in-t](./quick/261225-bnh-stage-2-export-manifest-button-back-in-t/) |
+| 261225-buq | Configure fal video API and validate queue links | 2026-12-25 | 4242275 | [261225-buq-configure-fal-video-api](./quick/261225-buq-configure-fal-video-api/) |
 
 ## Session Continuity
 
