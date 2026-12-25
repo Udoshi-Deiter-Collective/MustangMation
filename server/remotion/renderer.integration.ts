@@ -7,7 +7,7 @@ import path from 'node:path';
 import test, { after, before } from 'node:test';
 import { promisify } from 'node:util';
 import { renderMedia } from '@remotion/renderer';
-import { captionLineStats } from '../fileQa';
+import { captionLineStats, measureLoudness } from '../fileQa';
 import { synthesizeLocalSpeech } from '../headlessAudio';
 import type { PictureEncodeInput } from '../masterEncoder';
 import { startAssetServer, type AssetServer } from './assetServer';
@@ -114,8 +114,11 @@ test('a shorter film and the narration are loaded from the listener and fill the
   assert.deepEqual([video!.codec_name, video!.width, video!.height, video!.pix_fmt, video!.r_frame_rate, video!.nb_read_frames], ['h264', 1080, 1920, 'yuv420p', '30/1', String(FRAMES)]);
   assert.ok(Number(video!.bit_rate) >= 5_000_000, `flat colours still measure ${video!.bit_rate} b/s`);
   assert.deepEqual([audio!.codec_name, audio!.sample_rate], ['aac', '48000']);
-  const { stderr } = await run('ffmpeg', ['-nostdin', '-hide_banner', '-i', masterPath, '-vn', '-af', 'volumedetect', '-f', 'null', '-']);
-  assert.ok(Number(/mean_volume: (-?[\d.]+) dB/.exec(stderr)?.[1]) > -60, stderr.slice(-400));
+  const [mix, master] = await Promise.all([measureLoudness(audioPath), measureLoudness(masterPath)]);
+  assert.ok(mix!.lufs > -40, 'the narration is audible');
+  assert.ok(Math.abs(master!.lufs - mix!.lufs) < 0.5, `mix ${mix!.lufs} LUFS, master ${master!.lufs} LUFS`);
+  const seconds = await secondsOf(masterPath);
+  assert.ok(seconds <= 28 && seconds > 27.99, `a narration that fills its format may not run over it: ${seconds} s`);
 
   assert.equal(await colorAt(masterPath, 120, 960), 'red');
   // 25 s stretched to 28 s: the change halfway stays halfway, and the last second starts at 26.88 s.

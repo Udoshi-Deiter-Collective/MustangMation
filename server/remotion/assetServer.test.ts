@@ -102,13 +102,18 @@ test('refuses everything else without a cross-origin header', async () => {
 
 test('counts finished downloads by name, and closing ends open ones', async () => {
   const own = await startAssetServer({ audio: path.join(dir, 'mix.wav'), picture: path.join(dir, 'film.mp4') });
-  await (await fetch(own.urls.audio)).arrayBuffer();
-  await fetch(own.urls.audio, { method: 'HEAD' });
-  await (await fetch(own.urls.picture!, { headers: { Range: 'bytes=0-99' } })).arrayBuffer();
-  assert.deepEqual(own.stats(), {
-    'audio.wav': { completedGets: 1, bytesSent: AUDIO.length }, 'picture.mp4': { completedGets: 1, bytesSent: 100 },
-  });
-  await own.close();
+  try {
+    await (await fetch(own.urls.audio)).arrayBuffer();
+    await fetch(own.urls.audio, { method: 'HEAD' });
+    await (await fetch(own.urls.picture!, { headers: { Range: 'bytes=0-99' } })).arrayBuffer();
+    // The last byte can reach this process before the server has marked the answer as finished.
+    for (let i = 0; i < 200 && own.stats()['picture.mp4'].completedGets === 0; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(own.stats(), {
+      'audio.wav': { completedGets: 1, bytesSent: AUDIO.length }, 'picture.mp4': { completedGets: 1, bytesSent: 100 },
+    });
+  } finally {
+    await own.close();
+  }
   await assert.rejects(fetch(own.urls.audio), (err: Error) => (err.cause as { code?: string }).code === 'ECONNREFUSED');
 });
 

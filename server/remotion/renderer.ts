@@ -12,13 +12,15 @@ import { MAX_VIDEO_STRETCH } from '../../src/utils/wholeVideo';
 import { masterInputFromStoryboard, resolvedLayoutSchema, type MasterInput, type ResolvedLayout } from '../../src/video/props';
 import { jobConfig } from '../jobs/config';
 import { getLogger } from '../logger';
-import { abortError, renderError, type PictureEncodeInput, type PictureEncodeResult } from '../masterEncoder';
+import { FPS, abortError, renderError, type PictureEncodeInput, type PictureEncodeResult } from '../masterEncoder';
 import { startAssetServer } from './assetServer';
 import { bundlePath } from './bundlePath';
 import { fontStatusFrom, layoutSamplesFrom } from './layoutSamples';
 
 const run = promisify(execFile);
 const PROBE_TIMEOUT_MS = 30_000;
+const MIX_TIMEOUT_MS = 30_000;
+const AAC_PACKET_SEC = 1024 / 48_000;
 const CACHE_BYTES = 512 * 1024 * 1024;
 const CHROMIUM: ChromiumOptions = { gl: 'swangle' };
 const NETWORK_LOST = 'The render browser lost its network connection twice. Render again; rendering is free.';
@@ -52,7 +54,7 @@ export function isBrowserNetworkChange(err: unknown): boolean {
   return messagesOf(err).includes('ERR_NETWORK_CHANGED');
 }
 
-/** Length of the picture itself: a film's sound often runs a few frames longer, and those frames would be empty. */
+/** Length of the picture itself: a film's sound often runs longer, and its shots would then come early and the last frame be held. */
 async function filmSeconds(file: string, signal?: AbortSignal): Promise<number> {
   try {
     const { stdout } = await run('ffprobe', [
@@ -78,6 +80,16 @@ async function pictureFor(videoPath: string, durationSec: number, signal?: Abort
   return { durationSec: filmSec, playbackRate };
 }
 
+/**
+ * The mix is mono and Remotion always writes stereo. The same signal in two channels measures 3 dB louder, so each
+ * channel gets half the power and the master keeps the loudness the mix was normalised to.
+ */
+async function stereoMix(audioPath: string, workDir: string, signal?: AbortSignal): Promise<string> {
+  const output = path.join(workDir, 'mix-stereo.wav');
+  await run('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-i', audioPath, '-af', 'pan=stereo|c0=0.70711*c0|c1=0.70711*c0', output], { timeout: MIX_TIMEOUT_MS, signal });
+  return output;
+}
+
 /** Props built from the storyboard and the listener's own addresses only. */
 function inputFrom(
   input: PictureEncodeInput & { timeline: NonNullable<PictureEncodeInput['timeline']> },
@@ -99,10 +111,18 @@ function inputFrom(
   }
 }
 
-/** Holds the video at a constant 6 Mbps: a still scene would otherwise fall under the 5 Mbps the platforms need. */
-const constantBitrate = ({ type, args }: { type: 'pre-stitcher' | 'stitcher'; args: string[] }): string[] => (
-  type === 'stitcher' ? args : [...args.slice(0, -1), '-minrate', '6M', '-x264-params', 'nal-hrd=cbr:filler=1', args[args.length - 1]!]
-);
+/**
+ * Encoding holds the video at a constant 6 Mbps: a still scene would otherwise fall under the 5 Mbps the platforms need.
+ * Joining stops one audio packet early. Whole packets are copied there, and the last one would make the file up to
+ * 0.02 s longer than the narration, which file QA refuses for a narration that fills its format.
+ */
+function ffmpegArgs(durationSec: number) {
+  return ({ type, args }: { type: 'pre-stitcher' | 'stitcher'; args: string[] }): string[] => [
+    ...args.slice(0, -1),
+    ...(type === 'stitcher' ? ['-t', (durationSec - AAC_PACKET_SEC).toFixed(6)] : ['-minrate', '6M', '-x264-params', 'nal-hrd=cbr:filler=1']),
+    args[args.length - 1]!,
+  ];
+}
 
 export async function remotionEncoder(input: PictureEncodeInput, deps: RemotionEncoderDeps = {}): Promise<PictureEncodeResult> {
   const { timeline, signal, timeoutMs } = input;
@@ -150,7 +170,7 @@ export async function remotionEncoder(input: PictureEncodeInput, deps: RemotionE
     await render({
       composition, serveUrl, inputProps, outputLocation: masterPath, overwrite: true,
       codec: 'h264', pixelFormat: 'yuv420p', x264Preset: 'veryfast',
-      videoBitrate: '6M', encodingMaxRate: '6M', encodingBufferSize: '6M', ffmpegOverride: constantBitrate,
+      videoBitrate: '6M', encodingMaxRate: '6M', encodingBufferSize: '6M', ffmpegOverride: ffmpegArgs(input.frameCount / FPS),
       audioCodec: 'aac', audioBitrate: '192k', sampleRate: 48000, enforceAudioTrack: true,
       concurrency: jobConfig().renderBrowserTabs,
       offthreadVideoCacheSizeInBytes: CACHE_BYTES, mediaCacheSizeInBytes: CACHE_BYTES,
@@ -171,7 +191,8 @@ export async function remotionEncoder(input: PictureEncodeInput, deps: RemotionE
   let assets: Awaited<ReturnType<typeof startAssetServer>> | null = null;
   try {
     const picture = input.videoPath === null ? null : await pictureFor(input.videoPath, timeline.durationSec, signal);
-    assets = await (deps.startAssetServerImpl ?? startAssetServer)({ audio: input.audioPath, picture: input.videoPath });
+    const audio = await stereoMix(input.audioPath, input.workDir, signal);
+    assets = await (deps.startAssetServerImpl ?? startAssetServer)({ audio, picture: input.videoPath });
     const inputProps = inputFrom({ ...input, timeline }, picture, assets.urls);
     const layout = await attempt(inputProps).catch((err: unknown) => {
       if (stopped || !isNetworkChange(err)) throw err;

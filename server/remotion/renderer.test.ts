@@ -27,7 +27,7 @@ let input: PictureEncodeInput;
 before(() => {
   workDir = mkdtempSync(path.join(os.tmpdir(), 'mm-remotion-'));
   writeFileSync(path.join(workDir, 'index.html'), '<!doctype html>');
-  writeFileSync(path.join(workDir, 'mix.wav'), 'audio');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1', '-ac', '1', path.join(workDir, 'mix.wav')]);
   // Smaller than a real film; only its length matters here.
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x64:r=10:d=26', '-c:v', 'libx264', '-preset', 'ultrafast', path.join(workDir, 'film-26.mp4')]);
   process.env.VIDEO_BUNDLE_DIR = workDir;
@@ -106,7 +106,7 @@ test('renders with fixed options, media from the listener and nothing taken from
   assert.equal(options.offthreadVideoCacheSizeInBytes, 512 * 1024 * 1024);
   assert.equal(options.mediaCacheSizeInBytes, 512 * 1024 * 1024);
   assert.deepEqual(options.ffmpegOverride!({ type: 'pre-stitcher', args: ['-i', 'in', 'out.mp4'] }), ['-i', 'in', '-minrate', '6M', '-x264-params', 'nal-hrd=cbr:filler=1', 'out.mp4']);
-  assert.deepEqual(options.ffmpegOverride!({ type: 'stitcher', args: ['-c', 'copy'] }), ['-c', 'copy']);
+  assert.deepEqual(options.ffmpegOverride!({ type: 'stitcher', args: ['-c:a', 'copy', 'out.mp4'] }), ['-c:a', 'copy', '-t', '27.978667', 'out.mp4']);
   assert.deepEqual(calls.select[0]!.chromiumOptions, { gl: 'swangle' });
   assert.equal((calls.select[0]!.inputProps as { picture: unknown }).picture, null);
   await assert.rejects(fetch(calls.servers[0]!.urls.audio));
