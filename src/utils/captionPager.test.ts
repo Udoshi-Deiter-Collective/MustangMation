@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import type { CaptionWord } from '../types/media';
 import {
   PAGE_MAX_WORDS, PAGE_MIN_WORDS, PAGER_WEIGHTS,
-  displayWords, isClauseEnd, isSentenceEnd, paginate, type CaptionPage,
+  PAGE_MAX_LINES, captionPageAt, displayWords, isClauseEnd, isSentenceEnd, pageCaptions, pageTimes,
+  paginate, splitLines, type CaptionPage,
 } from './captionPager';
 import { PAGER_FIXTURES, TOPIC_016_LINE, estimatedWords } from './captionPagerFixtures';
 
@@ -140,4 +141,100 @@ test('weights are frozen and a 2,000-word script pages quickly', () => {
   const started = performance.now();
   paginate(words);
   assert.ok(performance.now() - started < 200);
+});
+
+/** A fake measure: every character is 30 px wide. */
+const measure = (text: string) => text.length * 30;
+const MAX_WIDTH = 840;
+const asWords = (text: string) => text.split(' ').map((word, i) => ({ text: word, start: i, end: i + 0.8 }));
+const FUNCTION_WORD_END = /\b(a|an|the|of|in|on|to|and|or|for|with|at|by|is)$/i;
+
+function captions(text: string, maxWidth = MAX_WIDTH) {
+  const words = timed(text);
+  return pageCaptions(words, { measure, maxWidth, durationSec: words.at(-1)?.end ?? 0 });
+}
+
+test('splitLines keeps a short page on one line and balances a longer one', () => {
+  assert.deepEqual(splitLines(asWords('That is it.'), measure, MAX_WIDTH).lines, ['That is it.']);
+  const split = splitLines(asWords('In a 2016 survey, 76 of 77'), measure, MAX_WIDTH);
+  assert.equal(split.lines.length, 2);
+  assert.ok(split.lines.every((line) => line.split(' ').length >= 2), split.lines.join(' / '));
+  assert.equal(split.overflow, false);
+  assert.equal(split.widest, Math.max(...split.lines.map(measure)));
+});
+
+test('splitLines prefers punctuation and avoids ending a line on a function word', () => {
+  assert.deepEqual(splitLines(asWords('hello there, my good old friend'), measure, MAX_WIDTH).lines,
+    ['hello there,', 'my good old friend']);
+  const { lines } = splitLines(asWords('we walked around the quiet garden'), measure, MAX_WIDTH);
+  assert.ok(!FUNCTION_WORD_END.test(lines[0]), lines.join(' / '));
+});
+
+test('splitLines reports a single word wider than the band', () => {
+  const split = splitLines(asWords('x'.repeat(40)), measure, MAX_WIDTH);
+  assert.deepEqual([split.lines.length, split.overflow], [1, true]);
+});
+
+test('every Topic 016 page has two lines', () => {
+  const pages = pageCaptions(estimatedWords(TOPIC_016_LINE, 19.5), { measure, maxWidth: MAX_WIDTH, durationSec: 19.5 });
+  assert.equal(pages.length, 9);
+  assert.ok(pages.every((page) => page.lines.length === 2 && !page.overflow && !page.relaxed));
+});
+
+test('fixture pages obey the line rules', () => {
+  for (const { text } of PAGER_FIXTURES) {
+    for (const page of captions(text)) {
+      assert.ok(page.lines.length >= 1 && page.lines.length <= PAGE_MAX_LINES, text);
+      assert.ok(page.lines.every(Boolean), text);
+      assert.equal(page.lines.join(' '), texts(page.words).join(' '));
+      // Down to two thirds of the design size a line may still be shrunk into the band.
+      assert.ok(page.overflow || Math.max(...page.lines.map(measure)) * (40 / 60) <= MAX_WIDTH, page.lines.join(' / '));
+      if (page.words.length >= 4) {
+        assert.ok(page.lines.every((line) => line.split(' ').length >= 2), page.lines.join(' / '));
+      }
+      const split = splitLines(page.words, measure, MAX_WIDTH);
+      assert.ok(split.overflow || split.widest <= MAX_WIDTH);
+    }
+  }
+});
+
+test('a page too wide at the smallest size is paged again into smaller pages', () => {
+  const text = 'extraordinarily complicated microscopic organisms everywhere';
+  const narrow = captions(text, 420);
+  assert.ok(narrow.length > 1);
+  assert.equal(narrow.map((page) => texts(page.words).join(' ')).join(' '), text);
+  assert.ok(narrow.every((page) => page.relaxed && !page.overflow));
+  assert.ok(narrow.every((page) => page.lines.every((line) => measure(line) * (40 / 60) <= 420)));
+});
+
+test('width wins when the sentence rules leave no break, and only a lone word overflows', () => {
+  const pair = captions(`${'a'.repeat(30)} ${'b'.repeat(30)}.`, 700);
+  assert.equal(pair.length, 1);
+  assert.equal(pair[0].lines.length, 2);
+  const huge = captions(`${'a'.repeat(50)} ${'b'.repeat(50)}.`, 700);
+  assert.deepEqual(huge.map((page) => [page.words.length, page.overflow]), [[1, true], [1, true]]);
+});
+
+test('pages show from their first word until the next page or a short hold', () => {
+  const page = (start: number, end: number): CaptionPage => ({ words: [{ text: 'x', start, end }], relaxed: false });
+  assert.deepEqual(pageTimes([page(1, 2), page(2.1, 3), page(9, 9.8)], 10), [
+    { startSec: 1, endSec: 2.1 },
+    { startSec: 2.1, endSec: 3.6 },
+    { startSec: 9, endSec: 10 },
+  ]);
+  assert.deepEqual(pageTimes([page(1, 3), page(2, 4), page(12, 13)], 10), [
+    { startSec: 1, endSec: 2 },
+    { startSec: 2, endSec: 4.6 },
+    { startSec: 10, endSec: 10 },
+  ]);
+});
+
+test('captionPageAt finds the page on screen', () => {
+  const pages = captions(TOPIC_016_LINE);
+  assert.equal(captionPageAt(pages, pages[0].startSec), pages[0]);
+  assert.equal(captionPageAt(pages, pages[3].startSec), pages[3]);
+  assert.equal(captionPageAt(pages, (pages[3].startSec + pages[3].endSec) / 2), pages[3]);
+  assert.equal(captionPageAt(pages, -1), null);
+  assert.equal(captionPageAt(pages, pages.at(-1)!.endSec), null);
+  assert.equal(captionPageAt([], 0), null);
 });

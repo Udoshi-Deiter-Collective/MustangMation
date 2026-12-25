@@ -5,12 +5,19 @@
 import type { CaptionWord } from '../types/media';
 
 export interface CaptionPage { words: CaptionWord[]; relaxed: boolean }
+/** `overflow`: a lone word is wider than the band even at the smallest size, so it must shrink further. */
+export interface PagedCaption extends CaptionPage { lines: string[]; startSec: number; endSec: number; overflow: boolean }
+/** Width in px of a line at the design size. */
+export type MeasureText = (text: string) => number;
+export interface LineSplit { lines: string[]; widest: number; overflow: boolean }
 
 export const PAGE_MIN_WORDS = 5;
 export const PAGE_MAX_WORDS = 7;
 export const PAGE_MAX_LINES = 2;
 export const PAGE_HOLD_SEC = 0.6;
 export const PAGE_PAUSE_SEC = 0.7;
+/** Smallest caption size over the design size: 40 px of 60 px. */
+export const PAGE_MIN_SCALE = 40 / 60;
 
 export const PAGER_WEIGHTS = Object.freeze({
   /** Per word under PAGE_MIN_WORDS, on the final page and on any other page. */
@@ -22,11 +29,16 @@ export const PAGER_WEIGHTS = Object.freeze({
   buriedSentenceEnd: 3,
   pauseInside: 5,
   oneWordPage: 30,
+  /** Line-break preferences, as shares of the band width added to the difference of the two lines. */
+  breakAfterPunctuation: -0.25,
+  lineEndsOnFunctionWord: 0.25,
 });
 
 const DASH_RUN = /[—–]+/g;
 const CLOSERS = new Set(['"', "'", '”', '’', ')', ']', '}', '»']);
 const ABBREVIATIONS = new Set(['dr.', 'mr.', 'mrs.', 'ms.', 'prof.', 'sr.', 'jr.', 'st.', 'mt.', 'vs.', 'approx.']);
+
+const FUNCTION_WORDS = new Set(['a', 'an', 'the', 'of', 'in', 'on', 'to', 'and', 'or', 'for', 'with', 'at', 'by', 'is']);
 
 const letterCount = (text: string) => Math.max(1, text.replace(/[^\p{L}\p{N}]/gu, '').length);
 const hasContent = (text: string) => /[\p{L}\p{N}]/u.test(text);
@@ -157,4 +169,99 @@ export function paginate(words: readonly CaptionWord[]): CaptionPage[] {
     mayBreak(script, end) && (end === count || end - start >= PAGE_MIN_WORDS)
   ));
   return (pages ?? []).map(([start, end]) => ({ words: script.words.slice(start, end), relaxed: false }));
+}
+
+function lineBreakScore(head: readonly string[], widths: readonly number[], maxWidth: number): number {
+  const last = head[head.length - 1];
+  const difference = Math.abs(widths[0] - widths[1]);
+  if (isSentenceEnd(last) || isClauseEnd(last)) return difference + PAGER_WEIGHTS.breakAfterPunctuation * maxWidth;
+  const bare = last.toLowerCase().replace(/[^\p{L}]/gu, '');
+  return FUNCTION_WORDS.has(bare) ? difference + PAGER_WEIGHTS.lineEndsOnFunctionWord * maxWidth : difference;
+}
+
+/** Chooses the line break for one page; the caller only picks a font size for the chosen lines. */
+export function splitLines(page: readonly CaptionWord[], measure: MeasureText, maxWidth: number): LineSplit {
+  const tokens = page.map((word) => word.text);
+  const whole = tokens.join(' ');
+  const wholeWidth = measure(whole);
+  const oneLine: LineSplit = { lines: [whole], widest: wholeWidth, overflow: wholeWidth > maxWidth };
+  if (tokens.length < 2 || (tokens.length <= 3 && !oneLine.overflow)) return oneLine;
+
+  const candidates = tokens.slice(1).map((_, i) => {
+    const head = tokens.slice(0, i + 1);
+    const tail = tokens.slice(i + 1);
+    const lines = [head.join(' '), tail.join(' ')];
+    const widths = lines.map(measure);
+    const widest = Math.max(...widths);
+    return {
+      split: { lines, widest, overflow: widest > maxWidth },
+      loneWord: tokens.length >= 4 && (head.length < 2 || tail.length < 2),
+      score: lineBreakScore(head, widths, maxWidth),
+    };
+  });
+  // Fitting the band comes first, then no one-word line, then the look of the break.
+  const [best] = [...candidates].sort((a, b) => (
+    Number(a.split.overflow) - Number(b.split.overflow)
+    || Number(a.loneWord) - Number(b.loneWord)
+    || a.score - b.score
+  ));
+  return best.split;
+}
+
+/** A page stays up until the next one starts, for at most PAGE_HOLD_SEC after its last word. */
+export function pageTimes(pages: readonly CaptionPage[], durationSec: number): { startSec: number; endSec: number }[] {
+  const starts = pages.map((page) => Math.min(page.words[0].start, durationSec));
+  return pages.map((page, i) => {
+    const startSec = starts[i];
+    const held = page.words[page.words.length - 1].end + PAGE_HOLD_SEC;
+    const next = i + 1 < starts.length ? starts[i + 1] : durationSec;
+    return { startSec, endSec: Math.max(startSec, Math.min(held, next, durationSec)) };
+  });
+}
+
+/**
+ * Pages again any page that cannot fit even at the smallest size. Width is a hard limit, so the
+ * five-word minimum gives way first, and the sentence rules only if nothing else fits.
+ */
+function fitToWidth(words: readonly CaptionWord[], measure: MeasureText, maxWidth: number, minScale: number): CaptionPage[] {
+  const script = toScript(words);
+  const fits = (start: number, end: number) => (
+    end - start === 1 || splitLines(words.slice(start, end), measure, maxWidth).widest * minScale <= maxWidth
+  );
+  let from = 0;
+  return paginate(words).flatMap((page) => {
+    const start = from;
+    const end = start + page.words.length;
+    from = end;
+    if (splitLines(page.words, measure, maxWidth).widest * minScale <= maxWidth) return [page];
+    const smaller = cheapestPages(script, start, end, (a, b) => fits(a, b) && (b === end || mayBreak(script, b)))
+      ?? cheapestPages(script, start, end, fits)
+      ?? [];
+    return smaller.map(([a, b]) => ({ words: words.slice(a, b), relaxed: true }));
+  });
+}
+
+export function pageCaptions(
+  words: readonly CaptionWord[],
+  opts: { measure: MeasureText; maxWidth: number; durationSec: number; minScale?: number },
+): PagedCaption[] {
+  const { measure, maxWidth, durationSec, minScale = PAGE_MIN_SCALE } = opts;
+  const pages = fitToWidth(displayWords(words), measure, maxWidth, minScale);
+  const times = pageTimes(pages, durationSec);
+  return pages.map((page, i) => {
+    const { lines, widest } = splitLines(page.words, measure, maxWidth);
+    return { ...page, ...times[i], lines, overflow: widest * minScale > maxWidth };
+  });
+}
+
+/** The page whose [startSec, endSec) holds the time; both renderers ask once per frame. */
+export function captionPageAt(pages: readonly PagedCaption[], timeSec: number): PagedCaption | null {
+  let low = 0;
+  let high = pages.length - 1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    if (pages[middle].startSec <= timeSec) low = middle + 1;
+    else high = middle - 1;
+  }
+  return high >= 0 && timeSec < pages[high].endSec ? pages[high] : null;
 }
