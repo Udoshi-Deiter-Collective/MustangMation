@@ -31,6 +31,7 @@ const CONTENT: Box = { x: SAFE_ZONE.x0, y: 364, w: SAFE_ZONE.x1 - SAFE_ZONE.x0, 
 const GAP = 20;
 const CARD = { padX: 30, padY: 12, single: 290, double: 175, curve: 340 } as const;
 const SMALL_ROW = 38;
+const FILM_FACT_HEIGHT = 230;
 const SMALLEST_PX = 4;
 
 const TEXT_STYLE = {
@@ -196,7 +197,13 @@ function sceneLayout(input: MasterInput, scene: SceneInput, isFirst: boolean, me
     ...(isFirst && input.title.trim() ? [{ kind: 'title' as const, text: input.title }] : []),
     ...(drawn && !isSplit && scene.kineticText.trim() ? [{ kind: 'kinetic' as const, text: scene.kineticText }] : []),
   ];
-  const space = CONTENT.h - (cardsHeight > 0 ? cardsHeight + GAP : 0);
+  // A film shows what the words describe, but not a figure: "76 OF 77" is still written over it, low enough to clear a face.
+  if (!drawn && cards.length === 0 && /\d/.test(scene.kineticText)) {
+    const top = CONTENT.y + CONTENT.h - FILM_FACT_HEIGHT - TITLE_PADDING.y;
+    texts.push(...place('kinetic', scene.kineticText, { ...CONTENT, x: CONTENT.x + TITLE_PADDING.x, w: CONTENT.w - 2 * TITLE_PADDING.x, y: top, h: FILM_FACT_HEIGHT }, 'text'));
+  }
+  const reserved = !drawn && texts.some((text) => text.kind === 'kinetic') ? FILM_FACT_HEIGHT + 2 * TITLE_PADDING.y : cardsHeight;
+  const space = CONTENT.h - (reserved > 0 ? reserved + GAP : 0);
   const rowHeight = (space - Math.max(0, headline.length - 1) * GAP) / Math.max(1, headline.length);
   headline.forEach(({ kind, text }, i) => {
     const row = { ...CONTENT, y: CONTENT.y + i * (rowHeight + GAP), h: rowHeight };

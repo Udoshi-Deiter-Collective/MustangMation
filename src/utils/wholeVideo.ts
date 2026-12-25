@@ -183,16 +183,20 @@ export function filmSync(madeFor: FilmTiming, now: Pick<VideoContent, 'shots' | 
 export const promptText = (text: string): string => plainColours(oneLine(text)).replace(/@/g, '');
 export const clock = (sec: number): string => String(Math.round(sec * 10) / 10);
 
+/** Said once, for every provider: what must hold in each shot. The captions and cards the studio adds cover the middle of the frame. */
+export const FILM_CONSISTENCY = 'Every person, object and place looks identical every time it returns. Every shot, people included, keeps exactly this visual style from start to finish; styles never mix.';
+export const FILM_RULES = 'The picture fills the frame. Faces stay in the upper third of the frame, never in the middle, where captions go. Shots change with clean cuts, never a dissolve. Nobody talks to camera. No text, captions, numbers, logos, watermarks, borders or split screens.';
+
 /** `seconds` is the length of the video being made; shot times are moved onto its clock, so they land right once it is stretched. */
 export function buildVideoPrompt(content: VideoContent, seconds: number): string {
   const { style, characters, shots, totalSec } = content;
   const at = (sec: number): string => clock((sec * seconds) / totalSec);
   return [
     `One ${seconds}-second vertical 9:16 film in ${shots.length} shots, all in this visual style: ${promptText(style)}`,
-    'Every person, object and place looks identical every time it returns.',
+    FILM_CONSISTENCY,
     ...(characters.trim() ? [`Characters: ${promptText(characters)} Anyone else looks clearly different from them.`] : []),
     ...shots.map((s) => `[${at(s.fromSec)}-${at(s.toSec)}s] ${promptText(s.action)}`),
-    'The picture fills the frame. Nobody talks to camera. No text, captions, numbers, logos, watermarks, borders or split screens.',
+    FILM_RULES,
   ].join('\n');
 }
 

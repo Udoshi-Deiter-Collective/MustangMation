@@ -3,7 +3,7 @@
  * allows 3 to 15 seconds for the opening and 3 to 10 for each extension, up to 30 in all, and shows the model only the
  * last 10 seconds, so every step repeats the style and characters.
  */
-import { clock, promptText, type VideoContent } from '../../src/utils/wholeVideo';
+import { FILM_CONSISTENCY, FILM_RULES, clock, promptText, type VideoContent } from '../../src/utils/wholeVideo';
 
 const MIN_STEP = 3;
 const MAX_OPENING = 15;
@@ -44,10 +44,9 @@ export function omniSteps(content: VideoContent, seconds: number): OmniStep[] {
   const scale = seconds / content.totalSec;
   const lengths = omniStepLengths(content, seconds);
   const always = [
-    'Every person, object and place looks identical every time it returns.',
+    FILM_CONSISTENCY,
     ...(content.characters.trim() ? [`Characters: ${promptText(content.characters)} Anyone else looks clearly different from them.`] : []),
   ];
-  const rules = 'The picture fills the frame. Nobody talks to camera. No text, captions, numbers, logos, watermarks, borders or split screens.';
   let from = 0;
   return lengths.map((length, i) => {
     const start = from;
@@ -63,6 +62,6 @@ export function omniSteps(content: VideoContent, seconds: number): OmniStep[] {
       : i === 0
         ? `The first ${length} seconds of a ${seconds}-second vertical 9:16 film, ${style}`
         : `Extend this video by ${length} seconds. It is the same vertical 9:16 film, continuing without a break, ${style}`;
-    return { seconds: length, prompt: [opening, ...always, ...shots, rules].join('\n') };
+    return { seconds: length, prompt: [opening, ...always, ...shots, FILM_RULES].join('\n') };
   });
 }

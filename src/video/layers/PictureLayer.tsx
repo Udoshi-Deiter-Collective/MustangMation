@@ -1,6 +1,7 @@
 import { Audio, Video } from '@remotion/media';
 import { AbsoluteFill, Html5Audio, Html5Video, interpolate, useCurrentFrame, useRemotionEnvironment, useVideoConfig } from 'remotion';
-import { FACES, PALETTE } from '../brand';
+import { FACES, PALETTE, PLATE_COLOR } from '../brand';
+import { plateAround, SAFE_ZONE, TITLE_PADDING } from '../layout';
 import type { MasterProps, ResolvedLayout } from '../props';
 import { Panel, PlacedLine, visibleAt } from './StatLayer';
 
@@ -23,6 +24,7 @@ export function PictureLayer({ props }: { props: MasterProps }) {
         </AbsoluteFill>
       ) : null}
       {!picture && layout ? <DrawnScenes layout={layout} scenes={props.scenes} /> : null}
+      {picture && layout ? <KineticLines layout={layout} scenes={props.scenes} plate /> : null}
       {audio && assets.audio ? (
         isRendering ? <Audio src={assets.audio} delayRenderRetries={2} /> : <Html5Audio src={assets.audio} />
       ) : null}
@@ -32,11 +34,6 @@ export function PictureLayer({ props }: { props: MasterProps }) {
 
 function DrawnScenes({ layout, scenes }: { layout: ResolvedLayout; scenes: MasterProps['scenes'] }) {
   const timeSec = useCurrentFrame() / useVideoConfig().fps;
-  const lines = visibleAt(layout.texts, timeSec).filter((text) => text.kind === 'kinetic');
-  const highlighted = (sceneNumber: number) => new Set(
-    (scenes.find((scene) => scene.sceneNumber === sceneNumber)?.highlightWords ?? [])
-      .flatMap((phrase) => phrase.split(/\s+/)).map(plain).filter(Boolean),
-  );
   return (
     <>
       {visibleAt(layout.panels, timeSec).filter((panel) => panel.kind === 'curve').map((panel) => (
@@ -46,6 +43,25 @@ function DrawnScenes({ layout, scenes }: { layout: ResolvedLayout; scenes: Maste
       {visibleAt(layout.panels, timeSec).filter((panel) => panel.kind === 'card' && !hasFigures(layout, panel.sceneNumber)).map((panel) => (
         <Panel key={`${panel.sceneNumber}-${panel.box.y}`} panel={panel} />
       ))}
+      <KineticLines layout={layout} scenes={scenes} />
+    </>
+  );
+}
+
+/** The scene's own words with their highlights; on a plate when a film is behind them. */
+function KineticLines({ layout, scenes, plate = false }: { layout: ResolvedLayout; scenes: MasterProps['scenes']; plate?: boolean }) {
+  const timeSec = useCurrentFrame() / useVideoConfig().fps;
+  const lines = visibleAt(layout.texts, timeSec).filter((text) => text.kind === 'kinetic');
+  const behind = plate && lines.length > 0 ? plateAround(lines.map((line) => line.box), TITLE_PADDING, SAFE_ZONE) : null;
+  const highlighted = (sceneNumber: number) => new Set(
+    (scenes.find((scene) => scene.sceneNumber === sceneNumber)?.highlightWords ?? [])
+      .flatMap((phrase) => phrase.split(/\s+/)).map(plain).filter(Boolean),
+  );
+  return (
+    <>
+      {behind ? (
+        <div style={{ position: 'absolute', left: behind.x, top: behind.y, width: behind.w, height: behind.h, borderRadius: 22, backgroundColor: PLATE_COLOR }} />
+      ) : null}
       {lines.map((line) => {
         const accents = highlighted(line.sceneNumber);
         return (

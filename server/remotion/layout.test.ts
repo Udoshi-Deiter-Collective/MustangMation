@@ -93,11 +93,21 @@ test('stats come from the labels of the template that is drawn, over the scene w
   assert.notEqual(resolveLayout(firstScene({ graphicLabels: { value: '7' } }), measure, FONTS).stats[0]!.sceneNumber, 1);
 });
 
-test('kinetic text is laid out only when there is no film; the title is always over the first scene', () => {
+test('over a film a scene keeps its words only when they state a figure no card shows; the title is always over the first scene', () => {
   const drawn = resolveLayout(input, measure, FONTS).texts;
   const filmed = resolveLayout(film, measure, FONTS).texts;
   assert.equal(new Set(drawn.filter((text) => text.kind === 'kinetic').map((text) => text.sceneNumber)).size, 6);
-  assert.ok(filmed.every((text) => text.kind !== 'kinetic'));
+  const over = filmed.filter((text) => text.kind === 'kinetic');
+  const cards = new Set(resolveLayout(film, measure, FONTS).stats.map((stat) => stat.sceneNumber));
+  for (const line of over) {
+    assert.match(film.scenes.find((scene) => scene.sceneNumber === line.sceneNumber)!.kineticText, /\d/);
+    assert.ok(!cards.has(line.sceneNumber));
+  }
+  const fact = firstScene({ kineticText: '76 OF 77 EXPERTS: ZERO EVIDENCE', visualTemplate: 'metric-callout' }, film);
+  const written = resolveLayout(fact, measure, FONTS);
+  assert.equal(written.texts.filter((text) => text.kind === 'kinetic' && text.sceneNumber === 1).map((text) => text.text).join(' '), '76 OF 77 EXPERTS: ZERO EVIDENCE');
+  assertRules(written, 'fact');
+  assertNoOverlap(written, 1);
   for (const texts of [drawn, filmed]) {
     const title = texts.filter((text) => text.kind === 'title');
     assert.equal(title.map((line) => line.text).join(' '), FIXTURE_TITLE);
