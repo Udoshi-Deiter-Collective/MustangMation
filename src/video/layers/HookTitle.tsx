@@ -1,6 +1,6 @@
 import { useCurrentFrame, useVideoConfig } from 'remotion';
 import { FACES, PLATE_COLOR } from '../brand';
-import { plateAround, SAFE_ZONE } from '../layout';
+import { plateAround, SAFE_ZONE, TITLE_PADDING } from '../layout';
 import type { ResolvedLayout } from '../props';
 import { PlacedLine, visibleAt } from './StatLayer';
 
@@ -9,7 +9,7 @@ export function HookTitle({ texts, overFilm }: { texts: ResolvedLayout['texts'];
   const timeSec = useCurrentFrame() / useVideoConfig().fps;
   const lines = visibleAt(texts, timeSec).filter((text) => text.kind === 'title');
   if (lines.length === 0) return null;
-  const plate = plateAround(lines.map((line) => line.box), { x: 24, y: 8 }, SAFE_ZONE);
+  const plate = plateAround(lines.map((line) => line.box), TITLE_PADDING, SAFE_ZONE);
   return (
     <>
       {overFilm ? (

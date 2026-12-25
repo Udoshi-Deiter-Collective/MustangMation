@@ -21,7 +21,7 @@ export function GuideOverlay() {
         >
           <span
             style={{
-              position: 'absolute', right: 0, top: -36, color, fontSize: 26, lineHeight: '32px',
+              position: 'absolute', right: 0, top: -36, padding: '0 8px', backgroundColor: PALETTE.background, color, fontSize: 26, lineHeight: '32px',
               fontFamily: fontStack(FACES.figure.family), fontWeight: FACES.figure.weight,
             }}
           >

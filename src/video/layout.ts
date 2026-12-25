@@ -14,6 +14,7 @@ interface Zone { x0: number; x1: number; y0: number; y1: number }
 export const SAFE_ZONE = { x0: 90, x1: 990, y0: 270, y1: 1250 } as const satisfies Zone;
 export const CAPTION_BOX = { x0: 90, x1: 990, y0: 950, y1: 1250 } as const satisfies Zone;
 export const CAPTION_PADDING = { x: 30, y: 24 } as const;
+export const TITLE_PADDING = { x: 24, y: 8 } as const;
 
 export interface MeasureFont extends BrandFace { size: number }
 export type MeasureWithFont = (text: string, font: MeasureFont) => number;
@@ -198,7 +199,10 @@ function sceneLayout(input: MasterInput, scene: SceneInput, isFirst: boolean, me
   const space = CONTENT.h - (cardsHeight > 0 ? cardsHeight + GAP : 0);
   const rowHeight = (space - Math.max(0, headline.length - 1) * GAP) / Math.max(1, headline.length);
   headline.forEach(({ kind, text }, i) => {
-    texts.push(...place(kind, text, { ...CONTENT, y: CONTENT.y + i * (rowHeight + GAP), h: rowHeight }, 'text'));
+    const row = { ...CONTENT, y: CONTENT.y + i * (rowHeight + GAP), h: rowHeight };
+    // Over a film the title sits on a plate, which needs room inside the safe zone.
+    const pad = drawn ? 0 : TITLE_PADDING.x;
+    texts.push(...place(kind, text, { ...row, x: row.x + pad, w: row.w - 2 * pad }, 'text'));
   });
   return { stats, texts, panels };
 }
