@@ -199,15 +199,18 @@ test('editing a scene puts the video out of date; rewording the narration does n
   assert.equal((await visuals()).mode, 'video');
 });
 
-test('scene clips made as well can be used instead of the video, and the choice can be reversed', async () => {
+test('scene clips made earlier never replace the video', async () => {
   await edit((r) => ({ ...r, stage4: { ...r.stage4!, useSceneClips: true } }));
-  assert.equal((await visuals()).mode, 'video', 'there are no scene clips to use');
+  assert.equal((await visuals()).mode, 'video');
   const clip = await reserveVersion(db.sql, {
     topicCode: CODE, kind: 'clip', sceneNumber: 1, fingerprint: 'c'.repeat(64), revisions: {}, jobId: null, provider: 'omni', model: null, createdBy: null, createdByLabel: 'Test',
   });
   await completeVersion(db.sql, clip.id, { details: {} });
   await activateVersion(db.sql, clip.id);
-  assert.equal((await visuals()).mode, 'clips');
+  const withClip = await visuals();
+  assert.equal(withClip.mode, 'video');
+  assert.equal(withClip.blockedReason, null);
+  assert.deepEqual(withClip.clips.map((c) => c.sceneNumber), [1], 'the clip is still listed');
   await edit((r) => ({ ...r, stage4: { ...r.stage4!, visualSource: 'studio' } }));
   assert.equal((await visuals()).mode, 'studio');
   await edit((r) => ({ ...r, stage4: { ...r.stage4!, visualSource: 'clips', useSceneClips: false } }));
