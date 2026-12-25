@@ -10,7 +10,8 @@ import type { CaptionWord } from '../src/types/media';
 import type { CaptionTimings, StoryboardScene } from '../src/types/pipeline';
 import { alignWithFlite, captionTokens, estimateWordTimings, placeOnMaster, type AlignmentResult } from './captionAlign';
 import { measureSavedPlacement, sceneSpeed, type AudioPlacement } from './headlessAudio';
-import { normaliseNarration, sha256Canonical } from './provenance/revisions';
+import type { NarrationTimeline } from '../src/utils/narrationTimeline';
+import { narrationRevision, normaliseNarration, sha256Canonical } from './provenance/revisions';
 
 export type CaptionBaseline =
   | {
@@ -39,6 +40,25 @@ export function captionBasis(input: {
     captionsRoute: input.captionsRoute,
     ...(input.clipVersionIds ? { clips: [...input.clipVersionIds] } : {}),
   });
+}
+
+/**
+ * The basis when a take's own word timings set the clock. The storyboard's times and the voice and caption routing are
+ * left out: none of them can move a word of a take that already has its words.
+ */
+export function timelineCaptionBasis(input: { scenes: readonly StoryboardScene[]; voiceover: { id: number; fingerprint: string | null } }): string {
+  return sha256Canonical({
+    v: 'caption-basis-2',
+    voiceoverVersionId: input.voiceover.id,
+    voiceoverFingerprint: input.voiceover.fingerprint,
+    narration: narrationRevision(input.scenes),
+  });
+}
+
+/** The words a take already has, as a caption baseline: nothing to align and nothing to pay for. */
+export function timelineBaseline(timeline: NarrationTimeline): Extract<CaptionBaseline, { available: true }> {
+  const source = timeline.source === 'flite' || timeline.source === 'estimated' ? timeline.source : 'provider';
+  return { available: true, words: timeline.words, source };
 }
 
 export async function computeCaptionBaseline(input: {

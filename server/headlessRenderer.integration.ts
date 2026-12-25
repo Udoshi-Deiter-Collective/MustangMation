@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { MasterRenderResult } from '../src/types/media';
+import { SAMPLE_RUN_TOPIC_13 } from '../src/data/sampleRun';
+import { narrationTimeline } from '../src/utils/narrationTimeline';
+import { alignWithFlite, placeOnMaster } from './captionAlign';
+import { fitVoiceover, measureLeadTrim, synthesizeLocalSpeech } from './headlessAudio';
+import { pcmToWav } from './providerClient';
 import { handleMcpJsonRpc } from './mcpServer';
 import { jobConfig } from './jobs/config';
 import { createJobHandlers } from './jobs/handlers';
@@ -192,6 +197,49 @@ test('a metric-callout storyboard with no stat fails the proof check: SCENE 01 a
   } finally {
     setSqlForTests(null);
     await db.drop();
+    await rm(dataDir, { force: true, recursive: true });
+  }
+});
+
+test('a studio take sets the length and scene cuts of its master, which passes all eleven checks', async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-render-clock-'));
+  try {
+    const { renderHeadlessMaster } = await import('./headlessRenderer');
+    const planned = SAMPLE_RUN_TOPIC_13.stage3!;
+    // The sample's own script speaks for about 24 s; one more line brings the take inside the 27-32 s window.
+    const scenes = planned.scenes.map((scene, i) => Object.freeze(i === planned.scenes.length - 1
+      ? { ...scene, voiceover: `Try it with two cups and compare the marks in the morning, then tell us what you saw. ${scene.voiceover}` }
+      : { ...scene }));
+    const storyboard = Object.freeze({ ...planned, verificationStatus: 'approved' as const, scenes: Object.freeze(scenes) as unknown as typeof scenes });
+    const text = scenes.map((scene) => scene.voiceover).join(' ');
+    const speech = await synthesizeLocalSpeech(text);
+    // A second of silence after the last word: fitting the file's length would speed the take up and shift every word.
+    const take = pcmToWav(Buffer.concat([speech.subarray(44), Buffer.alloc(48000 * 2)]), 48000);
+    const takePath = path.join(dataDir, 'take.wav');
+    await writeFile(takePath, take);
+    const aligned = await alignWithFlite(text);
+    assert.equal(aligned?.source, 'flite');
+    const leadTrimSec = await measureLeadTrim(takePath);
+    const timeline = narrationTimeline(scenes, placeOnMaster(aligned.words, { offsetSec: 0, speed: 1, leadTrimSec }), 'rapid-30s', 'flite');
+    assert.ok(!('problem' in timeline), JSON.stringify(timeline));
+    assert.ok(Math.abs(timeline.durationSec - 30) > 0.1, `the take must not happen to match the plan: ${timeline.durationSec}`);
+
+    const result = await renderHeadlessMaster({
+      topicCode: '013', title: 'Narration clock fixture', format: 'rapid-30s', storyboard, dataDir,
+      voiceoverPath: takePath, voiceoverProvider: 'studio', voiceoverVersion: { id: 1, fingerprint: 'f'.repeat(64) },
+      routing: { voiceover: 'studio', captions: 'studio' }, timeline,
+    });
+    assert.ok(Math.abs(result.report.durationSec - timeline.durationSec) < 0.05, `${result.report.durationSec} vs ${timeline.durationSec}`);
+    assert.equal(result.report.qaChecks.length, 11);
+    assert.deepEqual(result.report.qaChecks.filter((check) => !check.passed), []);
+    assert.equal(result.narration, 'saved-voiceover');
+    assert.equal(result.narrationTiming?.speed, timeline.speed);
+
+    const fast = await fitVoiceover(takePath, 28, undefined, 1.1);
+    assert.equal(fast.timing.speed, 1.1);
+    const heard = fast.pcm.length / 2 / 48000;
+    assert.ok(Math.abs(fast.timing.sourceSec / heard - 1.1) < 1.1 * 0.005, `applied tempo ${fast.timing.sourceSec / heard}`);
+  } finally {
     await rm(dataDir, { force: true, recursive: true });
   }
 });

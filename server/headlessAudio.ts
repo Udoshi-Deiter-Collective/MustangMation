@@ -109,19 +109,22 @@ function audioError(statusCode: number, message: string) {
 /**
  * Decodes a saved or generated voiceover and, when it runs past the storyboard, speeds it up so the whole
  * narration is heard. Truncating it would silently drop the closing lines (send trigger, loop CTA).
+ *
+ * `timelineSpeed` is the tempo a narration timeline already chose. It is applied as is: fitting the file's length again
+ * would count silence after the last word and move every word off the timeline's times.
  */
-export async function fitVoiceover(file: string, durationSec: number, signal?: AbortSignal): Promise<{ pcm: Buffer; timing: NarrationTiming }> {
+export async function fitVoiceover(
+  file: string, durationSec: number, signal?: AbortSignal, timelineSpeed?: number,
+): Promise<{ pcm: Buffer; timing: NarrationTiming }> {
   const leadTrimSec = await measureLeadTrim(file, signal);
   // -ss after -i is sample-accurate; the trimmed length drives the fit and the too-long check.
   const trim = leadTrimSec > 0 ? ['-ss', leadTrimSec.toFixed(3)] : [];
   const { stdout: full } = await run('ffmpeg', ['-v', 'error', '-i', file, ...trim, ...PCM_OUTPUT, 'pipe:1'],
     { encoding: 'buffer', timeout: 20000, maxBuffer: DECODE_BUFFER, signal });
   const sourceSec = full.length / 2 / SAMPLE_RATE;
-  const targetSec = durationSec - NARRATION_TAIL_SEC;
-  if (sourceSec <= targetSec) return { pcm: full, timing: { sourceSec, speed: 1, leadTrimSec } };
-
-  const speed = fitSpeed(sourceSec, durationSec);
-  if (speed > MAX_NARRATION_SPEEDUP) {
+  const speed = timelineSpeed ?? fitSpeed(sourceSec, durationSec);
+  if (speed === 1) return { pcm: full, timing: { sourceSec, speed: 1, leadTrimSec } };
+  if (timelineSpeed === undefined && speed > MAX_NARRATION_SPEEDUP) {
     throw audioError(422, `The voiceover runs ${sourceSec.toFixed(1)} s against a ${durationSec.toFixed(1)} s storyboard, ` +
       `too long to fit without rushing the delivery. Shorten the narration or regenerate the voiceover, then render again.`);
   }
@@ -186,6 +189,8 @@ export async function renderMasterAudio(params: {
   durationSec: number;
   workDir: string;
   savedVoiceover?: string;
+  /** Tempo of the saved voiceover when a narration timeline sets it; otherwise the take is fitted to `durationSec`. */
+  narrationSpeed?: number;
   /** Narration already placed on the master timeline (generated clips); used instead of a voiceover. */
   clipNarration?: { voice: Float32Array; voiced: { sceneNumber: number; startSec: number; endSec: number }[] };
   needDryNarration?: boolean;
@@ -200,7 +205,7 @@ export async function renderMasterAudio(params: {
   if (clipNarration) {
     // Already placed.
   } else if (savedVoiceover) {
-    const fitted = await fitVoiceover(savedVoiceover, durationSec, signal);
+    const fitted = await fitVoiceover(savedVoiceover, durationSec, signal, params.narrationSpeed);
     narrationTiming = fitted.timing;
     for (let sample = 0; sample < Math.min(sampleCount, fitted.pcm.length / 2); sample++) {
       voice[sample] = fitted.pcm.readInt16LE(sample * 2) / 32768;

@@ -40,6 +40,8 @@ export interface MasterRenderResult {
   externalSourceTool?: string;
   uploadedAt?: string;
   captionProvider?: 'studio' | 'deepgram' | 'elevenlabs';
+  /** The take's word timings are an estimate, so the captions may drift from the speech. */
+  captionsEstimated?: boolean;
   voiceoverProvider?: 'studio' | 'gemini' | 'elevenlabs';
   /** Present when a saved or generated voiceover was used. speed > 1 means it was sped up to fit. */
   narrationTiming?: { sourceSec: number; speed: number; leadTrimSec?: number };

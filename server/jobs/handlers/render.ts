@@ -10,6 +10,7 @@ import type { ProductionRouting } from '../../../src/types/admin';
 import { JOB_STEPS } from '../../../src/types/jobs';
 import type { MasterRenderResult } from '../../../src/types/media';
 import type { ProductionRun } from '../../../src/types/pipeline';
+import type { NarrationTimeline } from '../../../src/utils/narrationTimeline';
 import { diffItem, fieldsOf } from '../../../src/utils/itemFields';
 import { buildStage4FromStoryboard, recordMasterRender } from '../../../src/utils/productionRun';
 import { narrationStaleMessage } from '../../../src/utils/provenanceCopy';
@@ -20,7 +21,10 @@ import { applyWriteBatch, readItem, recordRenderArtifact } from '../../db/worksp
 import {
   carriedCaptionTimings, MAX_STORED_CAPTION_WORDS, providerBaselineReusable, renderCaptionBasis, takeReproducible,
 } from '../../captionTimings';
-import { RENDER_INPUT_FIELDS, RUN_CHANGED_MESSAGE, renderHeadlessMaster, validateStoryboard, type HeadlessRenderResult } from '../../headlessRenderer';
+import {
+  approvedScenes, RENDER_INPUT_FIELDS, RUN_CHANGED_MESSAGE, renderHeadlessMaster, validateStoryboard, type HeadlessRenderResult,
+} from '../../headlessRenderer';
+import { timelineForTake } from '../../narrationClock';
 import { adoptTopicIfNeeded } from '../../provenance/adoption';
 import {
   activateVersion, activeVersion, cancelVersion, completeVersion, failVersion, getVersion, reserveVersion, versionFilename,
@@ -28,7 +32,7 @@ import {
 } from '../../provenance/artifacts';
 import { currentMasterInputs, isStoryboardApproved, narrationCheck, usableVoiceover } from '../../provenance/chain';
 import { visualsBlockedReason, visualsFor, type Visuals } from '../../provenance/visuals';
-import { jobFingerprint, masterInputRevision, runRevisions } from '../../provenance/revisions';
+import { jobFingerprint, masterBuild, masterInputRevision, runRevisions } from '../../provenance/revisions';
 import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath, resolveConfinedPath } from '../../storage';
 import type { JobConfig } from '../config';
 import { jobError } from '../errors';
@@ -112,14 +116,27 @@ async function pictureForRender(sql: Sql, code: string, run: ProductionRun): Pro
 
 const clipIds = ({ mode, clips }: Visuals): number[] | null => (mode === 'clips' ? clips.usable.map((c) => c.version.id) : null);
 
-async function validateAndCheck(sql: Sql, topicId: number, loaded: Loaded, voiceover: ArtifactVersionRecord | null, checkNarration: boolean): Promise<void> {
-  validateStoryboard(loaded.run.stage3, loaded.run.format);
+/**
+ * Checks the inputs and returns the take's timeline, or null when the storyboard's planned times are the clock: no
+ * take, a take without word timings, or a take still being made (`checkNarration` false).
+ */
+async function validateAndCheck(
+  sql: Sql, topicId: number, loaded: Loaded, voiceover: ArtifactVersionRecord | null, checkNarration: boolean,
+): Promise<NarrationTimeline | null> {
+  const { stage3, format } = loaded.run;
+  const clock = checkNarration && voiceover ? timelineForTake(approvedScenes(stage3), format, voiceover.details) : null;
+  const problem = clock && 'problem' in clock ? clock.problem : null;
+  const timeline = clock && 'problem' in clock ? null : clock;
+  if (problem === null) validateStoryboard(stage3, format, timeline ?? undefined);
   if (!(await isStoryboardApproved(sql, topicId, loaded.run))) throw jobError(400, 'VALIDATION', APPROVE_MESSAGE);
-  if (!checkNarration) return;
+  if (!checkNarration) return null;
   const narration = narrationCheck(loaded.run, voiceover);
   if (!narration.current) {
     throw jobError(409, 'NARRATION_STALE', narrationStaleMessage(narration.changedScenes), { changedScenes: narration.changedScenes });
   }
+  // After the stale check: a take of older narration would otherwise only be reported as not matching the script.
+  if (problem !== null) throw jobError(409, 'VALIDATION', problem);
+  return timeline;
 }
 
 export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: JobConfig }): RenderHandler {
@@ -136,11 +153,11 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       const picture = await pictureForRender(sql, code, loaded.run);
       const usesClips = picture.mode === 'clips';
       const voiceover = usesClips ? null : usableVoiceover(loaded.run, await activeVersion(sql, code, 'voiceover'));
-      await validateAndCheck(sql, input.topicId, loaded, voiceover, !opts.afterVoiceover);
+      const timeline = await validateAndCheck(sql, input.topicId, loaded, voiceover, !opts.afterVoiceover);
 
       const { routing: current } = getProductionSettings();
       const routing: RenderRouting = { voiceover: current.voiceover, captions: current.captions };
-      const durationSec = Math.max(...(loaded.run.stage3?.scenes ?? []).map((s) => s.endSec));
+      const durationSec = timeline?.durationSec ?? Math.max(...(loaded.run.stage3?.scenes ?? []).map((s) => s.endSec));
       const pending = usesClips ? null : opts.afterVoiceover?.fingerprint ?? null;
       const fingerprintInputs = fingerprintInputsFor(loaded, voiceover, routing, pending, picture);
       const providerBaselineCurrent = providerBaselineReusable({
@@ -152,7 +169,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
         }),
         captionsRoute: routing.captions, hasSavedVoiceover: usesClips || (Boolean(voiceover) && !pending), voiceRoute: routing.voiceover,
       });
-      const paidCaptions = routing.captions !== 'studio' && !providerBaselineCurrent;
+      const paidCaptions = !timeline && routing.captions !== 'studio' && !providerBaselineCurrent;
       const paidVoice = !usesClips && !voiceover && !pending && routing.voiceover !== 'studio';
       const paid = paidCaptions || paidVoice;
       return {
@@ -201,7 +218,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       const usesClips = picture.mode === 'clips';
       const voiceover = usesClips ? null : usableVoiceover(loaded.run, await activeVersion(sql, code, 'voiceover'));
       // Enforced again here: a chained render sees the voiceover its predecessor made, and every submit path is covered (D-15).
-      await validateAndCheck(sql, ctx.job.topicId, loaded, voiceover, true);
+      const timeline = await validateAndCheck(sql, ctx.job.topicId, loaded, voiceover, true);
 
       const { run, title } = loaded;
       const frozen = frozenRouting(ctx.job.params);
@@ -247,6 +264,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
           videoPath: film ? resolveArtifactFilePath(code, film.filename, dataDir) : null,
           captionTimings: run.stage4?.captionTimings,
           voiceoverVersion: voiceover ? { id: voiceover.id, fingerprint: voiceover.fingerprint } : null,
+          timeline: timeline ?? undefined,
           markSpent: () => ctx.markSpent(),
           signal: ctx.signal,
           onStep: (step) => ctx.setStep(step),
@@ -264,6 +282,8 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
             voiceoverProvider: result.voiceoverProvider ?? null, durationSec: result.report.durationSec, sizeBytes: result.report.sizeBytes,
             ...(fontStatus ? { fontStatus } : {}),
             ...(film ? { videoVersionId: film.id } : {}),
+            ...masterBuild({ voiceoverDetails: voiceover?.details ?? null, masterDetails: null }),
+            ...(timeline ? { timingSource: timeline.source, narrationFirst: true } : {}),
             // The words actually burned in, so Re-run QA redraws this master's layout rather than a recomputed one.
             ...(!captionWordsUsed ? { captionWordsUsed: null }
               : captionWordsUsed.length <= MAX_STORED_CAPTION_WORDS ? { captionWordsUsed } : {}),
@@ -282,11 +302,12 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
           await markFailed({ reason: 'run_changed' }, passed ? undefined : result.filename);
           throw jobError(409, 'RUN_CHANGED', RUN_CHANGED_MESSAGE);
         }
-        // Only a paid provider transcript is worth keeping; flite and estimated timings are recomputed for free.
+        // Only a transcript this render paid for is worth keeping; flite and estimated timings are recomputed for free,
+        // and a timed take carries its own words.
         const recorded = recordMasterRender(stage4, result);
         // Edits describe one take: a paid voice generated fresh by this render is a new take, so they are not carried.
         const reproducible = takeReproducible({ hasSavedVoiceover: usesClips || Boolean(voiceover), voiceRoute: routing.voiceover });
-        const withTimings = renderedTimings?.baselineSource === 'provider'
+        const withTimings = renderedTimings?.baselineSource === 'provider' && !timeline
           ? { ...recorded, captionTimings: carriedCaptionTimings(renderedTimings, stage4.captionTimings, reproducible) }
           : recorded;
         const next: ProductionRun = { ...latestRun, stage4: withTimings, updatedAt: new Date().toISOString() };

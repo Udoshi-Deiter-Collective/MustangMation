@@ -9,7 +9,8 @@ import { getCorrelationId } from './requestContext';
 import { parseGraphicLabels } from '../src/data/visualTemplates';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { CaptionWord, MasterRenderResult } from '../src/types/media';
-import type { CaptionTimings, Stage3StoryboardOutput, VideoFormat } from '../src/types/pipeline';
+import type { CaptionTimings, Stage3StoryboardOutput, StoryboardScene, VideoFormat } from '../src/types/pipeline';
+import { FORMAT_WINDOWS, timedScenes, type NarrationTimeline } from '../src/utils/narrationTimeline';
 import { renderVideoFrame } from '../src/utils/canvasRenderer';
 import { getProductionSettings } from './adminSettings';
 import { jobConfig } from './jobs/config';
@@ -19,7 +20,8 @@ import { wavDurationSec } from './jobs/handlers/tts';
 import { assembleClipVideo, filmPictureTrack, placeClipNarration, type ClipSource } from './clipMedia';
 import { renderMasterAudio } from './headlessAudio';
 import {
-  computeCaptionBaseline, effectiveCaptionWords, providerBaselineReusable, renderCaptionBasis, takeReproducible, type CaptionBaseline,
+  computeCaptionBaseline, effectiveCaptionWords, providerBaselineReusable, renderCaptionBasis, takeReproducible,
+  timelineBaseline, timelineCaptionBasis, type CaptionBaseline,
 } from './captionTimings';
 import { detectMediaBinaries, finalizeMasterArtifact } from './mediaEngine';
 import { registerBrandFonts } from './brandFonts';
@@ -70,6 +72,8 @@ export interface HeadlessRenderOptions {
   captionTimings?: CaptionTimings;
   /** The active voiceover take, for the caption basis. */
   voiceoverVersion?: { id: number; fingerprint: string | null } | null;
+  /** The saved take's timeline (D-01): it sets the length, the scene cuts and the caption words. Not used with `clips`. */
+  timeline?: NarrationTimeline;
 }
 
 /** Render result plus internal caption-timing facts; the job handler strips these before storing the master record. */
@@ -88,7 +92,8 @@ function renderError(statusCode: number, message: string) {
   return Object.assign(new Error(message), { statusCode, safeMessage: true });
 }
 
-export function validateStoryboard(storyboard: Stage3StoryboardOutput | undefined, format: VideoFormat) {
+/** Everything about a storyboard that does not depend on how long the master will be. */
+export function approvedScenes(storyboard: Stage3StoryboardOutput | undefined): StoryboardScene[] {
   if (storyboard?.verificationStatus !== 'approved' || !Array.isArray(storyboard.scenes) || !storyboard.scenes.length) {
     throw renderError(400, 'Approve a storyboard before rendering a master.');
   }
@@ -108,12 +113,21 @@ export function validateStoryboard(storyboard: Stage3StoryboardOutput | undefine
   if (!scenes.some((scene) => scene.voiceover.trim())) {
     throw renderError(400, 'Add narration to the storyboard before rendering.');
   }
-  const duration = Math.max(...scenes.map((scene) => scene.endSec));
-  const [min, max] = format === 'rapid-30s' ? [27, 32] : [62, 68];
+  return scenes;
+}
+
+/**
+ * With a timeline the narration is the clock: its length is judged against the format, and the returned scenes are
+ * copies carrying its times. The planned times only have to be well formed (D-17).
+ */
+export function validateStoryboard(storyboard: Stage3StoryboardOutput | undefined, format: VideoFormat, timeline?: NarrationTimeline) {
+  const scenes = approvedScenes(storyboard);
+  const duration = timeline ? timeline.durationSec : Math.max(...scenes.map((scene) => scene.endSec));
+  const { minSec: min, maxSec: max } = FORMAT_WINDOWS[format];
   if (duration < min || duration > max) {
-    throw renderError(400, `Storyboard duration is ${duration.toFixed(2)}s. This format requires ${min}–${max}s.`);
+    throw renderError(400, `${timeline ? 'Narration' : 'Storyboard'} duration is ${duration.toFixed(2)}s. This format requires ${min}–${max}s.`);
   }
-  return { scenes, frameCount: Math.round(duration * FPS) };
+  return { scenes: timeline ? timedScenes(scenes, timeline) : scenes, frameCount: Math.round(duration * FPS) };
 }
 
 interface EncodeOptions {
@@ -207,7 +221,9 @@ async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputP
 
 export async function renderHeadlessMaster(options: HeadlessRenderOptions): Promise<HeadlessRenderResult> {
   const { topicCode, title, format, storyboard, includeBrandMark, dataDir } = options;
-  const { scenes, frameCount } = validateStoryboard(storyboard, format);
+  const timeline = options.clips ? undefined : options.timeline;
+  if (timeline && !(options.voiceoverPath && options.voiceoverVersion)) throw renderError(400, 'Generate a voiceover before rendering on the narration clock.');
+  const { scenes, frameCount } = validateStoryboard(storyboard, format, timeline);
   const code = assertSafeTopicCode(topicCode);
   const capabilities = await detectMediaBinaries();
   if (!capabilities.ffmpegAvailable || !capabilities.ffprobeAvailable) {
@@ -228,20 +244,22 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     const savedVoiceover = clips ? undefined : options.voiceoverPath ?? undefined;
     const clipVersionIds = clips ? clips.map((c) => c.versionId) : null;
     const routing = options.routing ?? getProductionSettings().routing;
-    const basis = renderCaptionBasis({
-      scenes,
-      voiceover: savedVoiceover && options.voiceoverVersion
-        ? { id: options.voiceoverVersion.id, fingerprint: options.voiceoverVersion.fingerprint, provider: options.voiceoverProvider ?? '' }
-        : null,
-      routing, clipVersionIds,
-    });
+    const basis = timeline && options.voiceoverVersion
+      ? timelineCaptionBasis({ scenes, voiceover: options.voiceoverVersion })
+      : renderCaptionBasis({
+        scenes,
+        voiceover: savedVoiceover && options.voiceoverVersion
+          ? { id: options.voiceoverVersion.id, fingerprint: options.voiceoverVersion.fingerprint, provider: options.voiceoverProvider ?? '' }
+          : null,
+        routing, clipVersionIds,
+      });
     // A clip's narration is a stored file, so it is the same take on every render, like a saved voiceover.
     const fixedTake = Boolean(savedVoiceover) || clips !== null;
     const reuseProviderBaseline = providerBaselineReusable({
       stored: options.captionTimings, basis, captionsRoute: routing.captions, hasSavedVoiceover: fixedTake, voiceRoute: routing.voiceover,
     });
-    // A stored transcript needs no credential; every other provider route fails fast before any paid voice call.
-    if (routing.captions !== 'studio' && !reuseProviderBaseline) {
+    // A timed take or a stored transcript needs no credential; every other provider route fails fast before any paid voice call.
+    if (!timeline && routing.captions !== 'studio' && !reuseProviderBaseline) {
       requireCredential(routing.captions, routing.captions === 'deepgram' ? 'Deepgram' : 'ElevenLabs');
     }
     let narration = savedVoiceover;
@@ -270,14 +288,17 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       durationSec: frameCount / FPS,
       workDir,
       savedVoiceover: narration,
+      narrationSpeed: timeline?.speed,
       clipNarration,
-      needDryNarration: routing.captions !== 'studio',
+      needDryNarration: !timeline && routing.captions !== 'studio',
       signal,
     });
     if (signal?.aborted) throw abortError();
     await onStep?.('captions');
     let baseline: CaptionBaseline;
-    if (routing.captions === 'studio') {
+    if (timeline) {
+      baseline = timelineBaseline(timeline);
+    } else if (routing.captions === 'studio') {
       baseline = await computeCaptionBaseline({
         scenes, placement, voiceoverPath: narration ?? null,
         voiceoverIsStudio: Boolean(savedVoiceover) && voiceoverProvider === 'studio',
@@ -345,6 +366,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
       narration: clips ? 'generated-clips' : savedVoiceover ? 'saved-voiceover' : narration ? 'generated-voiceover' : 'local-synthesis',
       voiceoverProvider,
       captionProvider: routing.captions,
+      ...(timeline?.source === 'estimated' ? { captionsEstimated: true } : {}),
       fontStatus: { loaded: [...fonts.loaded], missing: [...fonts.missing] },
       ...(narrationTiming ? { narrationTiming } : {}),
       ...(clipNarration?.notes.length ? { clipNotes: clipNarration.notes } : film?.note ? { clipNotes: [film.note] } : {}),
@@ -352,7 +374,8 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
         captionTimings: {
           basis,
           baselineSource: baseline.source,
-          ...(baseline.source === 'provider' ? { provider: baseline.provider, baseline: baseline.words } : {}),
+          // A timeline's words are stored on the take itself.
+          ...(baseline.source === 'provider' && !timeline ? { provider: baseline.provider, baseline: baseline.words } : {}),
         },
         captionWordsUsed: captionWords,
       } : {}),

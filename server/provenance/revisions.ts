@@ -133,6 +133,39 @@ export interface MasterInputs {
   clips?: [sceneNumber: number, versionId: number][];
   /** Version of the generated film used as the picture; absent otherwise, for the same reason. */
   video?: number;
+  /** Set when the voiceover take's word timings set the master's length and cuts; absent otherwise, for the same reason. */
+  clock?: 'narration-1';
+}
+
+const MAX_TAKE_WORDS = 2000;
+const TAKE_TIMING_SOURCES: readonly unknown[] = ['provider', 'transcript', 'flite', 'estimated'];
+const isTime = (value: unknown): boolean => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
+/**
+ * Whether narrationClock's storedTakeWords would read these details. Repeated here because that module depends on this
+ * one; revisions.test.ts holds the two together.
+ */
+function hasTakeWords(details: Record<string, unknown>): boolean {
+  const { words, timingSource, leadTrimSec } = details;
+  return Array.isArray(words) && words.length > 0 && words.length <= MAX_TAKE_WORDS
+    && words.every((word: unknown) => {
+      const w = word as { text?: unknown; start?: unknown; end?: unknown } | null;
+      return typeof w === 'object' && w !== null && typeof w.text === 'string' && isTime(w.start) && isTime(w.end);
+    })
+    && TAKE_TIMING_SOURCES.includes(timingSource) && isTime(leadTrimSec);
+}
+
+export type MasterBuild = Pick<MasterInputs, 'clock'>;
+
+/**
+ * The one place that decides how a master is built. An existing master is judged by what it recorded, so one made
+ * before the narration clock never gains it; a render about to run (`masterDetails` null) is decided by its take.
+ */
+export function masterBuild(input: { voiceoverDetails: Record<string, unknown> | null; masterDetails: Record<string, unknown> | null }): MasterBuild {
+  const onNarration = input.masterDetails
+    ? input.masterDetails.clock === 'narration-1'
+    : input.voiceoverDetails !== null && hasTakeWords(input.voiceoverDetails);
+  return onNarration ? { clock: 'narration-1' } : {};
 }
 
 /** A new take of the voiceover (different versionId) invalidates the master even when its fingerprint is unchanged. */
