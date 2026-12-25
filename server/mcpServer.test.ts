@@ -838,6 +838,7 @@ test('MCP stdio: identity is resolved per line; a failing resolver blocks tools/
 
 // ---- Phase 4: MCP tools run on the durable job service ----
 
+import { SCENE_CLIPS_RETIRED } from './jobs/handlers/sceneClip';
 import type { JobService } from './jobs/service';
 import { jobError } from './jobs/errors';
 import { makeJob } from '../src/utils/jobFixture';
@@ -978,14 +979,15 @@ test('synthesize_voiceover submits a tts job and returns no absolute path', () =
   assert.equal('savedPath' in out.body, false);
 }));
 
-test('generate_scene_clip returns the job without waiting by default', () => withMcpDb(async ({ tempDir }) => {
+test('generate_scene_clip is retired: every caller gets the refusal and nothing is submitted', () => withMcpDb(async ({ tempDir }) => {
   const fake = fakeJobs({ job: makeJob({ id: 'job-c', kind: 'scene_clip', sceneNumber: 2 }) });
-  const out = await callWith(fake.service, tempDir, 'generate_scene_clip', { topicId: 13, sceneNumber: 2, prompt: 'A clip' });
-  assert.equal(fake.submits[0].input.kind, 'scene_clip');
-  assert.equal(fake.submits[0].input.sceneNumber, 2);
-  assert.equal(fake.waits[0], 0);
-  assert.equal(out.isError, false);
-  assert.ok(out.body.job);
+  for (const args of [{ topicId: 13, sceneNumber: 2, prompt: 'A clip' }, { topicId: 13, sceneNumber: 2, force: true, idempotencyKey: 'clip-key-0001' }]) {
+    const out = await callWith(fake.service, tempDir, 'generate_scene_clip', args);
+    assert.equal(out.isError, true);
+    assert.equal(out.body.error, SCENE_CLIPS_RETIRED);
+    assert.equal(out.body.code, 'VALIDATION');
+  }
+  assert.equal(fake.submits.length, 0);
 }));
 
 test('get_job, list_jobs and cancel_job use the service; cancel refusal is an error result', () => withMcpDb(async ({ tempDir }) => {

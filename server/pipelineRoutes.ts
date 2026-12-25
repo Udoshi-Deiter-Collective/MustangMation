@@ -59,6 +59,7 @@ import { assertMasterPublishable } from './provenance/publishGate';
 import { markTopicArtifactsDeleted } from './retention';
 import { CHARACTERS_MAX } from '../src/types/visualStyle';
 import { readClipMetadata } from './sceneClips';
+import { SCENE_CLIPS_RETIRED } from './jobs/handlers/sceneClip';
 import {
   assertSafeFilename,
   assertSafeTopicCode,
@@ -495,7 +496,9 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
 
   const clipUrl = (code: string, filename: string) => `/api/media/download/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`;
 
-  const clipProvider = (provider: string | null): SceneClip['provider'] => (provider === 'omni' || provider === 'veo' ? provider : 'runway');
+  /** Who made a stored clip; anything else was Runway. */
+  const STORED_CLIP_PROVIDERS: readonly SceneClip['provider'][] = ['omni', 'veo'];
+  const clipProvider = (provider: string | null): SceneClip['provider'] => STORED_CLIP_PROVIDERS.find((p) => p === provider) ?? 'runway';
 
   async function clipStatus(topicCode: string, sceneNumber: number): Promise<SceneClip | null> {
     const code = assertSafeTopicCode(topicCode);
@@ -531,22 +534,8 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         res.json(await clipStatus(code, sceneNumber));
         return;
       }
-      const topicId = await topicIdForCode(code);
-      if (topicId === null) {
-        res.status(404).json({ error: NO_RUN });
-        return;
-      }
-      const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt : undefined;
-      const submitted = await service().submit(
-        { kind: 'scene_clip', topicId, sceneNumber, ...(prompt !== undefined ? { prompt } : {}) },
-        requestJobPrincipal(req, res), { correlationId: getCorrelationId() ?? null },
-      );
-      const result = submitted.job.result;
-      if (submitted.deduplicated === 'succeeded' && result?.kind === 'scene_clip') {
-        res.json({ ...result.clip, jobId: submitted.job.id });
-        return;
-      }
-      res.json({ sceneNumber, provider: clipProvider(submitted.job.provider), status: 'pending', jobId: submitted.job.id });
+      // Refused before any job is created: no caller can start a new scene clip.
+      throw jobError(400, 'VALIDATION', SCENE_CLIPS_RETIRED);
     } catch (error) {
       const { status, ...body } = formatApiError(error);
       res.status(status).json(body);
