@@ -656,20 +656,6 @@ export function pcmToWav(pcm: Buffer, sampleRate: number, channels = 1) {
   return wav;
 }
 
-export async function elevenLabsVoiceover(text: string, voiceId: string, opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}) {
-  const pcm = await trackProviderCall({ provider: 'elevenlabs', operation: 'text_to_speech', model: 'eleven_multilingual_v2' }, async () => {
-    const response = await providerFetch('ElevenLabs', `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=pcm_24000`, {
-      method: 'POST',
-      headers: { 'xi-api-key': requireCredential('elevenlabs', 'ElevenLabs'), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
-      signal: opts.signal, fetchImpl: opts.fetchImpl, paid: true,
-    });
-    return Buffer.from(await response.arrayBuffer());
-  });
-  if (!pcm.length || pcm.length % 2) throw providerError(502, 'ElevenLabs returned incomplete narration.');
-  return pcmToWav(pcm, 24000);
-}
-
 const timedSpeechSchema = z.object({ audio_base64: z.string(), alignment: z.unknown() });
 const alignmentSchema = z.object({
   characters: z.array(z.string()),
