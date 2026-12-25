@@ -146,8 +146,10 @@ const SYNC_EPSILON = 1e-6;
 export function filmSync(madeFor: FilmTiming, now: Pick<VideoContent, 'shots' | 'totalSec'>, filmSec: number): FilmSync {
   const sameScenes = madeFor.shots.length === now.shots.length && madeFor.shots.every((shot, i) => shot.sceneNumber === now.shots[i].sceneNumber);
   if (!sameScenes) return { inSync: false, reason: 'The video was made for other scenes, or for another scene order.' };
+  // The render stretches the whole film evenly to the new length (fitFilm), so its cuts move in the same proportion.
+  const scale = now.totalSec / madeFor.totalSec;
   const worst = madeFor.shots.reduce(
-    (max, shot, i) => Math.max(max, Math.abs(shot.fromSec - now.shots[i].fromSec), Math.abs(shot.toSec - now.shots[i].toSec)), 0,
+    (max, shot, i) => Math.max(max, Math.abs(shot.fromSec * scale - now.shots[i].fromSec), Math.abs(shot.toSec * scale - now.shots[i].toSec)), 0,
   );
   if (!(worst <= MAX_SHOT_DRIFT_SEC + SYNC_EPSILON)) {
     return { inSync: false, reason: `The shots in the video are up to ${clock(worst)} seconds away from the current timing.` };

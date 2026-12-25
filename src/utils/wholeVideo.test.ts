@@ -149,8 +149,19 @@ test('a film stays in sync up to 1.5 s of drift at every shot boundary, in eithe
     assert.equal(sync.inSync, false, String(drift));
     assert.ok(!sync.inSync && sync.reason.includes(`${Math.abs(drift)} seconds`), JSON.stringify(sync));
   }
-  assert.equal(filmSync(made, timing(66.4, 30), 60).inSync, true, 'the end is a boundary too');
-  assert.equal(filmSync(made, timing(66.6, 30), 60).inSync, false);
+  assert.equal(filmSync(made, timing(66.6, 30), 60).inSync, true, 'the end always lands right, because the film is stretched to it');
+});
+
+test('drift is measured where the shots land once the film is stretched to the new length', () => {
+  const at = (totalSec: number, ...cuts: number[]) => ({
+    totalSec,
+    shots: [0, ...cuts].map((fromSec, i) => ({ sceneNumber: i + 1, fromSec, toSec: cuts[i] ?? totalSec, action: '' })),
+  });
+  // The same reading, 8% slower throughout: every cut moves by up to 4 s, but stretching moves the film's cuts with it.
+  assert.deepEqual(filmSync(at(60, 25, 50), at(64.8, 27, 54), 60), { inSync: true });
+  // The cut kept its time while the video grew by 6 s, so the stretched film cuts 5 s late.
+  const late = filmSync(at(60, 50), at(66, 50), 60);
+  assert.ok(!late.inSync && late.reason.includes('5 seconds'), JSON.stringify(late));
 });
 
 test('a film stays in sync while it needs at most the 1.15x stretch, longer or shorter', () => {
