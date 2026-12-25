@@ -10,12 +10,14 @@ import {
   type LlmProviderId,
   type ProviderModelCheck,
 } from '../src/types/admin';
+import { z } from 'zod';
 import type { CaptionWord } from '../src/types/media';
 import { getCredential, getProductionSettings, resolveClaudeCliModel, resolveProviderModel } from './adminSettings';
 import { checkClaudeCliModel as runCheckClaudeCliModel, runClaudeCliPrompt, type ClaudeCliExecutor } from './claudeCli';
 import { classifyGeminiFailure, geminiRequestOptions, geminiRetryAttempts, type GeminiFailureCategory } from './geminiPolicy';
 import { markIdempotencySpent } from './idempotencySpend';
 import { logProviderCall, trackProviderCall } from './providerLog';
+import { wordsFromCharacterAlignment } from './wordTimings';
 import { extractGrounding, type GroundingAnnotation } from './groundingMap';
 import { getLogger } from './logger';
 
@@ -666,6 +668,46 @@ export async function elevenLabsVoiceover(text: string, voiceId: string, opts: {
   });
   if (!pcm.length || pcm.length % 2) throw providerError(502, 'ElevenLabs returned incomplete narration.');
   return pcmToWav(pcm, 24000);
+}
+
+const timedSpeechSchema = z.object({ audio_base64: z.string(), alignment: z.unknown() });
+const alignmentSchema = z.object({
+  characters: z.array(z.string()),
+  character_start_times_seconds: z.array(z.number()),
+  character_end_times_seconds: z.array(z.number()),
+});
+
+/**
+ * The narration plus the word times ElevenLabs returns with it, at no second call (D-16). `alignment` follows the text
+ * as written, so "26,000" stays one word. A malformed alignment only loses the timings, never the paid audio.
+ */
+export async function elevenLabsTimedVoiceover(
+  text: string, voiceId: string, opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
+): Promise<{ wav: Buffer; words: CaptionWord[] | null }> {
+  const body = await trackProviderCall({ provider: 'elevenlabs', operation: 'text_to_speech', model: 'eleven_multilingual_v2' }, async () => {
+    const response = await providerFetch('ElevenLabs', `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=pcm_24000`, {
+      method: 'POST',
+      headers: { 'xi-api-key': requireCredential('elevenlabs', 'ElevenLabs'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
+      signal: opts.signal, fetchImpl: opts.fetchImpl, paid: true,
+    });
+    try {
+      return timedSpeechSchema.parse(await response.json());
+    } catch {
+      // ElevenLabs accepted and billed the request: an unreadable answer must not be bought again automatically.
+      markIdempotencySpent();
+      throw providerError(502, 'ElevenLabs returned incomplete narration. It was not retried automatically.', {
+        category: 'failed', retryable: false, possiblyAccepted: true,
+      });
+    }
+  });
+  const pcm = Buffer.from(body.audio_base64, 'base64');
+  if (!pcm.length || pcm.length % 2) {
+    markIdempotencySpent();
+    throw providerError(502, 'ElevenLabs returned incomplete narration.', { category: 'failed', retryable: false, possiblyAccepted: true });
+  }
+  const alignment = alignmentSchema.safeParse(body.alignment);
+  return { wav: pcmToWav(pcm, 24000), words: alignment.success ? wordsFromCharacterAlignment(text, alignment.data) : null };
 }
 
 export async function transcribeCaptions(provider: 'deepgram' | 'elevenlabs', wav: Buffer, opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}): Promise<CaptionWord[]> {

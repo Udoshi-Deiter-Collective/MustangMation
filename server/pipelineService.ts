@@ -8,8 +8,9 @@ import { geminiRequestOptions, geminiRetryAttempts } from './geminiPolicy';
 import { trackProviderCall } from './providerLog';
 import { attachGroundedCitations, parseCriticClaimFlags, parsePackageClaimFlags } from './claimSources';
 import { resolveGroundingRedirect } from './linkCheck';
-import { createTextInteraction, elevenLabsVoiceover, geminiClient, geminiError, isProviderError, paidGeminiError, pcmToWav, providerError, type ProviderFailureCategory } from './providerClient';
+import { createTextInteraction, elevenLabsTimedVoiceover, geminiClient, geminiError, isProviderError, paidGeminiError, pcmToWav, providerError, type ProviderFailureCategory } from './providerClient';
 import { cleanGraphicLabels, describeVisualTemplatesForPrompt, GRAPHIC_LABEL_MAX_LENGTH, GRAPHIC_LABEL_SLOTS } from '../src/data/visualTemplates';
+import type { CaptionWord } from '../src/types/media';
 import type {
   ClaimFlag,
   CriticFlag,
@@ -527,18 +528,18 @@ export async function runStage4TtsSynthesis(params: {
    * never turn free work into a paid call (or the reverse) behind the job's recorded `paid` flag (WR-02).
    */
   provider?: 'studio' | 'gemini' | 'elevenlabs';
-}): Promise<{ audioBase64: string; mimeType: string; generatedAt: string; provider: 'studio' | 'gemini' | 'elevenlabs' }> {
+}): Promise<{ audioBase64: string; mimeType: string; generatedAt: string; provider: 'studio' | 'gemini' | 'elevenlabs'; words?: CaptionWord[] | null }> {
   const text = params.text.trim();
   if (!text || text.length > 5000) throw providerError(400, 'Narration must contain between 1 and 5,000 characters.');
   const { routing, elevenLabsVoiceId } = getProductionSettings();
   const provider = params.provider ?? routing.voiceover;
   if (provider !== 'gemini') {
     params.signal?.throwIfAborted();
-    const wave = provider === 'elevenlabs'
-      ? await elevenLabsVoiceover(text, elevenLabsVoiceId, { signal: params.signal })
-      : await synthesizeLocalSpeech(text, { signal: params.signal });
+    const { wav, words } = provider === 'elevenlabs'
+      ? await elevenLabsTimedVoiceover(text, elevenLabsVoiceId, { signal: params.signal })
+      : { wav: await synthesizeLocalSpeech(text, { signal: params.signal }), words: undefined };
     params.signal?.throwIfAborted();
-    return { audioBase64: wave.toString('base64'), mimeType: 'audio/wav', generatedAt: new Date().toISOString(), provider };
+    return { audioBase64: wav.toString('base64'), mimeType: 'audio/wav', generatedAt: new Date().toISOString(), provider, ...(words !== undefined ? { words } : {}) };
   }
   const voice = params.voice || 'Kore';
 
