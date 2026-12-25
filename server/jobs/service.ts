@@ -1,5 +1,5 @@
 import type { JobKind, JobListResponse, JobSubmitResponse, JobView } from '../../src/types/jobs';
-import { VIDEO_MODEL_IDS, isVideoModelId } from '../../src/utils/wholeVideo';
+import { PRESENTER_MODEL_IDS, VIDEO_MODEL_IDS, isVideoModelId } from '../../src/utils/wholeVideo';
 import { recordAudit, type AuditActor } from '../auth/audit';
 import type { Sql, TxSql } from '../db/pool';
 import { workspaceId } from '../db/workspaceScope';
@@ -51,7 +51,7 @@ function parseInput(raw: unknown): JobSubmitInput {
     input.prompt = o.prompt;
   }
   if (o.model !== undefined) {
-    if (input.kind !== 'video' || !isVideoModelId(o.model)) return bad(`Choose a video model: ${VIDEO_MODEL_IDS.join(', ')}.`);
+    if (input.kind !== 'video' || !isVideoModelId(o.model)) return bad(`Choose a video model: ${[...VIDEO_MODEL_IDS, ...PRESENTER_MODEL_IDS].join(', ')}.`);
     input.model = o.model;
   }
   if (o.voice !== undefined) {
@@ -212,6 +212,7 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
         serialKey: old.serialKey, forced: false, paid: old.paid, provider: old.provider, params: old.params, steps: old.steps,
         maxAttempts: config.retry.maxAttempts, dependsOn: null, createdBy: principal.userId, createdByLabel: principal.label,
         createdVia: principal.via, correlationId: opts.correlationId ?? null, providerTaskId: resume ? old.providerTaskId : null,
+        providerUploads: resume ? old.providerUploads : [],
       };
       const onCreated = needsConfirm
         ? (tx: TxSql, created: JobRecord) =>

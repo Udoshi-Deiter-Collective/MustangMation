@@ -7,7 +7,7 @@ import { newCorrelationId, runOutsideContext, runWithContext, type RequestContex
 import type { JobConfig } from './config';
 import { cancelledFailure, interruptedFailure, recoverJobs, recoveryDecisionFor } from './recovery';
 import {
-  cancelBlockedDependents, claimJobs, completeJob, failJob, getJobById, heartbeatJob, markJobSpent, recordProviderTask, requeueJob,
+  cancelBlockedDependents, claimJobs, completeJob, failJob, getJobById, heartbeatJob, markJobSpent, recordProviderTask, recordProviderUploads, requeueJob,
   updateJobProgress, type JobRecord,
 } from './repository';
 import { classifyJobFailure, decideRetry } from './retryPolicy';
@@ -263,6 +263,15 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
         );
         spendWrite = write;
         await write;
+      },
+      async setProviderUploads(urls: string[]) {
+        if (await recordProviderUploads(sql, job.id, instanceId, urls)) return;
+        // Paying comes next, so a run that no longer owns the job must stop here.
+        abort({ type: 'lease_lost' });
+        throw new LeaseLostError();
+      },
+      async clearProviderUploads() {
+        await recordProviderUploads(sql, job.id, instanceId, null);
       },
       async markSpent() {
         spend.spent = true;

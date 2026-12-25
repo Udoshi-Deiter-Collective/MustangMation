@@ -7,6 +7,7 @@ import { runSchema } from '../../src/utils/workspaceSchema';
 import { replaceWorkspaceData } from '../db/replaceWorkspace';
 import { createTestDatabase, type TestDatabase } from '../db/testDb';
 import { createSeedWorkspace } from '../storage';
+import { saveVoiceoverTake } from '../testSupport/voiceoverTake';
 import { activateVersion, completeVersion, reserveVersion, type ReserveInput } from './artifacts';
 import { currentMasterInputs } from './chain';
 import { clipContentRevision, videoStylePrompt } from './clips';
@@ -22,6 +23,7 @@ const NO_FILM = '313';
 const ILLUSTRATED_FILM = CLIPS_AND_FILM;
 const PRESENTER_FILM = '413';
 const STALE_FILM = '513';
+const PRESENTER_IMAGE = { versionId: 1, filename: 'presenter.png', sha256: 'a'.repeat(64), width: 1080, height: 1920 };
 
 let db: TestDatabase;
 
@@ -60,7 +62,9 @@ before(async () => {
   await addClips(CLIPS_AND_FILM);
   await addFilm(CLIPS_AND_FILM);
   await addClips(PARTIAL_CLIPS, 1);
-  await addFilm(PRESENTER_FILM, { pictureKind: 'presenter' });
+  const scenes = seedRun().stage3!.scenes;
+  const take = await saveVoiceoverTake(db.sql, PRESENTER_FILM, scenes, { starts: scenes.map((s) => s.startSec), totalSec: 30 });
+  await addFilm(PRESENTER_FILM, { pictureKind: 'presenter', voiceoverVersionId: take, imageHash: PRESENTER_IMAGE.sha256 });
   const other = seedRun();
   await addFilm(STALE_FILM, {}, { ...other, stage3: { ...other.stage3!, characters: 'Somebody else' } });
 });
@@ -125,7 +129,7 @@ test('the picture follows the chosen kind, and a film of the other kind is refus
     [undefined, PRESENTER_FILM, 'video', null],
   ];
   for (const [pictureKind, topicCode, mode, blocked] of table) {
-    const visuals = await visualsFor(db.sql, topicCode, pictureKind ? withStage4({ pictureKind }) : seedRun());
+    const visuals = await visualsFor(db.sql, topicCode, withStage4({ ...(pictureKind ? { pictureKind } : {}), ...(topicCode === PRESENTER_FILM ? { presenterImage: PRESENTER_IMAGE } : {}) }));
     assert.deepEqual([visuals.mode, visualsBlockedReason(visuals)], [mode, blocked], `${pictureKind} ${topicCode}`);
     assert.equal(visualsStatus(visuals).blockedReason, blocked);
     assert.equal(visualsStatus(visuals).videoTakes.length, topicCode === NO_FILM ? 0 : 1);

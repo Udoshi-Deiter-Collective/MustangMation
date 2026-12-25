@@ -4,6 +4,8 @@
  * It is made from the stored, approved storyboard only, timed to the current voiceover take when that has word timings.
  * Only the picture is used: Stage 4 adds the voiceover, captions and brand mark. Each provider's adapter (server/videoProviders) pays at most once per job, and retrying a
  * job whose task is known keeps waiting for, or downloads, that same video.
+ *
+ * A presenter model makes one talking take from the voiceover and one image instead (./videoPresenter.ts).
  */
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -13,8 +15,8 @@ import { JOB_STEPS } from '../../../src/types/jobs';
 import type { ProductionRun } from '../../../src/types/pipeline';
 import { formatTopicCode } from '../../../src/utils/taxonomy';
 import {
-  VIDEO_MODELS, VIDEO_PROVIDERS, buildVideoPrompt, defaultVideoModel, isVideoModelId, videoProblem, videoSeconds,
-  type VideoModelId, type VideoProviderId, type VideoProviderReadiness,
+  VIDEO_MODELS, VIDEO_PROVIDERS, buildVideoPrompt, defaultVideoModel, isPresenterModelId, isVideoModelId, videoProblem, videoSeconds,
+  type PresenterModelId, type VideoModelId, type VideoProviderId, type VideoProviderReadiness,
 } from '../../../src/utils/wholeVideo';
 import { getProductionSettings, videoProviderReadiness } from '../../adminSettings';
 import { probeClip } from '../../clipMedia';
@@ -30,12 +32,13 @@ import { ProviderTaskFailed } from '../../providerTasks';
 import { downloadClipOutput } from '../../sceneClips';
 import { assertSafeTopicCode, resolveArtifactFilePath } from '../../storage';
 import { createVideoProviders, type VideoProviderDeps } from '../../videoProviders';
-import type { FinishedVideo, VideoRequest } from '../../videoProviders/types';
+import type { FinishedVideo, PresenterRequest, VideoRequest } from '../../videoProviders/types';
 import type { JobConfig } from '../config';
 import { jobError } from '../errors';
 import { defaultRecoveryDecision } from '../recovery';
 import type { JobRecord } from '../repository';
 import type { JobContext, JobHandler, JobHandlerResult, JobSubmitInput, PreparedJob } from '../types';
+import { PresenterFilmUnusable, presenterRequest, presenterSource, probePresenterFilm, type PresenterSource } from './videoPresenter';
 
 const MAX_VIDEO_BYTES = 600 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
@@ -44,11 +47,22 @@ const TIMED_OUT = 'This video is not finished yet. Retry to keep waiting for the
 const failedMessage = (label: string, blocked: boolean): string => blocked
   ? `${label} blocked this video under its content rules. Reword the scene that could have caused it, then generate it again.`
   : `${label} could not make this video. Try again, choose another model, or simplify the scene descriptions.`;
+const failedPresenterMessage = (label: string, blocked: boolean): string => blocked
+  ? `${label} blocked this presenter video under its content rules. Use another presenter image, or reword the script, then generate it again.`
+  : `${label} could not make this presenter video. Try again, or choose another model.`;
+
+/** `uploads` is set for presenter videos only: whether the files sent to the provider are gone, or expire by themselves. */
+type MadeFilm = FinishedVideo & { uploads?: 'deleted' | 'expiring' };
 
 /** The timing the film was bought for, as frozen at submit; empty for a job queued before it was recorded. */
 function madeFor({ timing, shots, totalSec, voiceoverVersionId }: JobRecord['params']): Record<string, unknown> {
   if (timing === undefined) return {};
   return { timing, shots, totalSec, ...(voiceoverVersionId === undefined ? {} : { voiceoverVersionId }) };
+}
+
+/** What makes a presenter film recognisable, and what it is current for. */
+function presenterDetails({ pictureKind, imageHash }: JobRecord['params'], { uploads }: MadeFilm): Record<string, unknown> {
+  return pictureKind === 'presenter' ? { pictureKind, imageHash, uploads } : {};
 }
 
 export interface VideoHandlerDeps extends VideoProviderDeps {
@@ -77,14 +91,26 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
     return VIDEO_MODELS[job.params.model].provider;
   };
 
-  /** Read from the stored storyboard, so what is bought cannot differ from what was approved. */
-  async function request(topicId: number, chosen?: VideoModelId) {
+  /** The stored, approved run and the take that times it; refuses when either is missing or out of date. */
+  async function approved(topicId: number) {
     const run = (await readItem(sql, 'run', topicId))?.value as ProductionRun | null | undefined;
     if (!run?.stage3?.scenes?.length) throw jobError(400, 'VALIDATION', 'Generate a storyboard first.');
     if (!(await isStoryboardApproved(sql, topicId, run))) throw jobError(409, 'VALIDATION', 'Approve the storyboard before generating video.');
-    const { voiceover, timeline, problem: takeProblem, changedScenes } = await takeClock(sql, assertSafeTopicCode(formatTopicCode(topicId)), run);
+    const topicCode = assertSafeTopicCode(formatTopicCode(topicId));
+    const clock = await takeClock(sql, topicCode, run);
+    const { problem: takeProblem, changedScenes } = clock;
     // Refused before anything is bought: a film timed to a take that must be replaced would be paid for twice.
     if (takeProblem) throw changedScenes.length > 0 ? jobError(409, 'NARRATION_STALE', takeProblem, { changedScenes }) : jobError(400, 'VALIDATION', takeProblem);
+    return { run, topicCode, clock };
+  }
+
+  async function presenter(topicId: number, model: PresenterModelId): Promise<PresenterSource> {
+    return presenterSource({ sql, dataDir, ready: ready(), ...await approved(topicId) }, model);
+  }
+
+  /** Read from the stored storyboard, so what is bought cannot differ from what was approved. */
+  async function request(topicId: number, chosen?: VideoModelId) {
+    const { run, clock: { voiceover, timeline } } = await approved(topicId);
     const content = await videoContent(sql, run, timeline);
     const model = chosen ?? defaultVideoModel(content, ready());
     const problem = videoProblem(model, content, ready());
@@ -107,13 +133,23 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
   async function prepare(input: JobSubmitInput): Promise<PreparedJob> {
     if (routing() !== 'one-pass') throw jobError(400, 'VALIDATION', 'Choose "Full video in one pass" for video generation in Admin first.');
     const topicCode = assertSafeTopicCode(formatTopicCode(input.topicId));
-    const { model, seconds, revision, timing, fingerprintInputs } = await request(input.topicId, input.model);
-    return {
+    const job = (model: VideoModelId, fingerprintInputs: unknown, params: Record<string, unknown>): PreparedJob => ({
       topicId: input.topicId, topicCode, sceneNumber: null, fingerprintInputs, serialKey: `video:${topicCode}`,
       paid: true, provider: VIDEO_MODELS[model].provider, steps: [...JOB_STEPS.video],
       // A retry copies the params, so it repeats a lost submit under the same key; a new take gets its own.
-      params: { model, durationSec: seconds, revision, submitKey: randomUUID(), ...timing },
-    };
+      params: { model, submitKey: randomUUID(), ...params },
+    });
+    if (isPresenterModelId(input.model)) {
+      const source = await presenter(input.topicId, input.model);
+      return job(source.model, source.fingerprintInputs, source.params);
+    }
+    const { model, seconds, revision, timing, fingerprintInputs } = await request(input.topicId, input.model);
+    return job(model, fingerprintInputs, { durationSec: seconds, revision, ...timing });
+  }
+
+  /** Pay only for what was submitted: an edit made while the job waited belongs to a new job. */
+  function assertUnchanged(job: JobRecord, code: string, fingerprintInputs: unknown): void {
+    if (jobFingerprint('video', code, fingerprintInputs) !== job.fingerprint) throw jobError(409, 'VALIDATION', CHANGED);
   }
 
   /** Called by the adapter only when something still has to be paid for. */
@@ -121,19 +157,35 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
     const { job } = ctx;
     if (!isVideoModelId(job.params.model)) throw jobError(400, 'VALIDATION', 'Choose a video model.');
     const { model, seconds, content, prompt, fingerprintInputs } = await request(job.topicId, job.params.model);
-    // Pay only for what was submitted: an edit made while the job waited belongs to a new job.
-    if (jobFingerprint('video', code, fingerprintInputs) !== job.fingerprint) throw jobError(409, 'VALIDATION', CHANGED);
+    assertUnchanged(job, code, fingerprintInputs);
     await ctx.setStep('submitted');
     return { model, seconds, content, prompt };
   }
 
-  async function makeFilm(ctx: JobContext, code: string, provider: VideoProviderId): Promise<FinishedVideo> {
+  async function buyPresenter(ctx: JobContext, code: string, model: PresenterModelId): Promise<PresenterRequest> {
+    const source = await presenter(ctx.job.topicId, model);
+    assertUnchanged(ctx.job, code, source.fingerprintInputs);
+    const request = await presenterRequest(source, ctx.signal);
+    await ctx.setStep('submitted');
+    return request;
+  }
+
+  function make(ctx: JobContext, code: string, provider: VideoProviderId): Promise<MadeFilm> {
+    const { model } = ctx.job.params;
+    const client = providers[provider];
+    if (!isPresenterModelId(model)) return client.make(ctx, () => buy(ctx, code));
+    if (!client.makePresenter) throw jobError(400, 'VALIDATION', 'This provider cannot make a presenter video.');
+    return client.makePresenter(ctx, () => buyPresenter(ctx, code, model));
+  }
+
+  async function makeFilm(ctx: JobContext, code: string, provider: VideoProviderId): Promise<MadeFilm> {
     try {
-      return await providers[provider].make(ctx, () => buy(ctx, code));
+      return await make(ctx, code, provider);
     } catch (err) {
       if (!(err instanceof ProviderTaskFailed)) throw err;
       getLogger().warn({ jobId: ctx.job.id, provider, reason: err.reason }, 'The provider did not complete the video');
-      throw providerError(502, failedMessage(VIDEO_PROVIDERS[provider].label, err.blocked), { category: 'rejected', retryable: false });
+      const message = isPresenterModelId(ctx.job.params.model) ? failedPresenterMessage : failedMessage;
+      throw providerError(502, message(VIDEO_PROVIDERS[provider].label, err.blocked), { category: 'rejected', retryable: false });
     }
   }
 
@@ -156,7 +208,7 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
     }
   }
 
-  async function save(ctx: JobContext, code: string, provider: VideoProviderId, film: FinishedVideo): Promise<JobHandlerResult> {
+  async function save(ctx: JobContext, code: string, provider: VideoProviderId, film: MadeFilm): Promise<JobHandlerResult> {
     const { job } = ctx;
     // The revision the job was queued with, so an edit made in the meantime shows the video as out of date.
     const revision = typeof job.params.revision === 'string' ? job.params.revision : null;
@@ -168,9 +220,9 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
     const file = resolveArtifactFilePath(code, version.filename, dataDir);
     try {
       await store(ctx, code, version.filename, provider, film);
-      const media = await probeClip(file, ctx.signal);
+      const media = isPresenterModelId(model) ? await probePresenterFilm(file, Number(job.params.durationSec), ctx.signal) : await probeClip(file, ctx.signal);
       const done = await completeVersion(sql, version.id, {
-        details: { ...media, filmSec: media.durationSec, requestedSec: job.params.durationSec, ...madeFor(job.params) },
+        details: { ...media, filmSec: media.durationSec, requestedSec: job.params.durationSec, ...madeFor(job.params), ...presenterDetails(job.params, film) },
       });
       await ctx.assertOwned();
       await activateVersion(sql, version.id);
@@ -182,7 +234,7 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
       if (ctx.signal.aborted) {
         await cancelVersion(sql, version.id, dataDir).catch((e: unknown) => logSwallowedError(e, 'video version cancel failed', { jobId: job.id }));
       } else {
-        await failVersion(sql, version.id, { details: { reason: 'download_failed' } })
+        await failVersion(sql, version.id, { details: { reason: err instanceof PresenterFilmUnusable ? 'unusable' : 'download_failed' } })
           .catch((e: unknown) => logSwallowedError(e, 'video version fail mark failed', { jobId: job.id }));
         await fs.rm(file, { force: true });
       }

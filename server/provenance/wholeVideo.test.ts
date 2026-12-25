@@ -160,3 +160,34 @@ test('no film is no film', async () => {
   assert.deepEqual(none, { selected: null, current: false, sync: null, takes: [] });
   assert.equal(videoBlockedReason(none), null);
 });
+
+test('a presenter film is current for its own take and image only, whatever the storyboard does', async () => {
+  const code = '108';
+  const image = (sha: string) => ({ versionId: 1, filename: 'p.png', sha256: sha.repeat(64), width: 1080, height: 1920 });
+  const chosen = (sha: string, run = seedRun()) => withStage4({ presenterImage: image(sha) }, run);
+  const take = await saveVoiceoverTake(db.sql, code, SCENES, shifted(0));
+  const film = await addFilm(code, 'c'.repeat(64), {
+    pictureKind: 'presenter', voiceoverVersionId: take, imageHash: 'a'.repeat(64), shots: [{ sceneNumber: 1, fromSec: 0, toSec: 30 }], totalSec: 30, filmSec: 30,
+  });
+  const state = async (run: ProductionRun) => {
+    const video = await wholeVideo(db.sql, code, run);
+    assert.equal(video.sync, null);
+    assert.equal(video.takes[0].state, video.current ? 'current' : 'stale');
+    assert.equal(videoBlockedReason(video) === null, video.current);
+    return video;
+  };
+  assert.equal((await state(chosen('a'))).current, true);
+  assert.equal((await state(editScene(0, { visualAction: 'Something else' }, chosen('a')))).current, true, 'the storyboard is not in the picture');
+  assert.match(videoBlockedReason(await state(chosen('b')))!, /presenter image changed/);
+  assert.equal((await state(RUN)).current, false, 'the image was removed');
+
+  // The same timing in another recording is another voice.
+  const again = await saveVoiceoverTake(db.sql, code, SCENES, shifted(0));
+  assert.equal((await state(chosen('a'))).current, false);
+  const accepted = withStage4({ presenterImage: image('a'), videoSyncAccepted: { videoVersionId: film, voiceoverVersionId: again } });
+  assert.equal((await state(accepted)).current, false, 'lips cannot be accepted into another take');
+  await activateVersion(db.sql, take);
+  assert.equal((await state(chosen('a'))).current, true, 'choosing the earlier take again brings its film back');
+  const reworded = editScene(1, { voiceover: SCENES[1].voiceover.replace(/^\S+/, 'Suddenly') }, chosen('a'));
+  assert.equal((await state(withStage4({ voiceoverSkipped: true }, reworded))).current, false, 'the master would not use that take');
+});

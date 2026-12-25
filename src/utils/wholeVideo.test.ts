@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { StoryboardScene } from '../types/pipeline';
 import {
-  MAX_SHOT_DRIFT_SEC, MAX_VIDEO_STRETCH, NO_ONE_PASS_MODEL, NO_VIDEO_PROVIDERS, VIDEO_MODELS, VIDEO_MODEL_IDS, VIDEO_PROVIDER_IDS, buildVideoPrompt, defaultVideoModel, estimateVideoCostUsd,
-  filmSync,  isVideoModelId, promptOverrun, videoModelName, videoProblem as problemWith, videoSeconds, videoShots, type VideoContent, type VideoModelId, type VideoProviderId,
+  MAX_SHOT_DRIFT_SEC, MAX_VIDEO_STRETCH, NO_ONE_PASS_MODEL, NO_VIDEO_PROVIDERS, PRESENTER_MODEL_IDS, PRESENTER_UPLOAD_NOTICE, VIDEO_MODELS, VIDEO_MODEL_IDS, VIDEO_PROVIDER_IDS, buildVideoPrompt, defaultVideoModel, estimateVideoCostUsd,
+  filmSync,  isPresenterModelId, isVideoModelId, presenterModels, presenterProblem, promptOverrun, videoModelName, videoProblem as problemWith, videoSeconds, videoShots, type VideoContent, type VideoModelId, type VideoProviderId,
 } from './wholeVideo';
 
 const scene = (sceneNumber: number, startSec: number, endSec: number, visualAction = `Action ${sceneNumber}`): StoryboardScene => ({
@@ -113,7 +113,7 @@ test('problems are named before anything is paid for', () => {
 });
 
 test('model ids are checked against the list', () => {
-  assert.deepEqual([...VIDEO_MODEL_IDS].sort(), Object.keys(VIDEO_MODELS).sort());
+  assert.deepEqual([...VIDEO_MODEL_IDS, ...PRESENTER_MODEL_IDS].sort(), Object.keys(VIDEO_MODELS).sort());
   assert.equal(isVideoModelId('muse_video_2'), true);
   for (const bad of ['toString', 'gen4.5', '', null, 5]) assert.equal(isVideoModelId(bad), false);
 });
@@ -212,4 +212,37 @@ test('PixVerse V7 on fal films a 65 s master in one pass; 45 s models refuse and
 test('a model that covers the length is named even when its prompt limit still has to be met', () => {
   const problem = videoProblem('muse_video_2', content(film(65, 'x'.repeat(1200))))!;
   assert.match(problem, /Choose PixVerse V7 on Runway instead\.$/);
+});
+
+test('presenter models are listed apart and never offered for an illustrated video', () => {
+  assert.deepEqual(PRESENTER_MODEL_IDS, ['fal_heygen_avatar_6_turbo', 'fal_omnihuman_v2']);
+  assert.ok(VIDEO_MODEL_IDS.every((id) => VIDEO_MODELS[id].kind === 'illustrated'));
+  assert.deepEqual(presenterModels(only('fal')), PRESENTER_MODEL_IDS);
+  assert.deepEqual(presenterModels(only('runway', 'omni')), []);
+  assert.equal(isPresenterModelId('fal_omnihuman_v2'), true);
+  assert.equal(isPresenterModelId('fal_pixverse_v7'), false);
+  assert.equal(isPresenterModelId('toString'), false);
+  for (const total of [4, 30, 65, 68, 100, 200]) {
+    const c = content(film(total));
+    assert.equal(VIDEO_MODELS[defaultVideoModel(c, only('fal'))].kind, 'illustrated', `${total} s`);
+    assert.doesNotMatch(videoProblem('fal_muse_video_2', c, only('fal')) ?? '', /HeyGen|OmniHuman/);
+  }
+  assert.equal(estimateVideoCostUsd('fal_heygen_avatar_6_turbo', 68), 3.4);
+  assert.equal(estimateVideoCostUsd('fal_omnihuman_v2', 68), 7.14);
+  assert.match(VIDEO_MODELS.fal_heygen_avatar_6_turbo.note, /unconfirmed/);
+  assert.match(VIDEO_MODELS.fal_omnihuman_v2.note, /does not publish the size/);
+  assert.match(PRESENTER_UPLOAD_NOTICE, /uploaded to fal\.ai.*expire within 24 hours.*anyone with the link/);
+});
+
+test('a presenter problem names what is missing', () => {
+  const inputs = { narrationSec: 65, timingSource: 'provider', hasImage: true } as const;
+  const ready = only('fal');
+  assert.equal(presenterProblem('fal_heygen_avatar_6_turbo', inputs, ready), null);
+  assert.match(presenterProblem('fal_heygen_avatar_6_turbo', inputs, only('runway'))!, /^fal\.ai is not connected/);
+  assert.equal(presenterProblem('fal_heygen_avatar_6_turbo', { narrationSec: null, timingSource: null, hasImage: true }, ready), 'Generate the voiceover first: the presenter is lip-synced to it.');
+  assert.equal(presenterProblem('fal_heygen_avatar_6_turbo', { ...inputs, hasImage: false }, ready), 'Upload a presenter image.');
+  assert.match(presenterProblem('fal_heygen_avatar_6_turbo', { ...inputs, narrationSec: 3.5 }, ready)!, /4 to 120 seconds, and this narration is 3\.5 seconds\.$/);
+  assert.match(presenterProblem('fal_heygen_avatar_6_turbo', { ...inputs, narrationSec: 121 }, ready)!, /Choose OmniHuman v2 on fal\.ai instead\.$/);
+  assert.match(presenterProblem('fal_omnihuman_v2', { ...inputs, narrationSec: 301 }, ready)!, /301 seconds\.$/);
+  for (const narrationSec of [4, 120]) assert.equal(presenterProblem('fal_heygen_avatar_6_turbo', { ...inputs, narrationSec }, ready), null);
 });
