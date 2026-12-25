@@ -4,7 +4,7 @@ import type { SceneClipView, TopicProvenance, VideoTakeView } from '../src/types
 import { makeJob } from '../src/utils/jobFixture';
 import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/sampleTopic';
 import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness } from '../src/utils/wholeVideo';
-import { openAdminFromMenu, openStage, pickFromStageMenu, signIn } from './support/studio';
+import { openAdminFromMenu, openStage, signIn } from './support/studio';
 
 let topicCode = '';
 test.beforeEach(async ({ browser }) => { topicCode = await createSampleCopyTopic(browser, 'Video generation e2e'); });
@@ -42,7 +42,7 @@ test('a style can be chosen in Stage 2D, exported in the manifest, shown in Stag
   await expect(picker.locator('option:checked')).toHaveText('Ink wash');
 
   // Export Manifest reflects the chosen style from Section 2D.
-  await pickFromStageMenu(page, 'Export manifest');
+  await page.getByTestId('stage2-export-manifest').click();
   await expect(page.getByTestId('stage2-manifest-style-badge')).toContainText('Style: Ink wash');
   await expect(page.getByTestId('stage2-manifest-textarea')).toHaveValue(/Video Style: Ink wash/);
   await expect(page.getByTestId('stage2-manifest-textarea')).toHaveValue(/Loose ink wash on rice paper/);

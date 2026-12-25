@@ -222,7 +222,6 @@ export function Stage2ScriptWriter({
 
           <StageMenu
             items={[
-              ...(script ? [{ label: 'Export manifest', icon: FileText, onSelect: () => setManifestModalOpen(true), testId: 'stage2-export-manifest' }] : []),
               ...(onDeleteTopic ? [{ label: 'Delete topic', icon: Trash2, onSelect: () => onDeleteTopic(topic), disabled: isGenerating, destructive: true }] : []),
             ]}
           />
@@ -609,6 +608,17 @@ export function Stage2ScriptWriter({
           <span className="ember-data">{metrics.totalWords} words · about {metrics.spokenDurationSec}s spoken · {metrics.timelineDurationSec}s timeline</span>
         )}
       >
+        {script && (
+          <button
+            type="button"
+            data-testid="stage2-export-manifest"
+            onClick={() => setManifestModalOpen(true)}
+            className="btn btn-outline"
+          >
+            <FileText className="size-4" aria-hidden="true" />
+            Export manifest
+          </button>
+        )}
         <StageActionButton
           onClick={script ? onProceedToStage3 : onGenerateScript}
           disabled={isGenerating}
