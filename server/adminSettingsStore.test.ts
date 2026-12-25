@@ -5,6 +5,7 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import postgres from 'postgres';
 import { CREDENTIALS } from '../src/types/admin';
+import { getProductionSettings, updateProductionSettings } from './adminSettings';
 import { StartupRefusal } from './db/errors';
 import { createTestDatabase, createdTestDatabaseNames, databaseExists, databaseUrlFor } from './db/testDb';
 import {
@@ -205,5 +206,48 @@ test('a failure on the second credential insert rolls the whole migration back',
     assert.equal((await db.sql`select 1 from studio.admin_settings`).length, 0);
     assert.equal((await db.sql`select 1 from studio.admin_credentials`).length, 0);
     assert.equal(fs.existsSync(file), true);
+  });
+});
+
+/** Stored directly, as an earlier version of the studio would have left it. */
+const seedRouting = (db: Awaited<ReturnType<typeof createTestDatabase>>, sceneClips: unknown) => mutateAdminSettings((c) => ({
+  ...c, routing: { script: 'openai', storyboard: 'anthropic', publishing: 'deepseek', voiceover: 'elevenlabs', captions: 'deepgram', sceneClips },
+}), db.sql);
+
+const storedRow = async (db: Awaited<ReturnType<typeof createTestDatabase>>) => (
+  await db.sql<{ value: string; version: string }[]>`select value::text as value, version::text as version from studio.admin_settings where id = 1`
+)[0];
+
+const storedRouting = async (db: Awaited<ReturnType<typeof createTestDatabase>>) =>
+  (JSON.parse((await storedRow(db)).value) as { routing: Record<string, unknown> }).routing;
+
+const OTHER_ROUTES = {
+  parser: 'gemini', script: 'openai', storyboard: 'anthropic', publishing: 'deepseek', voiceover: 'elevenlabs', captions: 'deepgram',
+};
+
+for (const old of ['omni', 'runway', 'veo', 'studio', '', 42, 'anything-else']) {
+  test(`a saved scene-clip setting of ${JSON.stringify(old)} loads as one-pass without writing, and the next save keeps it`, async () => {
+    await withStore(async (db) => {
+      await seedRouting(db, old);
+      const before = await storedRow(db);
+      const loaded = getProductionSettings();
+      assert.deepEqual(loaded.routing, { ...OTHER_ROUTES, sceneClips: 'one-pass' });
+      assert.deepEqual(await storedRow(db), before, 'loading does not write');
+
+      const { sceneClips: _omitted, ...body } = loaded.routing;
+      assert.equal(await updateProductionSettings(body, loaded.elevenLabsVoiceId), true);
+      assert.deepEqual(await storedRouting(db), { ...OTHER_ROUTES, sceneClips: 'one-pass' });
+    });
+  });
+}
+
+test('saving accepts one-pass only for scene clips', async () => {
+  await withStore(async (db) => {
+    const { routing, elevenLabsVoiceId } = getProductionSettings();
+    for (const sceneClips of ['omni', 'runway', 'veo', 'studio', '', 42, null, 'anything-else']) {
+      assert.equal(await updateProductionSettings({ ...routing, sceneClips }, elevenLabsVoiceId), false, JSON.stringify(sceneClips));
+    }
+    assert.equal(await updateProductionSettings({ ...routing, sceneClips: 'one-pass' }, elevenLabsVoiceId), true);
+    assert.equal((await storedRouting(db)).sceneClips, 'one-pass');
   });
 });
