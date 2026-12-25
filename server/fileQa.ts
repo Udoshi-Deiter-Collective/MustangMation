@@ -25,6 +25,8 @@ export const PROOF_MIN_ALPHA = 0.5;
 export const CAPTION_ROW_LUMA = 180;
 export const CAPTION_ROW_MIN_PIXELS = 3;
 export const CAPTION_LINE_MIN_ROWS = 12;
+/** Bright rows shorter than this share of the tallest line are letter tails, not a line. */
+const CAPTION_TAIL_SHARE = 0.4;
 export const MAX_CAPTION_LINES = 2;
 export const MAX_CAPTION_WORDS_PER_LINE = 7;
 /**
@@ -163,7 +165,10 @@ export function countCaptionLines(gray: Uint8Array, width: number, height: numbe
     }
   }
   closeRun(height);
-  return { lines: runs.length, runs };
+  // The tails of letters like "y" can stand apart from their line; a real line is far taller than they are.
+  const tallest = runs.reduce((max, [from, to]) => Math.max(max, to - from + 1), 0);
+  const lines = runs.filter(([from, to]) => to - from + 1 >= tallest * CAPTION_TAIL_SHARE);
+  return { lines: lines.length, runs: lines };
 }
 
 // ---------------------------------------------------------------------------

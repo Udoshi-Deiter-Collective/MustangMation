@@ -31,7 +31,8 @@ export const googleOmniFilm = (client: () => ReturnType<typeof geminiClient> = g
       input: prompt,
       // Google has to keep the film, or the next step has nothing to extend.
       store: true,
-      ...(previousId ? { previous_interaction_id: previousId, generation_config: { video_config: { task: 'extend' as const } } } : {}),
+      // Google refuses a video task beside an earlier interaction; the prompt's "Extend this video" selects the mode.
+      ...(previousId ? { previous_interaction_id: previousId } : {}),
       response_format: { type: 'video', aspect_ratio: '9:16', resolution: '720p', duration: `${seconds}s`, delivery: 'uri' },
     }, limited(signal));
     return { id: interaction.id, video: interaction.output_video, outputTokens: interaction.usage?.total_output_tokens };

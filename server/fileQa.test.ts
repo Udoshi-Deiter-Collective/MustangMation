@@ -90,6 +90,8 @@ test('caption lines are counted from row runs', () => {
   assert.equal(countCaptionLines(grayWithBands([[20, 20], [100, 20], [180, 20]]), 900, 300).lines, 3);
   const thin = countCaptionLines(grayWithBands([[40, 8]]), 900, 300);
   assert.equal(thin.lines, 0);
+  // Measured from "you'll know why / you're seeing...": the tails of the first line stand on their own.
+  assert.equal(countCaptionLines(grayWithBands([[143, 58], [215, 13], [229, 45]]), 900, 300).lines, 2);
   assert.deepEqual(countCaptionLines(grayWithBands([[40, 20]]), 900, 300).runs, [[40, 59]]);
 });
 

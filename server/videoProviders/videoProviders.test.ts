@@ -329,7 +329,7 @@ test('the request Google receives keeps the film, extends the previous one and a
     const { method: _n, url: _v, ...next } = bodies[1];
     assert.deepEqual(next, {
       model: 'gemini-omni-1.2-flash', input: 'Next', store: true, previous_interaction_id: 'v1_abc',
-      generation_config: { video_config: { task: 'extend' } }, response_format: { ...format, duration: '9s' },
+      response_format: { ...format, duration: '9s' },
     });
     assert.deepEqual([bodies[2].method, String(bodies[2].url).split('?')[0]], ['GET', '/v1beta/interactions/v1_abc']);
   } finally {
