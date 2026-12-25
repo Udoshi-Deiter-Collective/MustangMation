@@ -1,10 +1,19 @@
 import type { CaptionWord } from '../types/media';
 import type { StoryboardScene } from '../types/pipeline';
 import { resolveSceneTemplate } from '../data/visualTemplates';
+import { captionPageAt, pageCaptions, type PagedCaption } from './captionPager';
 
-/** Burned-caption font and chunk size, exported so file QA can recognise caption boxes. */
-export const CAPTION_FONT = '700 48px "DM Sans", "DejaVu Sans", sans-serif';
-export const CAPTION_CHUNK_SIZE = 9;
+export function captionFont(px: number): string {
+  return `700 ${px}px "DM Sans", "DejaVu Sans", sans-serif`;
+}
+/** The font of captions drawn before they carried a role; file QA reads such stored layouts by it. */
+export const CAPTION_FONT = captionFont(48);
+
+const CAPTION_DESIGN_PX = 60;
+const CAPTION_MIN_PX = 40;
+const CAPTION_MAX_WIDTH = 840;
+/** A spoken word stays highlighted this long, so the highlight does not flicker between words. */
+const SPOKEN_HOLD_SEC = 0.18;
 
 /**
  * Semantic role of a text draw. The server's layout recorder reads it at draw time so file QA can tell a proof
@@ -526,77 +535,112 @@ function drawSceneGraphic(
   ctx.restore();
 }
 
+interface CachedPages { key: string; pages: PagedCaption[] }
+/** Pages per word list (or per scene, without word times): paging measures every line, so it must not run per frame. */
+const pageCache = new WeakMap<object, CachedPages>();
+
+function cachedPages(
+  ctx: CanvasRenderingContext2D,
+  owner: object,
+  ownerKey: string,
+  words: () => readonly CaptionWord[],
+  durationSec: number,
+): PagedCaption[] {
+  ctx.font = captionFont(CAPTION_DESIGN_PX);
+  const measure = (text: string) => ctx.measureText(text).width;
+  // The probe width changes when the brand font finishes loading in the browser, which can move page breaks.
+  const key = `${durationSec}|${measure('Captions 0123')}|${ownerKey}`;
+  const cached = pageCache.get(owner);
+  if (cached?.key === key) return cached.pages;
+  const pages = pageCaptions(words(), { measure, maxWidth: CAPTION_MAX_WIDTH, durationSec });
+  pageCache.set(owner, { key, pages });
+  return pages;
+}
+
+/** Narration spread evenly over its scene, for previews and renders that have no word times. */
+function untimedWords(scene: StoryboardScene, spanSec: number): CaptionWord[] {
+  const tokens = scene.voiceover.trim().split(/\s+/).filter(Boolean);
+  return tokens.map((text, i) => ({ text, start: (i / tokens.length) * spanSec, end: ((i + 1) / tokens.length) * spanSec }));
+}
+
+/** Sets the largest whole-pixel caption font at which the line fits the band. */
+function fitCaptionFont(ctx: CanvasRenderingContext2D, line: string, minPx: number) {
+  let px = CAPTION_DESIGN_PX;
+  ctx.font = captionFont(px);
+  while (px > minPx && ctx.measureText(line).width > CAPTION_MAX_WIDTH) {
+    px -= 1;
+    ctx.font = captionFont(px);
+  }
+}
+
+/** The page's words per line. The pager returns line text only, so the first line's words are counted back. */
+function wordsByLine(page: PagedCaption): CaptionWord[][] {
+  if (page.lines.length < 2) return [page.words];
+  let count = 1;
+  while (count < page.words.length && page.words.slice(0, count).map((word) => word.text).join(' ') !== page.lines[0]) count += 1;
+  return [page.words.slice(0, count), page.words.slice(count)];
+}
+
 function drawBurnedCaptions(
   ctx: CanvasRenderingContext2D,
   scene: StoryboardScene,
   progress: number,
   timeSec: number,
+  durationSec: number,
   captionWords?: CaptionWord[],
 ) {
-  const words = captionWords?.map((word) => word.text) ?? scene.voiceover.trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return;
-
-  const chunkSize = CAPTION_CHUNK_SIZE;
-  const totalChunks = Math.ceil(words.length / chunkSize);
-  const activeWordInScene = captionWords
-    ? captionWords.findIndex((word) => timeSec >= word.start && timeSec < word.end + 0.18)
-    : Math.min(words.length - 1, Math.floor(progress * words.length));
-  if (activeWordInScene < 0) return;
-  const activeChunkIdx = captionWords
-    ? Math.floor(activeWordInScene / chunkSize)
-    : Math.min(totalChunks - 1, Math.floor(progress * totalChunks));
-  const chunkWords = words.slice(activeChunkIdx * chunkSize, (activeChunkIdx + 1) * chunkSize);
-
-  // Split into max 2 balanced lines
-  const mid = Math.ceil(chunkWords.length / 2);
-  const lines =
-    chunkWords.length <= 5
-      ? [chunkWords]
-      : [chunkWords.slice(0, mid), chunkWords.slice(mid)];
+  let page: PagedCaption | null;
+  let spoken: CaptionWord | undefined;
+  if (captionWords) {
+    page = captionPageAt(cachedPages(ctx, captionWords, '', () => captionWords, durationSec), timeSec);
+    spoken = page?.words.find((word) => timeSec >= word.start && timeSec < word.end + SPOKEN_HOLD_SEC);
+  } else {
+    const spanSec = Math.max(scene.endSec - scene.startSec, 0.1);
+    const at = progress * spanSec;
+    const pages = cachedPages(ctx, scene, scene.voiceover, () => untimedWords(scene, spanSec), spanSec);
+    // A page's end is exclusive, but the scene's last frame still shows its last page.
+    page = captionPageAt(pages, at) ?? pages[pages.length - 1] ?? null;
+    spoken = page?.words.find((word) => at < word.end) ?? page?.words[page.words.length - 1];
+  }
+  if (!page) return;
+  const lines = wordsByLine(page);
 
   const highlightSet = new Set(scene.highlightWords.map((w) => w.toUpperCase().replace(/[^A-Z0-9%$]/g, '')));
 
-  // Subtle dark scrim band cleanly inside y 968-1155 with breathing room above kicker
-  drawRoundedRect(ctx, 115, 972, 850, lines.length === 2 ? 182 : 112, 22);
+  // Subtle dark scrim band with breathing room above the kicker; wider than the widest line, inside x 90-990
+  drawRoundedRect(ctx, 96, 972, 888, lines.length === 2 ? 182 : 112, 22);
   ctx.fillStyle = 'rgba(14, 17, 23, 0.88)';
   ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.08)';
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  ctx.font = CAPTION_FONT;
   ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
 
-  let globalWordIdx = activeChunkIdx * chunkSize;
   lines.forEach((lineWords, lineIdx) => {
-    const measured = lineWords.map((w) => ctx.measureText(w + ' ').width);
-    const totalW = measured.reduce((a, b) => a + b, 0) - ctx.measureText(' ').width;
-    const scale = Math.min(1, 800 / Math.max(totalW, 1));
-    let cursorX = -totalW / 2;
-    const y = lines.length === 2 ? 1032 + lineIdx * 64 : 1028;
-    ctx.save();
-    ctx.translate(540, y);
-    ctx.scale(scale, 1);
+    const texts = lineWords.map((word) => word.text);
+    const line = texts.join(' ');
+    // Only a lone word too wide at the smallest size may go below it: leaving the band would be worse.
+    fitCaptionFont(ctx, line, page.overflow ? 1 : CAPTION_MIN_PX);
+    const left = 540 - ctx.measureText(line).width / 2;
+    const y = lines.length === 2 ? 1027 + lineIdx * 72 : 1028;
 
     lineWords.forEach((word, wIdx) => {
-      const normalized = word.toUpperCase().replace(/[^A-Z0-9%$]/g, '');
+      const normalized = word.text.toUpperCase().replace(/[^A-Z0-9%$]/g, '');
       const isPower = highlightSet.has(normalized);
-      const isSpoken = globalWordIdx === activeWordInScene;
 
       if (isPower && /STOP|RISK|WARNING|LESS|LOSE|DANGER/i.test(normalized)) {
         ctx.fillStyle = '#FF4D6D';
-      } else if (isPower || isSpoken) {
+      } else if (isPower || word === spoken) {
         ctx.fillStyle = '#00F5A0';
       } else {
         ctx.fillStyle = '#FFFFFF';
       }
 
-      ctx.textAlign = 'left';
-      withTextRole(ctx, 'caption', () => ctx.fillText(word, cursorX, 0));
-      cursorX += measured[wIdx];
-      globalWordIdx++;
+      const before = wIdx === 0 ? 0 : ctx.measureText(`${texts.slice(0, wIdx).join(' ')} `).width;
+      withTextRole(ctx, 'caption', () => ctx.fillText(word.text, left + before, y));
     });
-    ctx.restore();
   });
 }
 
@@ -700,10 +744,11 @@ export function renderVideoFrame(
     ctx.fillRect(0, 0, 1080, 1920);
   }
 
+  const totalDur = Math.max(scenes.reduce((m, s) => Math.max(m, s.endSec), 1), 1);
   const active = findActiveScene(scenes, timeSec);
   if (active) {
     if (!options.overlayOnly) drawSceneGraphic(ctx, active.scene, active.progress, timeSec);
-    drawBurnedCaptions(ctx, active.scene, active.progress, timeSec, options.captionWords);
+    drawBurnedCaptions(ctx, active.scene, active.progress, timeSec, totalDur, options.captionWords);
 
     // Subtle kinetic kicker below captions (centered cleanly inside y950-1250 band)
     if (!options.overlayOnly) {
@@ -727,7 +772,6 @@ export function renderVideoFrame(
   }
 
   // Progress hairline inside top safe band
-  const totalDur = Math.max(scenes.reduce((m, s) => Math.max(m, s.endSec), 1), 1);
   const pct = Math.max(0, Math.min(1, timeSec / totalDur));
   ctx.fillStyle = 'rgba(255,255,255,0.12)';
   ctx.fillRect(110, 274, 860, 4);
