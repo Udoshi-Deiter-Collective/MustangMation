@@ -2,8 +2,8 @@
  * The draw-and-encode step of a master, behind one interface (D-06).
  *
  * Audio, caption words, file QA and storage are the same for every engine and stay in server/headlessRenderer.ts. This
- * file must never import the Remotion renderer package: its encoder registers itself through a lazy loader, so a canvas
- * render does not load it.
+ * file must never import the Remotion renderer package statically: its encoder is reached through a lazy loader, so a
+ * canvas render does not load it.
  */
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -196,10 +196,21 @@ export const canvasEncoder: MasterEncoder = async (input) => {
 
 let loadRemotionEncoder: (() => Promise<MasterEncoder>) | null = null;
 
-/** Registers how the Remotion encoder is loaded; null removes it. */
+/** Sets how the Remotion encoder is loaded; null removes it. */
 export function setRemotionEncoderLoader(loader: (() => Promise<MasterEncoder>) | null): void {
   loadRemotionEncoder = loader;
 }
+
+// Registered here, so every process that submits or runs renders has it. A missing bundle is refused at submit too.
+setRemotionEncoderLoader(async () => {
+  const [{ bundlePath }, { remotionEncoder: encode }] = await Promise.all([import('./remotion/bundlePath'), import('./remotion/renderer')]);
+  try {
+    bundlePath();
+  } catch (err) {
+    throw renderError(503, err instanceof Error ? err.message : 'The video bundle is missing.');
+  }
+  return encode;
+});
 
 async function remotionEncoder(timeline: NarrationTimeline | null | 'pending'): Promise<MasterEncoder> {
   if (!loadRemotionEncoder) throw renderError(503, 'The Remotion renderer is not available in this build. Set RENDER_ENGINE=canvas.');

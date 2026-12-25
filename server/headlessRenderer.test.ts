@@ -91,6 +91,7 @@ test('the Remotion engine never falls back to canvas', async () => {
   assert.equal(encoderFor('canvas'), canvasEncoder);
   const timeline = timelineOf(29.1);
   const encoded: PictureEncodeResult = { masterPath: '/none/master.mp4', layout: [], fonts: { loaded: [], missing: [] }, captionLayout: { captions: [] } };
+  setRemotionEncoderLoader(null);
   await assert.rejects(encoderFor('remotion')(encodeInput(timeline)), NOT_AVAILABLE);
   let loads = 0;
   setRemotionEncoderLoader(async () => { loads += 1; return async () => encoded; });
