@@ -2,7 +2,7 @@
 
 ## What This Is
 
-A multi-editor studio for producing short educational finance videos for Gen Z (ages 17–27) on TikTok, YouTube Shorts, Instagram Reels and Facebook Reels. It moves a topic through five stages: topic queue, researched script, storyboard with critic review and AI video generation, rendered 1080×1920 MP4 with 11 measured file QA checks, and a multi-platform publishing package with scheduling and a 48-hour telemetry feedback loop.
+A multi-editor studio for producing short educational videos for a general audience on TikTok, YouTube Shorts, Instagram Reels and Facebook Reels. It moves a topic through five stages: topic queue, researched script, storyboard with critic review and AI video generation, rendered 1080×1920 MP4 with 11 measured file QA checks, and a multi-platform publishing package with scheduling and a 48-hour telemetry feedback loop.
 
 As of **2026-12-25**, **Phases 1–5 are complete and deployed** on `kylo-ren` (PostgreSQL transactional storage, named accounts/roles, durable jobs & artifact provenance, grounded research & 11-check measured file QA, plus calendar scheduling, per-user Zernio publishing & telemetry, and multi-provider whole-video generation). The project is in **Phase 6 — Shared Beta Exit** (`11/17` plans merged and deployed at release `d2a3711`; operator-led live checkpoints `06-12` through `06-17` remain), followed by live publishing verification (Phase 7) and direct-adapter analytics/production packaging (Phase 8).
 
@@ -18,7 +18,7 @@ An editor can take any topic from the queue to a policy-compliant, QA-passing ma
 
 <!-- Shipped and verified through 2026-12-25. -->
 
-- ✓ Five-stage pipeline UI (Stages 1–5) with 144 seeded topics in 12 pillars, Topic 013 BNPL sample run, Studio Home command center, and unified bottom `StageActionBar` — prototype + PR #17/#39
+- ✓ Five-stage pipeline UI (Stages 1–5) with 144 seeded topics in 12 pillars, Topic 013 ice sample run, Studio Home command center, and unified bottom `StageActionBar` — prototype + PR #17/#39
 - ✓ Headless server renderer (`@napi-rs/canvas` → FFmpeg) shared by Stage 4, `POST /api/media/render-headless`, and MCP `render_master_mp4`; 1080×1920, 30 fps, H.264/AAC, ≥5 Mbps; 30 s and 65 s fixtures pass all checks — prototype
 - ✓ Credential-free narration (flite), 112 BPM bed, two-pass linear loudnorm toward −14 LUFS; narration time-fit up to 15% with actionable 422 beyond; skippable Stage 4A voiceover — prototype + Phase 5 + PR #29
 - ✓ Per-scene `graphicLabels` drive template figures (no Topic 013 text leaking into other topics); bundled OFL brand fonts (JetBrains Mono, Bricolage Grotesque, DM Sans) with headless/browser parity and tightened CSP — live-run fix + Phase 5

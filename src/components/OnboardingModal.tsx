@@ -114,7 +114,7 @@ const FIRST_15_STEPS = [
 const BRAND_SWATCHES = [
   { name: 'Deep Charcoal', hex: '#0E1117', role: 'Canvas', border: false },
   { name: 'Mint Green', hex: '#00F5A0', role: 'Growth / wins', border: false },
-  { name: 'Electric Coral', hex: '#FF4D6D', role: 'Fees / traps', border: false },
+  { name: 'Electric Coral', hex: '#FF4D6D', role: 'Warnings / contrasts', border: false },
   { name: 'Pure White', hex: '#FFFFFF', role: 'Kinetic text', border: true },
 ] as const;
 
@@ -386,7 +386,7 @@ export function OnboardingModal({
                     <code className="ember-data text-xs font-semibold text-[var(--color-on-surface)]">
                       rapid-30s
                     </code>
-                    <span className="ember-badge ember-badge-brand text-[10px]">Four-beat rapid</span>
+                    <span className="ember-badge ember-badge-brand text-[10px]">30-second format</span>
                   </div>
                   <p className="mt-1.5 text-xs text-[var(--color-on-surface-variant)] leading-snug">
                     <strong className="text-[var(--color-on-surface)]">27&ndash;32s</strong> &middot; 4&ndash;7 scenes &middot; 72&ndash;85 words.
@@ -443,8 +443,7 @@ export function OnboardingModal({
                   <p className="mt-1 opacity-95">
                     New workspaces do <strong>not</strong> come pre-filled with pillars, topics, or learning pearls so you
                     can build your own niche from scratch. Only <strong>one starter sample</strong> is included (
-                    <strong>Topic 013:</strong> <em>How &ldquo;Buy Now, Pay Later&rdquo; (BNPL) Makes Money</em>, 30s rapid
-                    format), ready to inspect and render end-to-end with <strong>zero API keys</strong>.
+                    <strong>Topic 013:</strong> <em>Why Ice Floats</em>, 30 seconds), ready to inspect and render end-to-end with <strong>zero API keys</strong>.
                   </p>
                 </div>
               </div>

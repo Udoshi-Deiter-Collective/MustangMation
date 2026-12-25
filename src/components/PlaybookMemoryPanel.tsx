@@ -231,7 +231,7 @@ export function PlaybookMemoryPanel({
               onChange={(e) => setDraftPrimary(e.target.value)}
               placeholder={
                 tab === 'hooks'
-                  ? 'e.g. Specific dollar figure + counterintuitive catch in ≤12 words'
+                  ? 'e.g. Specific measurement + counterintuitive catch in ≤12 words'
                   : 'e.g. Split-screen receipt math breakdown'
               }
               aria-label={tab === 'hooks' ? 'Hook formula' : 'Template name'}
@@ -244,7 +244,7 @@ export function PlaybookMemoryPanel({
               onChange={(e) => setDraftSecondary(e.target.value)}
               placeholder={
                 tab === 'hooks'
-                  ? 'Best pillars (e.g. Fintech, Investing)'
+                  ? 'Best pillars (e.g. Science, Nature)'
                   : 'Short description of when Stage 3 should use it'
               }
               aria-label={tab === 'hooks' ? 'Best pillars' : 'Template description'}

@@ -8,14 +8,14 @@ test('scoreHook rewards tight spoken lead, concrete figure, question cue, and cl
     id: 'b',
     label: 'Variant B · Spoken question',
     mechanic: 'Spoken question',
-    line: 'Why do stores pay 6% on every "0% APR" checkout?',
-    visualCue: '6% wedge sliced out of $100 bill',
+    line: 'Why does water expand 9% when it freezes?',
+    visualCue: '9% expansion marked on a beaker',
   };
   const banned: HookVariant = {
     id: 'a',
     label: 'Variant A · Generic intro',
     mechanic: 'Generic intro',
-    line: 'Hey guys welcome back today we are talking about how installment apps make money over time.',
+    line: 'Hey guys welcome back today we are talking about how ice crystals form in water.',
     visualCue: 'Logo fade',
   };
 

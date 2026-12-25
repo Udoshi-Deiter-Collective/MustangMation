@@ -176,8 +176,8 @@ test('a metric-callout storyboard with no stat fails the proof check: SCENE 01 a
       ...scene,
       visualTemplate: 'metric-callout' as const,
       graphicLabels: {},
-      kineticText: ['WHY CHECKOUT FEELS FREE', 'IT IS STILL A LOAN', 'SPLIT IT, SPEND MORE', 'MISS ONE, PAY MORE', 'EASIER TO OVERSPEND'][index % 5],
-      voiceover: index === 0 ? 'In 2024 checkout felt free for 3 reasons.' : scene.voiceover.replace(/[0-9]/g, ''),
+      kineticText: ['WHY RAINBOWS FORM', 'LIGHT CHANGES COURSE', 'WATER SPLITS LIGHT', 'FIND THE ANGLE', 'COLORS APPEAR'][index % 5],
+      voiceover: index === 0 ? 'In 2024 we saw rainbows on 3 days.' : scene.voiceover.replace(/[0-9]/g, ''),
       highlightWords: [],
     }));
     const { renderHeadlessMaster } = await import('./headlessRenderer');

@@ -7,7 +7,7 @@ import {
 } from './captionAlign';
 
 const fixture = (name: string) => readFileSync(new URL(`./testSupport/fixtures/flite/${name}`, import.meta.url), 'utf8');
-const SENTENCE_TEXT = 'BNPL fees of $1,200 at 6% add up';
+const SENTENCE_TEXT = 'Bird flocks of 1,200 at 6% grow fast';
 const TOKENS = captionTokens(SENTENCE_TEXT);
 const tokenPhones = () => TOKENS.map((_, i) => parsePsdur(fixture(`token-${i + 1}.txt`)).map((p) => p.phone).filter((p) => p !== 'pau'));
 
@@ -15,11 +15,11 @@ test('parsePsdur returns ordered phones starting with pau', () => {
   const phones = parsePsdur(fixture('sentence.txt'));
   assert.equal(phones[0].phone, 'pau');
   for (let i = 1; i < phones.length; i += 1) assert.ok(phones[i].end > phones[i - 1].end);
-  assert.ok(Math.abs(phones[phones.length - 1].end - 4.328) < 0.01);
+  assert.ok(Math.abs(phones[phones.length - 1].end - 3.935) < 0.01);
 });
 
 test('captionTokens matches the renderer split rule', () => {
-  assert.deepEqual(captionTokens('  Stop   paying 6% '), ['Stop', 'paying', '6%']);
+  assert.deepEqual(captionTokens('  Stop   growing 6% '), ['Stop', 'growing', '6%']);
   assert.deepEqual(captionTokens('   '), []);
 });
 
@@ -32,9 +32,9 @@ test('alignTokensToPhones maps numbers and symbols through edit distance', () =>
     assert.ok(w.start <= w.end);
     if (i > 0) assert.ok(w.start >= words[i - 1].end - 0.001);
   });
-  const money = words[3];
-  assert.ok(money.end - money.start > 0.4);
-  assert.ok(money.start >= 1.1 && money.end <= 3.0, `${money.start}-${money.end}`);
+  const count = words[3];
+  assert.ok(count.end - count.start > 0.4);
+  assert.ok(count.start >= 1.1 && count.end <= 3.0, `${count.start}-${count.end}`);
 });
 
 test('alignWithPhones falls back to estimated when phones do not match', () => {
@@ -93,7 +93,7 @@ test('alignWithFlite runs each distinct token once with bounded concurrency', as
       inFlight -= 1;
     }
   };
-  await alignWithFlite('fees fees fees of of at at at add add', { runFlite: runner });
+  await alignWithFlite('flocks flocks flocks of of at at at grow grow', { runFlite: runner });
   assert.ok(peak <= 4, `peak ${peak}`);
   const tokenCalls: string[] = [];
   const counting: FliteRunner = async (text) => { tokenCalls.push(text); return fixture('sentence.txt'); };

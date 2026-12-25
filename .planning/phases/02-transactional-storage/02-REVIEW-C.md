@@ -89,7 +89,7 @@ until that row changes again or the page reloads. This defeats D-08 ("editors se
 time two editors are active within one poll interval (12 s).
 **Failure scenario (probe-confirmed):** Editor A's last poll is at cursor 100. Editor B retitles topic 14 (seq 101). A saves an
 edit to topic 13 and the response cursor is 102. A's later refreshes ask for `since=102`, so topic 14 keeps its old title for
-A indefinitely. In the probe, A still showed `The "Rule of 72"` after two refreshes while the server held `Remote title`.
+A indefinitely. In the probe, A still showed `the original topic title` after two refreshes while the server held `Remote title`.
 Consequences go beyond display. A's Stage 5 publish payload is built from local `stage5.package`
 (`Stage5PublisherMonitor.tsx`), so A can publish a package B already corrected. A's later same-field edits to that item
 also surface as conflicts against a version A never saw.

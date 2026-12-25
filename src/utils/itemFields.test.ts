@@ -91,7 +91,7 @@ test('diffItem ignores identity, stripped and server-owned fields', () => {
 test('MCP save_script style stage2 replacement diffs by field', () => {
   const base = clone(SAMPLE_RUN_TOPIC_13);
   const next = clone(base);
-  next.stage2 = { ...next.stage2!, topicKeyword: 'BNPL', beats: [...next.stage2!.beats].reverse() };
+  next.stage2 = { ...next.stage2!, topicKeyword: 'Ice', beats: [...next.stage2!.beats].reverse() };
   assert.deepEqual(diffItem('run', 13, base, next).map((c) => c.field), ['stage2.beats', 'stage2.topicKeyword']);
 });
 

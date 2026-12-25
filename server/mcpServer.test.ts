@@ -123,7 +123,7 @@ test('MCP tools/call pull_next_topic, run_qa_gate, and apply_telemetry_feedback 
       { dataDir: tempDir, identity: SERVICE_PRINCIPAL },
     );
     const fbPayload = JSON.parse((fb?.result as { content: { text: string }[] }).content[0].text);
-    // Topic 13 feedback promotes Topic 17 (Interchange Fees) to priority #1
+    // Topic 13 feedback promotes Topic 17 (How Fog Forms) to priority #1
     assert.equal(fbPayload.nextQueuedTopic.id, 17);
 
     const unknown = await handleMcpJsonRpc(
@@ -328,46 +328,46 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
             topicId: 1,
             format: 'rapid-30s',
             script: {
-              topicKeyword: 'high-yield savings',
-              payoffStatement: 'Moving $5,000 from 0.01% to 4.5% earns $225/year automatically.',
-              sendTriggerLine: 'Send this to the friend leaving rent money in a 0.01% account.',
+              topicKeyword: 'rainbows',
+              payoffStatement: 'Sunlight splits into a spectrum as it travels through falling rain.',
+              sendTriggerLine: 'Send this to the friend who chases rainbows.',
               hookVariants: [
                 {
                   id: 'a',
                   label: 'Claim + Result',
                   mechanic: 'spoken claim + result on screen',
-                  line: 'Your high-yield savings gap is costing you $225 every single year.',
-                  visualCue: '0.01% vs 4.5% balance counter',
+                  line: 'Your rainbow is a circle cut short by the ground.',
+                  visualCue: '42° arc around a shadow',
                 },
                 {
                   id: 'b',
                   label: 'Question + Face',
                   mechanic: 'spoken question + face',
-                  line: 'Still keeping $5,000 in a 0.01% bank account?',
-                  visualCue: 'Stacked balance card',
+                  line: 'Can you see a whole rainbow from the ground?',
+                  visualCue: 'Rainbow above a meadow',
                 },
                 {
                   id: 'c',
                   label: 'Result Visual First',
                   mechanic: 'result visual first + voice',
-                  line: '$0.50 versus $225 — same cash, different high-yield savings rate.',
+                  line: 'One sun and a thousand drops paint this arc.',
                   visualCue: 'Metric callout flip',
                 },
               ],
               researchStats: [
-                { value: '0.01%', label: 'Big-bank default savings APY' },
-                { value: '4.5%', label: 'Competitive online HYSA APY' },
+                { value: '42°', label: 'Red angle in a primary rainbow' },
+                { value: '40°', label: 'Violet angle in a primary rainbow' },
               ],
-              researchBullets: ['FDIC insurance covers up to $250,000 per depositor.'],
-              learningPearls: [{ kind: 'Actionable Rule', text: 'Keep 1 month in checking and sweep excess to HYSA.' }],
+              researchBullets: ['White light contains a range of visible colors.'],
+              learningPearls: [{ kind: 'Actionable Rule', text: 'Look away from the sun toward falling rain.' }],
               beats: [
                 {
                   id: 'b1',
                   startSec: 0,
                   endSec: 4.5,
                   beatLabel: 'Hook + Proof',
-                  voiceover: 'Your high-yield savings gap costs $225 a year on $5,000.',
-                  onScreenHeadline: '0.01% VS 4.5%',
+                  voiceover: 'The red edge of your rainbow sits at about 42 degrees.',
+                  onScreenHeadline: '42° VS 40°',
                   isProofShot: true,
                 },
                 {
@@ -375,8 +375,8 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
                   startSec: 4.5,
                   endSec: 30,
                   beatLabel: 'Mechanism + Loop',
-                  voiceover: 'Online banks skip branch overhead and pay 450x more interest while staying FDIC insured, which is why',
-                  onScreenHeadline: '450X MORE INTEREST',
+                  voiceover: 'Raindrops bend light, reflect it and bend it again before it reaches you, which is why',
+                  onScreenHeadline: 'LIGHT BENDS TWICE',
                   closesLoop: true,
                 },
               ],
@@ -398,70 +398,70 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
         sceneNumber: 1,
         startSec: 0,
         endSec: 4.8,
-        voiceover: 'Your high-yield savings gap costs $225 a year on $5,000.',
-        visualAction: 'Stacked bar showing 0.01% vs 4.5% APY',
-        kineticText: '$225 FREE PER YEAR',
+        voiceover: 'The red edge of your rainbow sits at about 42 degrees.',
+        visualAction: 'A ray hits the droplet and separates into two colors',
+        kineticText: '42° TO THE RED EDGE',
         audioSfx: 'Pop chime',
         visualTemplate: 'metric-callout',
         hasFace: false,
-        highlightWords: ['$225', 'FREE'],
-        graphicLabels: { label: 'ANNUAL INTEREST', value: '$225', bogusSlot: 'should-drop' },
+        highlightWords: ['42°', 'RED'],
+        graphicLabels: { label: 'RED ANGLE', value: '42°', bogusSlot: 'should-drop' },
         assetPrompt: 'Flat 2.5D mint metric card on dark charcoal',
       },
       {
         sceneNumber: 2,
         startSec: 4.8,
         endSec: 12,
-        voiceover: 'Traditional branch accounts pay $0.50 a year on that exact same $5,000.',
-        visualAction: 'Top vs bottom fee/yield comparison',
-        kineticText: '$0.50 VS $225',
+        voiceover: 'The violet edge sits closer to the center at about 40 degrees.',
+        visualAction: 'Red and violet arcs stacked vertically',
+        kineticText: '40° VS 42°',
         audioSfx: 'Soft whoosh',
         visualTemplate: 'split-comparison',
         hasFace: false,
-        highlightWords: ['$0.50', '$225'],
-        graphicLabels: { label: 'BIG BANK', value: '0.01%', compareLabel: 'HYSA', compareValue: '4.5%' },
+        highlightWords: ['40°', '42°'],
+        graphicLabels: { label: 'RED', value: '42°', compareLabel: 'VIOLET', compareValue: '40°' },
         assetPrompt: 'Stacked comparison card in coral and mint',
       },
       {
         sceneNumber: 3,
         startSec: 12,
         endSec: 19,
-        voiceover: 'Online accounts stay FDIC insured up to $250,000 per depositor.',
-        visualAction: 'Shield vault locking balance',
-        kineticText: '$250K FDIC INSURED',
-        audioSfx: 'Vault click',
+        voiceover: 'Inside each raindrop, the beam reflects once from the back.',
+        visualAction: 'Ray bounces off the inside of the droplet',
+        kineticText: '1 REFLECTION',
+        audioSfx: 'Soft click',
         visualTemplate: 'metric-callout',
         hasFace: false,
-        highlightWords: ['FDIC', '$250K'],
-        graphicLabels: { label: 'INSURANCE CAP', value: '$250K' },
-        assetPrompt: 'Minimalist mint shield icon over balance',
+        highlightWords: ['1', 'REFLECTION'],
+        graphicLabels: { label: 'BOUNCES', value: '1' },
+        assetPrompt: 'Minimalist droplet and ray diagram',
       },
       {
         sceneNumber: 4,
         startSec: 19,
         endSec: 25,
-        voiceover: 'Keep one month of bills in checking and automate transfers for the rest.',
-        visualAction: 'Compound curve climbing smoothly',
-        kineticText: 'AUTOMATE THE SWEEP',
+        voiceover: 'Look toward a passing shower with the sun behind you.',
+        visualAction: 'A circular arc slowly appears',
+        kineticText: 'LOOK TOWARD THE RAIN',
         audioSfx: 'Rising chime',
-        visualTemplate: 'compound-curve',
+        visualTemplate: 'growth-curve',
         hasFace: false,
-        highlightWords: ['AUTOMATE'],
-        graphicLabels: { label: 'AUTO SWEEP', value: '4.5% APY' },
+        highlightWords: ['RAIN'],
+        graphicLabels: { label: 'RED ARC', value: '42°' },
         assetPrompt: 'Smooth mint growth curve on dark grid',
       },
       {
         sceneNumber: 5,
         startSec: 25,
         endSec: 30,
-        voiceover: 'Send this to the friend leaving rent money idle, because that is why',
-        visualAction: 'Looping arrow back to opening rate card',
-        kineticText: 'STOP LEAVING CASH IDLE',
+        voiceover: 'Send this to a friend who chases rainbows, because that is why',
+        visualAction: 'Looping arrow back to opening arc',
+        kineticText: 'FIND THE RED EDGE',
         audioSfx: 'Loop swoosh',
-        visualTemplate: 'checkout-loop',
+        visualTemplate: 'replay-loop',
         hasFace: false,
-        highlightWords: ['CASH', 'IDLE'],
-        graphicLabels: { label: 'CHECK YOUR APY', value: '4.5%' },
+        highlightWords: ['RED', 'EDGE'],
+        graphicLabels: { label: 'CHOOSE AN ARC', value: '40°' },
         assetPrompt: 'Clean circular mint loop arrow',
       },
     ];
@@ -484,7 +484,7 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
     assert.equal(sbPayload.topicCode, '001');
     assert.equal(sbPayload.storyboard.verificationStatus, 'approved');
     assert.equal(sbPayload.storyboard.scenes[0].graphicLabels.bogusSlot, undefined, 'invalid graphicLabel slot stripped');
-    assert.equal(sbPayload.storyboard.scenes[0].graphicLabels.value, '$225');
+    assert.equal(sbPayload.storyboard.scenes[0].graphicLabels.value, '42°');
     // The YouTube copyright check happens after the upload, so it is not one of these
     const failedHardIds = sbPayload.qaGate.checks
       .filter((c: { severity: string; passed: boolean }) => c.severity === 'hard' && !c.passed)
@@ -502,10 +502,10 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
           arguments: {
             topicId: 1,
             package: {
-              tiktok: { caption: 'Why 0.01% savings costs $225/yr #personalfinance', pinnedComment: 'What APY are you getting?' },
-              youtubeShorts: { title: '0.01% vs 4.5% Savings Math', description: 'FDIC-insured HYSA breakdown.', relatedVideoLink: '' },
-              instagramReels: { caption: 'Stop leaving emergency cash at 0.01%.', coverFrameSpec: '$225/yr bold mint headline' },
-              facebookReels: { caption: 'Quick math on high-yield savings accounts.', fastTrackSlotDay: 1 },
+              tiktok: { caption: 'Where rainbows come from #science', pinnedComment: 'Which color is on the outside?' },
+              youtubeShorts: { title: 'Why Rainbows Have Colors', description: 'Sunlight and raindrops.', relatedVideoLink: '' },
+              instagramReels: { caption: 'A whole spectrum in a drop.', coverFrameSpec: '42° bold mint headline' },
+              facebookReels: { caption: 'Quick look at the colors of a rainbow.', fastTrackSlotDay: 1 },
             },
           },
         },
@@ -514,7 +514,7 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
     );
     const pkgPayload = JSON.parse((pkgRes?.result as { content: { text: string }[] }).content[0].text);
     assert.equal(pkgPayload.topicCode, '001');
-    assert.equal(pkgPayload.stage5.package.youtubeShorts.title, '0.01% vs 4.5% Savings Math');
+    assert.equal(pkgPayload.stage5.package.youtubeShorts.title, 'Why Rainbows Have Colors');
 
     // 4. Save & immediately apply Stage 5C feedback actions
     const fbRes = await handleMcpJsonRpc(
@@ -530,19 +530,19 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
             feedbackActions: [
               {
                 id: 'fb-custom-1',
-                title: 'Promote cash-yield follow-up',
-                signalAndResponse: 'High saves on HYSA math -> bump Topic 5 to top of queue.',
+                title: 'Promote rainbow follow-up',
+                signalAndResponse: 'High saves on rainbow angles -> bump Topic 5 to top of queue.',
                 routedTo: 'Stage 1',
                 bumpTopicIds: [5],
               },
               {
                 id: 'fb-custom-2',
-                title: 'Save high-retention HYSA hook formula',
-                signalAndResponse: 'Strong 3s hold -> persist concrete annual dollar-gap hook formula.',
+                title: 'Save high-retention rainbow hook formula',
+                signalAndResponse: 'Strong 3s hold -> persist concrete angle hook formula.',
                 routedTo: 'Stage 2',
                 newHookFormula: {
-                  id: 'hook-hysa-gap',
-                  formula: 'Your [account] gap is costing you $[N]/year.',
+                  id: 'hook-rainbow-angle',
+                  formula: 'Look for the [color] edge at [N] degrees.',
                   bestPillars: 'Pillar 1',
                 },
               },
@@ -559,10 +559,10 @@ test('MCP zero-API authoring guide and save_script / save_storyboard / save_publ
 
     // Verify disk persistence
     const savedWs = (await readSnapshot(db.sql)).workspace;
-    assert.equal(savedWs.runs[1].stage2?.topicKeyword, 'high-yield savings');
+    assert.equal(savedWs.runs[1].stage2?.topicKeyword, 'rainbows');
     assert.equal(savedWs.runs[1].stage3?.verificationStatus, 'approved');
-    assert.equal(savedWs.runs[1].stage5?.package.tiktok.pinnedComment, 'What APY are you getting?');
-    assert.ok(savedWs.learnedHooks.some((h) => h.id === 'hook-hysa-gap'));
+    assert.equal(savedWs.runs[1].stage5?.package.tiktok.pinnedComment, 'Which color is on the outside?');
+    assert.ok(savedWs.learnedHooks.some((h) => h.id === 'hook-rainbow-angle'));
 
     // Validation rejections do not corrupt disk state
     const badScript = await handleMcpJsonRpc(

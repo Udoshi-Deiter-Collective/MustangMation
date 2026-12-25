@@ -40,8 +40,8 @@ test('serializeScheduleIcs produces valid folded RFC 5545 output that round-trip
     [{
       slot,
       topicCode: '013',
-      topicTitle: 'The Hidden BNPL Late Fee Trap, Explained; Clearly',
-      pillarName: 'Credit & Debt',
+      topicTitle: 'Why Ice Floats, Explained; Clearly',
+      pillarName: 'Water & Weather',
       studioUrl: 'https://studio.example.test',
     }],
     { calendarName: 'MustangMation Editorial', timezone: 'America/New_York', now: new Date('2026-12-22T12:00:00.000Z') },
@@ -62,7 +62,7 @@ test('serializeScheduleIcs produces valid folded RFC 5545 output that round-trip
   assert.equal(parsed[0].startsAt, '2026-12-24T17:30:00.000Z');
   assert.equal(parsed[0].endsAt, '2026-12-24T18:00:00.000Z');
   assert.equal(parsed[0].allDay, false);
-  assert.match(parsed[0].title, /The Hidden BNPL Late Fee Trap, Explained; Clearly/);
+  assert.match(parsed[0].title, /Why Ice Floats, Explained; Clearly/);
 });
 
 test('parseIcsEvents parses all-day VALUE=DATE, TZID timestamps, and DURATION', () => {

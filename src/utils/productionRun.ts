@@ -49,8 +49,7 @@ export function buildStage4FromStoryboard(
   return {
     ...voiceover,
     audioDirection: existing?.audioDirection ?? {
-      voicePersona:
-        'Conversational, sharp, 24-year-old gender-neutral narrator (a curious peer, not a lecturing professor).',
+      voicePersona: 'Conversational, curious narrator with clear pacing.',
       voiceName: 'Kore',
       musicBedDescription: 'Minimalist lo-fi synth pluck at 112 BPM, original claim-free synthesis.',
       musicBpm: 112,
@@ -73,7 +72,7 @@ export function buildStage4FromStoryboard(
       loop_seamless: true,
       claim_free_audio: true,
       youtube_unlisted_verified: false,
-      compliance_check: 'PASS (Educational only; no personalized financial advice)',
+      compliance_check: 'PASS (General educational content)',
     },
   };
 }

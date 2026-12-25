@@ -23,10 +23,10 @@ test('estimateScriptMetrics computes Topic 13 duration and word count accurately
 
 test('findBannedTerms detects negative-prompt violations case-insensitively', () => {
   const hits = findBannedTerms(
-    ['Hey guys, welcome back to our Klarna breakdown!'],
+    ['Hey guys, welcome back! Smash that button!'],
     DEFAULT_BAN_LIST,
   );
-  assert.deepEqual(hits, ['hey guys', 'welcome back', 'klarna']);
+  assert.deepEqual(hits, ['hey guys', 'welcome back', 'smash that button']);
 });
 
 test('evaluateQAGate passes complete Topic 13 sample run', () => {

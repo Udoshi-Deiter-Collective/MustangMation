@@ -63,7 +63,7 @@ test('applyFeedbackActionToWorkspace routes actions cleanly across Stages 1, 2, 
   assert.ok(afterStage3.learnedTemplates.some((t) => t.id === 'tpl-stacked-bars-v2'));
 
   const afterStage2 = applyFeedbackActionToWorkspace(afterStage3, 13, 'fb-3');
-  assert.ok(afterStage2.learnedHooks.some((h) => h.id === 'hook-free-billions-v2'));
+  assert.ok(afterStage2.learnedHooks.some((h) => h.id === 'hook-density-v2'));
 });
 
 test('getNextQueuedTopic and reorderTopicsByBump ignore archived topics', () => {

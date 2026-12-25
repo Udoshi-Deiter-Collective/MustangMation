@@ -9,7 +9,7 @@ import { sceneSpeed } from './headlessAudio';
 
 function scene(n: number, over: Partial<StoryboardScene> = {}): StoryboardScene {
   return {
-    sceneNumber: n, startSec: (n - 1) * 5, endSec: n * 5, voiceover: `Save money ${n}`, visualAction: 'a', kineticText: 'k',
+    sceneNumber: n, startSec: (n - 1) * 5, endSec: n * 5, voiceover: `Find rainbows ${n}`, visualAction: 'a', kineticText: 'k',
     audioSfx: 's', visualTemplate: 'metric-callout', hasFace: false, highlightWords: [], assetPrompt: 'p', ...over,
   };
 }

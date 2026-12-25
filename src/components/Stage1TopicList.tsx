@@ -212,7 +212,7 @@ export function Stage1TopicList({
             Topic Production Queue
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            {activePillars.length} active content {activePillars.length === 1 ? 'pillar' : 'pillars'} engineered for global ages 17–27. Select any topic to inspect or run the five-stage pipeline, or pull the highest-priority queued seed.
+            {activePillars.length} active content {activePillars.length === 1 ? 'pillar' : 'pillars'} in your topic library. Select any topic to inspect or run the five-stage pipeline, or pull the highest-priority queued seed.
           </p>
         </div>
 
@@ -803,7 +803,7 @@ export function Stage1TopicList({
                   aria-invalid={Boolean(formError && !newTitle.trim())}
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="e.g. Zero-Fee Index ETF Expense Ratios"
+                  placeholder="e.g. Why Ice Floats"
                   className="field-input mt-1"
                 />
               </div>

@@ -113,7 +113,7 @@ const firstSustained = (runs: Array<[number, number]>) =>
 
 **Issue:**
 - **What counts as proof.** `findFirstProof` accepts the first recorded box that contains any digit, is at least 28 px, and has its centre within y 270–1250.
-- **What else matches.** The default `metric-callout` template always draws `SCENE ${sceneNumber}` at 32 px in bright green (luma about 155, which clears `PROOF_MIN_LUMA`). Other matches include caption words such as "2024" or "3" (48 px `CAPTION_FONT`), and the `split-comparison` fallback label `'02 · HIDDEN COST'`.
+- **What else matches.** The default `metric-callout` template always draws `SCENE ${sceneNumber}` at 32 px in bright green (luma about 155, which clears `PROOF_MIN_LUMA`). Other matches include caption words such as "2024" or "3" (48 px `CAPTION_FONT`), and the `split-comparison` fallback label `'02 · AFTER'`.
 - **Reproduction.** A single `metric-callout` scene with no numbers in its narration, kinetic text or labels, run through `recordTextBoxes` and `findFirstProof`, returned `{"timeSec":0,"text":"SCENE 01","px":32}`. Frame verification then passes because the label really is drawn.
 - **Impact.** D-11 / QA-02 ("first proof figure <5.0 s") is satisfied by a scene counter on most storyboards. A master with no stat before 5 s passes the no-override gate.
 

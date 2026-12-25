@@ -1,6 +1,6 @@
 # MustangMation Studio
 
-A studio for producing short educational finance videos for TikTok, YouTube Shorts, Instagram Reels and Facebook Reels. It moves a topic through five stages: topic queue, researched script, storyboard with a critic review and video generation, rendered 1080×1920 MP4 with 11 measured file QA checks, and a multi-platform publishing package with scheduling and a 48-hour telemetry feedback loop.
+A studio for producing short educational videos for TikTok, YouTube Shorts, Instagram Reels and Facebook Reels. It moves a topic through five stages: topic queue, researched script, storyboard with a critic review and video generation, rendered 1080×1920 MP4 with 11 measured file QA checks, and a multi-platform publishing package with scheduling and a 48-hour telemetry feedback loop.
 
 ## Current state (2026-12-25)
 
@@ -18,7 +18,7 @@ MustangMation Studio has completed its core multi-editor platform milestones (**
 
 ## Studio Tour
 
-Screenshots captured from an isolated local build with the seeded Topic 013 (*How "Buy Now, Pay Later" Makes Money*) rendered end to end (11/11 measured file checks passing).
+Screenshots show an isolated studio workspace with the sample episode *Why Ice Floats*.
 
 ### Sign-In & Studio Home
 Named account sign-in with Light/Dark theme support, leading into the Studio Home command center with pipeline progress, actionable to-dos, upcoming schedule, and quick-launch controls.
@@ -77,7 +77,7 @@ npm run db:migrate
 npm run dev
 ```
 
-Open `http://localhost:3000` and sign in with the development seed account `admin@localhost` / `admin`. It exists only when `NODE_ENV` is not `production` and no admin exists yet; production refuses to start while it is active. In production (and for anyone else), create the first admin with `npm run user:create -- --admin you@example.com --name "Your Name"` and open the printed one-time link; `STUDIO_SETTINGS_KEY` (`openssl rand -hex 32`) is required in production. See HANDOFF.md, Accounts and roles. Open Topic 013, then select **Video Producer → Render master**.
+Open `http://localhost:3000` for the public tour. Choose **Open studio** or go directly to `http://localhost:3000/studio` and sign in with the development seed account `admin@localhost` / `admin`. It exists only when `NODE_ENV` is not `production` and no admin exists yet; production refuses to start while it is active. In production (and for anyone else), create the first admin with `npm run user:create -- --admin you@example.com --name "Your Name"` and open the printed one-time link; `STUDIO_SETTINGS_KEY` (`openssl rand -hex 32`) is required in production. See HANDOFF.md, Accounts and roles. Open Topic 013, then select **Video Producer → Render master**.
 
 To run in Docker instead, set `POSTGRES_PASSWORD` in `.env` (URL-safe characters; copy `.env.example` first), also set `STUDIO_SETTINGS_KEY` (`openssl rand -hex 32`), create the first admin as described in the comment above `command` in `docker-compose.yml`, then `docker compose up --build -d`. To keep data in a host folder, set `MUSTANGMATION_DATA_MOUNT=./data` and, if the folder is not owned by UID 1000, `MUSTANGMATION_UID`/`MUSTANGMATION_GID` to its owner (HANDOFF.md, Custom data directory). Compose starts a `postgres:16` service, applies migrations and then starts the studio. The studio connects as the image's `POSTGRES_USER`, which is a database superuser: this is meant for self-hosting and development. Host PostgreSQL deployments use `deploy/postgres/provision.sql` for a least-privilege runtime role (see HANDOFF.md, Storage operations).
 

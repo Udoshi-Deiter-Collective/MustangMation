@@ -101,7 +101,7 @@ test('speech onset is found through the speech band despite a music bed', async 
  * (ffmpeg's built-in flite filter), two-pass loudnorm, then AAC in an MP4 like the render job writes.
  * Scene 1 carries no narration, so the narration scene starts at `narrationStartSec` over a bed-only intro.
  */
-async function studioMaster(dir: string, name: string, narrationStartSec: number, voiceover = 'Your paycheck already lost money before you even saw it.') {
+async function studioMaster(dir: string, name: string, narrationStartSec: number, voiceover = 'Your ice cube already floats before you even stir it.') {
   const durationSec = 6;
   const narration = { visualAction: '', kineticText: '', audioSfx: '', visualTemplate: 'metric-callout', hasFace: false, highlightWords: [], assetPrompt: '' };
   const scenes = [
@@ -134,7 +134,7 @@ test('speech onset on a studio master is not fooled by the pluck bed', async () 
     assert.equal(speechOnsetCheck(earlyOnset, 'studio-render').passed, true);
 
     // A short first word before a pause ("If ...") is still the first spoken word, not the word after the pause.
-    const shortFirst = await studioMaster(dir, 'short-first', 0, 'If "Buy Now, Pay Later" charges zero interest, how do they make billions?');
+    const shortFirst = await studioMaster(dir, 'short-first', 0, 'If "solid" means heavy, why does frozen water still float?');
     const shortOnset = await measureSpeechOnset(shortFirst);
     assert.ok(shortOnset !== null && shortOnset >= 0.15 && shortOnset <= 0.3, `short first word onset ${shortOnset}`);
   });
@@ -198,7 +198,7 @@ test('measureMaster verifies the declared proof box on a studio render', async (
   await withDir(async (dir) => {
     const file = await makeClip(dir, 'studio', { rects: [INSIDE], speechDelaySec: 0.1 });
     const layout: LayoutSample[] = [
-      { timeSec: 1.0, boxes: [{ text: '0% APR', x0: 200, y0: 400, x1: 800, y1: 800, px: 84, font: '700 84px x', role: 'proof' }] },
+      { timeSec: 1.0, boxes: [{ text: '0% ICE', x0: 200, y0: 400, x1: 800, y1: 800, px: 84, font: '700 84px x', role: 'proof' }] },
     ];
     const checks = await measureMaster(file, { source: 'studio-render', layout, fonts: { loaded: ['DM Sans'], missing: [] } });
     const byId = Object.fromEntries(checks.map((check) => [check.id, check]));
@@ -207,7 +207,7 @@ test('measureMaster verifies the declared proof box on a studio render', async (
     assert.equal(byId['bin-fonts'].status, 'pass');
 
     const blank: LayoutSample[] = [
-      { timeSec: 1.0, boxes: [{ text: '0% APR', x0: 100, y0: 1400, x1: 300, y1: 1500, px: 84, font: '700 84px x', role: 'proof' }] },
+      { timeSec: 1.0, boxes: [{ text: '0% ICE', x0: 100, y0: 1400, x1: 300, y1: 1500, px: 84, font: '700 84px x', role: 'proof' }] },
     ];
     const lied = await measureMaster(file, { source: 'studio-render', layout: blank, fonts: null });
     assert.equal(lied.find((check) => check.id === 'bin-proof')?.passed, false);
@@ -216,7 +216,7 @@ test('measureMaster verifies the declared proof box on a studio render', async (
 
 test('measureMaster degrades to Not measured for an unreadable file', async () => {
   const layout: LayoutSample[] = [
-    { timeSec: 1.0, boxes: [{ text: '0% APR', x0: 200, y0: 400, x1: 800, y1: 800, px: 84, font: '700 84px x', role: 'proof' }] },
+    { timeSec: 1.0, boxes: [{ text: '0% ICE', x0: 200, y0: 400, x1: 800, y1: 800, px: 84, font: '700 84px x', role: 'proof' }] },
   ];
   const checks = await measureMaster('/nonexistent/path/master.mp4', { source: 'studio-render', layout, fonts: { loaded: [], missing: [] } });
   assert.equal(checks.length, 5);

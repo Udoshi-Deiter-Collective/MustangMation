@@ -65,9 +65,9 @@ test.describe('Emberline UX upgrades (Waves 1–4)', () => {
       const body = route.request().postDataJSON() as { scenes: Array<Record<string, unknown>> };
       const refined = body.scenes.map((scene, idx) =>
         idx === 0
-          ? { ...scene, kineticText: '0% APR? STORES PAY 6%' }
+          ? { ...scene, kineticText: 'DENSITY DROPS BY 8%' }
           : idx === 1
-            ? { ...scene, kineticText: '$100 CART -> $6 FEE' }
+            ? { ...scene, kineticText: '100 mL -> 109 mL' }
             : scene,
       );
       await route.fulfill({

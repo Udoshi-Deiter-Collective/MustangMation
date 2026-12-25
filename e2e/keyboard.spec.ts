@@ -88,7 +88,7 @@ test.describe('keyboard-only operation', () => {
     test.setTimeout(900_000);
     const { email, password } = studioCredentials('admin');
     await suppressOnboarding(page);
-    await page.goto('/');
+    await page.goto('/studio');
     await expect(page.locator('input[name="email"]')).toBeVisible();
 
     // Sign-in: Tab to Email, type, Tab to Password, type, Enter.

@@ -78,7 +78,7 @@ async function integratedLufs(file: string): Promise<number> {
 /** flite speech, optionally preceded by leading silence. */
 async function speechWav(dir: string, leadSec: number) {
   const file = path.join(dir, `speech-${leadSec}.wav`);
-  const speech = 'flite=text=\'Compound interest grows your money faster every single year you leave it alone\':voice=slt';
+  const speech = 'flite=text=\'Sunlight bends and splits into colors as it travels through a falling raindrop\':voice=slt';
   const args = leadSec > 0
     ? ['-v', 'error', '-f', 'lavfi', '-i', `anullsrc=r=24000:cl=mono:d=${leadSec}`, '-f', 'lavfi', '-i', speech,
       '-filter_complex', '[0:a][1:a]concat=n=2:v=0:a=1', '-ar', '24000', '-ac', '1', file]
@@ -100,8 +100,8 @@ test('a studio master measures -14 LUFS within 1 LU', async () => {
   await withWorkDir(async (dir) => {
     // Realistic narration density: a bare one-word scene is mostly quiet bed, which linear mode cannot lift to -14 under the -1.5 dBTP ceiling.
     const spoken = [
-      'Compound interest grows your money faster every single year you leave it alone.',
-      'Start with fifty dollars a month and let time do the heavy lifting for you.',
+      'Sunlight bends and splits into colors as it travels through a falling raindrop.',
+      'Watch for a rainbow in the spray when the sun shines behind you.',
       'Most people wait too long, so open the account today and automate the deposit.',
     ].map((voiceover, index) => ({ sceneNumber: index + 1, startSec: index * 10, endSec: (index + 1) * 10, voiceover })) as unknown as StoryboardScene[];
     const result = await renderMasterAudio({ scenes: spoken, durationSec: 30, workDir: dir });

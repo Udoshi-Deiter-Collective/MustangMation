@@ -48,8 +48,8 @@ test('a paid clip delivered as a link survives a failed download, and the key on
 test('brand colour names and codes are not sent, because Omni draws them as text', () => {
   const prompt = buildOmniPrompt({
     seconds: 3, style: 'Anime', characters: '', narrator: 'N.', narration: 'Two shadows.', sound: '',
-    action: 'Deep Charcoal #0E1117 canvas opens with an Electric Coral (#FF4D6D) card worth $20,000.',
+    action: 'Deep Charcoal #0E1117 canvas opens with an Electric Coral (#FF4D6D) card showing 20,000 stars.',
   });
-  assert.match(prompt, /: dark charcoal canvas opens with an coral red card worth \$20,000\./);
+  assert.match(prompt, /: dark charcoal canvas opens with an coral red card showing 20,000 stars\./);
   assert.doesNotMatch(prompt, /#|Electric|FF4D6D/);
 });

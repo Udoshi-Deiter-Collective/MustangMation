@@ -85,7 +85,7 @@ test('new accounts receive independent starter libraries through HTTP and MCP; t
     });
     const result = JSON.stringify(await rpc.json());
     assert.match(result, /Private title/);
-    assert.doesNotMatch(result, /Rule of 72/);
+    assert.doesNotMatch(result, /How Rainbows Form/);
     fs.writeFileSync(resolveArtifactFilePath('013', 'sample.mp4', dataDir), 'admin media');
     const firstPrincipal = principalFor(first);
     assert.equal(firstPrincipal.kind, 'user');

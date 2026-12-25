@@ -14,7 +14,7 @@ import type { ContentPillar, TopicItem } from '../types/pipeline';
 const SAMPLE_PILLAR: ContentPillar = {
   id: 2,
   code: '02',
-  name: 'Fintech, Neobanks & Modern Payments',
+  name: 'Water & Weather',
   topicRange: '11–20',
   weight: 1.0,
 };
@@ -23,9 +23,9 @@ const SAMPLE_TOPIC: TopicItem = {
   id: 13,
   topicCode: '013',
   pillarId: 2,
-  title: 'How "0% Interest" Buy Now, Pay Later Apps Actually Make Billions',
+  title: 'Why Ice Floats',
   learningPearl:
-    'Merchants pay BNPL apps 4–6% per sale because splitting $100 into $25 today lifts average order value 20–40%.',
+    'Water expands as it freezes, so ice is less dense than liquid water.',
   status: 'scripting',
   priority: 1,
 };
@@ -49,8 +49,8 @@ test('buildStage2VideoManifest includes all Stage 2 sections, hooks, timed beats
             ...stat,
             citations: [
               {
-                url: 'https://example.org/bnpl-fees',
-                title: 'Merchant BNPL Processing Report',
+                url: 'https://example.org/water-density',
+                title: 'Water Density Report',
                 date: '2026-08-14',
                 dateKind: 'published' as const,
                 origin: 'grounding' as const,
@@ -82,7 +82,7 @@ test('buildStage2VideoManifest includes all Stage 2 sections, hooks, timed beats
           url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
           platform: 'youtube',
           videoId: 'dQw4w9WgXcQ',
-          title: 'Fintech Visual Explainer Reference',
+          title: 'Science Visual Explainer Reference',
           author: 'StudioRef',
           note: 'Match the 2-second cold-open visual snap.',
           status: 'ready',
@@ -96,8 +96,8 @@ test('buildStage2VideoManifest includes all Stage 2 sections, hooks, timed beats
   // Header & Runway/Higgsfield intent
   assert.match(manifest, /TOPIC #013/);
   assert.match(manifest, /Runway \/ Higgsfield/);
-  assert.match(manifest, /Pillar 02 — Fintech, Neobanks & Modern Payments/);
-  assert.match(manifest, /Primary Keyword: Buy Now, Pay Later/);
+  assert.match(manifest, /Pillar 02 — Water & Weather/);
+  assert.match(manifest, /Primary Keyword: Why Ice Floats/);
   assert.match(manifest, /Video Style: Clockwork Mechanical Automaton/);
   assert.match(manifest, /Visual Direction: Practical macro tabletop stage of precision brass gears/);
   assert.match(manifest, /Primary Visual Style: Clockwork Mechanical Automaton — Practical macro tabletop stage/);
@@ -115,20 +115,20 @@ test('buildStage2VideoManifest includes all Stage 2 sections, hooks, timed beats
   // Timed beats + continuous voiceover
   assert.match(manifest, /Beat 1 \(0:00–0:03, 3s\) — Hook \[Opens curiosity loop\]/);
   assert.match(manifest, /Beat 2 \(0:03–0:11, 8s\) — The mechanism \[Proof shot \(<5s\)\]/);
-  assert.match(manifest, /On-Screen Headline \/ Kinetic Text: 0% INTEREST → \$BILLIONS\?/);
+  assert.match(manifest, /On-Screen Headline \/ Kinetic Text: WHY DOES ICE FLOAT\?/);
   assert.match(manifest, /FULL CONTINUOUS VOICEOVER SCRIPT/);
-  assert.match(manifest, /Next checkout, ask: is it actually cheaper, or just easier to overspend\?/);
+  assert.ok(manifest.includes('Send this to a friend who loves a kitchen experiment.'));
 
   // Research stats, citations, bullets, pearls
-  assert.match(manifest, /4–6% — typical merchant fee per BNPL transaction/);
-  assert.match(manifest, /Source: Merchant BNPL Processing Report \(published 2026-08-14\) — https:\/\/example\.org\/bnpl-fees/);
-  assert.match(manifest, /\[Core Economic Pearl\]/);
-  assert.match(manifest, /\[Psychological Pearl\]/);
+  assert.match(manifest, /9% — approximate increase in volume as water freezes/);
+  assert.match(manifest, /Source: Water Density Report \(published 2026-08-14\) — https:\/\/example\.org\/water-density/);
+  assert.match(manifest, /\[Core Science Pearl\]/);
+  assert.match(manifest, /\[Observation Pearl\]/);
 
   // Custom tuning notes, links, files
   assert.match(manifest, /CUSTOM STYLE DIRECTION & REFERENCES/);
   assert.match(manifest, /Use crisp high-contrast kinetic numbers/);
-  assert.match(manifest, /\[YouTube\] Fintech Visual Explainer Reference by StudioRef/);
+  assert.match(manifest, /\[YouTube\] Science Visual Explainer Reference by StudioRef/);
   assert.match(manifest, /Match the 2-second cold-open visual snap\./);
   assert.match(manifest, /motion-style-frame\.png \(PNG · image · 240 KiB\)/);
 
@@ -144,7 +144,7 @@ test('buildStage2VideoManifest notes format mismatch and ban-list hits when pres
   const flaggedScript = {
     ...baseScript,
     beats: baseScript.beats.map((b, idx) =>
-      idx === 0 ? { ...b, voiceover: 'Hey guys, here is how BNPL works.' } : b,
+      idx === 0 ? { ...b, voiceover: 'Hey guys, here is how ice forms.' } : b,
     ),
   };
 

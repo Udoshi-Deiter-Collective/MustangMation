@@ -158,7 +158,7 @@ test('buildPillarPerformance and buildFormatComparison roll up multi-episode run
           saves: 5000,
           shares: 3600,
           likes: 9000,
-          topCommentTheme: 'Great Rule of 72 visual',
+          topCommentTheme: 'Great rainbow visual',
           simulated: false,
         },
       ],

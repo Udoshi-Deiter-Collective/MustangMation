@@ -38,12 +38,12 @@ const SAMPLE_INPUT: CitationFinderInput = {
   workspaceId: '00000000-0000-0000-0000-000000000000',
   topic: {
     topicCode: '013',
-    title: 'Buy Now Pay Later Debt Traps',
-    learningPearl: 'Overlapping 4-installment BNPL loans quietly stack monthly cashflow obligations.',
+    title: 'Measuring cloud cover',
+    learningPearl: 'Cloud cover describes the fraction of the sky blocked by clouds.',
   },
   stats: [
-    { index: 0, value: '42%', label: 'of BNPL users made at least one late payment', existingUrls: [] },
-    { index: 2, value: '$7,000', label: 'annual Roth IRA contribution limit under age 50', existingUrls: [] },
+    { index: 0, value: '42%', label: 'of observations included low clouds', existingUrls: [] },
+    { index: 2, value: '7,000', label: 'height of the cloud layer in meters', existingUrls: [] },
   ],
 };
 
@@ -120,20 +120,20 @@ test('findCitationsForStats on Gemini maps grounded url_citations, resolves redi
       {
         index: 0,
         value: '42%',
-        label: 'of BNPL users made at least one late payment',
-        verificationNote: 'A 2024 CFPB and LendingTree survey reported roughly 42% of BNPL borrowers missed a payment.',
+        label: 'of observations included low clouds',
+        verificationNote: 'A 2024 NOAA and SkyWatch survey found low clouds in roughly 42% of observations.',
       },
       {
         index: 2,
-        value: '$7,000',
-        label: 'annual Roth IRA contribution limit under age 50',
-        verificationNote: 'The IRS sets the annual IRA contribution limit at $7,000 for taxpayers under age 50.',
+        value: '7,000',
+        label: 'height of the cloud layer in meters',
+        verificationNote: 'The NASA report places the cloud layer at 7,000 meters.',
       },
     ],
   });
-  const stat0Start = jsonText.indexOf('"A 2024 CFPB');
+  const stat0Start = jsonText.indexOf('"A 2024 NOAA');
   const stat0End = stat0Start + 40;
-  const stat2Start = jsonText.indexOf('"The IRS sets');
+  const stat2Start = jsonText.indexOf('"The NASA report');
   const stat2End = stat2Start + 40;
 
   const fakeResponse = {
@@ -149,7 +149,7 @@ test('findCitationsForStats on Gemini maps grounded url_citations, resolves redi
               {
                 type: 'url_citation',
                 url: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/R1',
-                title: 'LendingTree BNPL Study',
+                title: 'SkyWatch Cloud Study',
                 start_index: Buffer.byteLength(jsonText.slice(0, stat0Start)),
                 end_index: Buffer.byteLength(jsonText.slice(0, stat0End)),
               },
@@ -165,15 +165,15 @@ test('findCitationsForStats on Gemini maps grounded url_citations, resolves redi
               {
                 type: 'url_citation',
                 url: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/R2',
-                title: 'CFPB BNPL Report',
+                title: 'NOAA Cloud Report',
                 start_index: Buffer.byteLength(jsonText.slice(0, stat0Start)),
                 end_index: Buffer.byteLength(jsonText.slice(0, stat0End)),
               },
-              // Stat 2 IRS primary source
+              // Stat 2 NASA primary source
               {
                 type: 'url_citation',
                 url: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/R3',
-                title: 'IRS IRA Contribution Limits',
+                title: 'NASA Cloud Heights',
                 start_index: Buffer.byteLength(jsonText.slice(0, stat2Start)),
                 end_index: Buffer.byteLength(jsonText.slice(0, stat2End)),
               },
@@ -186,16 +186,16 @@ test('findCitationsForStats on Gemini maps grounded url_citations, resolves redi
 
   const checker = makeChecker({
     redirects: {
-      'https://vertexaisearch.cloud.google.com/grounding-api-redirect/R1': 'https://www.lendingtree.com/bnpl-study',
+      'https://vertexaisearch.cloud.google.com/grounding-api-redirect/R1': 'https://www.skywatch.example.org/cloud-study',
       'https://vertexaisearch.cloud.google.com/grounding-api-redirect/DEAD': 'https://dead.example.org/404',
-      'https://vertexaisearch.cloud.google.com/grounding-api-redirect/R2': 'https://www.consumerfinance.gov/bnpl-report',
-      'https://vertexaisearch.cloud.google.com/grounding-api-redirect/R3': 'https://www.irs.gov/ira-limits',
+      'https://vertexaisearch.cloud.google.com/grounding-api-redirect/R2': 'https://www.noaa.gov/cloud-report',
+      'https://vertexaisearch.cloud.google.com/grounding-api-redirect/R3': 'https://www.nasa.gov/cloud-heights',
     },
     verdicts: {
-      'https://www.lendingtree.com/bnpl-study': { verdict: 'http_error', status: 403 },
+      'https://www.skywatch.example.org/cloud-study': { verdict: 'http_error', status: 403 },
       'https://dead.example.org/404': { verdict: 'http_error', status: 404 },
-      'https://www.consumerfinance.gov/bnpl-report': { verdict: 'ok', status: 200 },
-      'https://www.irs.gov/ira-limits': { verdict: 'ok', status: 200 },
+      'https://www.noaa.gov/cloud-report': { verdict: 'ok', status: 200 },
+      'https://www.nasa.gov/cloud-heights': { verdict: 'ok', status: 200 },
     },
   });
 
@@ -213,15 +213,15 @@ test('findCitationsForStats on Gemini maps grounded url_citations, resolves redi
   assert.equal(result.groundingStatus, 'grounded');
   const stat0 = result.byStatIndex.get(0) ?? [];
   assert.equal(stat0.length, 2);
-  // 200 OK CFPB ranked ahead of 403 LendingTree; 404 dead link dropped.
-  assert.equal(stat0[0].url, 'https://www.consumerfinance.gov/bnpl-report');
+  // 200 OK NOAA ranked ahead of 403 SkyWatch; 404 dead link dropped.
+  assert.equal(stat0[0].url, 'https://www.noaa.gov/cloud-report');
   assert.equal(stat0[0].origin, 'grounding');
   assert.equal(stat0[0].resolvedFrom, 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/R2');
-  assert.equal(stat0[1].url, 'https://www.lendingtree.com/bnpl-study');
+  assert.equal(stat0[1].url, 'https://www.skywatch.example.org/cloud-study');
 
   const stat2 = result.byStatIndex.get(2) ?? [];
   assert.equal(stat2.length, 1);
-  assert.equal(stat2[0].url, 'https://www.irs.gov/ira-limits');
+  assert.equal(stat2[0].url, 'https://www.nasa.gov/cloud-heights');
   assert.equal(stat2[0].date, '2026-12-22');
   assert.equal(stat2[0].dateKind, 'accessed');
 });
@@ -231,23 +231,23 @@ test('extractAnthropicWebCitations maps web_search_result_location blocks to [ST
     {
       type: 'web_search_tool_result',
       content: [
-        { type: 'web_search_result', url: 'https://www.irs.gov/ira', title: 'IRS Limits', page_age: '2025-11-01' },
+        { type: 'web_search_result', url: 'https://www.nasa.gov/clouds', title: 'NASA Heights', page_age: '2025-11-01' },
       ],
     },
-    { type: 'text', text: '[STAT 0] Confirmed by CFPB.' , citations: [{ type: 'web_search_result_location', url: 'https://www.consumerfinance.gov/bnpl', title: 'CFPB' }] },
-    { type: 'text', text: '[STAT 2] Confirmed by IRS.', citations: [{ type: 'web_search_result_location', url: 'https://www.irs.gov/ira', title: 'IRS Limits' }] },
+    { type: 'text', text: '[STAT 0] Confirmed by NOAA.' , citations: [{ type: 'web_search_result_location', url: 'https://www.noaa.gov/cloud', title: 'NOAA' }] },
+    { type: 'text', text: '[STAT 2] Confirmed by NASA.', citations: [{ type: 'web_search_result_location', url: 'https://www.nasa.gov/clouds', title: 'NASA Heights' }] },
   ];
   const { perStat } = extractAnthropicWebCitations(blocks, new Set([0, 2]));
-  assert.equal(perStat.get(0)?.[0].url, 'https://www.consumerfinance.gov/bnpl');
-  assert.equal(perStat.get(2)?.[0].url, 'https://www.irs.gov/ira');
+  assert.equal(perStat.get(0)?.[0].url, 'https://www.noaa.gov/cloud');
+  assert.equal(perStat.get(2)?.[0].url, 'https://www.nasa.gov/clouds');
   assert.equal(perStat.get(2)?.[0].date, '2025-11-01');
   assert.equal(perStat.get(2)?.[0].dateKind, 'published');
 });
 
 test('extractOpenAIWebCitations and extractOpenRouterWebCitations map url_citation offsets to [STAT N]', () => {
-  const text = '[STAT 0] CFPB reported late fees.\n[STAT 2] IRS sets $7,000 limit.';
-  const stat0Pos = text.indexOf('CFPB');
-  const stat2Pos = text.indexOf('IRS');
+  const text = '[STAT 0] NOAA reported cloud cover.\n[STAT 2] NASA reports 7,000 meters.';
+  const stat0Pos = text.indexOf('NOAA');
+  const stat2Pos = text.indexOf('NASA');
 
   const openai = extractOpenAIWebCitations(
     {
@@ -259,8 +259,8 @@ test('extractOpenAIWebCitations and extractOpenRouterWebCitations map url_citati
               type: 'output_text',
               text,
               annotations: [
-                { type: 'url_citation', url: 'https://www.consumerfinance.gov/bnpl', title: 'CFPB', start_index: stat0Pos, end_index: stat0Pos + 10 },
-                { type: 'url_citation', url: 'https://www.irs.gov/ira', title: 'IRS', start_index: stat2Pos, end_index: stat2Pos + 10 },
+                { type: 'url_citation', url: 'https://www.noaa.gov/cloud', title: 'NOAA', start_index: stat0Pos, end_index: stat0Pos + 10 },
+                { type: 'url_citation', url: 'https://www.nasa.gov/clouds', title: 'NASA', start_index: stat2Pos, end_index: stat2Pos + 10 },
               ],
             },
           ],
@@ -269,8 +269,8 @@ test('extractOpenAIWebCitations and extractOpenRouterWebCitations map url_citati
     },
     new Set([0, 2]),
   );
-  assert.equal(openai.perStat.get(0)?.[0].url, 'https://www.consumerfinance.gov/bnpl');
-  assert.equal(openai.perStat.get(2)?.[0].url, 'https://www.irs.gov/ira');
+  assert.equal(openai.perStat.get(0)?.[0].url, 'https://www.noaa.gov/cloud');
+  assert.equal(openai.perStat.get(2)?.[0].url, 'https://www.nasa.gov/clouds');
 
   const openrouter = extractOpenRouterWebCitations(
     {
@@ -279,8 +279,8 @@ test('extractOpenAIWebCitations and extractOpenRouterWebCitations map url_citati
           message: {
             content: text,
             annotations: [
-              { type: 'url_citation', url_citation: { url: 'https://www.consumerfinance.gov/bnpl', title: 'CFPB', start_index: stat0Pos, end_index: stat0Pos + 10 } },
-              { type: 'url_citation', url_citation: { url: 'https://www.irs.gov/ira', title: 'IRS', start_index: stat2Pos, end_index: stat2Pos + 10 } },
+              { type: 'url_citation', url_citation: { url: 'https://www.noaa.gov/cloud', title: 'NOAA', start_index: stat0Pos, end_index: stat0Pos + 10 } },
+              { type: 'url_citation', url_citation: { url: 'https://www.nasa.gov/clouds', title: 'NASA', start_index: stat2Pos, end_index: stat2Pos + 10 } },
             ],
           },
         },
@@ -288,15 +288,15 @@ test('extractOpenAIWebCitations and extractOpenRouterWebCitations map url_citati
     },
     new Set([0, 2]),
   );
-  assert.equal(openrouter.perStat.get(0)?.[0].url, 'https://www.consumerfinance.gov/bnpl');
-  assert.equal(openrouter.perStat.get(2)?.[0].url, 'https://www.irs.gov/ira');
+  assert.equal(openrouter.perStat.get(0)?.[0].url, 'https://www.noaa.gov/cloud');
+  assert.equal(openrouter.perStat.get(2)?.[0].url, 'https://www.nasa.gov/clouds');
 });
 
 test('extractClaudeCliStreamCitations rejects URLs not present in WebSearch tool results (D-01/D-02)', () => {
   const ndjson = [
     JSON.stringify({
       type: 'assistant',
-      message: { content: [{ type: 'tool_use', id: 'tu_1', name: 'WebSearch', input: { query: 'irs ira limit' } }] },
+      message: { content: [{ type: 'tool_use', id: 'tu_1', name: 'WebSearch', input: { query: 'nasa cloud height' } }] },
     }),
     JSON.stringify({
       type: 'user',
@@ -305,21 +305,21 @@ test('extractClaudeCliStreamCitations rejects URLs not present in WebSearch tool
           {
             type: 'tool_result',
             tool_use_id: 'tu_1',
-            content: [{ title: 'IRS IRA Limits', url: 'https://www.irs.gov/ira-limits' }],
+            content: [{ title: 'NASA Cloud Heights', url: 'https://www.nasa.gov/cloud-heights' }],
           },
         ],
       },
     }),
     JSON.stringify({
       type: 'result',
-      result: '[STAT 2] Verified at https://www.irs.gov/ira-limits and hallucinated https://fake-made-up.example.com/nope',
+      result: '[STAT 2] Verified at https://www.nasa.gov/cloud-heights and hallucinated https://fake-made-up.example.com/nope',
     }),
   ].join('\n');
 
   const { perStat } = extractClaudeCliStreamCitations(ndjson, new Set([0, 2]));
   const stat2 = perStat.get(2) ?? [];
   assert.equal(stat2.length, 1);
-  assert.equal(stat2[0].url, 'https://www.irs.gov/ira-limits');
+  assert.equal(stat2[0].url, 'https://www.nasa.gov/cloud-heights');
 });
 
 test('findCitationsForStats deduplicates against existingUrls and drops blocked/dns URLs', async () => {
@@ -329,13 +329,13 @@ test('findCitationsForStats deduplicates against existingUrls and drops blocked/
       {
         index: 0,
         value: '42%',
-        label: 'late payment',
+        label: 'cloud cover',
         existingUrls: ['https://already.example.org/source'],
       },
     ],
   };
   const jsonText = JSON.stringify({
-    researchStats: [{ index: 0, value: '42%', label: 'late payment', verificationNote: 'Verified stat.' }],
+    researchStats: [{ index: 0, value: '42%', label: 'cloud cover', verificationNote: 'Verified stat.' }],
   });
   const start = Buffer.byteLength(jsonText.slice(0, jsonText.indexOf('Verified')));
   const end = start + 10;

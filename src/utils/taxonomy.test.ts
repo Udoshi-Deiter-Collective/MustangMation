@@ -55,30 +55,30 @@ test('addPillar and updatePillar validate uniqueness, auto-suggest codes, and pr
   const base = makeWorkspace();
   assert.equal(getSuggestedPillarCode(base.pillars), '13');
 
-  const added = addPillar(base, { name: '  Student Loans & Grants  ', weight: 1.35 });
+  const added = addPillar(base, { name: '  Art & Design  ', weight: 1.35 });
   assert.equal(added.ok, true);
   if (!added.ok) return;
   assert.equal(added.pillar.id, 13);
   assert.equal(added.pillar.code, '13');
-  assert.equal(added.pillar.name, 'Student Loans & Grants');
+  assert.equal(added.pillar.name, 'Art & Design');
   assert.equal(added.pillar.weight, 1.35);
   assertValidWorkspace(added.workspace, 'after addPillar');
 
   // Duplicate code & name rejected case-insensitively
   const dupCode = addPillar(added.workspace, { code: '13', name: 'Unique Name' });
   assert.equal(dupCode.ok, false);
-  const dupName = addPillar(added.workspace, { code: '14', name: 'student loans & grants' });
+  const dupName = addPillar(added.workspace, { code: '14', name: 'art & design' });
   assert.equal(dupName.ok, false);
 
   const edited = updatePillar(added.workspace, 13, {
     code: '13A',
-    name: 'Education Finance & Grants',
+    name: 'Education & Learning',
     weight: 1.5,
   });
   assert.equal(edited.ok, true);
   if (!edited.ok) return;
   assert.equal(edited.pillar.code, '13A');
-  assert.equal(edited.pillar.name, 'Education Finance & Grants');
+  assert.equal(edited.pillar.name, 'Education & Learning');
   assert.equal(edited.pillar.weight, 1.5);
   assertValidWorkspace(edited.workspace, 'after updatePillar');
 });
@@ -186,8 +186,8 @@ test('addTopic, updateTopic, moveTopicsToPillar, archiveTopics, restoreTopics, a
   // Add topic at top of queue
   const createdTop = addTopic(base, {
     pillarId: 3,
-    title: 'Treasury Bills vs HYSA',
-    learningPearl: 'State-tax exemption can make T-bills beat higher headline savings APYs.',
+    title: 'Clouds and Fog',
+    learningPearl: 'Fog forms when water vapor condenses near the ground.',
     placement: 'top',
   });
   assert.equal(createdTop.ok, true);
@@ -200,7 +200,7 @@ test('addTopic, updateTopic, moveTopicsToPillar, archiveTopics, restoreTopics, a
 
   // Update topic and move it to Pillar 4
   const edited = updateTopic(createdTop.workspace, 145, {
-    title: 'T-Bills vs HYSA Tax Math',
+    title: 'How Fog Forms',
     pillarId: 4,
     status: 'scripting',
   });

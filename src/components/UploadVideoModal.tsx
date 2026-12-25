@@ -403,7 +403,7 @@ export function UploadVideoModal({
                   disabled={uploading}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Hidden Airline Dynamic Pricing Explained"
+                  placeholder="e.g. How Birds Navigate at Night"
                   className="field-input"
                 />
               </div>
