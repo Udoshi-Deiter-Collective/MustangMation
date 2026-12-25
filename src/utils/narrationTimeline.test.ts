@@ -84,7 +84,17 @@ test('a take up to 15% long is tempo fitted; further over, the message says how 
 test('a short take says how many words to add', () => {
   const short = problem(narrationTimeline(SCENES, wordsFor(SCENES, 19.7), 'rapid-30s', 'flite'));
   assert.equal(short, 'The voiceover runs 20.0 seconds; this format needs at least 27. Add about 11 words to the script.');
-  assert.match(problem(narrationTimeline(SCENES, wordsFor(SCENES, 26.69), 'rapid-30s', 'flite')), /Add about 1 words/);
+  assert.match(problem(narrationTimeline(SCENES, wordsFor(SCENES, 23.1), 'rapid-30s', 'flite')), /Add about 5 words/);
+});
+
+test('a take up to 15% short is slowed to the shortest length the format allows', () => {
+  // The free studio voice reads about 190 words a minute, so a 77-word script (the format asks for 72-85) runs 24.1 s.
+  const words = wordsFor(SCENES, 23.8);
+  const timeline = ok(narrationTimeline(SCENES, words, 'rapid-30s', 'flite'));
+  assert.equal(timeline.durationSec, 27);
+  assert.ok(Math.abs(timeline.speed - 24.1 / 27) < 1e-9);
+  assert.ok(Math.abs(timeline.words[29].end - 23.8 / timeline.speed) < 0.001);
+  assert.ok(Math.abs(timeline.words[10].start - words[10].start / timeline.speed) < 0.001);
 });
 
 test('every accepted length is whole frames, inside the window and never 60.0 s', () => {
@@ -94,14 +104,15 @@ test('every accepted length is whole frames, inside the window and never 60.0 s'
       const raw = i / 100;
       const result = narrationTimeline(SCENES, wordsFor(SCENES, raw - NARRATION_TAIL_SEC), format, 'estimated');
       if ('problem' in result) {
-        assert.ok(raw < minSec || raw > maxSec * MAX_NARRATION_SPEED - 1e-6, `${format} ${raw} refused: ${result.problem}`);
+        assert.ok(raw < minSec / MAX_NARRATION_SPEED + 1e-6 || raw > maxSec * MAX_NARRATION_SPEED - 1e-6, `${format} ${raw} refused: ${result.problem}`);
         continue;
       }
       assert.ok(result.durationSec >= minSec && result.durationSec <= maxSec, `${format} ${raw} -> ${result.durationSec}`);
       assert.ok(Math.abs(result.durationSec * FPS - Math.round(result.durationSec * FPS)) < 1e-9);
       assert.ok(result.durationSec + 1e-9 >= raw / result.speed, 'never shorter than the narration and its tail');
       assert.notEqual(result.durationSec, 60);
-      assert.ok(result.speed >= 1 && result.speed <= MAX_NARRATION_SPEED + 1e-9);
+      assert.ok(result.speed >= 1 / MAX_NARRATION_SPEED - 1e-9 && result.speed <= MAX_NARRATION_SPEED + 1e-9);
+      if (raw >= minSec && raw <= maxSec) assert.equal(result.speed, 1);
     }
   }
 });

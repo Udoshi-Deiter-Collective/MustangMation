@@ -356,9 +356,10 @@ export function Stage4VideoProducer({
   const announceMaster = (result: MasterRenderResult) => {
     const narration = result.narration === 'saved-voiceover' ? 'saved voiceover'
       : result.narration === 'generated-voiceover' ? 'new provider narration' : 'local narration';
-    const timing = result.narrationTiming && result.narrationTiming.speed > 1
-      ? ` The ${result.narrationTiming.sourceSec.toFixed(1)} s voiceover was sped up ${Math.round((result.narrationTiming.speed - 1) * 100)}% to fit; listen for rushed delivery.`
-      : '';
+    const { sourceSec = 0, speed = 1 } = result.narrationTiming ?? {};
+    const change = Math.round(Math.abs(speed - 1) * 100);
+    const timing = change === 0 ? ''
+      : ` The ${sourceSec.toFixed(1)} s voiceover was ${speed > 1 ? 'sped up' : 'slowed'} ${change}% to fit; listen for ${speed > 1 ? 'rushed' : 'dragging'} delivery.`;
     setExportReference(undefined);
     setExportSeverity(result.report.passedAllHardChecks ? 'success' : 'error');
     setExportNote((result.report.passedAllHardChecks

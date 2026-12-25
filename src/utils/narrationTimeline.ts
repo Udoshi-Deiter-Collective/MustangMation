@@ -11,7 +11,7 @@ export type TimingSource = 'provider' | 'transcript' | 'flite' | 'estimated';
 export interface NarrationTimeline {
   /** Master length, a whole number of frames. */
   durationSec: number;
-  /** Tempo applied to the take; 1 when none. */
+  /** Tempo applied to the take: above 1 speeds it up, below 1 slows it down, 1 when none. */
   speed: number;
   source: TimingSource;
   scenes: { sceneNumber: number; startSec: number; endSec: number }[];
@@ -21,6 +21,7 @@ export interface NarrationTimeline {
 
 export const FPS = 30;
 export const NARRATION_TAIL_SEC = 0.3;
+/** The most a take is sped up, or slowed down, to fit its format. Slowing keeps a brisk voice from being refused. */
 export const MAX_NARRATION_SPEED = 1.15;
 export const FORMAT_WINDOWS: Record<VideoFormat, { minSec: number; maxSec: number }> = {
   'rapid-30s': { minSec: 27, maxSec: 32 },
@@ -97,14 +98,14 @@ export function narrationTimeline(
   const wordsFor = (seconds: number): number => Math.max(1, Math.ceil(seconds * wordsPerSec - EPSILON));
   const runs = `The voiceover runs ${rawSec.toFixed(1)} seconds; this format`;
 
-  if (rawSec < minSec - EPSILON) {
+  if (rawSec * MAX_NARRATION_SPEED < minSec - EPSILON) {
     return { problem: `${runs} needs at least ${minSec}. Add about ${wordsFor(minSec - rawSec)} words to the script.` };
   }
-  const speed = rawSec > maxSec ? rawSec / maxSec : 1;
+  const speed = rawSec > maxSec ? rawSec / maxSec : Math.min(1, rawSec / minSec);
   if (speed > MAX_NARRATION_SPEED + EPSILON) {
     return { problem: `${runs} allows up to ${maxSec}. Cut about ${wordsFor(rawSec - maxSec)} words from the script.` };
   }
-  const durationSec = speed > 1 ? maxSec : Math.max(minSec, Math.ceil(rawSec * FPS - EPSILON) / FPS);
+  const durationSec = speed > 1 ? maxSec : speed < 1 ? minSec : Math.max(minSec, Math.ceil(rawSec * FPS - EPSILON) / FPS);
 
   const placed = words.map((word, i) => ({ text: script[i], start: ms(word.start / speed), end: ms(word.end / speed) }));
   const starts = sceneStarts(scenes, tokens.map((t) => t.length), placed, durationSec);
