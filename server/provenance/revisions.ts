@@ -141,7 +141,7 @@ export interface MasterInputs {
 }
 
 const MAX_TAKE_WORDS = 2000;
-const TAKE_TIMING_SOURCES: readonly unknown[] = ['provider', 'transcript', 'flite', 'estimated'];
+const TAKE_TIMING_SOURCES: readonly unknown[] = ['provider', 'transcript', 'flite', 'pauses', 'estimated'];
 const isTime = (value: unknown): boolean => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
 /**

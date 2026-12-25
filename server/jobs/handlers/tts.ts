@@ -29,6 +29,7 @@ import { activateVersion, cancelVersion, completeVersion, failVersion, getVersio
 import { currentVoiceoverSettings } from '../../provenance/chain';
 import { narrationRevision, sceneNarrationHashes, voiceoverFingerprint, type VoiceoverSettings } from '../../provenance/revisions';
 import { resolveArtifactFilePath } from '../../storage';
+import { timeFromPauses } from '../../pauseAlign';
 import { reconcileTranscript } from '../../wordTimings';
 import type { JobConfig } from '../config';
 import { jobError } from '../errors';
@@ -73,6 +74,7 @@ export interface TtsHandlerDeps {
   captionsRoute?: () => string;
   transcribe?: typeof transcribeCaptions;
   align?: typeof alignWithFlite;
+  pauses?: typeof timeFromPauses;
 }
 
 interface Timings { words: CaptionWord[]; timingSource: TimingSource; leadTrimSec: number; warning: boolean }
@@ -102,6 +104,7 @@ export function createTtsHandler(deps: TtsHandlerDeps): JobHandler {
   const captionsRouteNow = deps.captionsRoute ?? (() => getProductionSettings().routing.captions);
   const transcribe = deps.transcribe ?? transcribeCaptions;
   const align = deps.align ?? alignWithFlite;
+  const fromPauses = deps.pauses ?? timeFromPauses;
 
   async function prepare(input: JobSubmitInput, _principal: JobPrincipal): Promise<PreparedJob> {
     const { run } = await load(sql, input.topicId);
@@ -219,23 +222,34 @@ export function createTtsHandler(deps: TtsHandlerDeps): JobHandler {
     });
     const timed = (words: CaptionWord[], timingSource: TimingSource): Timings => ({ words, timingSource, leadTrimSec, warning: false });
 
+    // Free and local, so it stands in wherever no provider times the words.
+    const measured = async (warning: boolean): Promise<Timings> => {
+      try {
+        const words = await fromPauses(take.file, tokens, voiced, { signal: ctx.signal });
+        return words ? timed(words, 'pauses') : estimated(warning);
+      } catch (err) {
+        warn(err);
+        return estimated(warning);
+      }
+    };
+
     try {
       if (take.provider === 'studio') {
         const aligned = await align(take.text, { signal: ctx.signal });
         return aligned?.source === 'flite' ? timed(aligned.words, 'flite') : estimated(aligned === null);
       }
       if (take.provider === 'elevenlabs') {
-        return take.providerWords?.length === tokens.length ? timed(take.providerWords, 'provider') : estimated(true);
+        return take.providerWords?.length === tokens.length ? timed(take.providerWords, 'provider') : await measured(true);
       }
-      if (take.captionsRoute !== 'deepgram' && take.captionsRoute !== 'elevenlabs') return estimated(false);
+      if (take.captionsRoute !== 'deepgram' && take.captionsRoute !== 'elevenlabs') return await measured(false);
       ctx.signal.throwIfAborted();
       const transcript = await transcribe(take.captionsRoute, take.audio, { signal: ctx.signal });
       await ctx.markSpent();
       const reconciled = reconcileTranscript(tokens, transcript);
-      return reconciled ? timed(reconciled.words, 'transcript') : estimated(true);
+      return reconciled ? timed(reconciled.words, 'transcript') : await measured(true);
     } catch (err) {
       warn(err);
-      return estimated(true);
+      return measured(true);
     }
   }
 

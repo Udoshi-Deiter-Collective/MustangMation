@@ -127,6 +127,7 @@ const CAPTION_TIMINGS: Record<TimingSource, string> = {
   provider: 'word timings from the voice provider',
   transcript: 'word timings from a transcript of the voiceover',
   flite: 'word timings measured from the studio voice',
+  pauses: 'word timings measured from the pauses in the voiceover',
   estimated: 'estimated word timings',
 };
 

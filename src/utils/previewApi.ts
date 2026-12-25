@@ -8,7 +8,7 @@ import { scriptTokens, type NarrationTimeline } from './narrationTimeline';
 import { studioRequest } from './studioRequest';
 
 const sceneWindows = z.array(z.object({ sceneNumber: z.number(), startSec: z.number(), endSec: z.number() }));
-const timingSource = z.enum(['provider', 'transcript', 'flite', 'estimated']);
+const timingSource = z.enum(['provider', 'transcript', 'flite', 'pauses', 'estimated']);
 
 const timelineResponseSchema = z.object({
   timeline: z.object({

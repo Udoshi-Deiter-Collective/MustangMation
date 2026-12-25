@@ -6,7 +6,7 @@
 import type { CaptionWord } from '../types/media';
 import type { StoryboardScene, VideoFormat } from '../types/pipeline';
 
-export type TimingSource = 'provider' | 'transcript' | 'flite' | 'estimated';
+export type TimingSource = 'provider' | 'transcript' | 'flite' | 'pauses' | 'estimated';
 
 export interface NarrationTimeline {
   /** Master length, a whole number of frames. */

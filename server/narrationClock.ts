@@ -18,7 +18,7 @@ export interface TakeWords {
 
 const takeWordsSchema = z.object({
   words: z.array(z.object({ text: z.string(), start: z.number().nonnegative(), end: z.number().nonnegative() })).min(1).max(MAX_STORED_CAPTION_WORDS),
-  timingSource: z.enum(['provider', 'transcript', 'flite', 'estimated']),
+  timingSource: z.enum(['provider', 'transcript', 'flite', 'pauses', 'estimated']),
   leadTrimSec: z.number().nonnegative(),
 });
 
