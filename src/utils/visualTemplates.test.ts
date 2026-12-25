@@ -28,31 +28,31 @@ function drawnText(scene: StoryboardScene) {
   return texts.join(' | ');
 }
 
-const SAMPLE_ONLY_TEXT = ['CARD NETWORK', 'PAY-IN-FOUR', 'BNPL', '4× PAY', 'LATE', '$BILLIONS', 'ORDERS +20%', '0% APR', 'CHECKOUT'];
+const SAMPLE_ONLY_TEXT = ['ICE FLOATS', 'WATER', 'ICE', '9% MORE SPACE', 'LESS DENSE', 'FLOATS'];
 
 test('figure templates without topic labels fall back to a callout instead of drawing sample figures', () => {
   for (const sampleScene of SAMPLE_RUN_TOPIC_13.stage3!.scenes) {
-    const scene = { ...sampleScene, kineticText: '72 ÷ 8% = 9 YEARS', graphicLabels: undefined };
+    const scene = { ...sampleScene, kineticText: '24 HOURS = 1 DAY', graphicLabels: undefined };
     assert.equal(resolveSceneTemplate(scene), 'metric-callout', scene.visualTemplate);
     const text = drawnText(scene);
     for (const forbidden of SAMPLE_ONLY_TEXT) assert.ok(!text.includes(forbidden), `${scene.visualTemplate} drew "${forbidden}": ${text}`);
-    assert.ok(text.includes('72 ÷ 8% = 9 YEARS'), `${scene.visualTemplate} should show the scene's own text`);
+    assert.ok(text.includes('24 HOURS = 1 DAY'), `${scene.visualTemplate} should show the scene's own text`);
   }
 });
 
 test('figure templates draw the topic labels they are given', () => {
   const scene: StoryboardScene = {
     ...SAMPLE_RUN_TOPIC_13.stage3!.scenes[1],
-    kineticText: '0.1% VS 8%',
+    kineticText: 'MOON VS EARTH',
     graphicLabels: {
-      label: 'SAVINGS 0.1%', value: '$1,000', note: '720 YEARS TO 2X',
-      compareLabel: 'INDEX FUND 8%', compareValue: '$1,000', compareNote: '9 YEARS TO 2X',
+      label: 'MOON', value: '1 CYCLE', note: 'ONE ORBIT',
+      compareLabel: 'EARTH', compareValue: '1 CYCLE', compareNote: 'ONE SPIN',
     },
   };
-  assert.equal(resolveSceneTemplate(scene), 'stacked-fee-comparison');
+  assert.equal(resolveSceneTemplate(scene), 'stacked-comparison');
   const text = drawnText(scene);
-  for (const expected of ['SAVINGS 0.1%', '720 YEARS TO 2X', 'INDEX FUND 8%', '9 YEARS TO 2X']) assert.ok(text.includes(expected), expected);
-  assert.ok(!text.includes('BNPL') && !text.includes('CARD NETWORK'));
+  for (const expected of ['MOON', 'ONE ORBIT', 'EARTH', 'ONE SPIN']) assert.ok(text.includes(expected), expected);
+  assert.ok(!text.includes('ICE') && !text.includes('WATER'));
 });
 
 test('the Topic 013 sample keeps its original on-screen figures through labels', () => {
@@ -60,11 +60,11 @@ test('the Topic 013 sample keeps its original on-screen figures through labels',
     assert.notEqual(resolveSceneTemplate(scene), 'metric-callout', `sample scene ${scene.sceneNumber} lost its template`);
     return drawnText(scene);
   }).join(' | ');
-  for (const expected of ['0% APR', 'CARD NETWORK', 'BNPL: UP TO 6%', '$25', 'LATE', '4× PAY']) assert.ok(text.includes(expected), expected);
+  for (const expected of SAMPLE_ONLY_TEXT) assert.ok(text.includes(expected), expected);
 });
 
 test('graphic labels accept short strings in known slots only', () => {
-  assert.deepEqual(parseGraphicLabels({ value: ' $100 ', note: '' }), { value: '$100' });
+  assert.deepEqual(parseGraphicLabels({ value: ' 100 mL ', note: '' }), { value: '100 mL' });
   assert.deepEqual(parseGraphicLabels(undefined), {});
   assert.equal(parseGraphicLabels({ script: 'x' }), null);
   assert.equal(parseGraphicLabels({ value: 42 }), null);
@@ -73,7 +73,7 @@ test('graphic labels accept short strings in known slots only', () => {
 });
 
 test('model output keeps valid label slots when one slot is invalid', () => {
-  assert.deepEqual(cleanGraphicLabels({ value: '$1K', note: 'x'.repeat(40), bogus: 'y', unit: 7 }), { value: '$1K' });
+  assert.deepEqual(cleanGraphicLabels({ value: '1 km', note: 'x'.repeat(40), bogus: 'y', unit: 7 }), { value: '1 km' });
   assert.deepEqual(cleanGraphicLabels('labels'), {});
 });
 

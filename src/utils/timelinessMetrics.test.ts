@@ -127,12 +127,12 @@ test('findBlackoutMatch and suggestNextPreferredSlots skip blocked blackout date
 
 test('computeTimelinessReport calculates KPIs, streaks, cadence, platform & pillar breakdowns', () => {
   const topics: TopicItem[] = [
-    { id: 1, topicCode: '001', pillarId: 1, title: 'BNPL Trap', learningPearl: '', status: 'published', priority: 1 },
+    { id: 1, topicCode: '001', pillarId: 1, title: 'Why Ice Floats', learningPearl: '', status: 'published', priority: 1 },
     { id: 2, topicCode: '002', pillarId: 2, title: 'HYSA Math', learningPearl: '', status: 'producing', priority: 2 },
   ];
   const pillars: ContentPillar[] = [
-    { id: 1, code: 'P1', name: 'Credit & Debt', topicRange: '001-015', weight: 1 },
-    { id: 2, code: 'P2', name: 'Saving & Banking', topicRange: '016-030', weight: 1 },
+    { id: 1, code: 'P1', name: 'Everyday Science', topicRange: '001-015', weight: 1 },
+    { id: 2, code: 'P2', name: 'Water & Weather', topicRange: '016-030', weight: 1 },
   ];
   const now = new Date('2026-12-22T20:00:00.000Z');
   const slots: PublicationScheduleSlot[] = [

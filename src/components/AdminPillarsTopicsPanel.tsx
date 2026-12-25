@@ -1923,7 +1923,7 @@ export function AdminPillarsTopicsPanel({
               maxLength={MAX_TITLE_LENGTH}
               value={pillarName}
               onChange={(e) => setPillarName(e.target.value)}
-              placeholder="e.g. Student Loans, Grants & Debt Strategy"
+              placeholder="e.g. Earth, Water & Weather"
               className="field-input mt-1"
             />
           </div>
@@ -2370,7 +2370,7 @@ export function AdminPillarsTopicsPanel({
               maxLength={MAX_TITLE_LENGTH}
               value={topicTitle}
               onChange={(e) => setTopicTitle(e.target.value)}
-              placeholder="e.g. Zero-Fee Index ETF Expense Ratios"
+              placeholder="e.g. Why Ice Floats"
               className="field-input mt-1"
             />
           </div>

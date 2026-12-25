@@ -108,12 +108,12 @@ test('downloadable .doc, .xls, and .md templates exist with valid binary formats
 test('extractDocumentForParsing handles .md, .xls/.xlsx, .doc (OLE2/RTF/HTML), and text .pdf', async () => {
   // Markdown
   const mdDoc = await extractDocumentForParsing(
-    Buffer.from('## Money Myths\n- **Rule of 72**: Divide 72 by rate to double money.\n', 'utf8'),
+    Buffer.from('## Everyday Science\n- **How Rainbows Form**: Raindrops split sunlight into colors.\n', 'utf8'),
     'topics.md',
   );
   assert.equal(mdDoc.kind, 'markdown');
   assert.equal(mdDoc.textChunks.length, 1);
-  assert.match(mdDoc.textChunks[0], /Rule of 72/);
+  assert.match(mdDoc.textChunks[0], /How Rainbows Form/);
 
   // Spreadsheet (.xlsx built with node-xlsx including an Instructions sheet that should be skipped)
   const xlsBuf = Buffer.from(
@@ -122,7 +122,7 @@ test('extractDocumentForParsing handles .md, .xls/.xlsx, .doc (OLE2/RTF/HTML), a
         name: 'Topics',
         data: [
           ['Pillar', 'Topic Title', 'Learning Pearl'],
-          ['Investing', 'Index Funds', 'Buying the haystack beats picking needles.'],
+          ['Nature', 'Bird Calls', 'Birds use distinct calls to warn the flock.'],
         ],
         options: {},
       },
@@ -138,7 +138,7 @@ test('extractDocumentForParsing handles .md, .xls/.xlsx, .doc (OLE2/RTF/HTML), a
   );
   const sheetDoc = await extractDocumentForParsing(xlsBuf, 'plan.xlsx');
   assert.equal(sheetDoc.kind, 'spreadsheet');
-  assert.match(sheetDoc.textChunks[0], /Index Funds/);
+  assert.match(sheetDoc.textChunks[0], /Bird Calls/);
   assert.ok(!sheetDoc.textChunks[0].includes('Ignore this example row'));
 
   // Empty .xls template (headers only on Topics sheet) is rejected cleanly
@@ -157,12 +157,12 @@ test('extractDocumentForParsing handles .md, .xls/.xlsx, .doc (OLE2/RTF/HTML), a
 
   // RTF saved as .doc
   const rtfBuf = Buffer.from(
-    String.raw`{\rtf1\ansi{\fonttbl{\f0 Arial;}}Pillar\cell Topic\cell Pearl\row Finance\cell Credit Math\cell Keep utilization under 30 percent.\row}`,
+    String.raw`{\rtf1\ansi{\fonttbl{\f0 Arial;}}Pillar\cell Topic\cell Pearl\row Water\cell Ice Crystals\cell Compare frozen and liquid water.\row}`,
     'latin1',
   );
   const rtfExtracted = await extractDocumentForParsing(rtfBuf, 'notes.doc');
   assert.equal(rtfExtracted.kind, 'word');
-  assert.match(rtfExtracted.textChunks[0], /Credit Math/);
+  assert.match(rtfExtracted.textChunks[0], /Ice Crystals/);
 
   // HTML saved as .doc preserves table cells cleanly
   const htmlBuf = Buffer.from(
@@ -204,15 +204,15 @@ test('extractDocumentForParsing handles .md, .xls/.xlsx, .doc (OLE2/RTF/HTML), a
 
 test('parseTopicDocument routes through configured parser AI, emits progress, keeps pillar continuity, and matches existing items', async () => {
   const existingPillars: ContentPillar[] = [
-    { id: 1, code: '01', name: 'Personal Finance Hacks', topicRange: '1', weight: 1.0 },
+    { id: 1, code: '01', name: 'Everyday Science', topicRange: '1', weight: 1.0 },
   ];
   const existingTopics: TopicItem[] = [
     {
       id: 1,
       topicCode: '001',
       pillarId: 1,
-      title: 'The Rule of 72',
-      learningPearl: 'Divide 72 by annual rate.',
+      title: 'How Rainbows Form',
+      learningPearl: 'Raindrops split sunlight into colors.',
       status: 'queued',
       priority: 1,
     },
@@ -249,12 +249,12 @@ test('parseTopicDocument routes through configured parser AI, emits progress, ke
             grounding: null,
             output_text: JSON.stringify({
               activePillar: 'Space & Science Myths',
-              pillars: [{ name: 'Personal Finance Hacks' }, { name: '1. Space & Science Myths' }],
+              pillars: [{ name: 'Everyday Science' }, { name: '1. Space & Science Myths' }],
               topics: [
                 {
-                  pillarName: 'Personal Finance Hacks',
-                  title: 'The Rule of 72',
-                  learningPearl: 'Divide 72 by your return rate to estimate doubling time.',
+                  pillarName: 'Everyday Science',
+                  title: 'How Rainbows Form',
+                  learningPearl: 'Light bends, reflects and spreads into colors inside droplets.',
                 },
                 {
                   pillarName: '1. Space & Science Myths',
@@ -432,8 +432,8 @@ test('Template download, streaming NDJSON parse, and atomic commit API routes wo
         },
         {
           pillarName: existingPillar.name,
-          title: 'Zero-Fee Index Math',
-          learningPearl: 'Saving 1% in annual fees compounds into 25% more retirement wealth.',
+          title: 'Measuring a Shadow',
+          learningPearl: 'Compare the shadow of a pencil at noon and at sunset.',
         },
       ],
     }),
@@ -455,7 +455,7 @@ test('Template download, streaming NDJSON parse, and atomic commit API routes wo
     .sort((a, b) => a.priority - b.priority);
   assert.equal(sortedActive[0].title, 'Moon Landing Verification');
   assert.equal(sortedActive[0].priority, 1);
-  assert.equal(sortedActive[1].title, 'Zero-Fee Index Math');
+  assert.equal(sortedActive[1].title, 'Measuring a Shadow');
   assert.equal(sortedActive[1].priority, 2);
 
   // Idempotent replay returns identical response without duplicating topics
@@ -477,8 +477,8 @@ test('Template download, streaming NDJSON parse, and atomic commit API routes wo
         },
         {
           pillarName: existingPillar.name,
-          title: 'Zero-Fee Index Math',
-          learningPearl: 'Saving 1% in annual fees compounds into 25% more retirement wealth.',
+          title: 'Measuring a Shadow',
+          learningPearl: 'Compare the shadow of a pencil at noon and at sunset.',
         },
       ],
     }),

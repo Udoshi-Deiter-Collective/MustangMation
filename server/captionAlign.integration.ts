@@ -24,7 +24,7 @@ test('alignWithFlite times multi-sentence narration on the same clock as the mix
   const dir = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-align-it-'));
   try {
     // Two sentences and a colon: `flite -f` would split these into three utterances with their own pauses and clocks.
-    const text = 'Simple: the store pays them. Credit cards take about 2.5% per sale.';
+    const text = 'Simple: the ice floats. Water expands by about 9% as it freezes.';
     await writeFile(path.join(dir, 'narration.txt'), text);
     // The renderer's own synthesis path (headlessAudio synthesizePcm).
     await run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'flite=textfile=narration.txt:voice=slt', 'narration.wav'], { cwd: dir });

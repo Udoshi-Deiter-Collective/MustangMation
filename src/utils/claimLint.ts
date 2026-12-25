@@ -25,12 +25,12 @@ export const CLAIM_LINT_RULES: readonly ClaimLintRule[] = [
   },
   {
     id: 'over-precise-exact',
-    pattern: /\b(exact(ly)?|precisely)\b(?:\W+\w+){0,4}?\W+(\d|\$|%|how many|how much|years?|months?|weeks?|days?|dollars?|percent|times|amount|number|rate|cost|price)(?:\s+\w+)?/gi,
+    pattern: /\b(exact(ly)?|precisely)\b(?:\W+\w+){0,4}?\W+(\d|%|how many|how much|years?|months?|weeks?|days?|percent|times|amount|number|rate)(?:\s+\w+)?/gi,
     issue: "'Exactly' implies precision this estimate does not have.",
   },
   {
     id: 'over-precise-figure',
-    pattern: /(?:\b(?:about|approximately|roughly|around|estimated|projected|average|up to)|~)\W+\$?\d{1,3}(?:,\d{3})*\.\d{2,}|\$?\d{1,3}(?:,\d{3})*\.\d{2,}(?:\W+\w+){0,3}?\W+(?:estimated|projected|on average|approximately)\b/gi,
+    pattern: /(?:\b(?:about|approximately|roughly|around|estimated|projected|average|up to)|~)\W+\d{1,3}(?:,\d{3})*\.\d{2,}|\d{1,3}(?:,\d{3})*\.\d{2,}(?:\W+\w+){0,3}?\W+(?:estimated|projected|on average|approximately)\b/gi,
     issue: 'This figure is more precise than an estimate can be.',
   },
 ];

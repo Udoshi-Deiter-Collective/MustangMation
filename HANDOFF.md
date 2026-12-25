@@ -8,7 +8,7 @@
 
 ## 1. System Overview & Current Architecture
 
-**MustangMation Studio** automates a 5-stage short-form educational video production pipeline (targeting global Gen Z ages 17–27 across TikTok, YouTube Shorts, Instagram Reels, and Facebook Reels):
+**MustangMation Studio** automates a 5-stage short-form educational video production pipeline (for TikTok, YouTube Shorts, Instagram Reels, and Facebook Reels):
 
 1. **Stage 1 — The List**: 144 pre-loaded topics across 12 content pillars, priority queue, 12×12 visual matrix, and Stage 1 → Stage 2 JSON seed handoff.
 2. **Stage 2 — AI Script Writer**: Gemini Interactions API (`gemini-4-hydrogen`) generating fact-checked stats, learning pearls, payoff-first hooks (3 single-variable variants A/B/C), send triggers, and timed beats for either **62–68s Cross-Post Master** or **30s Rapid Four-Beat** format.
@@ -51,7 +51,7 @@
 ### Frontend (`src/`)
 - `src/types/pipeline.ts` — Canonical TypeScript domain types (`PipelineWorkspaceState`, `TopicItem`, `ProductionRun`, `Stage2ScriptOutput`, `Stage3StoryboardOutput`, `Stage4ProducerOutput`, `Stage5PublisherOutput`, `MonetizationProfile`, etc.).
 - `src/data/topics.ts` — All 144 topics verbatim across 12 content pillars.
-- `src/data/sampleRun.ts` — Pre-loaded Topic #013 (*How "Buy Now, Pay Later" (BNPL) Makes Money*) complete sample run, `SYSTEM_PROMPT_BLOCK`, `DEFAULT_BAN_LIST`, `[TEST]` A/B hypotheses, initial hooks/templates, and monetization baseline.
+- `src/data/sampleRun.ts` — Pre-loaded Topic #013 (*Why Ice Floats*) complete sample run, `SYSTEM_PROMPT_BLOCK`, `DEFAULT_BAN_LIST`, `[TEST]` A/B hypotheses, initial hooks/templates, and monetization baseline.
 - `src/utils/qaValidator.ts` (+ `.test.ts`) — Deterministic Stage 4 Automated QA Gate + negative-prompt scanner + monetization readiness calculator.
 - `src/utils/feedbackEngine.ts` (+ `.test.ts`) — Stage 5 telemetry rate math (saves/1K, shares/1K, sends÷reach, likes÷reach) and pure workspace mutation engine.
 - `src/utils/canvasRenderer.ts` — 1080×1920 9:16 2.5D motion-graphics renderer (8 animated vector templates, burned captions in `y 950–1250`, TikTok/IG/YT safe-zone overlays).
@@ -78,7 +78,7 @@
   - Icons for these widgets are in `src/components/icons/`. App chrome stays on `lucide-react`.
   - Runtime deps: `framer-motion`, `recharts`, `clsx`, `tailwind-merge`, `class-variance-authority`.
   - `components.json` configures the shadcn CLI and the `@aicanvas` registry. Adding a component needs `AICANVAS_TOKEN` in your shell; neither the server nor the build reads it.
-- `public/assets/aistudio/` — Original reference attachments including `mustangmation_0fe0acca.png` (brand emblem), topic list PDF, prompt checklist PDF, and Gen Z retention playbook markdown.
+- `public/assets/aistudio/` — Original reference attachments including `mustangmation_0fe0acca.png` (brand emblem), topic list PDF, prompt checklist PDF, and short-form retention playbook markdown.
 
 ---
 
@@ -313,7 +313,7 @@ These hard specs come directly from the user's attached Playbook & Checklist PDF
 3. **Safe Zones**: All key visuals/text inside `x 90–990`, `y 270–1250`. Burned captions centered at `y 950–1250`, `≤ 2` lines, `5–7` words/line.
 4. **Audio**: Never silent (`> 0.5s` silence fails QA). Zero licensed/claimable tracks (a YouTube Short >60s with any copyright claim earns `$0`). Speech starts `≤ 0.33s` (frame 1). First proof number/result appears `< 5.0s`.
 5. **Negative Prompts**: Never allow `"hey guys"`, `"welcome back"`, `"follow for more"`, `"link in bio"`, silent intros, end cards, or trademarked consumer brand names in scripts/storyboards.
-6. **Brand Visual Bible**: Deep Charcoal `#0E1117`, Mint Green `#00F5A0` (growth/money), Electric Coral `#FF4D6D` (fees/traps), Pure White `#FFFFFF` (kinetic type).
+6. **Brand Visual Bible**: Deep Charcoal `#0E1117`, Mint Green `#00F5A0` (progress), Electric Coral `#FF4D6D` (warnings), Pure White `#FFFFFF` (kinetic type).
 7. **YouTube copyright check**: uploads go up unlisted by default. After the upload, check YouTube Studio for copyright claims, then make the video public there. Stage 5 reminds you and has a tick box to note it; it never blocks publishing. Track the **Feb 1, 2027** 10M Shorts views / 90-day revenue threshold.
 8. **Stale narration**: a master render is refused (`409 NARRATION_STALE`) when any scene's narration changed after the voiceover was made. There is no override: regenerate the voiceover first.
 9. **Versioned filenames**: every render and voiceover is a new numbered file, never overwritten: `VID_<code>_master_v<N>.mp4`, `VID_<code>_voiceover_v<N>.wav`; a master that fails file QA is kept as `..._master_v<N>_failed.mp4`. Scene clips are `VID_<code>_scene_<n>_<taskId>.mp4`; whole videos are `VID_<code>_video_v<N>.mp4`. Files adopted from before Phase 4 keep their names and become version 1.

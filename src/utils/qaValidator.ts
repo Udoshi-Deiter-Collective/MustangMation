@@ -76,7 +76,7 @@ export function evaluateQAGate(
     ...scenes.filter((s) => s.startSec < 5).map((s) => `${s.voiceover} ${s.kineticText}`),
   ].join(' ');
   const hasEarlyProofFlag = beats.some((b) => b.isProofShot && b.startSec < 5);
-  const hasEarlyNumberOrResult = /\d+%|\$\d+|\d+x|\bdouble\b|\bbillions\b/i.test(earlyText);
+  const hasEarlyNumberOrResult = /\b\d+(?:[.,]\d+)?(?:%|x)?|\b(?:double|triple|half)\b/i.test(earlyText);
   const proofBefore5sPass = hasEarlyProofFlag || hasEarlyNumberOrResult;
 
   // 4. Shot count & pacing (13-16 shots for 62-68s; 4-7 scenes for 30s rapid)

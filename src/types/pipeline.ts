@@ -8,12 +8,12 @@ export type TopicStatus = 'queued' | 'scripting' | 'storyboard' | 'producing' | 
 export type VideoFormat = 'crosspost-65s' | 'rapid-30s';
 
 export type SceneVisualTemplate =
-  | 'checkout-vault'
-  | 'stacked-fee-comparison'
-  | 'price-tag-slice'
-  | 'calendar-late-fee'
-  | 'checkout-loop'
-  | 'compound-curve'
+  | 'reveal-card'
+  | 'stacked-comparison'
+  | 'four-parts'
+  | 'calendar-highlight'
+  | 'replay-loop'
+  | 'growth-curve'
   | 'split-comparison'
   | 'metric-callout';
 

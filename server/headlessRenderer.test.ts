@@ -6,7 +6,7 @@ import { renderHeadlessMaster } from './headlessRenderer';
 test('headless render rejects draft and wrong-duration storyboards before starting FFmpeg', async () => {
   const options = {
     topicCode: '013',
-    title: 'Buy Now, Pay Later',
+    title: 'Why Ice Floats',
     format: 'crosspost-65s' as const,
     voiceoverPath: null,
   };

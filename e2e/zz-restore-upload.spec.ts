@@ -12,7 +12,7 @@ function speechClip(): Buffer {
   const dir = mkdtempSync(path.join(tmpdir(), 'mm-e2e-clip-'));
   try {
     const file = path.join(dir, 'clip.mp4');
-    const line = 'Your savings account is losing money every single day, and here is the simple number that proves it. ';
+    const line = 'The frost on your window has a story to tell, and here is the tiny detail that reveals how it formed. ';
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1080x1920:r=30:d=30',
       '-f', 'lavfi', '-i', `flite=text='${line.repeat(8).replace(/[,.]/g, '')}':voice=slt`, '-t', '30',
       '-af', 'acompressor=threshold=0.05:ratio=8:makeup=6,loudnorm=I=-14:TP=-1:LRA=11', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',

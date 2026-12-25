@@ -14,41 +14,41 @@ interface VisualTemplateSpec {
 }
 
 export const VISUAL_TEMPLATES: Record<SceneVisualTemplate, VisualTemplateSpec> = {
-  'checkout-vault': {
-    summary: 'A card with a headline offer that turns into a spinning vault (an appealing offer hiding a money engine).',
+  'reveal-card': {
+    summary: 'A card that reveals a headline above a spinning dial.',
     required: ['label', 'value'],
-    slots: { label: 'small card header', value: 'headline offer or number', footer: 'what it really becomes (optional)' },
+    slots: { label: 'small card header', value: 'headline or number', footer: 'short explanation (optional)' },
   },
-  'stacked-fee-comparison': {
-    summary: 'Two stacked bars of the same amount; the top loses a small slice, the bottom a large coral slice.',
+  'stacked-comparison': {
+    summary: 'Two stacked bars with contrasting segments for two observations.',
     required: ['label', 'value', 'note', 'compareLabel', 'compareValue', 'compareNote'],
     slots: {
-      label: 'top option name', value: 'top amount', note: 'top cost or rate',
-      compareLabel: 'bottom option name', compareValue: 'bottom amount', compareNote: 'bottom (larger) cost or rate',
+      label: 'top option name', value: 'top amount', note: 'top annotation',
+      compareLabel: 'bottom option name', compareValue: 'bottom amount', compareNote: 'bottom (larger) annotation',
     },
   },
-  'price-tag-slice': {
-    summary: 'A whole price tag sliced into four equal mint pieces, with items dropping into a cart.',
+  'four-parts': {
+    summary: 'A single block splits into four equal pieces, then reforms as a square.',
     required: ['value', 'unit'],
     slots: { value: 'whole amount', unit: 'one of the four equal parts', footer: 'resulting effect (optional)' },
   },
-  'calendar-late-fee': {
-    summary: 'Four calendar tiles; three show a recurring amount and the fourth flips coral to a penalty.',
+  'calendar-highlight': {
+    summary: 'Four calendar tiles; the fourth flips to reveal a highlighted detail.',
     required: ['unit', 'note'],
-    slots: { unit: 'recurring amount', note: 'penalty shown on the flipped tile (two short words)' },
+    slots: { unit: 'repeated label', note: 'highlight shown on the flipped tile (two short words)' },
   },
-  'checkout-loop': {
+  'replay-loop': {
     summary: 'A pulsing button with a hovering cursor that loops back to the opening.',
     required: ['value'],
     slots: { value: 'button text', label: 'card header (optional)', note: 'amount at top right (optional)', footer: 'loop hint (optional)' },
   },
-  'compound-curve': {
+  'growth-curve': {
     summary: 'An exponential mint curve pulling away from a flat coral baseline.',
     required: [],
-    slots: { label: 'chart title (optional, default COMPOUND GROWTH)' },
+    slots: { label: 'chart title (optional, default GROWTH OVER TIME)' },
   },
   'split-comparison': {
-    summary: 'Two stacked panels contrasting a lever and its hidden cost; panel text comes from kineticText split on "/".',
+    summary: 'Two stacked panels contrasting two ideas; panel text comes from kineticText split on "/".',
     required: [],
     slots: { label: 'top panel header (optional)', compareLabel: 'bottom panel header (optional)' },
   },

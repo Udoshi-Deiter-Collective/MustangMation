@@ -108,6 +108,7 @@ Captured from an isolated, credential-free build (`1440×900`, Emberline light t
 | PR #41 | Keep git worktrees inside `work_folder/` and record 2026-12-24 deploy | 2026-12-24 | `fd8f886` (PR #41) | — |
 | 261225-buq | Configure fal.ai video API, validate queue links, stop polling on permanent errors (local HTTP 200 verified) | 2026-12-25 | `4242275`, `fed78c7` | [261225-buq](./quick/261225-buq-configure-fal-video-api/) |
 | 261225-bnh | Stage 2: Export manifest button back in the bottom action bar (merged & deployed `bee9fd0`) | 2026-12-25 | `42b8a7d` (PR #42) | [261225-bnh](./quick/261225-bnh-stage-2-export-manifest-button-back-in-t/) |
+| 261225-ecw | Generalize the starter library, audience, prompts and sample episodes | 2026-12-25 | local | [261225-ecw-generalize-studio-topics-and-audience](./quick/261225-ecw-generalize-studio-topics-and-audience/) |
 
 ## Session Continuity
 

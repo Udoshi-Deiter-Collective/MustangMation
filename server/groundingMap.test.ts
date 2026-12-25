@@ -11,8 +11,8 @@ test('extractGrounding reads both index spellings and keeps byte offsets', () =>
   const { rawText, annotations } = extractGrounding(fixture);
   assert.equal(annotations.length, 4);
   assert.ok(Buffer.byteLength(rawText) > rawText.length, 'fixture has multibyte characters');
-  assert.equal(annotations[1].title, 'Fidelity'); // the camelCase one
-  assert.equal(Buffer.from(rawText).subarray(annotations[0].start, annotations[0].end).toString(), 'IRA limit for 2024');
+  assert.equal(annotations[1].title, 'SkyWatch'); // the camelCase one
+  assert.equal(Buffer.from(rawText).subarray(annotations[0].start, annotations[0].end).toString(), 'Cloud height in meters');
   assert.equal(annotations[3].title, 'vertexaisearch.cloud.google.com'); // empty title -> hostname
 });
 

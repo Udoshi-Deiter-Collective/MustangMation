@@ -97,7 +97,7 @@ test('normalizeWorkspaceDocument restores Topic 013 sample labels only for match
   const otherTopic = {
     ...sample,
     topicId: 1,
-    stage3: { ...sample.stage3!, scenes: strip(sampleScenes).map((scene) => ({ ...scene, kineticText: 'RULE OF 72' })) },
+    stage3: { ...sample.stage3!, scenes: strip(sampleScenes).map((scene) => ({ ...scene, kineticText: 'HOW RAINBOWS FORM' })) },
   };
   const result = normalizeWorkspaceDocument({
     ...seed,

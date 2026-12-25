@@ -764,11 +764,11 @@ Ember Orange stays `#FF5C16` in both themes so brand intent reads identically ac
 
 ### 9:16 Video Output Media Surface (Isolated from Studio UI)
 
-Rendered short-form videos (`src/utils/canvasRenderer.ts`, `server/headlessRenderer.ts`) follow MustangMation's **Brand Visual Bible** for 1080×1920 vertical fintech motion graphics:
+Rendered short-form videos (`src/utils/canvasRenderer.ts`, `server/headlessRenderer.ts`) follow MustangMation's **Brand Visual Bible** for 1080×1920 vertical motion graphics:
 
 - **Deep Charcoal (`#0E1117`)** — full-bleed 9:16 video frame canvas
-- **Mint Green (`#00F5A0`)** — positive financial growth, savings, and primary kinetic highlights inside the video frame
-- **Electric Coral (`#FF4D6D`)** — hidden fees, debt traps, and warning stamps inside the video frame
+- **Mint Green (`#00F5A0`)** — positive outcomes and primary kinetic highlights inside the video frame
+- **Electric Coral (`#FF4D6D`)** — risks and warning stamps inside the video frame
 - **Pure White (`#FFFFFF`)** — burned captions (`y 950–1250 px`) and kinetic headlines inside the safe zone (`x 90–990 px`, `y 270–1250 px`)
 
 These four hex values exist **exclusively** inside `<canvas>` frames, exported `.mp4`/`.webm` artifacts, and the four reference swatch chips in Stage 3 (`3A. Brand Visual Bible`). They are **not** Studio UI tokens and must never be used on buttons, navigation, badges, forms, alerts, or text outside the media viewport.
@@ -962,7 +962,7 @@ Every component below maps to YAML front-matter tokens. States that tokens canno
 - **Stat cards (`stat-card`):** Stage 2 Research Synthesis stats (`stat-value` `data-display`, `stat-label` `body-sm`) and Stage 5 Monetization Readiness gates (`title-md` platform + status badge + `data-md` threshold counters).
 - **Pillar Coverage & Filter Strip (Stage 1):** Compact wrapping strip of clickable pillar pills (`All` + one pill per visible pillar with `P{code}`, truncated pillar name, `published/total` tabular counter, and a `2px` bottom progress bar using `success` for published and `tertiary` for in-progress). Clicking any pill filters the queue directly; active selection uses `primary-container` + `on-primary-container`.
 - **Proportional Beat Timeline (Stage 2):** Segmented horizontal bar (`28px` tall, `md` radius, `2px` gaps) cycling exclusively through WCAG-verified Emberline token pairs: `primary`/`on-primary`, `tertiary`/`on-tertiary`, `secondary`/`on-secondary`, `success`/`on-success`, `primary-container`/`on-primary-container`, `tertiary-container`/`on-tertiary-container`, `warning-container`/`on-warning-container`.
-- **9:16 Video Preview Monitor (Stage 4) & Storyboard Thumbnails (Stage 3):** The `<canvas>` itself always sits inside a dedicated dark-framed media bezel (`xl` radius, `1px` `outline-variant` border, level-3 shadow in light mode) so the `#0E1117` fintech video output reads cleanly in both light and dark themes without affecting surrounding Emberline controls.
+- **9:16 Video Preview Monitor (Stage 4) & Storyboard Thumbnails (Stage 3):** The `<canvas>` itself always sits inside a dedicated dark-framed media bezel (`xl` radius, `1px` `outline-variant` border, level-3 shadow in light mode) so the `#0E1117` video output reads cleanly in both light and dark themes without affecting surrounding Emberline controls.
 - **Empty & loading states:** Centred inside a `card` with `32px`/`48px` padding, `headline-sm` heading, `body-sm` explanation (`max-w-[56ch]`), and at most one primary action (or `primary`-tinted spinner during generation).
 
 ### Tables

@@ -197,7 +197,7 @@ function buildTextSearchPrompts(topic: CitationFinderInput['topic'], stats: Cita
   const system = `You are a fact-checking research librarian for MustangMation Studio (short-form educational videos).
 For each numbered research stat below, use web search to find 1 to 2 authoritative, directly supporting primary or reputable secondary sources.
 Source quality rules:
-- Prefer primary government, statistical, academic, or official institutional sources (e.g., Federal Reserve, CFPB, IRS, BLS, SEC, FTC, Census Bureau, CDC, WHO, Pew Research, NBER, OECD, major financial institutions, established journalism).
+- Prefer primary government, statistical, academic, or official institutional sources (e.g., NASA, NOAA, USGS, Census Bureau, CDC, WHO, Pew Research, university research groups, established journalism).
 - Avoid social media posts, forums (Reddit, Quora), user-generated blogs, or low-trust content farms.
 - Only cite sources that actually support the stat's figure or claim. If no reliable source confirms a stat, state that no authoritative source was found.
 Output format:
@@ -272,7 +272,7 @@ async function searchWithGemini(
     tools: [{ type: 'google_search' as const }],
     generation_config: { thinking_level: 'low' as const },
     system_instruction: `You are a fact-checking research librarian for MustangMation Studio.
-Use Google Search to verify each research statistic below against authoritative primary or reputable secondary sources (government agencies like Federal Reserve, CFPB, IRS, BLS, SEC, FTC, Census Bureau; academic/research orgs like Pew Research, NBER, OECD; established financial institutions and journalism).
+Use Google Search to verify each research statistic below against authoritative primary or reputable secondary sources (government agencies like NASA, NOAA, USGS and the Census Bureau; academic and research organizations; established journalism).
 Avoid forums, social media, and content farms.
 For every input stat, output an entry in researchStats in the EXACT same order with a concise 1–2 sentence verificationNote grounded in the search results.
 Never write URLs in the JSON text; sources are attached automatically by Google Search grounding.`,

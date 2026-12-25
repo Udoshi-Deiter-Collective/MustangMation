@@ -270,7 +270,7 @@ test('two-way calendar sync pushes Studio slots, pulls external events, and flag
             },
             {
               id: createdRemoteId,
-              summary: '#013 (TikTok): BNPL',
+              summary: '#013 (TikTok): Why Ice Floats',
               status: 'confirmed',
               updated: new Date(Date.now() + 60_000).toISOString(),
               start: { dateTime: '2026-12-29T19:00:00.000Z' }, // moved remotely!

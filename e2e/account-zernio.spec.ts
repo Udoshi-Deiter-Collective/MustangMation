@@ -41,7 +41,7 @@ test('connecting, choosing between accounts and disconnecting', async ({ page })
       state = {
         ...empty, connected: true, checkedAt: new Date().toISOString(),
         accounts: [
-          { id: 'c'.repeat(24), platform: 'instagram', label: 'editor.finance' },
+          { id: 'c'.repeat(24), platform: 'instagram', label: 'editor.science' },
           { id: TIKTOK_1, platform: 'tiktok', label: 'editor_one' },
           { id: TIKTOK_2, platform: 'tiktok', label: 'editor_two' },
         ],
@@ -55,7 +55,7 @@ test('connecting, choosing between accounts and disconnecting', async ({ page })
   await page.getByLabel('Zernio API key').fill('sk_e2e_not_a_real_key');
   await page.getByRole('button', { name: 'Connect Zernio' }).click();
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
-  await expect(page.getByText('editor.finance')).toBeVisible();
+  await expect(page.getByText('editor.science')).toBeVisible();
   await expect(page.getByLabel('Replace API key')).toHaveValue('');
   await page.getByLabel('TikTok account').selectOption(TIKTOK_2);
   await expect(page.getByLabel('TikTok account')).toHaveValue(TIKTOK_2);

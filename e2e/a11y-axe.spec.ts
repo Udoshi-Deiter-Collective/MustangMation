@@ -70,7 +70,7 @@ for (const theme of ['light', 'dark'] as const) {
       await applyTheme(page, theme);
 
       // 1-2. Sign-in, signed out, then with the wrong-password error.
-      await page.goto('/');
+      await page.goto('/studio');
       await expect(page.locator('input[name="email"]')).toBeVisible();
       await assertTheme(page, theme);
       await gate(page, testInfo, theme, 'sign-in');
@@ -233,7 +233,7 @@ for (const theme of ['light', 'dark'] as const) {
       try {
         const phone = await phoneContext.newPage();
         await applyTheme(phone, theme);
-        await phone.goto('/');
+        await phone.goto('/studio');
         await expect(phone.locator('input[name="email"]')).toBeVisible();
         await gate(phone, testInfo, theme, 'sign-in at 390px');
       } finally {

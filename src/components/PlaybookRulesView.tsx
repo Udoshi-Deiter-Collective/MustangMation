@@ -57,7 +57,7 @@ export function PlaybookRulesView({
     <div className="space-y-8">
       <div className="pb-6 border-b border-[var(--color-outline-variant)]">
         <p className="ember-overline text-[var(--color-primary-strong)]">
-          Gen Z Short-Form Retention Playbook · Dec 2026
+          Short-Form Retention Playbook · Dec 2026
         </p>
         <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
           Prompt Checklist, Ban List & A/B Tests
@@ -162,7 +162,7 @@ export function PlaybookRulesView({
             [TEST] A/B Hypothesis Tracker
           </h2>
           <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
-            Because no platform publishes Gen Z-segmented retention curves, test these playbook hypotheses against your own analytics.
+            Use your own retention data to test these ideas with your audience.
           </p>
         </div>
 

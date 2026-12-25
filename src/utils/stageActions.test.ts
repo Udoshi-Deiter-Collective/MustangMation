@@ -54,7 +54,7 @@ test('stage 4 never offers a render the server would refuse', () => {
   assert.deepEqual([blocked.disabled, blocked.status], [true, 'No scenes.']);
 });
 
-test('stage 4 says when regenerating the narration costs money', () => {
+test('stage 4 says when regenerating the narration uses provider credits', () => {
   assert.match(stage4Action({ ...four, narrationStale: true, paidVoiceProvider: 'ElevenLabs' }).status, /uses ElevenLabs credits/);
   assert.doesNotMatch(stage4Action({ ...four, narrationStale: true }).status, /credits/);
 });

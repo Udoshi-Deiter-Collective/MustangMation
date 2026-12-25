@@ -17,9 +17,9 @@ const fixture: unknown = JSON.parse(
 const grounding = extractGrounding(fixture);
 const TODAY = '2026-12-18';
 const script = () => ({
-  topicKeyword: 'Roth IRA',
+  topicKeyword: 'Cloud cover',
   researchStats: [
-    { value: '$7,000', label: 'IRA limit', citations: [{ url: 'https://evil.example' }], url: 'https://evil.example' },
+    { value: '7,000', label: 'Height of clouds', citations: [{ url: 'https://evil.example' }], url: 'https://evil.example' },
     { value: '12%', label: 'share' },
     { value: '2x', label: 'doubling' },
   ],
@@ -148,7 +148,7 @@ test('package claim flags validate field and quote', () => {
 test('a Stage 5 flag on the related-video line is kept, since it is posted in the YouTube description (WR-02)', () => {
   const pkg = {
     tiktok: { caption: 'c', pinnedComment: 'p' },
-    youtubeShorts: { title: 't', description: 'd', relatedVideoLink: 'Guaranteed 10% returns' },
+    youtubeShorts: { title: 't', description: 'd', relatedVideoLink: 'Guaranteed 10% growth' },
     instagramReels: { caption: 'i', coverFrameSpec: '' },
     facebookReels: { caption: 'f', fastTrackSlotDay: 1 },
   } as PublishingPackage;

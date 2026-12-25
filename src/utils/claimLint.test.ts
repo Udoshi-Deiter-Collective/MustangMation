@@ -9,24 +9,24 @@ test('flags exact wording from the live run', () => {
   assert.equal(a.length, 1);
   assert.ok(a[0].quote.includes('exactly how many years'));
   assert.ok(a[0].issue.startsWith("'Exactly' implies precision"));
-  const b = lintClaimText('Learn the exact years your money doubles');
+  const b = lintClaimText('Learn the exact years a forest needs to recover');
   assert.equal(b.length, 1);
   assert.ok(b[0].quote.includes('exact years'));
 });
 
 test('flags guarantees, absolutes and over-precise figures', () => {
-  const g = lintClaimText('This trick is guaranteed to save you money');
+  const g = lintClaimText('This trick is guaranteed to save you time');
   assert.equal(g.length, 1);
   assert.equal(g[0].quote.toLowerCase(), 'guaranteed');
-  const a = lintClaimText('Send this to the friend who always clicks pay later');
+  const a = lintClaimText('Send this to the friend who always forgets the ice');
   assert.equal(a.length, 1);
   assert.equal(a[0].quote.toLowerCase(), 'always');
-  assert.equal(lintClaimText('Your balance grows to about $1,234.56 by 2030').length, 1);
+  assert.equal(lintClaimText('The trail is about 1,234.56 meters long').length, 1);
 });
 
 test('leaves plain text alone', () => {
-  assert.deepEqual(lintClaimText("That's exactly right, and fees add up"), []);
-  assert.deepEqual(lintClaimText('BNPL fees run 4–6% per purchase'), []);
+  assert.deepEqual(lintClaimText("That's exactly right, and ice floats"), []);
+  assert.deepEqual(lintClaimText('Ice takes up about 9% more space'), []);
 });
 
 test('claimSegments enumerates claim-bearing locations', () => {
@@ -55,7 +55,7 @@ test('lintRun flags are lint-sourced with stable keys', () => {
 test('the related-video line posted in the YouTube description is linted (WR-02)', () => {
   const run = structuredClone(SAMPLE_RUN_TOPIC_13);
   assert.ok(run.stage5);
-  run.stage5.package.youtubeShorts.relatedVideoLink = 'Guaranteed returns explained';
+  run.stage5.package.youtubeShorts.relatedVideoLink = 'Guaranteed results explained';
   const flags = lintRun(run).filter((f) => f.location.kind === 'package' && f.location.ref === 'youtubeShorts.relatedVideoLink');
   assert.equal(flags.length, 1);
   assert.equal(claimLocationLabel(flags[0].location), 'Related video link');

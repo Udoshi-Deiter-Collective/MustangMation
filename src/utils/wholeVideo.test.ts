@@ -12,7 +12,7 @@ const scene = (sceneNumber: number, startSec: number, endSec: number, visualActi
 } as unknown as StoryboardScene);
 const only = (...ids: VideoProviderId[]) => ({ ...NO_VIDEO_PROVIDERS, ...Object.fromEntries(ids.map((id) => [id, true])) });
 const videoProblem = (model: VideoModelId, c: VideoContent, ready = only('runway')) => problemWith(model, c, ready);
-const film = (total: number, action = 'A coin rolls.') => [scene(1, 0, total / 2, action), scene(2, total / 2, total, action)];
+const film = (total: number, action = 'A ball rolls.') => [scene(1, 0, total / 2, action), scene(2, total / 2, total, action)];
 const content = (scenes: StoryboardScene[], over: Partial<{ style: string; characters: string }> = {}) => ({ style: 'Ink wash.', characters: '', ...videoShots(scenes), ...over });
 
 test('a video is requested in whole seconds, and stretched only within the limit', () => {

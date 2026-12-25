@@ -26,7 +26,7 @@ test('computeCriticSceneDiffs returns only scenes with trimmed field changes and
     makeScene(1, { voiceover: 'Refined opening line', kineticText: 'REFINED HOOK' }),
     // Whitespace-only change should be ignored
     makeScene(2, { voiceover: '  Original voiceover 2  ' }),
-    makeScene(3, { audioSfx: 'cash register click' }),
+    makeScene(3, { audioSfx: 'camera shutter click' }),
   ];
   const flags: CriticFlag[] = [
     {
@@ -63,7 +63,7 @@ test('computeCriticSceneDiffs returns only scenes with trimmed field changes and
       field: 'audioSfx',
       label: 'Audio / SFX',
       before: 'subtle whoosh',
-      after: 'cash register click',
+      after: 'camera shutter click',
     },
   ]);
   assert.equal(diffs[1].flags.length, 0);

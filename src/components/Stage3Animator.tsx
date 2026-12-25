@@ -81,12 +81,12 @@ interface Stage3AnimatorProps {
 }
 
 const TEMPLATE_OPTIONS: { value: SceneVisualTemplate; label: string }[] = [
-  { value: 'checkout-vault', label: 'Checkout Vault Morph' },
-  { value: 'stacked-fee-comparison', label: 'Stacked Fee Comparison' },
-  { value: 'price-tag-slice', label: 'Price Tag Slice + Cart' },
-  { value: 'calendar-late-fee', label: 'Calendar Late Fee Stamp' },
-  { value: 'checkout-loop', label: 'Checkout Loop CTA' },
-  { value: 'compound-curve', label: 'Compound Growth Curve' },
+  { value: 'reveal-card', label: 'Reveal Card' },
+  { value: 'stacked-comparison', label: 'Stacked Comparison' },
+  { value: 'four-parts', label: 'Four Equal Parts' },
+  { value: 'calendar-highlight', label: 'Calendar Highlight' },
+  { value: 'replay-loop', label: 'Replay Loop' },
+  { value: 'growth-curve', label: 'Growth Curve' },
   { value: 'split-comparison', label: 'Two-Row Split Compare' },
   { value: 'metric-callout', label: 'Bold Metric Spotlight' },
 ];
@@ -94,8 +94,8 @@ const TEMPLATE_OPTIONS: { value: SceneVisualTemplate; label: string }[] = [
 /* Isolated 9:16 Video Output Brand Visual Bible reference swatches (separate from Studio UI tokens) */
 const VIDEO_BIBLE_SWATCHES = [
   { hex: '#0E1117', label: 'Deep Charcoal', role: 'Video canvas' },
-  { hex: '#00F5A0', label: 'Mint Green', role: 'Money & growth' },
-  { hex: '#FF4D6D', label: 'Electric Coral', role: 'Traps & fees' },
+  { hex: '#00F5A0', label: 'Mint Green', role: 'Progress & highlights' },
+  { hex: '#FF4D6D', label: 'Electric Coral', role: 'Alerts & contrast' },
   { hex: '#FFFFFF', label: 'Pure White', role: 'Kinetic type' },
 ];
 
