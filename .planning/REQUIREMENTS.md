@@ -90,6 +90,17 @@
 - [ ] **A11Y-02**: Critical paths pass a screen-reader review (labels, live regions for job progress and errors)
 - [ ] **A11Y-03**: A 3–5 editor usability run is conducted and its findings are recorded with completion rate and time per task
 
+### One-Action Video
+
+- [ ] **VID-01**: One voiceover take with word-level timings is the only clock: scene start and end times, caption pages and the master length are derived from it, and no narration is taken from generated video
+- [ ] **VID-02**: The picture is one continuous pass with its sound removed, either Illustrated (a whole-video model prompted with narration-derived shot times) or Presenter (narration audio plus one 9:16 image); when no connected model covers the narration in one pass, the page says so and offers the alternatives, and clips are never joined
+- [ ] **VID-03**: Admin offers one-pass video only; a saved `omni`, `runway`, `veo` or `studio` setting becomes `one-pass` on load, and existing scene-clip files and versions stay listed and downloadable
+- [ ] **VID-04**: One Remotion composition, driven by Zod-validated storyboard data, draws the picture, captions, stat graphics, hook title and brand mark, and is the same code in the in-app preview and the server render; the render browser reads only assets the server hands it over loopback, composition props carry no URLs, web security stays on, caches and concurrency are capped, and CI and the Docker image include Chrome Headless Shell with the bundle built once per release
+- [ ] **VID-05**: Burned captions are paged by code: 5 to 7 words a page (a final page may be shorter), at most 2 lines, never ending a page on the first word of a sentence, inside x 90-990 and y 950-1250, sized after the brand fonts load; unit tests cover real scripts including Topic 016
+- [ ] **VID-06**: The Remotion master is 1080x1920, 30 fps, H.264 yuv420p with AAC at 5.0 Mbps or more, and passes the same eleven file checks as the canvas renderer on the 30 s and 65 s fixtures; the canvas renderer remains selectable
+- [ ] **VID-07**: One "Generate video" action shows the total estimated cost, takes one confirmation, and runs narration, picture and render as chained durable jobs; a failed step is retried alone and a paid call is never repeated
+- [ ] **VID-08**: Stage 3 and Stage 4 show a free, scrubbable preview with safe-zone and caption-band overlays as soon as narration exists
+
 ### Publishing
 
 - [ ] **PUB-01**: An admin can connect YouTube, TikTok and Meta accounts through an in-app OAuth authorization flow requesting minimal scopes, without pasting refresh tokens
@@ -198,6 +209,14 @@ Deferred. Tracked but not in the current roadmap.
 | A11Y-01 | Phase 6 | Pending |
 | A11Y-02 | Phase 6 | Pending |
 | A11Y-03 | Phase 6 | Pending |
+| VID-01 | Phase 6.1 | Pending |
+| VID-02 | Phase 6.1 | Pending |
+| VID-03 | Phase 6.1 | Pending |
+| VID-04 | Phase 6.1 | Pending |
+| VID-05 | Phase 6.1 | Pending |
+| VID-06 | Phase 6.1 | Pending |
+| VID-07 | Phase 6.1 | Pending |
+| VID-08 | Phase 6.1 | Pending |
 | PUB-01 | Phase 7 | Pending |
 | PUB-02 | Phase 7 | Pending |
 | PUB-03 | Phase 7 | Pending |
@@ -216,10 +235,10 @@ Deferred. Tracked but not in the current roadmap.
 | OPS-05 | Phase 1 | Complete |
 
 **Coverage:**
-- v1 requirements: 66 total
-- Mapped to phases: 66
+- v1 requirements: 74 total
+- Mapped to phases: 74
 - Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-12-16*
-*Last updated: 2026-12-16 after initial definition*
+*Last updated: 2026-12-25 after adding Phase 6.1 (One-Action Video)*
