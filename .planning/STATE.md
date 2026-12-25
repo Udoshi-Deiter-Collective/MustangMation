@@ -87,8 +87,6 @@ Captured from an isolated, credential-free build (`1440×900`, Emberline light t
 
 ### Quick Tasks & Feature Merges Completed
 
-### Quick Tasks Completed
-
 | # | Description | Date | Commit / PR | Directory |
 |---|-------------|------|-------------|-----------|
 | 261220-i8z | Integrate Zernio as a publishing transport | 2026-12-20 | `486d200` (PR #17) | [261220-i8z](./quick/261220-i8z-integrate-zernio-as-a-publishing-transpo/) |
