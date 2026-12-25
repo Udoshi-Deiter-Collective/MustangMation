@@ -175,6 +175,7 @@ const stage4 = z.looseObject({
   ttsMimeType: shortText.optional(),
   visualSource: z.enum(['clips', 'studio']).optional(),
   useSceneClips: z.boolean().optional(),
+  videoSyncAccepted: z.looseObject({ videoVersionId: z.number().int().positive(), voiceoverVersionId: z.number().int().positive() }).optional(),
   videoStyle: z.looseObject({ id: shortText, name: shortText, prompt: text }).optional(),
   ttsGeneratedAt: timestamp.optional(),
   ttsProvider: z.enum(['studio', 'gemini', 'elevenlabs']).optional(),

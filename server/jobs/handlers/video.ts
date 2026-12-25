@@ -1,8 +1,8 @@
 /**
  * Whole-video job handler: one film of the entire storyboard, from whichever provider runs the chosen model.
  *
- * It is made from the stored, approved storyboard only, and only the picture is used: Stage 4 adds the voiceover,
- * captions and brand mark. Each provider's adapter (server/videoProviders) pays at most once per job, and retrying a
+ * It is made from the stored, approved storyboard only, timed to the current voiceover take when that has word timings.
+ * Only the picture is used: Stage 4 adds the voiceover, captions and brand mark. Each provider's adapter (server/videoProviders) pays at most once per job, and retrying a
  * job whose task is known keeps waiting for, or downloads, that same video.
  */
 import { randomUUID } from 'node:crypto';
@@ -25,7 +25,7 @@ import { providerError } from '../../providerClient';
 import { activateVersion, cancelVersion, completeVersion, failVersion, getVersion, reserveVersion, toVersionView } from '../../provenance/artifacts';
 import { isStoryboardApproved } from '../../provenance/chain';
 import { jobFingerprint } from '../../provenance/revisions';
-import { videoContent, videoContentRevision } from '../../provenance/wholeVideo';
+import { legacyVideoContentRevision, takeClock, videoContent, videoContentRevision } from '../../provenance/wholeVideo';
 import { ProviderTaskFailed } from '../../providerTasks';
 import { downloadClipOutput } from '../../sceneClips';
 import { assertSafeTopicCode, resolveArtifactFilePath } from '../../storage';
@@ -39,11 +39,17 @@ import type { JobContext, JobHandler, JobHandlerResult, JobSubmitInput, Prepared
 
 const MAX_VIDEO_BYTES = 600 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
-const CHANGED = 'The storyboard, style or characters changed after this video was queued, so it was not generated. Generate it again.';
+const CHANGED = 'The storyboard, style, characters or voiceover changed after this video was queued, so it was not generated. Generate it again.';
 const TIMED_OUT = 'This video is not finished yet. Retry to keep waiting for the same video; it is not charged again.';
 const failedMessage = (label: string, blocked: boolean): string => blocked
   ? `${label} blocked this video under its content rules. Reword the scene that could have caused it, then generate it again.`
   : `${label} could not make this video. Try again, choose another model, or simplify the scene descriptions.`;
+
+/** The timing the film was bought for, as frozen at submit; empty for a job queued before it was recorded. */
+function madeFor({ timing, shots, totalSec, voiceoverVersionId }: JobRecord['params']): Record<string, unknown> {
+  if (timing === undefined) return {};
+  return { timing, shots, totalSec, ...(voiceoverVersionId === undefined ? {} : { voiceoverVersionId }) };
+}
 
 export interface VideoHandlerDeps extends VideoProviderDeps {
   sql: Sql;
@@ -76,24 +82,37 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
     const run = (await readItem(sql, 'run', topicId))?.value as ProductionRun | null | undefined;
     if (!run?.stage3?.scenes?.length) throw jobError(400, 'VALIDATION', 'Generate a storyboard first.');
     if (!(await isStoryboardApproved(sql, topicId, run))) throw jobError(409, 'VALIDATION', 'Approve the storyboard before generating video.');
-    const content = await videoContent(sql, run);
+    const { voiceover, timeline, problem: takeProblem, changedScenes } = await takeClock(sql, assertSafeTopicCode(formatTopicCode(topicId)), run);
+    // Refused before anything is bought: a film timed to a take that must be replaced would be paid for twice.
+    if (takeProblem) throw changedScenes.length > 0 ? jobError(409, 'NARRATION_STALE', takeProblem, { changedScenes }) : jobError(400, 'VALIDATION', takeProblem);
+    const content = await videoContent(sql, run, timeline);
     const model = chosen ?? defaultVideoModel(content, ready());
     const problem = videoProblem(model, content, ready());
     const seconds = videoSeconds(model, content.totalSec);
     if (problem || seconds === null) throw jobError(400, 'VALIDATION', problem ?? CHANGED);
-    const revision = videoContentRevision(content);
-    return { model, seconds, revision, content, prompt: buildVideoPrompt(content, seconds), fingerprintInputs: { revision, model, seconds } };
+    const timing = {
+      timing: timeline ? 'narration' : 'planned',
+      shots: content.shots.map(({ sceneNumber, fromSec, toSec }) => ({ sceneNumber, fromSec, toSec })),
+      totalSec: content.totalSec,
+      ...(timeline && voiceover ? { voiceoverVersionId: voiceover.id } : {}),
+    };
+    // Unlike the film's own revision, this one contains the shot times: the same scenes at other times are another purchase.
+    const timedRevision = legacyVideoContentRevision(content);
+    return {
+      model, seconds, content, prompt: buildVideoPrompt(content, seconds), timing, revision: videoContentRevision(content),
+      fingerprintInputs: { revision: timedRevision, model, seconds, ...(timeline && voiceover ? { take: voiceover.id } : {}) },
+    };
   }
 
   async function prepare(input: JobSubmitInput): Promise<PreparedJob> {
     if (routing() !== 'one-pass') throw jobError(400, 'VALIDATION', 'Choose "Full video in one pass" for video generation in Admin first.');
     const topicCode = assertSafeTopicCode(formatTopicCode(input.topicId));
-    const { model, seconds, revision, fingerprintInputs } = await request(input.topicId, input.model);
+    const { model, seconds, revision, timing, fingerprintInputs } = await request(input.topicId, input.model);
     return {
       topicId: input.topicId, topicCode, sceneNumber: null, fingerprintInputs, serialKey: `video:${topicCode}`,
       paid: true, provider: VIDEO_MODELS[model].provider, steps: [...JOB_STEPS.video],
       // A retry copies the params, so it repeats a lost submit under the same key; a new take gets its own.
-      params: { model, durationSec: seconds, revision, submitKey: randomUUID() },
+      params: { model, durationSec: seconds, revision, submitKey: randomUUID(), ...timing },
     };
   }
 
@@ -101,11 +120,11 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
   async function buy(ctx: JobContext, code: string): Promise<VideoRequest> {
     const { job } = ctx;
     if (!isVideoModelId(job.params.model)) throw jobError(400, 'VALIDATION', 'Choose a video model.');
-    const { fingerprintInputs, ...video } = await request(job.topicId, job.params.model);
+    const { model, seconds, content, prompt, fingerprintInputs } = await request(job.topicId, job.params.model);
     // Pay only for what was submitted: an edit made while the job waited belongs to a new job.
     if (jobFingerprint('video', code, fingerprintInputs) !== job.fingerprint) throw jobError(409, 'VALIDATION', CHANGED);
     await ctx.setStep('submitted');
-    return video;
+    return { model, seconds, content, prompt };
   }
 
   async function makeFilm(ctx: JobContext, code: string, provider: VideoProviderId): Promise<FinishedVideo> {
@@ -150,7 +169,9 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
     try {
       await store(ctx, code, version.filename, provider, film);
       const media = await probeClip(file, ctx.signal);
-      const done = await completeVersion(sql, version.id, { details: { ...media, requestedSec: job.params.durationSec } });
+      const done = await completeVersion(sql, version.id, {
+        details: { ...media, filmSec: media.durationSec, requestedSec: job.params.durationSec, ...madeFor(job.params) },
+      });
       await ctx.assertOwned();
       await activateVersion(sql, version.id);
       return {

@@ -23,6 +23,7 @@ import type { JobView } from '../src/types/jobs';
 import type { SceneClip } from '../src/types/media';
 import type { ProductionRun, PublishReceipt, PublishingPackage, VideoFormat } from '../src/types/pipeline';
 import { stableEqual, stripStrippedFields } from '../src/utils/itemFields';
+import { videoShots } from '../src/utils/wholeVideo';
 import { principalToActor } from './auth/audit';
 import { getPrincipal } from './auth/context';
 import { readItem } from './db/workspaceRepository';
@@ -44,6 +45,7 @@ import {
   runStage5PackageGeneration,
 } from './pipelineService';
 import { isPublishPlatformId, publishEpisodeToAll, publishEpisodeToPlatform, type PublishMode } from './publishers';
+import { storedTakeWords } from './narrationClock';
 import { recordArtifactOrFail, recordArtifactWithRetry, recordReceiptsWithRetry, ttsReplayHooks } from './routeRecording';
 import { recordActualPublishForTopic } from './calendar/scheduleRepository';
 import { pushScheduleToConnectedCalendars } from './calendar/syncService';
@@ -56,6 +58,7 @@ import { jobServiceFor, type JobService } from './jobs/service';
 import { activeVersion, cancelVersion, reserveVersion, versionFilename } from './provenance/artifacts';
 import { publishClaimedMaster } from './provenance/publishClaim';
 import { assertMasterPublishable } from './provenance/publishGate';
+import { takeClock, wholeVideo } from './provenance/wholeVideo';
 import { markTopicArtifactsDeleted } from './retention';
 import { CHARACTERS_MAX } from '../src/types/visualStyle';
 import { readClipMetadata } from './sceneClips';
@@ -615,6 +618,42 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       }
       res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
       res.sendFile(filePath);
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
+  // The real timings of the current voiceover take, for the preview. Every field is listed here, so a version's stored
+  // details (paths, provider data) never reach the browser by accident.
+  app.get('/api/media/timeline/:topicCode', async (req, res) => {
+    try {
+      const code = assertSafeTopicCode(req.params.topicCode);
+      const sql = getSql();
+      const id = await topicIdForCode(code);
+      const item = id === null ? null : await readItem(sql, 'run', id);
+      if (!item?.value || item.deleted) {
+        res.status(404).json({ error: NO_RUN });
+        return;
+      }
+      const run = item.value as ProductionRun;
+      const clock = await takeClock(sql, code, run);
+      const { selected, sync } = await wholeVideo(sql, code, run, clock);
+      const planned = videoShots(run.stage3?.scenes ?? []);
+      const filmSec = selected?.details.filmSec ?? selected?.details.durationSec;
+      res.json({
+        timeline: clock.timeline,
+        problem: clock.problem,
+        planned: {
+          durationSec: planned.totalSec,
+          scenes: planned.shots.map((s) => ({ sceneNumber: s.sceneNumber, startSec: s.fromSec, endSec: s.toSec })),
+        },
+        timingSource: clock.voiceover ? storedTakeWords(clock.voiceover.details)?.timingSource ?? null : null,
+        voiceover: clock.voiceover ? { versionId: clock.voiceover.id, filename: clock.voiceover.filename } : null,
+        picture: selected
+          ? { versionId: selected.id, filename: selected.filename, filmSec: typeof filmSec === 'number' ? filmSec : null, sync }
+          : null,
+      });
     } catch (err) {
       const { status, ...body } = formatApiError(err);
       res.status(status).json(body);

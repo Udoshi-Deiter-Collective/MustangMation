@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { StoryboardScene } from '../types/pipeline';
 import {
-  MAX_VIDEO_STRETCH, NO_VIDEO_PROVIDERS, VIDEO_MODELS, VIDEO_MODEL_IDS, VIDEO_PROVIDER_IDS, buildVideoPrompt, defaultVideoModel, estimateVideoCostUsd,
-  isVideoModelId, promptOverrun, videoModelName, videoProblem as problemWith, videoSeconds, videoShots, type VideoContent, type VideoModelId, type VideoProviderId,
+  MAX_SHOT_DRIFT_SEC, MAX_VIDEO_STRETCH, NO_ONE_PASS_MODEL, NO_VIDEO_PROVIDERS, VIDEO_MODELS, VIDEO_MODEL_IDS, VIDEO_PROVIDER_IDS, buildVideoPrompt, defaultVideoModel, estimateVideoCostUsd,
+  filmSync,  isVideoModelId, promptOverrun, videoModelName, videoProblem as problemWith, videoSeconds, videoShots, type VideoContent, type VideoModelId, type VideoProviderId,
 } from './wholeVideo';
 
 const scene = (sceneNumber: number, startSec: number, endSec: number, visualAction = `Action ${sceneNumber}`): StoryboardScene => ({
@@ -54,7 +54,7 @@ test('every provider can film the short format, and is named when it is not conn
   }
   assert.match(videoProblem('fal_kling_4_5', content(film(30)))!, /^fal\.ai is not connected\./);
   assert.match(videoProblem('muse_video_2', content(film(30)), only())!, /^No video provider is connected yet\./);
-  assert.match(videoProblem('google_omni', content(film(65)), only('omni'))!, /at most 30 seconds.*No connected provider makes one this long\.$/);
+  assert.match(videoProblem('google_omni', content(film(65)), only('omni'))!, /at most 30 seconds.*Use Presenter, or the drawn graphics\.$/);
   assert.equal(videoModelName('fal_pixverse_v7'), 'PixVerse V7 on fal.ai');
   assert.equal(videoModelName('google_omni'), 'Google Omni 1.2');
 });
@@ -116,4 +116,89 @@ test('model ids are checked against the list', () => {
   assert.deepEqual([...VIDEO_MODEL_IDS].sort(), Object.keys(VIDEO_MODELS).sort());
   assert.equal(isVideoModelId('muse_video_2'), true);
   for (const bad of ['toString', 'gen4.5', '', null, 5]) assert.equal(isVideoModelId(bad), false);
+});
+
+test('with a narration timeline the shots and the length come from the take, not the storyboard', () => {
+  const scenes = [scene(1, 0, 10), scene(2, 10, 20), scene(3, 20, 30)];
+  const timeline = {
+    durationSec: 64.5,
+    scenes: [{ sceneNumber: 1, startSec: 0.2, endSec: 21 }, { sceneNumber: 2, startSec: 21, endSec: 40.25 }, { sceneNumber: 3, startSec: 40.25, endSec: 64.5 }],
+  };
+  const timed = videoShots(scenes, timeline);
+  assert.equal(timed.totalSec, 64.5);
+  assert.deepEqual(timed.shots, [
+    { sceneNumber: 1, fromSec: 0, toSec: 21, action: 'Action 1' },
+    { sceneNumber: 2, fromSec: 21, toSec: 40.25, action: 'Action 2' },
+    { sceneNumber: 3, fromSec: 40.25, toSec: 64.5, action: 'Action 3' },
+  ]);
+  assert.deepEqual(scenes.map((s) => [s.startSec, s.endSec]), [[0, 10], [10, 20], [20, 30]], 'the storyboard is not rewritten');
+  assert.equal(videoShots(scenes).totalSec, 30);
+});
+
+const timing = (total: number, cut: number, numbers = [1, 2]) => ({
+  totalSec: total,
+  shots: [{ sceneNumber: numbers[0], fromSec: 0, toSec: cut, action: 'a' }, { sceneNumber: numbers[1], fromSec: cut, toSec: total, action: 'b' }],
+});
+
+test('a film stays in sync up to 1.5 s of drift at every shot boundary, in either direction', () => {
+  assert.equal(MAX_SHOT_DRIFT_SEC, 1.5);
+  const made = timing(65, 30);
+  for (const drift of [0, 0.8, 1.4, 1.5, -1.4, -1.5]) assert.deepEqual(filmSync(made, timing(65, 30 + drift), 60), { inSync: true }, String(drift));
+  for (const drift of [1.6, 2.5, -1.6]) {
+    const sync = filmSync(made, timing(65, 30 + drift), 60);
+    assert.equal(sync.inSync, false, String(drift));
+    assert.ok(!sync.inSync && sync.reason.includes(`${Math.abs(drift)} seconds`), JSON.stringify(sync));
+  }
+  assert.equal(filmSync(made, timing(66.4, 30), 60).inSync, true, 'the end is a boundary too');
+  assert.equal(filmSync(made, timing(66.6, 30), 60).inSync, false);
+});
+
+test('a film stays in sync while it needs at most the 1.15x stretch, longer or shorter', () => {
+  const now = timing(57, 30);
+  assert.equal(filmSync(now, now, 57 / 1.14).inSync, true);
+  assert.equal(filmSync(now, now, 57 * 1.14).inSync, true);
+  for (const filmSec of [57 / 1.16, 57 * 1.16]) {
+    const sync = filmSync(now, now, filmSec);
+    assert.ok(!sync.inSync && /57(\.0)? seconds/.test(sync.reason), JSON.stringify(sync));
+  }
+  for (const filmSec of [0, Number.NaN]) assert.equal(filmSync(now, now, filmSec).inSync, false);
+});
+
+test('other scenes, or another order, are never in sync', () => {
+  const made = timing(65, 30);
+  assert.equal(filmSync(made, timing(65, 30, [2, 1]), 60).inSync, false);
+  assert.equal(filmSync(made, { ...made, shots: made.shots.slice(0, 1) }, 60).inSync, false);
+});
+
+test('Google Omni is chosen only when nothing else connected can film the storyboard', () => {
+  const pick = (total: number, ...ids: VideoProviderId[]) => defaultVideoModel(content(film(total)), only(...ids));
+  assert.equal(pick(30, 'omni', 'openart'), 'openart_muse_video_2');
+  assert.equal(pick(30, 'omni', 'higgsfield'), 'higgsfield_muse_video_2');
+  assert.equal(pick(65, 'omni', 'fal'), 'fal_pixverse_v7');
+  assert.equal(pick(65, 'omni', 'higgsfield'), 'higgsfield_muse_video_2', 'nothing fits, and Omni is still not the default');
+  assert.equal(pick(30, 'omni'), 'google_omni');
+  // The suggestion in a refusal follows the same rule.
+  assert.match(videoProblem('happywan', content(film(30, 'x'.repeat(13_000))), only('runway', 'omni', 'openart'))!, /or choose Muse Video 2 on Runway\.$/);
+  assert.match(VIDEO_MODELS.google_omni.note, /^Continues its own film in steps:/);
+});
+
+test('PixVerse V7 on fal films a 65 s master in one pass; 45 s models refuse and name the alternatives', () => {
+  const long: VideoContent = { style: 'Ink wash.', characters: '', ...videoShots(film(30), {
+    durationSec: 65, scenes: [{ sceneNumber: 1, startSec: 0, endSec: 33 }, { sceneNumber: 2, startSec: 33, endSec: 65 }],
+  }) };
+  assert.equal(defaultVideoModel(long, only('fal')), 'fal_pixverse_v7');
+  const seconds = videoSeconds('fal_pixverse_v7', 65)!;
+  assert.ok(Number.isInteger(seconds) && seconds <= 60 && 65 / seconds <= MAX_VIDEO_STRETCH);
+  assert.equal(videoProblem('fal_pixverse_v7', long, only('fal')), null);
+  assert.match(VIDEO_MODELS.fal_pixverse_v7.note, /62 to 68 second masters in one pass/);
+
+  assert.equal(NO_ONE_PASS_MODEL, 'No connected model films this length in one pass, and clips are never joined. Use Presenter, or the drawn graphics.');
+  for (const model of ['higgsfield_muse_video_2', 'higgsfield_happywan', 'higgsfield_kling_4_5'] as const) {
+    assert.ok(videoProblem(model, long, only('higgsfield'))!.endsWith(NO_ONE_PASS_MODEL), model);
+  }
+});
+
+test('a model that covers the length is named even when its prompt limit still has to be met', () => {
+  const problem = videoProblem('muse_video_2', content(film(65, 'x'.repeat(1200))))!;
+  assert.match(problem, /Choose PixVerse V7 on Runway instead\.$/);
 });

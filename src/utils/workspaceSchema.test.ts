@@ -114,3 +114,20 @@ test('claim acknowledgements are validated', () => {
   assert.equal(parseWorkspacePayload(withAcks({ a1b2c3d4e5f60718: { ...ack, reason: 'too short' } })).ok, false);
   assert.equal(parseWorkspacePayload(withAcks({ 'not-hex': ack })).ok, false);
 });
+
+test('an accepted out-of-sync film survives a save and an export and import', () => {
+  const videoSyncAccepted = { videoVersionId: 12, voiceoverVersionId: 7 };
+  const saved = parseWorkspacePayload(withStage('stage4', { videoSyncAccepted }));
+  assert.ok(saved.ok);
+  assert.deepEqual(saved.workspace.runs[13].stage4?.videoSyncAccepted, videoSyncAccepted);
+  const imported = parseWorkspacePayload(JSON.parse(JSON.stringify(saved.workspace)));
+  assert.ok(imported.ok);
+  assert.deepEqual(imported.workspace.runs[13].stage4?.videoSyncAccepted, videoSyncAccepted);
+
+  const without = parseWorkspacePayload(payload());
+  assert.ok(without.ok);
+  assert.equal('videoSyncAccepted' in without.workspace.runs[13].stage4!, false);
+  for (const bad of [{ videoVersionId: 12 }, { videoVersionId: 0, voiceoverVersionId: 7 }, { videoVersionId: 1.5, voiceoverVersionId: 7 }, 'yes']) {
+    assert.equal(parseWorkspacePayload(withStage('stage4', { videoSyncAccepted: bad })).ok, false, JSON.stringify(bad));
+  }
+});
