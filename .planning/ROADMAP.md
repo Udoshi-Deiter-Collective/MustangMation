@@ -190,10 +190,24 @@ Plans:
 **Goal:** One button turns an approved storyboard into a finished master: one verbatim narration track sets the timing, one picture pass (illustrated or presenter) follows it, and a Remotion composition, previewable before rendering, adds rule-checked captions, figures and the brand layer.
 **Requirements**: VID-01, VID-02, VID-03, VID-04, VID-05, VID-06, VID-07, VID-08
 **Depends on:** Phase 6
-**Plans:** 0 plans
+**Plans:** 15 plans
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 06.1 to break down)
+- [ ] 06.1-01-PLAN.md — Requirements VID-01..VID-08 and decisions D-15..D-21 on record; caption pager with real-script tests (VID-05)
+- [ ] 06.1-02-PLAN.md — Narration timeline; word-timing sources (ElevenLabs timestamps, flite, transcript); words stored on the take (VID-01)
+- [ ] 06.1-03-PLAN.md — One-pass only on the server: setting migrated on load, scene-clip refusals, MCP, no joined clips for new masters (VID-03)
+- [ ] 06.1-04-PLAN.md — Remotion toolchain: pinned packages, bundle build, Chrome in Docker/CI/deploy, licence and telemetry disclosure (VID-04, VID-06)
+- [ ] 06.1-05-PLAN.md — The Remotion composition: props schema, measured layout, picture/caption/stat/title/brand/guide layers (VID-04, VID-05)
+- [ ] 06.1-06-PLAN.md — Render path on the narration timeline; caption-basis-2; pager in the canvas renderer and timing editor (VID-01, VID-05)
+- [ ] 06.1-07-PLAN.md — Picture path on the timeline: shot times, whole-video-2, sync judgement, catalogue rules, timeline route (VID-01, VID-02)
+- [ ] 06.1-08-PLAN.md — One-pass only on the client: type narrowed, per-scene controls removed, earlier scene clips listed (VID-03)
+- [ ] 06.1-09-PLAN.md — Remotion encoder behind the renderer interface: asset listener, caps, retry seam, QA layout, parity on 30 s and 65 s (VID-04, VID-06)
+- [ ] 06.1-10-PLAN.md — Free preview Player in Stage 3 and Stage 4 with safe-zone and caption-band overlays (VID-04, VID-08)
+- [ ] 06.1-11-PLAN.md — Presenter path on the server: image upload, catalogue kinds, fal upload/submit/cleanup, presenter video job (VID-02)
+- [ ] 06.1-12-PLAN.md — Generate-video plan and execute: chained jobs, cost guard, step-alone retry, chain id (VID-07)
+- [ ] 06.1-13-PLAN.md — Picture choice per video in Stage 3: Illustrated, Presenter or Drawn graphics, presenter image field (VID-02)
+- [ ] 06.1-14-PLAN.md — The "Generate video" button and confirmation; narration-first purchase rule; Remotion default; docs (VID-01, VID-06, VID-07)
+- [ ] 06.1-15-PLAN.md — [checkpoint] First live paid generation (rapid Illustrated + Presenter) and operator-approved production deploy (VID-02, VID-06, VID-07)
 
 ### Phase 7: Live Publishing
 **Goal**: Approved masters can be published to YouTube, TikTok, Instagram and Facebook on authorized accounts, safely and with receipts.
