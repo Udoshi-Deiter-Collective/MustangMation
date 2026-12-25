@@ -185,6 +185,16 @@ Plans:
 - [ ] 06-17-PLAN.md — [checkpoint] 3-5 editor usability run with completion rate and time per task (A11Y-03)
 **UI hint**: yes
 
+### Phase 06.1: One-Action Video: narration-first timing, Remotion preview and render (INSERTED)
+
+**Goal:** One button turns an approved storyboard into a finished master: one verbatim narration track sets the timing, one picture pass (illustrated or presenter) follows it, and a Remotion composition, previewable before rendering, adds rule-checked captions, figures and the brand layer.
+**Requirements**: VID-01, VID-02, VID-03, VID-04, VID-05, VID-06, VID-07, VID-08
+**Depends on:** Phase 6
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 06.1 to break down)
+
 ### Phase 7: Live Publishing
 **Goal**: Approved masters can be published to YouTube, TikTok, Instagram and Facebook on authorized accounts, safely and with receipts.
 **Depends on**: Phase 6
