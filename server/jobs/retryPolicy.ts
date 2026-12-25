@@ -28,7 +28,7 @@ const SAFE_LOCAL_MESSAGES = new Set(['The render failed in FFmpeg. Details are i
 /** Messages written for editors: job service refusals, and errors whose author marked the text `safeMessage`. */
 const isSafeMessage = (err: unknown): boolean =>
   err instanceof JobServiceError || (err as { safeMessage?: unknown } | null)?.safeMessage === true;
-const PRESERVED_CODES = new Set(['NARRATION_STALE', 'RUN_CHANGED', 'TIMED_OUT', 'VALIDATION', 'CANCELLED', 'LOCAL_FAILED', 'PROVIDER_FAILED']);
+const PRESERVED_CODES = new Set(['NARRATION_STALE', 'RUN_CHANGED', 'TIMED_OUT', 'VALIDATION', 'CANCELLED', 'LOCAL_FAILED', 'PROVIDER_FAILED', 'RENDER_NETWORK_LOST']);
 
 function fail(partial: Omit<JobFailure, 'retryAfterMs'> & { retryAfterMs?: number | null }): JobFailure {
   return { retryAfterMs: null, ...partial };
@@ -56,6 +56,10 @@ export function classifyJobFailure(err: unknown): JobFailure {
   }
   if (code === 'TIMED_OUT') {
     return fail({ code, category: 'timed_out', status: 504, retryable: true, message: 'The job timed out. Try again.' });
+  }
+  if (code === 'RENDER_NETWORK_LOST') {
+    // The encoder has already rendered again by itself; more attempts would only delay the message.
+    return fail({ code, category: 'local_failed', status: status ?? 503, retryable: false, message: isSafeMessage(err) ? message : GENERIC_MESSAGE });
   }
   if (status !== undefined && status >= 400 && status < 500) {
     return fail({ code: 'VALIDATION', category: 'validation', status, retryable: false, message: isSafeMessage(err) ? message : GENERIC_MESSAGE });

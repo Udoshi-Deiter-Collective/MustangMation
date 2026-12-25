@@ -424,6 +424,7 @@ test('the render job records its engine, and neither engine reuses the other\'s 
   try {
     await initAdminSettings(f.db.sql, { refreshMs: 0 });
     await adoptLegacyArtifacts(f.db.sql, { dataDir: f.dataDir });
+    setRemotionEncoderLoader(null);
     await assert.rejects(remotion.service.submit(request, principal), { statusCode: 503, message: /not available in this build/ });
 
     // The canvas encoder stands in for the Remotion one: this is about what the job records, not about the picture.
@@ -475,6 +476,7 @@ test('a render queued behind a voiceover job is refused before that voiceover is
     await adoptLegacyArtifacts(f.db.sql, { dataDir: f.dataDir });
     const prepare = (renderEngine: 'canvas' | 'remotion') => createRenderHandler({ sql: f.db.sql, dataDir: f.dataDir, config: { ...jobConfig({}), renderEngine } })
       .prepare({ kind: 'render', topicId: 13 }, { userId: null, label: 'Test', role: 'editor', via: 'api' }, { afterVoiceover: { fingerprint: 'e'.repeat(64) } });
+    setRemotionEncoderLoader(null);
     await assert.rejects(prepare('remotion'), { statusCode: 503, message: /not available in this build/ });
     setRemotionEncoderLoader(async () => canvasEncoder);
     const [remotion, canvas] = [await prepare('remotion'), await prepare('canvas')];
