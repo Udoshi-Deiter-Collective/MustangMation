@@ -7,6 +7,7 @@ import postgres from 'postgres';
 import { CREDENTIALS } from '../src/types/admin';
 import { getProductionSettings, updateProductionSettings } from './adminSettings';
 import { StartupRefusal } from './db/errors';
+import { setSqlForTests } from './db/pool';
 import { createTestDatabase, createdTestDatabaseNames, databaseExists, databaseUrlFor } from './db/testDb';
 import {
   adminMigrationTestHooks, adminRefreshTestHooks, initAdminSettings, migrateAdminSettingsFile, mutateAdminSettings, readAdminSnapshot,
@@ -209,6 +210,12 @@ test('a failure on the second credential insert rolls the whole migration back',
   });
 });
 
+/** The settings save path writes through the shared pool, so point it at the scratch database. */
+const withSavableStore: typeof withStore = (run) => withStore(async (db) => {
+  setSqlForTests(db.sql);
+  try { await run(db); } finally { setSqlForTests(null); }
+});
+
 /** Stored directly, as an earlier version of the studio would have left it. */
 const seedRouting = (db: Awaited<ReturnType<typeof createTestDatabase>>, sceneClips: unknown) => mutateAdminSettings((c) => ({
   ...c, routing: { script: 'openai', storyboard: 'anthropic', publishing: 'deepseek', voiceover: 'elevenlabs', captions: 'deepgram', sceneClips },
@@ -227,7 +234,7 @@ const OTHER_ROUTES = {
 
 for (const old of ['omni', 'runway', 'veo', 'studio', '', 42, 'anything-else']) {
   test(`a saved scene-clip setting of ${JSON.stringify(old)} loads as one-pass without writing, and the next save keeps it`, async () => {
-    await withStore(async (db) => {
+    await withSavableStore(async (db) => {
       await seedRouting(db, old);
       const before = await storedRow(db);
       const loaded = getProductionSettings();
@@ -242,7 +249,7 @@ for (const old of ['omni', 'runway', 'veo', 'studio', '', 42, 'anything-else']) 
 }
 
 test('saving accepts one-pass only for scene clips', async () => {
-  await withStore(async (db) => {
+  await withSavableStore(async (db) => {
     const { routing, elevenLabsVoiceId } = getProductionSettings();
     for (const sceneClips of ['omni', 'runway', 'veo', 'studio', '', 42, null, 'anything-else']) {
       assert.equal(await updateProductionSettings({ ...routing, sceneClips }, elevenLabsVoiceId), false, JSON.stringify(sceneClips));

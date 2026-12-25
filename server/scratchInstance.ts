@@ -146,8 +146,8 @@ export function isAlive(pid: number): boolean {
 }
 
 const ROUTING = {
-  gemini: { script: 'gemini', storyboard: 'gemini', publishing: 'gemini', voiceover: 'gemini', captions: 'studio', sceneClips: 'studio' },
-  studio: { voiceover: 'studio', captions: 'studio', sceneClips: 'studio' },
+  gemini: { script: 'gemini', storyboard: 'gemini', publishing: 'gemini', voiceover: 'gemini', captions: 'studio', sceneClips: 'one-pass' },
+  studio: { voiceover: 'studio', captions: 'studio', sceneClips: 'one-pass' },
 } as const;
 
 async function seedScratch(dbName: string, adminEmail: string, passwordFile: string, routing: keyof typeof ROUTING | undefined): Promise<void> {

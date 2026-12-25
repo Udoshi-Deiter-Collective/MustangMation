@@ -23,8 +23,11 @@ import { mutateAdminSettings, readAdminSnapshot, writeCredentialCiphertext } fro
 import { openArtSignedIn } from './openartSignIn';
 import { ensureDirSync, getDataDir } from './storage';
 
+/** The only scene-clip route (D-04). Earlier versions saved others, so the stored value is replaced, never trusted. */
+const SCENE_CLIPS_ROUTE = 'one-pass' as const;
+
 const DEFAULT_ROUTING: ProductionRouting = {
-  parser: 'gemini', script: 'gemini', storyboard: 'gemini', sceneClips: 'one-pass', voiceover: 'studio', captions: 'studio', publishing: 'gemini',
+  parser: 'gemini', script: 'gemini', storyboard: 'gemini', sceneClips: SCENE_CLIPS_ROUTE, voiceover: 'studio', captions: 'studio', publishing: 'gemini',
 };
 const DEFAULT_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
 
@@ -92,7 +95,7 @@ function readSettingsFrom(savedRaw: Record<string, unknown>, credentials: Record
   return {
     ...defaults,
     ...saved,
-    routing: { ...defaults.routing, ...saved.routing },
+    routing: { ...defaults.routing, ...saved.routing, sceneClips: SCENE_CLIPS_ROUTE },
     geminiModels: { ...saved.geminiModels },
     providerModels: { ...saved.providerModels },
     publishing: {
@@ -485,9 +488,10 @@ export async function updateProductionSettings(
   }
   const values = routing as Record<string, unknown>;
   const keys = Object.keys(ROUTES) as (keyof typeof ROUTES)[];
-  const optionalLegacyRoutes = new Set<keyof typeof ROUTES>(['parser']);
+  const optionalLegacyRoutes = new Set<keyof typeof ROUTES>(['parser', 'sceneClips']);
   if (keys.some((name) => {
     if (values[name] === undefined && optionalLegacyRoutes.has(name)) return false;
+    if (name === 'sceneClips') return values[name] !== SCENE_CLIPS_ROUTE;
     return !(ROUTES[name].choices as readonly unknown[]).includes(values[name]);
   })) return false;
   return mutateStored((settings) => {
@@ -496,6 +500,7 @@ export async function updateProductionSettings(
     if (nextProviderModels === null) return false;
     const nextPublishing = publishing === undefined ? settings.publishing : parsePublishingConfig(publishing, settings.publishing);
     if (nextPublishing === null) return false;
+    // An omitted route keeps its current value, which for scene clips is already SCENE_CLIPS_ROUTE from the load.
     settings.routing = Object.fromEntries(
       keys.map((name) => [name, values[name] === undefined ? settings.routing[name] : values[name]]),
     ) as ProductionRouting;

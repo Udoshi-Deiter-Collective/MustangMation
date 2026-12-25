@@ -61,7 +61,7 @@ test('settings isolate encrypted credentials and route text, voice, captions and
     const original = getProductionSettings();
     assert.equal(await updateProductionSettings({ ...original.routing, voiceover: 'runway' }, original.elevenLabsVoiceId), false);
     assert.equal(await updateProductionSettings({
-      ...original.routing, script: 'openai', voiceover: 'elevenlabs', captions: 'deepgram', sceneClips: 'veo',
+      ...original.routing, script: 'openai', voiceover: 'elevenlabs', captions: 'deepgram', sceneClips: 'one-pass',
     }, original.elevenLabsVoiceId), true);
 
     const taskId = '11000000-0000-4000-8000-000000000001';
