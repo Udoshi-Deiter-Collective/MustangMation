@@ -39,6 +39,15 @@ test('classifies local and control failures', () => {
   assert.deepEqual([boom.retryable, boom.message], [false, 'The job failed. Details are in the server log.']);
 });
 
+test('a render that lost its network twice keeps its sentence and is not run again', () => {
+  const message = 'The render browser lost its network connection twice. Render again; rendering is free.';
+  const failure = classifyJobFailure(Object.assign(new Error(message), { code: 'RENDER_NETWORK_LOST', statusCode: 503, safeMessage: true }));
+  assert.deepEqual(failure, { code: 'RENDER_NETWORK_LOST', category: 'local_failed', status: 503, retryable: false, message, retryAfterMs: null });
+  assert.deepEqual(decideRetry({ failure, spent: false, attempt: 1, firstAttemptAt: 0, now: 0 }, policy), { retry: false, delayMs: 0, reason: 'not_retryable' });
+  const unmarked = classifyJobFailure(Object.assign(new Error('/secret/path'), { code: 'RENDER_NETWORK_LOST', statusCode: 503 }));
+  assert.equal(unmarked.message, 'The job failed. Details are in the server log.');
+});
+
 test('backoff doubles with jitter, honours Retry-After, caps', () => {
   assert.equal(backoffDelayMs(1, policy, () => 1), 5000);
   assert.equal(backoffDelayMs(2, policy, () => 1), 10000);

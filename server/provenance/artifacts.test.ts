@@ -26,6 +26,9 @@ test('versionFilename follows the numbering scheme and rejects unsafe codes', ()
   assert.equal(versionFilename('voiceover', '013', 2), 'VID_013_voiceover_v2.wav');
   assert.equal(versionFilename('clip', '013', 1, { sceneNumber: 4, taskId: 'abc-123' }), 'VID_013_scene_4_abc-123.mp4');
   assert.throws(() => versionFilename('master', '../x', 1));
+  assert.equal(versionFilename('presenter_image', '013', 2, { ext: 'jpg' }), 'VID_013_presenter_v2.jpg');
+  assert.throws(() => versionFilename('presenter_image', '013', 2), /file type/);
+  assert.throws(() => versionFilename('presenter_image', '013', 2, { ext: 'svg' as 'png' }), /file type/);
 });
 
 test('reserve numbers versions and survives concurrent reserves', async () => {
@@ -36,6 +39,21 @@ test('reserve numbers versions and survives concurrent reserves', async () => {
     await reserveVersion(db.sql, base());
     const [a, b] = await Promise.all([reserveVersion(db.sql, base()), reserveVersion(db.sql, base())]);
     assert.deepEqual([a.version, b.version].sort(), [3, 4]);
+  });
+});
+
+test('a presenter image is versioned per topic, and an unknown kind is still refused (0013)', async () => {
+  await withDb(async (db) => {
+    const first = await reserveVersion(db.sql, base({ kind: 'presenter_image', ext: 'png' }));
+    const second = await reserveVersion(db.sql, base({ kind: 'presenter_image', ext: 'webp' }));
+    assert.deepEqual([first.filename, second.filename], ['VID_013_presenter_v1.png', 'VID_013_presenter_v2.webp']);
+    await activateVersion(db.sql, first.id);
+    assert.equal((await activateVersion(db.sql, second.id)).superseded?.id, first.id);
+    await assert.rejects(db.sql`update studio.artifact_versions set kind = 'poster' where id = ${first.id}`, /artifact_versions_kind_check/);
+    await assert.rejects(db.sql`update studio.artifact_versions set scene_number = 2 where id = ${first.id}`, /check constraint/);
+    const [column] = await db.sql`select data_type, is_nullable, column_default from information_schema.columns
+      where table_schema = 'studio' and table_name = 'jobs' and column_name = 'provider_uploads'`;
+    assert.deepEqual({ ...column }, { data_type: 'jsonb', is_nullable: 'YES', column_default: null });
   });
 });
 

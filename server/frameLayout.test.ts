@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { createCanvas } from '@napi-rs/canvas';
 import { SAMPLE_RUN_TOPIC_13 } from '../src/data/sampleRun';
-import { CAPTION_FONT, renderVideoFrame } from '../src/utils/canvasRenderer';
+import { renderVideoFrame } from '../src/utils/canvasRenderer';
 import { recordTextBoxes } from './frameLayout';
 
 function newContext() {
@@ -65,7 +65,7 @@ test('drawing through the proxy produces the same pixels as the raw context', ()
   assert.equal(hash(a.canvas.data()), hash(b.canvas.data()));
 });
 
-test('a rendered frame records the caption font and a digit box', () => {
+test('a rendered frame records caption boxes by role and a digit box', () => {
   const { real } = newContext();
   const { ctx, boxes } = recordTextBoxes(real);
   renderVideoFrame(ctx, {
@@ -75,6 +75,6 @@ test('a rendered frame records the caption font and a digit box', () => {
     overlay: 'none',
     includeBrandMark: false,
   });
-  assert.ok(boxes.some((box) => box.font === CAPTION_FONT));
+  assert.ok(boxes.some((box) => box.role === 'caption'));
   assert.ok(boxes.some((box) => /\d/.test(box.text)));
 });

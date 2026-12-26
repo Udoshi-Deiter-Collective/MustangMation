@@ -337,6 +337,17 @@ These hard specs come directly from the user's attached Playbook & Checklist PDF
 - **Link checker (SSRF)**: `server/linkCheck.ts` only fetches http(s) URLs, resolves DNS itself and pins the validated address, refuses private, loopback and link-local targets, re-validates every manual redirect, and bounds the number of URLs (first 20 distinct), time and response size. Citations are http(s) only and are rendered with `rel="noopener noreferrer"`.
 - **Gemini SDK**: Continue using `@google/genai` Interactions API (`ai.interactions.create`) with `store: false` and `apiVersion: 'v1beta'` for `gemini-3.8-flash-lite-tts`.
 
+### Render browser invariants (Remotion)
+
+The browser that renders video is treated as an untrusted fetcher.
+
+1. Composition props are Zod-validated and carry no URL taken from user or model data.
+2. Every asset is read from confined storage and served by a loopback listener that the server opens for one render and closes afterwards.
+3. `disableWebSecurity` is never set.
+4. No environment variable may be named `REMOTION_*`: Remotion passes such variables into the page. `server/remotion/sourceRules.test.ts` fails on one.
+5. The render worker never runs as root (`USER node` in Docker, `User=smudoshi` with `NoNewPrivileges=true` under systemd). Chrome runs without its own sandbox, so it only ever loads the studio's own bundle.
+6. Browser tabs and frame caches are capped, so one render cannot take most of the server's memory.
+
 ---
 
 ## 7. Local Docker Runbook & Verification Commands
@@ -594,6 +605,14 @@ Flags: `--migrate`, `--allow-non-main` (default refuses a commit that is not an 
 **Cutover record.** Applied 2026-12-20 17:48 EST on kylo-ren. Release `29b09a5` with about 3 s of downtime. Old unit saved as `/etc/mustangmation/mustangmation.service.bak-20261220T224811Z`. 27 data files copied to `/var/lib/mustangmation` and verified by checksum. Production no longer reads anything from `~/Github/UDC/Mustangmation`.
 
 **Rule: never build, `npm ci`, or restart production from the dev checkout.** After the cutover the dev checkout is for development only; every production change goes through `scripts/deploy.sh`.
+
+### Video rendering in production (Remotion)
+
+- **Disk:** each release directory grows by about 290 MB for Chrome Headless Shell (`node_modules/.remotion`) and the video bundle (`build/video-bundle`), and by about 200 MB more for the Remotion packages. With `DEPLOY_KEEP=5` plus `current` and `previous`, plan for several GB. Releases built before this change have neither and stay valid rollback targets.
+- **Read-only:** the bundle and Chrome are built once per release (and once per Docker image) and are read-only inside it. They are never rebuilt per render.
+- **Outbound call:** each successful render sends one usage event to `https://www.remotion.pro` (see README, Video rendering). Rendering works without network access.
+- **Local exposure:** while a render runs, Remotion's own local server and its `/proxy` endpoint are reachable by other local processes. This is accepted for a single-tenant host. Never pass a fixed `port` to the renderer.
+- **Chrome updates:** the browser version follows the pinned Remotion version, so schedule Remotion patch updates. All `remotion` and `@remotion/*` packages move together, and the CI cache key in `.github/workflows/ci.yml` names the version.
 
 ### Local Development & Test Verification Suite
 Run all of these before every commit or PR:

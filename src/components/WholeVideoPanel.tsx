@@ -73,7 +73,7 @@ export function WholeVideoPanel({ topicId, providers, scenes, characters, takes,
   const selected = takes?.find((t) => t.selected) ?? null;
   // The same storyboard and model again is a new take; anything else is a first video for that combination.
   const anotherTake = takes?.some((t) => t.state === 'current' && t.model === model) === true;
-  const action = takes?.length ? (anotherTake ? 'Make another take' : 'Generate again') : 'Generate video';
+  const action = takes?.length ? (anotherTake ? 'Make another take' : 'Generate again') : 'Generate picture only';
 
   async function attempt(work: () => Promise<void>, fallback: string): Promise<void> {
     setBusy(true);

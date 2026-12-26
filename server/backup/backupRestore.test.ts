@@ -74,6 +74,8 @@ function seedDataDir(dir: string): void {
   fs.writeFileSync(path.join(dir, 'scene-clips', 'clip1.mp4'), randomBytes(1024));
   fs.writeFileSync(path.join(dir, 'admin-settings.key'), randomBytes(32));
   fs.writeFileSync(path.join(dir, '.admin-key-x.tmp'), 'tmp-key-material');
+  fs.mkdirSync(path.join(dir, 'tmp', 'x'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'tmp', 'x', 'frame.bin'), randomBytes(1024));
   fs.mkdirSync(path.join(dir, 'backups'));
   fs.writeFileSync(path.join(dir, 'backups', 'workspace-2026-01-01T00-00-00Z-0001.json'), '{}');
 }
@@ -124,6 +126,8 @@ test('backup then restore into a clean database and empty directory reproduces t
     assert.deepEqual(listFiles(path.join(outDir, 'data')), [
       path.join('renders', 'topic_T001', 'master.mp4'), path.join('scene-clips', 'clip1.mp4'), path.join('uploads', 'broll.png'),
     ]);
+    assert.ok(manifest.files.every((f) => !f.path.startsWith('tmp')));
+    assert.ok(manifest.excluded.paths.includes('tmp/'));
     const manifestText = fs.readFileSync(path.join(outDir, 'manifest.json'), 'utf8');
     assert.ok(!manifestText.includes(key.toString('hex')) && !manifestText.includes(key.toString('base64')));
     assert.ok(!fs.readFileSync(path.join(outDir, 'database.dump')).includes('super-secret-value'));

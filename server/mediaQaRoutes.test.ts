@@ -6,6 +6,8 @@ import type { CaptionWord, MediaProbeReport } from '../src/types/media';
 import type { CaptionTimingsView, ProductionRun } from '../src/types/pipeline';
 import { stripView } from '../src/utils/workspaceDiff';
 import { createTestUser, principalFor, withPrincipal } from './testSupport/authHarness';
+import { getProductionSettings, updateProductionSettings } from './adminSettings';
+import { initAdminSettings, resetAdminSettingsCacheForTests } from './adminSettingsStore';
 import { setSqlForTests } from './db/pool';
 import { replaceWorkspaceData } from './db/replaceWorkspace';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
@@ -16,7 +18,9 @@ import { recordedFontStatus, registerMediaQaRoutes, validateTimingEdit } from '.
 import { activateVersion, completeVersion, activeVersion, reserveVersion, type ArtifactVersionRecord } from './provenance/artifacts';
 import { currentMasterInputs } from './provenance/chain';
 import { assertMasterPublishable } from './provenance/publishGate';
-import { masterInputRevision, runRevisions } from './provenance/revisions';
+import { masterInputRevision, runRevisions, sceneNarrationHashes } from './provenance/revisions';
+import { renderCaptionBasis, timelineCaptionBasis } from './captionTimings';
+import { timelineForTake } from './narrationClock';
 import { registerProvenanceRoutes } from './provenance/routes';
 import { correlationMiddleware } from './requestContext';
 import { createSeedWorkspace } from './storage';
@@ -33,7 +37,7 @@ function report(passed: boolean): MediaProbeReport {
   } as unknown as MediaProbeReport;
 }
 
-interface Spies { aligned: number; probes: number; drawn: CaptionWord[][]; passed: boolean; hold: Promise<void> | null; fonts: unknown[]; sources: unknown[]; alignFails: boolean; alignDelayMs: number; alignSignals: Array<AbortSignal | undefined> }
+interface Spies { aligned: number; probes: number; drawn: CaptionWord[][]; frames: { timeSec: number; ends: number[] }[]; passed: boolean; hold: Promise<void> | null; fonts: unknown[]; sources: unknown[]; alignFails: boolean; alignDelayMs: number; alignSignals: Array<AbortSignal | undefined> }
 
 async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }) => Promise<void>): Promise<void> {
   const ws = structuredClone(stripView(createSeedWorkspace()));
@@ -41,7 +45,7 @@ async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }
   setSqlForTests(db.sql);
   await db.sql.begin((tx) => replaceWorkspaceData(tx, ws));
   const { user } = await createTestUser(db.sql, { role: 'editor' });
-  const spies: Spies = { aligned: 0, probes: 0, drawn: [], passed: true, hold: null, fonts: [], sources: [], alignFails: false, alignDelayMs: 0, alignSignals: [] };
+  const spies: Spies = { aligned: 0, probes: 0, drawn: [], frames: [], passed: true, hold: null, fonts: [], sources: [], alignFails: false, alignDelayMs: 0, alignSignals: [] };
   const app = express();
   app.use(correlationMiddleware);
   app.use(express.json());
@@ -65,7 +69,10 @@ async function withApp(run: (c: { base: string; db: TestDatabase; spies: Spies }
       return report(spies.passed);
     },
     alignerAvailable: async () => true,
-    drawFrame: ((_ctx: unknown, input: { captionWords?: CaptionWord[] }) => { if (input.captionWords) spies.drawn.push(input.captionWords); }) as never,
+    drawFrame: ((_ctx: unknown, input: { captionWords?: CaptionWord[]; timeSec: number; scenes: { endSec: number }[] }) => {
+      spies.frames.push({ timeSec: input.timeSec, ends: input.scenes.map((s) => s.endSec) });
+      if (input.captionWords) spies.drawn.push(input.captionWords);
+    }) as never,
   });
   app.use(apiErrorHandler);
   const server = app.listen(0, '127.0.0.1');
@@ -419,5 +426,124 @@ test('a version deleted while it is being re-checked is not put back on the run'
     release();
     assert.equal((await pending).status, 409);
     assert.equal((await storedRun(db)).stage4!.masterRender, undefined);
+  });
+});
+
+/** An active take of the current narration. `lastWordSec` spreads stored words over that long; null stores none. */
+async function addTake(db: TestDatabase, lastWordSec: number | null): Promise<ArtifactVersionRecord> {
+  const { scenes } = (await storedRun(db)).stage3!;
+  const tokens = scenes.flatMap((s) => captionTokens(s.voiceover));
+  const step = (lastWordSec ?? 0) / tokens.length;
+  const rec = await reserveVersion(db.sql, {
+    topicCode: '013', kind: 'voiceover', sceneNumber: null, fingerprint: 'c'.repeat(64), revisions: {}, jobId: null,
+    provider: 'gemini', model: null, createdBy: null, createdByLabel: 'Test',
+  });
+  await completeVersion(db.sql, rec.id, { details: {
+    sceneNarration: sceneNarrationHashes(scenes), captionsRoute: 'deepgram',
+    ...(lastWordSec === null ? {} : {
+      words: tokens.map((text, i) => ({ text, start: 0.3 + i * step, end: 0.3 + (i + 1) * step })), timingSource: 'transcript', leadTrimSec: 0.3,
+    }),
+  } });
+  await activateVersion(db.sql, rec.id);
+  return (await activeVersion(db.sql, '013', 'voiceover'))!;
+}
+
+test('a take with stored words supplies the editor\'s timings, and edits are saved under the take\'s own basis', async () => {
+  await withApp(async ({ base, db, spies }) => {
+    const take = await addTake(db, 28);
+    const run = await storedRun(db);
+    const timeline = timelineForTake(run.stage3!.scenes, run.format, take.details);
+    assert.ok(timeline && !('problem' in timeline));
+    const view = await getView(base);
+    assert.equal(view.basis, timelineCaptionBasis({ scenes: run.stage3!.scenes, voiceover: take }));
+    assert.deepEqual([view.available, view.source, view.provider], [true, 'provider', 'deepgram']);
+    assert.deepEqual(view.words, timeline.words);
+    assert.equal(view.durationSec, timeline.durationSec);
+    assert.equal(spies.aligned, 0, 'nothing is aligned');
+
+    // The basis this take would have had before the narration clock belongs to other timings.
+    const older = renderCaptionBasis({
+      scenes: run.stage3!.scenes, voiceover: { id: take.id, fingerprint: take.fingerprint, provider: 'gemini' }, routing: { voiceover: 'studio', captions: 'studio' },
+    });
+    const refused = await put(base, { basis: older, words: times(view) });
+    assert.deepEqual([refused.status, ((await refused.json()) as { code: string }).code], [409, 'TIMINGS_STALE']);
+
+    const moved = times(view).map((w, i) => (i === 4 ? { start: w.start + 0.2, end: w.end + 0.2 } : w));
+    const saved = await put(base, { basis: view.basis, words: moved });
+    assert.equal(saved.status, 200);
+    const after = (await saved.json()) as CaptionTimingsView;
+    assert.equal(after.source, 'editor');
+    assert.equal(after.words[4].start, Math.round(moved[4].start * 100) / 100);
+    const stored = (await storedRun(db)).stage4!.captionTimings!;
+    assert.deepEqual([stored.basis, stored.edited!.basis, stored.baseline], [view.basis, view.basis, undefined]);
+    assert.deepEqual((await storedRun(db)).stage3!.scenes, run.stage3!.scenes);
+
+    assert.equal((await put(base, { basis: view.basis, reset: true })).status, 200);
+    assert.equal((await storedRun(db)).stage4!.captionTimings, undefined);
+    assert.deepEqual((await getView(base)).words, timeline.words);
+  });
+});
+
+test('a take this format cannot use says why there are no timings, and stores nothing', async () => {
+  await withApp(async ({ base, db }) => {
+    await addTake(db, 20);
+    const res = await fetch(`${base}/api/topics/13/caption-timings`);
+    const body = (await res.json()) as { error: string; code: string };
+    assert.deepEqual([res.status, body.code], [409, 'TIMINGS_UNAVAILABLE']);
+    assert.match(body.error, /The voiceover runs 20\.3 seconds; this format needs at least 27/);
+    assert.equal((await put(base, { basis: 'a'.repeat(64), words: [] })).status, 409);
+    assert.equal((await storedRun(db)).stage4!.captionTimings, undefined);
+  });
+});
+
+test('a take without stored words keeps the earlier basis and is measured as before', async () => {
+  await withApp(async ({ base, db }) => {
+    // Captions stay routed to a provider that has transcribed nothing yet, so the audio file itself is not needed.
+    await initAdminSettings(db.sql, { refreshMs: 0 });
+    const { routing, elevenLabsVoiceId } = getProductionSettings();
+    const before = { ...routing };
+    assert.equal(await updateProductionSettings({ ...before, captions: 'deepgram' }, elevenLabsVoiceId), true);
+    try {
+      const take = await addTake(db, null);
+      const view = await getView(base);
+      assert.equal(view.basis, renderCaptionBasis({
+        scenes: (await storedRun(db)).stage3!.scenes, voiceover: { id: take.id, fingerprint: take.fingerprint, provider: 'gemini' },
+        routing: { voiceover: before.voiceover, captions: 'deepgram' },
+      }));
+      assert.deepEqual([view.available, view.unavailableReason, view.durationSec], [false, 'provider_pending', 30]);
+    } finally {
+      resetAdminSettingsCacheForTests();
+    }
+  });
+});
+
+test('Re-run QA redraws a master at the times it was made with', async () => {
+  await withApp(async ({ base, db, spies }) => {
+    const take = await addTake(db, 28);
+    const run = await storedRun(db);
+    const timeline = timelineForTake(run.stage3!.scenes, run.format, take.details);
+    assert.ok(timeline && !('problem' in timeline));
+    const add = async (details: Record<string, unknown>): Promise<void> => {
+      const revs = runRevisions(run, TITLE())!;
+      const rec = await reserveVersion(db.sql, {
+        topicCode: '013', kind: 'master', sceneNumber: null, fingerprint: null,
+        revisions: { storyboard: revs.storyboard, captions: revs.captions, visuals: revs.visuals,
+          input: masterInputRevision(currentMasterInputs(run, TITLE(), take, 'studio', undefined, null, details)) },
+        jobId: null, provider: 'studio-render', model: null, createdBy: null, createdByLabel: 'Test',
+      });
+      await completeVersion(db.sql, rec.id, { details: { passedAllHardChecks: true, captionWordsUsed: null, ...details } });
+      await activateVersion(db.sql, rec.id);
+    };
+    await add({ clock: 'narration-1' });
+    assert.equal((await requalify(base)).status, 200);
+    assert.deepEqual(spies.frames[0].ends, timeline.scenes.map((s) => s.endSec));
+    assert.ok(spies.frames[spies.frames.length - 1].timeSec < timeline.durationSec);
+
+    // A master from before the clock keeps the planned times, whatever its take holds now.
+    spies.frames.length = 0;
+    await add({});
+    assert.equal((await requalify(base)).status, 200);
+    assert.deepEqual(spies.frames[0].ends, run.stage3!.scenes.map((s) => s.endSec));
+    assert.ok(spies.frames[spies.frames.length - 1].timeSec > 29.8);
   });
 });

@@ -25,6 +25,8 @@ export const PROOF_MIN_ALPHA = 0.5;
 export const CAPTION_ROW_LUMA = 180;
 export const CAPTION_ROW_MIN_PIXELS = 3;
 export const CAPTION_LINE_MIN_ROWS = 12;
+/** Bright rows shorter than this share of the tallest line are letter tails, not a line. */
+const CAPTION_TAIL_SHARE = 0.4;
 export const MAX_CAPTION_LINES = 2;
 export const MAX_CAPTION_WORDS_PER_LINE = 7;
 /**
@@ -163,7 +165,10 @@ export function countCaptionLines(gray: Uint8Array, width: number, height: numbe
     }
   }
   closeRun(height);
-  return { lines: runs.length, runs };
+  // The tails of letters like "y" can stand apart from their line; a real line is far taller than they are.
+  const tallest = runs.reduce((max, [from, to]) => Math.max(max, to - from + 1), 0);
+  const lines = runs.filter(([from, to]) => to - from + 1 >= tallest * CAPTION_TAIL_SHARE);
+  return { lines: lines.length, runs: lines };
 }
 
 // ---------------------------------------------------------------------------
@@ -199,7 +204,10 @@ export interface CaptionStats {
 // Caption lines are 64px apart; word centres drift by ~12px with ascenders and descenders, so group within 24px.
 const LINE_GROUP_TOLERANCE_PX = 24;
 
-export function captionLineStats(layout: LayoutSample[], captionFont: string = CAPTION_FONT): CaptionStats {
+/** Captions are found by role; a layout stored before captions carried one is read by the font they were drawn in. */
+export function captionLineStats(layout: LayoutSample[]): CaptionStats {
+  const hasRole = layout.some((sample) => sample.boxes.some((box) => box.role === 'caption'));
+  const isCaption = (box: TextBox) => (hasRole ? box.role === 'caption' : box.font === CAPTION_FONT);
   let maxLines = 0;
   let maxWords = 0;
   let minWords = Number.POSITIVE_INFINITY;
@@ -207,7 +215,7 @@ export function captionLineStats(layout: LayoutSample[], captionFont: string = C
   for (const sample of layout) {
     const lines: Array<{ y: number; seen: Set<string>; words: number }> = [];
     for (const box of sample.boxes) {
-      if (box.font !== captionFont) continue;
+      if (!isCaption(box)) continue;
       if (box.y0 < CAPTION_BAND.y0 || box.y1 > CAPTION_BAND.y1) outOfBand.push(box);
       const y = (box.y0 + box.y1) / 2;
       let line = lines.find((candidate) => Math.abs(candidate.y - y) <= LINE_GROUP_TOLERANCE_PX);
@@ -592,7 +600,7 @@ export async function measureMaster(file: string, options: MeasureMasterOptions)
     // Pixels outside the safe zone belong to the video, so the drawn text's own boxes are judged instead.
     const offenders = offenderNames(layout);
     const luma = offenders.length > 0 ? 255 : 0;
-    const safe = safeZoneCheck({ regionMaxLuma: { top: luma, bottom: 0, left: 0, right: 0 }, captions: captionLineStats(layout, CAPTION_FONT), offenders }, source);
+    const safe = safeZoneCheck({ regionMaxLuma: { top: luma, bottom: 0, left: 0, right: 0 }, captions: captionLineStats(layout), offenders }, source);
     return [...checks, footageProofCheck(), safe, fontsCheck(fonts, source)];
   }
 
@@ -600,7 +608,7 @@ export async function measureMaster(file: string, options: MeasureMasterOptions)
     attempt('outside-zone', () => measureOutsideZoneLuma(file, run), signal),
     attempt('caption-lines', () => measureCaptionLines(file, run), signal),
   ]);
-  const stats = captionLineStats(layout, CAPTION_FONT);
+  const stats = captionLineStats(layout);
   const safeInput: SafeZoneInput | null =
     regions && pixelCaptions
       ? {

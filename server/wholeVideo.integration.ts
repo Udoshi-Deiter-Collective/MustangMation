@@ -26,9 +26,11 @@ import { createJobService, type JobService } from './jobs/service';
 import { registerMediaQaRoutes } from './mediaQaRoutes';
 import { adoptLegacyArtifacts } from './provenance/adoption';
 import { computeProvenance } from './provenance/chain';
+import { activeVersion } from './provenance/artifacts';
 import { selectVideoTake } from './provenance/wholeVideo';
 import { resolveArtifactFilePath } from './storage';
 import { withPrincipal } from './testSupport/authHarness';
+import { saveVoiceoverTake } from './testSupport/voiceoverTake';
 
 const TOPIC = 13;
 const CODE = '013';
@@ -191,4 +193,28 @@ test('a film that is far off the storyboard length is held or cut, and says so',
   const frames = execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v', '-show_entries', 'stream=nb_read_frames,width,height', '-of', 'csv=p=0', track.path]).toString().trim();
   assert.equal(frames, '1080,1920,90');
   assert.match(track.note!, /too short/);
+});
+
+test('a film timed to the voiceover stays usable for a close take, and a distant one must be accepted', async () => {
+  await edit((r) => ({ ...r, stage4: { ...r.stage4!, visualSource: 'clips', voiceoverSkipped: false } }));
+  const { scenes } = ((await readItem(db.sql, 'run', TOPIC))!.value as ProductionRun).stage3!;
+  const starts = [0, 4, 12, 21, 26.5];
+  const take = await saveVoiceoverTake(db.sql, CODE, scenes, { starts, totalSec: 29 });
+  const before = submits;
+  const made = await job({ kind: 'video', topicId: TOPIC });
+  assert.equal(made.state, 'succeeded', JSON.stringify(made.error));
+  assert.equal(submits, before + 1);
+  const film = (await activeVersion(db.sql, CODE, 'video'))!;
+  assert.equal(film.details.voiceoverVersionId, take);
+  assert.ok(Math.abs((film.details.filmSec as number) - FILM_SEC) < 0.2, 'the measured length, not the requested one');
+  const blocked = async () => (await provenance()).visuals!.blockedReason;
+  assert.equal(await blocked(), null);
+
+  await saveVoiceoverTake(db.sql, CODE, scenes, { starts: [0, 4.8, 12, 21, 26.5], totalSec: 29 });
+  assert.equal(await blocked(), null);
+  const distant = await saveVoiceoverTake(db.sql, CODE, scenes, { starts: [0, 6.5, 12, 21, 26.5], totalSec: 29 });
+  assert.notEqual(await blocked(), null);
+  await edit((r) => ({ ...r, stage4: { ...r.stage4!, videoSyncAccepted: { videoVersionId: film.id, voiceoverVersionId: distant } } }));
+  assert.equal(await blocked(), null);
+  assert.equal(submits, before + 1, 'nothing more was bought');
 });

@@ -90,6 +90,8 @@ test('caption lines are counted from row runs', () => {
   assert.equal(countCaptionLines(grayWithBands([[20, 20], [100, 20], [180, 20]]), 900, 300).lines, 3);
   const thin = countCaptionLines(grayWithBands([[40, 8]]), 900, 300);
   assert.equal(thin.lines, 0);
+  // Measured from "you'll know why / you're seeing...": the tails of the first line stand on their own.
+  assert.equal(countCaptionLines(grayWithBands([[143, 58], [215, 13], [229, 45]]), 900, 300).lines, 2);
   assert.deepEqual(countCaptionLines(grayWithBands([[40, 20]]), 900, 300).runs, [[40, 59]]);
 });
 
@@ -166,13 +168,35 @@ test('caption stats group boxes into lines and flag boxes outside the band', () 
       ],
     },
   ];
-  const stats = captionLineStats(layout, CAPTION_FONT);
+  const stats = captionLineStats(layout);
   assert.equal(stats.maxLines, 2);
   assert.equal(stats.maxWordsPerLine, 2);
   assert.equal(stats.minWordsPerLine, 1);
   assert.equal(stats.outOfBand.length, 0);
-  const off = captionLineStats([{ timeSec: 0, boxes: [box('LOW', 1240, 1280, 48, CAPTION_FONT)] }], CAPTION_FONT);
+  const off = captionLineStats([{ timeSec: 0, boxes: [box('LOW', 1240, 1280, 48, CAPTION_FONT)] }]);
   assert.equal(off.outOfBand.length, 1);
+});
+
+test('caption lines are recognised by role, whatever font they were drawn in', () => {
+  const caption = (text: string, y0: number, x0: number): TextBox => ({ ...box(text, y0, y0 + 40, 52, '700 52px "DM Sans"', x0), role: 'caption' });
+  const stats = captionLineStats([
+    // A label in the old caption font is not a caption once the layout names its captions.
+    { timeSec: 0, boxes: [{ ...box('SCENE LABEL', 400, 440, 48, CAPTION_FONT), role: 'label' }] },
+    { timeSec: 0.1, boxes: [caption('ICE', 1010, 100), caption('FLOATS', 1010, 200), caption('HERE', 1082, 100)] },
+  ]);
+  assert.deepEqual(stats, { maxLines: 2, maxWordsPerLine: 2, minWordsPerLine: 1, outOfBand: [] });
+});
+
+test('a stored layout without a caption role is still read by the old caption font', () => {
+  // Boxes as the 9-word renderer recorded them, before captions carried a role.
+  const row = (words: string[], y: number) => words.map((word, i) => box(word, y - 18, y + 18, 48, CAPTION_FONT, 160 + i * 150));
+  const layout: LayoutSample[] = [
+    { timeSec: 0, boxes: [box('0% ICE', 417, 481, 84), ...row(['Look', 'closely', 'at', 'the', 'next'], 1032), ...row(['bee', 'you', 'see', 'today.'], 1096)] },
+    { timeSec: 0.1, boxes: [box('0% ICE', 417, 481, 84)] },
+  ];
+  const stats = captionLineStats(layout);
+  assert.deepEqual(stats, { maxLines: 2, maxWordsPerLine: 5, minWordsPerLine: 4, outOfBand: [] });
+  assert.equal(safeZoneCheck({ regionMaxLuma: { top: 33, bottom: 32, left: 31, right: 33 }, captions: stats, offenders: [] }, 'studio-render').passed, true);
 });
 
 test('loudness verdicts', () => {

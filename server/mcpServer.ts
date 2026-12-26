@@ -44,6 +44,7 @@ import {
 import { getLogger } from './logger';
 import { VIDEO_MODEL_IDS } from '../src/utils/wholeVideo';
 import type { JobKind, JobSubmitResponse, JobView } from '../src/types/jobs';
+import { SCENE_CLIPS_RETIRED } from './jobs/handlers/sceneClip';
 import { jobConfig } from './jobs/config';
 import { jobServiceFor, type JobService } from './jobs/service';
 import type { JobPrincipal } from './jobs/types';
@@ -196,7 +197,7 @@ export const MCP_TOOLS = [
   {
     name: 'generate_scene_clip',
     description:
-      'Start a paid AI video clip for one storyboard scene as a durable job. With Google Omni the clip includes the narration and is used in the rendered master. Returns the queued job by default; pass waitSeconds to wait, or follow it with get_job.',
+      'Retired: the studio makes the whole video in one pass.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -929,12 +930,10 @@ async function executeJobTool(
   }
 
   const kind = TOOL_KIND[toolName];
+  // The tool stays listed so an older caller is told why, rather than getting "unknown tool".
+  if (kind === 'scene_clip') return textResult({ error: SCENE_CLIPS_RETIRED, code: 'VALIDATION' }, true);
   const input: Record<string, unknown> = { kind, topicId: args.topicId, force: args.force === true };
   if (kind === 'tts' && typeof args.voice === 'string') input.voice = args.voice;
-  if (kind === 'scene_clip') {
-    input.sceneNumber = args.sceneNumber;
-    if (typeof args.prompt === 'string') input.prompt = args.prompt;
-  }
   if (kind === 'video' && args.model !== undefined) input.model = args.model;
   // The submission is the idempotent, paid part: a retried call with the same key returns the same job. Waiting is not
   // stored, so a long wait never holds the key and a retry just re-follows the same job. Refusals are returned as
@@ -956,7 +955,7 @@ async function executeJobTool(
   }, { settings: { lockSeconds: 30 }, store: (value) => !('refused' in value) });
   if ('refused' in submitted) return textResult(submitted.refused, true);
 
-  const waitMs = noRuntime ? 0 : jobWaitMs(args.waitSeconds, kind === 'scene_clip' || kind === 'video' ? 0 : cfg.mcpWaitDefaultMs);
+  const waitMs = noRuntime ? 0 : jobWaitMs(args.waitSeconds, kind === 'video' ? 0 : cfg.mcpWaitDefaultMs);
   const view = await service.wait(submitted.job.id, waitMs, principal);
   return formatJobToolResult(view, { noRuntime });
 }

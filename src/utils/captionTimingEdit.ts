@@ -1,6 +1,6 @@
 import type { CaptionWord } from '../types/media';
 import type { CaptionTimingsView } from '../types/pipeline';
-import { CAPTION_CHUNK_SIZE } from './canvasRenderer';
+import { displayWords, paginate, splitLines } from './captionPager';
 
 /** Mirrors the server rule in 05-13 (tolerance for rounding) plus the stricter UI-SPEC overlap wording. */
 const EPSILON = 0.0001;
@@ -62,23 +62,33 @@ export interface CaptionGroup {
   /** 1-based caption number. */
   caption: number;
   words: { index: number; word: CaptionWord }[];
-  /** Word indexes per rendered line (<= 5 words one line, else two balanced lines). */
+  /** Word indexes per line. The break is estimated from letter counts; the renderer measures the real font. */
   lines: number[][];
 }
 
+/** Average advance of a bold caption letter over the caption band's width (840 px at 60 px type). */
+const ESTIMATED_LETTER_SHARE = 32 / 840;
+
+/**
+ * Groups words into the pages the viewer sees. The pager shows a token glued by a dash as separate words, but the
+ * editor times the token as one, so it is listed once, where it begins.
+ */
 export function groupByCaptionLine(words: readonly CaptionWord[]): CaptionGroup[] {
-  const groups: CaptionGroup[] = [];
-  for (let start = 0; start < words.length; start += CAPTION_CHUNK_SIZE) {
-    const chunk = words.slice(start, start + CAPTION_CHUNK_SIZE).map((word, offset) => ({ index: start + offset, word }));
-    const mid = Math.ceil(chunk.length / 2);
-    const indexes = chunk.map((entry) => entry.index);
-    groups.push({
-      caption: groups.length + 1,
-      words: chunk,
-      lines: chunk.length <= 5 ? [indexes] : [indexes.slice(0, mid), indexes.slice(mid)],
-    });
-  }
-  return groups;
+  // One entry per displayed word: the index of the token it starts, or null for the rest of a split token.
+  const tokenAt = words.flatMap((word, index) => displayWords([word]).map((_, piece) => (piece === 0 ? index : null)));
+  const indexesIn = (from: number, to: number) => tokenAt.slice(from, to).filter((index): index is number => index !== null);
+  let from = 0;
+  return paginate(words).map((page, i) => {
+    const start = from;
+    from += page.words.length;
+    const { lines } = splitLines(page.words, (text) => text.length * ESTIMATED_LETTER_SHARE, 1);
+    const middle = lines.length < 2 ? from : start + lines[0].split(' ').length;
+    return {
+      caption: i + 1,
+      words: indexesIn(start, from).map((index) => ({ index, word: words[index] })),
+      lines: [indexesIn(start, middle), indexesIn(middle, from)].filter((line) => line.length > 0),
+    };
+  });
 }
 
 export function isDirty(draft: readonly CaptionWord[], saved: readonly CaptionWord[]): boolean {

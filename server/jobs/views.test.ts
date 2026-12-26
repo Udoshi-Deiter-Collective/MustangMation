@@ -11,7 +11,7 @@ function record(over: Partial<JobRecord> = {}): JobRecord {
     id: '11111111-1111-1111-1111-111111111111', workspaceId: '00000000-0000-0000-0000-000000000000', kind: 'render', topicId: 1, topicCode: '013', sceneNumber: null, state: 'running',
     fingerprint: 'f', serialKey: 'k', forced: false, paid: false, provider: null, params: {}, dependsOn: null, step: 'encoding',
     steps: ['queued', 'encoding'], progressPct: 10, attempt: 1, maxAttempts: 3, nextAttemptAt: now, firstAttemptAt: now,
-    providerTaskId: null, spentAt: null, resumedAfterRestart: false, cancelRequestedAt: null, cancelRequestedBy: null, lockedBy: null,
+    providerTaskId: null, providerUploads: [], spentAt: null, resumedAfterRestart: false, cancelRequestedAt: null, cancelRequestedBy: null, lockedBy: null,
     lockedUntil: null, heartbeatAt: null, recoveryCount: 0, result: null, artifactVersionId: null, errorCode: null, errorMessage: null, errorStatus: null,
     errorRetryable: null, correlationId: null, createdBy: 'user-a', createdByLabel: 'Ana', createdVia: 'ui', createdAt: now,
     startedAt: now, finishedAt: null, updatedAt: now, ...over,

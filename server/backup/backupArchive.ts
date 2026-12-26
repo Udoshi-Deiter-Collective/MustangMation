@@ -10,7 +10,7 @@ import { assertPgToolVersion, pgEnvFromUrl, resolvePgTool, runPgTool } from './p
 export const BACKUP_MANIFEST_VERSION = 1;
 /** Bearer secrets and transient state: restored users simply sign in again. */
 export const EXCLUDED_TABLE_DATA = ['studio.sessions', 'studio.oidc_handshakes', 'studio.idempotency_keys'] as const;
-export const EXCLUDED_DATA_PATHS = ['admin-settings.key', '.admin-key-*', 'backups/', 'symbolic links'] as const;
+export const EXCLUDED_DATA_PATHS = ['admin-settings.key', '.admin-key-*', 'backups/', 'tmp/', 'symbolic links'] as const;
 
 const DUMP_FILE = 'database.dump';
 const DATA_SUBDIR = 'data';
@@ -58,7 +58,7 @@ function isExcludedName(dataRoot: string, src: string): boolean {
   const base = path.basename(src);
   if (rel === 'admin-settings.key' || base === 'admin-settings.key') return true;
   if (base.startsWith('.admin-key-')) return true;
-  return top === 'backups';
+  return top === 'backups' || top === 'tmp';
 }
 
 /**

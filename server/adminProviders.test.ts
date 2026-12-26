@@ -19,7 +19,7 @@ import {
   checkGeminiModel,
   checkProviderModel,
   createTextInteraction,
-  elevenLabsVoiceover,
+  elevenLabsTimedVoiceover,
   listProviderModels,
   providerFetch,
   transcribeCaptions,
@@ -61,7 +61,7 @@ test('settings isolate encrypted credentials and route text, voice, captions and
     const original = getProductionSettings();
     assert.equal(await updateProductionSettings({ ...original.routing, voiceover: 'runway' }, original.elevenLabsVoiceId), false);
     assert.equal(await updateProductionSettings({
-      ...original.routing, script: 'openai', voiceover: 'elevenlabs', captions: 'deepgram', sceneClips: 'veo',
+      ...original.routing, script: 'openai', voiceover: 'elevenlabs', captions: 'deepgram', sceneClips: 'one-pass',
     }, original.elevenLabsVoiceId), true);
 
     const taskId = '11000000-0000-4000-8000-000000000001';
@@ -75,7 +75,7 @@ test('settings isolate encrypted credentials and route text, voice, captions and
       }
       if (url.startsWith('https://api.elevenlabs.io/v1/text-to-speech/')) {
         assert.equal(headers.get('xi-api-key'), values.elevenlabs);
-        return new Response(new Uint8Array([10, 5]));
+        return Response.json({ audio_base64: Buffer.alloc(4).toString('base64'), alignment: null });
       }
       if (url.startsWith('https://api.deepgram.com/v1/listen')) {
         assert.equal(headers.get('authorization'), 'Token ' + values.deepgram);
@@ -94,7 +94,7 @@ test('settings isolate encrypted credentials and route text, voice, captions and
       response_format: { type: 'text', mime_type: 'application/json', schema: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] } },
     });
     assert.deepEqual(JSON.parse(result.output_text), { title: 'Example' });
-    assert.equal((await elevenLabsVoiceover('Hello', original.elevenLabsVoiceId)).subarray(0, 4).toString(), 'RIFF');
+    assert.equal((await elevenLabsTimedVoiceover('Hello', original.elevenLabsVoiceId)).wav.subarray(0, 4).toString(), 'RIFF');
     assert.deepEqual(await transcribeCaptions('deepgram', Buffer.from('fake')), [{ text: 'Hey!', start: 0.2, end: 0.4 }]);
     // Clip submission and polling live in the scene-clip job handler (sceneClipHandler.test.ts); here only credential routing and delivery are checked.
     assert.equal(runwayHeaders().Authorization, 'Bearer ' + values.runway);

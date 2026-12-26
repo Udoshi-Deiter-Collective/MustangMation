@@ -57,7 +57,8 @@ test.describe('approvals and provenance', () => {
     await expect(storyboardCard(page)).toContainText('Approved by');
     await expect(publishBlockers(page)).toContainText(STALE_MASTER);
     await expect(page.getByText('Narration is out of date', { exact: true })).toBeVisible();
-    await expect(page.getByText(/scene 2 changed/)).toBeVisible();
+    // The preview panel gives the same reason, so match the voiceover card's own line.
+    await expect(page.getByText('Narration is out of date — scene 2 changed.', { exact: true })).toBeVisible();
     await expect(page.getByTestId('render-master-button')).toHaveCount(0);
     const primary = page.locator('.btn-primary:visible');
     await expect(primary).toHaveCount(1);

@@ -73,16 +73,6 @@ const PROVIDER_PROFILES: Record<string, ProviderProfile> = {
     cost: '$$',
     strength: 'Whole 30 to 65 s film as one video · model chosen in Stage 3',
   },
-  omni: {
-    speed: 'Deep',
-    cost: '$$',
-    strength: 'Omni video with narration · 1080p 9:16 scenes',
-  },
-  runway: {
-    speed: 'Deep',
-    cost: '$$$',
-    strength: 'Gen-4.5 / Veo 3.1 cloud video clips',
-  },
   studio: {
     speed: 'Local',
     cost: 'Free / Local',

@@ -16,6 +16,7 @@ import type { Principal } from '../auth/context';
 import type { Sql } from '../db/pool';
 import { readItem } from '../db/workspaceRepository';
 import { getProductionSettings } from '../adminSettings';
+import type { RenderEngine } from '../masterEncoder';
 import { geminiTtsModel } from '../pipelineService';
 import { adoptTopicIfNeeded } from './adoption';
 import { latestApprovals, latestClaimsDecision, type ApprovalRecord } from './approvals';
@@ -23,7 +24,7 @@ import { claimsCheckView } from './claims';
 import { visualsFor, visualsStatus, type Visuals } from './visuals';
 import { activeVersion, isUploadedVersion, listVersions, toVersionView, type ArtifactVersionRecord } from './artifacts';
 import {
-  changedNarrationScenes, masterInputRevision, runRevisions, voiceoverFingerprint,
+  changedNarrationScenes, masterBuild, masterInputRevision, runRevisions, voiceoverFingerprint,
   type MasterInputs, type SceneNarrationHash, type VoiceoverSettings,
 } from './revisions';
 
@@ -59,10 +60,14 @@ export function currentVoiceoverSettings(run: ProductionRun): VoiceoverSettings 
  * Without a voiceover version the master synthesizes narration with the routed provider, so that provider (the one a
  * render will actually use, or the one a queued render froze) is the input, never the provider of the previous master:
  * otherwise a fresh master is out of date as soon as Admin routing differs from the last render (P2 WR-04).
+ *
+ * `masterDetails` are the details of the master being judged, or null for a render about to run. `engine` is the renderer
+ * of a render about to run; an existing master's own details name the one that made it.
  */
 export function currentMasterInputs(
   run: ProductionRun, title: string, voiceover: ArtifactVersionRecord | null, captionProvider: CaptionProvider,
   localProvider: VoiceoverSettings['provider'] = currentVoiceoverSettings(run).provider, picture: Visuals | null = null,
+  masterDetails: Record<string, unknown> | null = null, engine?: RenderEngine,
 ): MasterInputs {
   const revs = runRevisions(run, title);
   if (!revs) throw new Error('This topic has no storyboard yet.');
@@ -78,6 +83,7 @@ export function currentMasterInputs(
     voiceover: voiceover ? { versionId: voiceover.id, fingerprint: voiceover.fingerprint ?? '' } : { local: { provider: localProvider } },
     captionProvider,
     ...(picture?.mode === 'video' && picture.video.selected ? { video: picture.video.selected.id } : {}),
+    ...masterBuild({ voiceoverDetails: voiceover?.details ?? null, masterDetails, engine }),
   };
 }
 
@@ -176,7 +182,7 @@ export async function computeProvenance(sql: Sql, topicId: number, opts: { dataD
     if (uploaded) masterCurrent = true;
     else if (!revs || !master.inputRevision) masterCurrent = false;
     else {
-      const inputs = currentMasterInputs(run, title, renderVoiceover, captionProviderOf(master, run), undefined, picture);
+      const inputs = currentMasterInputs(run, title, renderVoiceover, captionProviderOf(master, run), undefined, picture, master.details);
       masterCurrent = master.inputRevision === masterInputRevision(inputs);
     }
   }

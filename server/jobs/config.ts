@@ -1,4 +1,5 @@
 import type { JobKind } from '../../src/types/jobs';
+import type { RenderEngine } from '../masterEncoder';
 
 export type { JobKind };
 
@@ -16,6 +17,10 @@ export interface JobConfig {
   /** Restarts recovery gives a job whose worker died; one more death fails it (WR-09). */
   maxRecoveries: number;
   retry: RetryPolicy; shutdownGraceMs: number; renderTimeoutMs: number; clipPollIntervalMs: number; clipPollTimeoutMs: number; videoPollTimeoutMs: number;
+  /** What draws and encodes a master. */
+  renderEngine: RenderEngine;
+  /** Browser tabs one Remotion render draws with. */
+  renderBrowserTabs: number;
   compatWaitMs: number; mcpWaitDefaultMs: number; mcpWaitMaxMs: number; workerEnabled: boolean;
   retention: { failedDays: number; supersededDays: number; jobDays: number; intervalHours: number };
 }
@@ -24,6 +29,13 @@ function clampedInt(raw: string | undefined, fallback: number, min: number, max:
   const text = raw?.trim();
   const value = Number(text);
   return text && Number.isInteger(value) ? Math.min(max, Math.max(min, value)) : fallback;
+}
+
+/** A typing mistake must not quietly choose a renderer, so an unknown value stops the start. */
+function renderEngineFrom(raw: string | undefined): RenderEngine {
+  const value = raw?.trim() || 'canvas';
+  if (value !== 'canvas' && value !== 'remotion') throw new Error('RENDER_ENGINE must be canvas or remotion.');
+  return value;
 }
 
 /** Every job limit, interval, retry bound and retention period, env-tunable with a safe default and a clamp. */
@@ -50,7 +62,9 @@ export function jobConfig(env: NodeJS.ProcessEnv = process.env): JobConfig {
       totalCapMs: clampedInt(env.JOB_RETRY_TOTAL_CAP_MS, 120_000, 1000, 900_000),
     },
     shutdownGraceMs: clampedInt(env.JOB_SHUTDOWN_GRACE_SECONDS, 10, 0, 120) * 1000,
-    renderTimeoutMs: clampedInt(env.RENDER_TIMEOUT_SECONDS, 180, 1, 3600) * 1000,
+    renderTimeoutMs: clampedInt(env.RENDER_TIMEOUT_SECONDS, 600, 1, 3600) * 1000,
+    renderEngine: renderEngineFrom(env.RENDER_ENGINE),
+    renderBrowserTabs: clampedInt(env.RENDER_BROWSER_TABS, 4, 1, 8),
     clipPollIntervalMs: clampedInt(env.JOB_CLIP_POLL_INTERVAL_SECONDS, 10, 1, 120) * 1000,
     clipPollTimeoutMs: clampedInt(env.JOB_CLIP_POLL_TIMEOUT_SECONDS, 1800, 60, 7200) * 1000,
     videoPollTimeoutMs: clampedInt(env.JOB_VIDEO_POLL_TIMEOUT_SECONDS, 3600, 60, 14_400) * 1000,

@@ -114,3 +114,49 @@ test('claim acknowledgements are validated', () => {
   assert.equal(parseWorkspacePayload(withAcks({ a1b2c3d4e5f60718: { ...ack, reason: 'too short' } })).ok, false);
   assert.equal(parseWorkspacePayload(withAcks({ 'not-hex': ack })).ok, false);
 });
+
+test('an accepted out-of-sync film survives a save and an export and import', () => {
+  const videoSyncAccepted = { videoVersionId: 12, voiceoverVersionId: 7 };
+  const saved = parseWorkspacePayload(withStage('stage4', { videoSyncAccepted }));
+  assert.ok(saved.ok);
+  assert.deepEqual(saved.workspace.runs[13].stage4?.videoSyncAccepted, videoSyncAccepted);
+  const imported = parseWorkspacePayload(JSON.parse(JSON.stringify(saved.workspace)));
+  assert.ok(imported.ok);
+  assert.deepEqual(imported.workspace.runs[13].stage4?.videoSyncAccepted, videoSyncAccepted);
+
+  const without = parseWorkspacePayload(payload());
+  assert.ok(without.ok);
+  assert.equal('videoSyncAccepted' in without.workspace.runs[13].stage4!, false);
+  for (const bad of [{ videoVersionId: 12 }, { videoVersionId: 0, voiceoverVersionId: 7 }, { videoVersionId: 1.5, voiceoverVersionId: 7 }, 'yes']) {
+    assert.equal(parseWorkspacePayload(withStage('stage4', { videoSyncAccepted: bad })).ok, false, JSON.stringify(bad));
+  }
+});
+
+const presenterImage = { versionId: 9, filename: 'VID_013_presenter_v1.png', sha256: 'a'.repeat(64), width: 1080, height: 1920 };
+
+test('the picture kind and the presenter image survive a save and an export and import', () => {
+  for (const pictureKind of ['illustrated', 'presenter', 'drawn']) {
+    const saved = parseWorkspacePayload(withStage('stage4', { pictureKind, presenterImage }));
+    assert.ok(saved.ok);
+    const imported = parseWorkspacePayload(JSON.parse(JSON.stringify(saved.workspace)));
+    assert.ok(imported.ok);
+    assert.equal(imported.workspace.runs[13].stage4?.pictureKind, pictureKind);
+    assert.deepEqual(imported.workspace.runs[13].stage4?.presenterImage, presenterImage);
+  }
+  const without = parseWorkspacePayload(payload());
+  assert.ok(without.ok);
+  for (const field of ['pictureKind', 'presenterImage']) assert.equal(field in without.workspace.runs[13].stage4!, false, field);
+});
+
+test('an unknown picture kind is dropped, and a malformed presenter image is refused', () => {
+  for (const pictureKind of ['hologram', 7, null]) {
+    const parsed = parseWorkspacePayload(withStage('stage4', { pictureKind, presenterImage }));
+    assert.ok(parsed.ok, String(pictureKind));
+    assert.equal(parsed.workspace.runs[13].stage4?.pictureKind, undefined);
+    assert.deepEqual(parsed.workspace.runs[13].stage4?.presenterImage, presenterImage);
+  }
+  for (const bad of [
+    { ...presenterImage, filename: '../../etc/passwd' }, { ...presenterImage, sha256: 'short' }, { ...presenterImage, versionId: 0 },
+    { ...presenterImage, width: 0.5 }, { versionId: 9 }, 'image.png',
+  ]) assert.equal(parseWorkspacePayload(withStage('stage4', { presenterImage: bad })).ok, false, JSON.stringify(bad));
+});

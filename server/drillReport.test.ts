@@ -49,7 +49,7 @@ test('evaluateLiveRetry needs one ok call and, for TTS, one new voiceover versio
 
 test('renderDrillReport lists routing, the adapter table and what was not exercised', () => {
   const cases = FAULT_CASE_IDS.map((id) => ({ id, observed: passing(id), pass: true, problems: [] }));
-  const md = renderDrillReport({ generatedAt: 'now', routingSnapshot: { script: 'gemini', sceneClips: 'runway' }, fault: { startedAt: 'a', finishedAt: 'b', cases }, live: null });
+  const md = renderDrillReport({ generatedAt: 'now', routingSnapshot: { script: 'gemini', sceneClips: 'one-pass' }, fault: { startedAt: 'a', finishedAt: 'b', cases }, live: null });
   assert.match(md, /## Routing snapshot/);
   assert.match(md, /\| Adapter \| Fault \| HTTP\/job outcome \| Category \| Retryable \| Requests reaching fault endpoint \| Attempts \| Spent \| Live retry \| Paid calls on success \|/);
   assert.match(md, /## Not exercised/);

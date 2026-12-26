@@ -254,6 +254,17 @@ export interface OutputManifest {
   compliance_check: string;
 }
 
+export const PICTURE_KINDS = ['illustrated', 'presenter', 'drawn'] as const;
+export type PictureKind = (typeof PICTURE_KINDS)[number];
+
+export interface PresenterImage {
+  versionId: number;
+  filename: string;
+  sha256: string;
+  width: number;
+  height: number;
+}
+
 export interface Stage4ProducerOutput {
   audioDirection: AudioDirection;
   ttsAudioBase64?: string;
@@ -272,6 +283,15 @@ export interface Stage4ProducerOutput {
   visualSource?: 'clips' | 'studio';
   /** Of the generated video, join the scene clips even though a video of the whole storyboard exists. */
   useSceneClips?: boolean;
+  /** The editor accepted this film with this voiceover take although the two are out of sync. Another film or take needs its own. */
+  videoSyncAccepted?: { videoVersionId: number; voiceoverVersionId: number };
+  /**
+   * The picture the editor chose for this video: a generated film, a talking presenter, or the drawn graphics. It decides
+   * what a master shows; `visualSource` is read only for runs without it.
+   */
+  pictureKind?: PictureKind;
+  /** The image a presenter video is made from; the bytes are the `presenter_image` version of the same id. */
+  presenterImage?: PresenterImage;
   /** Style the video is generated in; absent = the account's default. The storyboard is always drawn in flat 2.5D. */
   videoStyle?: VisualStyleSnapshot;
   youtubeUnlistedVerified: boolean;

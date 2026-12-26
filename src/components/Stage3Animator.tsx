@@ -1,10 +1,8 @@
-import { SceneClipControls } from './SceneClipControls';
 import { ClaimsCheck } from './ClaimsCheck';
 import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
 import { StageMenu } from './StageMenu';
 import { currentTemplateId } from '../data/visualTemplates';
 import { stage3Action } from '../utils/stageActions';
-import type { ProductionRouting } from '../types/admin';
 import { useEffect, useRef } from 'react';
 import {
   Loader2,
@@ -21,6 +19,7 @@ import type {
   Stage3StoryboardOutput,
   StoryboardScene,
   TopicItem,
+  PictureKind,
 } from '../types/pipeline';
 import { renderVideoFrame } from '../utils/canvasRenderer';
 import { ensureBrandFonts } from '../utils/fonts';
@@ -36,14 +35,15 @@ import {
 import type { ClaimsDecision, TopicProvenance } from '../types/provenance';
 import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness } from '../utils/wholeVideo';
 import { CHARACTERS_MAX, type VisualStyleSnapshot } from '../types/visualStyle';
-import { VideoGenerationPanel } from './VideoGenerationPanel';
+import { EarlierSceneClips } from './EarlierSceneClips';
+import { VideoPreviewPanel } from './VideoPreviewPanel';
+import { GenerateVideoPanel } from './GenerateVideoPanel';
 import { WholeVideoPanel } from './WholeVideoPanel';
 import type { VisualStyles } from '../hooks/useVisualStyles';
 import { defaultStyleOf } from '../data/visualStyles';
 import { runVideoStyle } from '../utils/productionRun';
 
 interface Stage3AnimatorProps {
-  sceneClipProvider?: ProductionRouting['sceneClips'];
   /** Which providers can make a whole video; undefined until the settings load. */
   videoProviders?: VideoProviderReadiness;
   topic: TopicItem;
@@ -56,12 +56,12 @@ interface Stage3AnimatorProps {
   styleLibrary: VisualStyles;
   /** Sets the style the video is generated in; the storyboard itself is not affected. */
   onVideoStyleChange: (style: VisualStyleSnapshot) => void;
-  /** Chooses between scene clips and the whole video when a storyboard has both. */
-  onUseSceneClipsChange: (useSceneClips: boolean) => void;
   /** Opens Stage 2D scrolled to the Video Style selector. */
   onOpenStage2Style: () => void;
   /** Saves pending edits; rejects when the server does not have them. */
   onFlushWorkspace: () => Promise<void>;
+  onPictureChoice: (picture: PictureKind) => void;
+  onRefreshWorkspace: () => void;
   onRefreshProvenance: () => void;
   onRunCriticGate: () => void;
   /** `thenContinue` opens Stage 4 once the server has recorded the approval. */
@@ -135,8 +135,7 @@ function SceneThumbnailCanvas({ scene, topicTitle }: { scene: StoryboardScene; t
 }
 
 export function Stage3Animator({
-  sceneClipProvider,
-  videoProviders = NO_VIDEO_PROVIDERS,
+  videoProviders,
   topic,
   run,
   learnedTemplates,
@@ -146,11 +145,12 @@ export function Stage3Animator({
   onGenerateStoryboard,
   styleLibrary,
   onVideoStyleChange,
-  onUseSceneClipsChange,
   onOpenStage2Style,
   onFlushWorkspace,
   onRefreshProvenance,
   onRunCriticGate,
+  onPictureChoice,
+  onRefreshWorkspace,
   onApproveStoryboard,
   provenance = null,
   onDecideClaims,
@@ -167,11 +167,13 @@ export function Stage3Animator({
   onDeleteTopic,
 }: Stage3AnimatorProps) {
   const storyboard = run?.stage3;
-  const topicVisuals = provenance && run && provenance.topicId === run.topicId ? provenance.visuals : undefined;
-  const clips = provenance && run && provenance.topicId === run.topicId ? topicVisuals?.clips ?? [] : null;
-  const videoTakes = clips === null ? null : topicVisuals?.videoTakes ?? [];
-  const onePass = sceneClipProvider === 'one-pass';
-  const generatesVideo = onePass || sceneClipProvider === 'omni';
+  const runProvenance = provenance && run && provenance.topicId === run.topicId ? provenance : null;
+  const topicVisuals = runProvenance?.visuals;
+  const videoTakes = runProvenance ? topicVisuals?.videoTakes ?? [] : null;
+  // From the stored versions, not the clips of the current scenes, so none is lost when a scene was removed.
+  const earlierClips = provenance?.topicId === topic.id
+    ? provenance.versions.filter((v) => v.kind === 'clip' && (v.status === 'active' || v.status === 'superseded'))
+    : [];
   const videoStyle = runVideoStyle(run);
   // Fixes the default style on the video when it is first generated, so changing the default later leaves it alone.
   const prepareVideo = async () => {
@@ -179,19 +181,13 @@ export function Stage3Animator({
       const { id, name, prompt } = defaultStyleOf(styleLibrary.styles);
       onVideoStyleChange({ id, name, prompt });
     }
-    // The finished video follows what was asked for last; Stage 4 can switch between the two.
-    if (onePass ? run?.stage4?.useSceneClips === true : videoTakes?.length && run?.stage4?.useSceneClips !== true) onUseSceneClipsChange(!onePass);
     await onFlushWorkspace();
   };
-  const videoReady = onePass
-    ? videoTakes?.some((t) => t.selected && t.state === 'current') === true
-    : storyboard !== undefined && storyboard.scenes.every((s) => clips?.some((c) => c.sceneNumber === s.sceneNumber && c.state === 'current'));
+  const videoReady = videoTakes?.some((t) => t.selected && t.state === 'current') === true;
   const hasScript = Boolean(run?.stage2?.beats?.length);
   // Shown as approved only when the workspace status (written only by the server's approval route) AND, once loaded,
   // this topic's approval ledger agree (P3 CR-01). Either one saying otherwise offers the approve action again.
-  const storyboardNode = provenance && run && provenance.topicId === run.topicId
-    ? provenance.chain.find((n) => n.stage === 'storyboard')
-    : undefined;
+  const storyboardNode = runProvenance?.chain.find((n) => n.stage === 'storyboard');
   const isApproved = storyboard?.verificationStatus === 'approved' && (!storyboardNode || storyboardNode.state === 'approved');
 
   const videoPanelRef = useRef<HTMLDivElement>(null);
@@ -203,7 +199,7 @@ export function Stage3Animator({
     approved: isApproved,
     openFlags: storyboard?.criticFlags.filter((f) => !f.resolved).length ?? 0,
     // With no provider connected there is nothing to generate with, so it is not the next step.
-    generatesVideo: sceneClipProvider === 'omni' || (onePass && Object.values(videoProviders).some(Boolean)),
+    generatesVideo: Object.values(videoProviders ?? NO_VIDEO_PROVIDERS).some(Boolean),
     videoReady,
   });
   const runNext = () => {
@@ -400,23 +396,21 @@ export function Stage3Animator({
               </span>
             </div>
 
-            {generatesVideo && (
-              <div className="ember-card p-6">
-                <label htmlFor="storyboard-characters" className="field-label text-xs mb-1">Characters</label>
-                <textarea
-                  id="storyboard-characters"
-                  rows={3}
-                  maxLength={CHARACTERS_MAX}
-                  value={storyboard.characters ?? ''}
-                  onChange={(e) => onUpdateStoryboard({ ...storyboard, characters: e.target.value })}
-                  placeholder="Nobody appears in more than one scene."
-                  className="field-textarea text-sm"
-                />
-                <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
-                  New for each video. {onePass ? 'Describes who appears, so they look the same throughout; changing it puts the generated video out of date.' : 'Sent with every scene so people look the same throughout; changing it puts all of this video\'s clips out of date.'}
-                </p>
-              </div>
-            )}
+            <div className="ember-card p-6">
+              <label htmlFor="storyboard-characters" className="field-label text-xs mb-1">Characters</label>
+              <textarea
+                id="storyboard-characters"
+                rows={3}
+                maxLength={CHARACTERS_MAX}
+                value={storyboard.characters ?? ''}
+                onChange={(e) => onUpdateStoryboard({ ...storyboard, characters: e.target.value })}
+                placeholder="Nobody appears in more than one scene."
+                className="field-textarea text-sm"
+              />
+              <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
+                New for each video. Describes who appears, so they look the same throughout; changing it puts the generated video out of date.
+              </p>
+            </div>
 
             <div className="space-y-4">
               {storyboard.scenes.map((scene) => (
@@ -557,17 +551,6 @@ export function Stage3Animator({
                       }}
                     />
 
-                    {(sceneClipProvider === 'runway' || sceneClipProvider === 'veo') && (
-                      <SceneClipControls
-                        key={`${topic.topicCode}-${scene.sceneNumber}`}
-                        topicId={topic.id}
-                        topicCode={topic.topicCode}
-                        scene={scene}
-                        provider={sceneClipProvider}
-                        onFlush={onFlushWorkspace}
-                      />
-                    )}
-
                     {scene.revisionNote && (
                       <p className="text-xs text-[var(--color-primary-strong)] font-medium">
                         {scene.revisionNote}
@@ -578,6 +561,10 @@ export function Stage3Animator({
               ))}
             </div>
           </section>
+
+          {run && storyboard.scenes.length > 0 && (
+            <VideoPreviewPanel key={topic.id} topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} />
+          )}
 
           {/* 3C. Verification and Refinement Gate */}
           <section className="ember-card p-6 space-y-4">
@@ -680,29 +667,19 @@ export function Stage3Animator({
           )}
 
           <div ref={videoPanelRef} className="space-y-8 scroll-mt-20">
-            {onePass && (
+            {videoProviders && (
+              <GenerateVideoPanel key={`generate-${topic.id}`} topicId={topic.id} topicCode={topic.topicCode} run={run} providers={videoProviders} approved={isApproved}
+                onPictureChoice={onPictureChoice} onFlush={prepareVideo} onRefreshWorkspace={onRefreshWorkspace} />
+            )}
+            {videoProviders && (
               <WholeVideoPanel key={topic.id} topicId={topic.id} providers={videoProviders} scenes={storyboard.scenes} characters={storyboard.characters ?? ''} takes={videoTakes} inUse={topicVisuals?.mode === 'video'} approved={isApproved}
                 styles={styleLibrary} style={videoStyle} onChangeStyleInStage2={onOpenStage2Style} onFlush={prepareVideo} onChanged={onRefreshProvenance} />
-            )}
-
-            {sceneClipProvider === 'omni' && (
-              <VideoGenerationPanel
-                key={topic.id}
-                topicId={topic.id}
-                topicCode={topic.topicCode}
-                scenes={storyboard.scenes}
-                clips={clips}
-                approved={isApproved}
-                styles={styleLibrary}
-                style={videoStyle}
-                onChangeStyleInStage2={onOpenStage2Style}
-                onFlush={prepareVideo}
-                onReused={onRefreshProvenance}
-              />
             )}
           </div>
         </>
       )}
+
+      <EarlierSceneClips topicCode={topic.topicCode} clips={earlierClips} />
 
       <StageActionBar
         testId="stage3-next-bar"

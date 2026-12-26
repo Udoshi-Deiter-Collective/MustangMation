@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { PipelineWorkspaceState } from '../types/pipeline';
+import { PICTURE_KINDS, type PipelineWorkspaceState } from '../types/pipeline';
 import { SECTION_NAMES, type ItemId, type ItemKind } from '../types/storage';
 
 /*
@@ -175,6 +175,16 @@ const stage4 = z.looseObject({
   ttsMimeType: shortText.optional(),
   visualSource: z.enum(['clips', 'studio']).optional(),
   useSceneClips: z.boolean().optional(),
+  videoSyncAccepted: z.looseObject({ videoVersionId: z.number().int().positive(), voiceoverVersionId: z.number().int().positive() }).optional(),
+  // An unknown kind is dropped, not refused: a workspace from a newer studio still opens, without the choice.
+  pictureKind: z.enum(PICTURE_KINDS).optional().catch(undefined),
+  presenterImage: z.looseObject({
+    versionId: z.number().int().positive(),
+    filename: z.string().regex(/^[A-Za-z0-9._-]{1,140}$/),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    width: z.number().int().positive().max(100_000),
+    height: z.number().int().positive().max(100_000),
+  }).optional(),
   videoStyle: z.looseObject({ id: shortText, name: shortText, prompt: text }).optional(),
   ttsGeneratedAt: timestamp.optional(),
   ttsProvider: z.enum(['studio', 'gemini', 'elevenlabs']).optional(),

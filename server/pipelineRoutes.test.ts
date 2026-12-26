@@ -22,6 +22,8 @@ import type { JobService } from './jobs/service';
 import { activateVersion, completeVersion, listVersions, markMasterPublished, reserveVersion } from './provenance/artifacts';
 import { recordArtifactOrFail } from './routeRecording';
 import { writeClipMetadata } from './sceneClips';
+import { SCENE_CLIPS_RETIRED } from './jobs/handlers/sceneClip';
+import { randomUUID } from 'node:crypto';
 import { apiErrorHandler } from './errorHandler';
 import { markIdempotencySpent } from './idempotencySpend';
 import { registerPipelineRoutes, type PipelineProviders } from './pipelineRoutes';
@@ -139,6 +141,12 @@ before(async () => {
   const app = express();
   app.use(correlationMiddleware);
   app.use(express.json({ limit: '10mb' }));
+  // Stands in for the session middleware where a test says who is asking.
+  app.use((req, res, next) => {
+    const role = req.get('x-test-role');
+    if (role) res.locals.principal = { kind: 'user', userId: randomUUID(), displayName: role, role };
+    next();
+  });
   registerPipelineRoutes(app, stubs);
   app.use(apiErrorHandler);
   server = app.listen(0, '127.0.0.1');
@@ -283,18 +291,21 @@ test('tts with a topic code runs as a job, keeps the legacy body and replays per
   assert.equal(calls.runStage4TtsSynthesis ?? 0, before, 'the synchronous provider is not used on the job path');
 });
 
-test('scene clips: POST submits a job without waiting, refresh submits nothing, GET reports ready, failed, pending and fallback', async () => {
+test('scene clips: POST is refused, refresh submits nothing, GET reports ready, failed, pending and fallback', async () => {
   fakeJobs.submits.length = 0;
-  fakeJobs.set({ kind: 'scene_clip', state: 'queued', sceneNumber: 2, provider: 'runway' });
-  const started = await post2('/api/media/scene-clips/013/2', { prompt: 'a clip' });
-  assert.equal(started.status, 200);
-  assert.deepEqual(await started.json(), { sceneNumber: 2, provider: 'runway', status: 'pending', jobId: baseJob.id });
-  assert.deepEqual(fakeJobs.submits, [{ kind: 'scene_clip', topicId: 13, sceneNumber: 2, prompt: 'a clip' }]);
+  for (const role of ['editor', 'admin']) {
+    for (const body of [{ prompt: 'a clip' }, {}, { refresh: false }]) {
+      const refused = await post2('/api/media/scene-clips/013/2', body, { 'x-test-role': role, 'Idempotency-Key': `clip-${role}-0001` });
+      assert.equal(refused.status, 400, role);
+      assert.equal(((await refused.json()) as { error: string }).error, SCENE_CLIPS_RETIRED);
+    }
+  }
+  assert.equal(fakeJobs.submits.length, 0);
 
   const none = await post2('/api/media/scene-clips/013/2', { refresh: true });
   assert.equal(none.status, 200);
   assert.equal(await none.json(), null);
-  assert.equal(fakeJobs.submits.length, 1);
+  assert.equal(fakeJobs.submits.length, 0);
   assert.equal(await (await fetch(`${base}/api/media/scene-clips/013/2`)).json(), null);
 
   const insertJob = (state: string, scene: number) => db.sql`insert into studio.jobs
@@ -315,6 +326,12 @@ test('scene clips: POST submits a job without waiting, refresh submits nothing, 
   const ready = (await (await fetch(`${base}/api/media/scene-clips/013/5`)).json()) as { status: string; downloadUrl: string };
   assert.equal(ready.status, 'ready');
   assert.equal(ready.downloadUrl, `/api/media/download/013/${reserved.filename}`);
+  const stored = Buffer.from('an existing clip file');
+  fs.writeFileSync(resolveArtifactFilePath('013', reserved.filename), stored);
+  const download = await fetch(base + ready.downloadUrl);
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get('content-length'), String(stored.length));
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), stored);
 
   await writeClipMetadata('013', 6, { sceneNumber: 6, provider: 'runway', status: 'ready', downloadUrl: '/api/media/download/013/x.mp4', taskId: 't', filename: 'x.mp4' } as never);
   assert.equal(((await (await fetch(`${base}/api/media/scene-clips/013/6`)).json()) as { status: string }).status, 'ready');

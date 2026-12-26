@@ -49,7 +49,7 @@ test('stepLabel covers every step', () => {
   assert.equal(stepLabel('submitted', { ...base, provider: 'runway' }), 'Submitted to Runway');
   assert.equal(stepLabel('processing', { ...base, provider: 'runway' }), 'Processing at Runway');
   assert.equal(stepLabel('downloading', base), 'Downloading video');
-  assert.equal(stepLabel('waiting_dependency', base), 'Waiting for voiceover');
+  assert.equal(stepLabel('waiting_dependency', base), 'Waiting for the step before');
   assert.equal(stepLabel('queued', { ...base, queuePosition: 2 }), 'Queued (2nd)');
 });
 
@@ -72,7 +72,7 @@ test('jobBadge', () => {
   assert.deepEqual(jobBadge(makeJob({ state: 'failed' })), { label: 'Failed', tone: 'error' });
   assert.deepEqual(jobBadge(makeJob({ state: 'interrupted' })), { label: 'Interrupted', tone: 'warning' });
   assert.deepEqual(jobBadge(makeJob({ state: 'cancelled' })), { label: 'Cancelled', tone: 'neutral' });
-  const dep = makeJob({ state: 'cancelled', error: { code: 'DEPENDENCY_FAILED', message: 'x', status: null, retryable: false, correlationId: null, attempts: 0 } });
+  const dep = makeJob({ state: 'cancelled', error: { code: 'DEPENDENCY_FAILED', message: 'Not started: the picture did not finish.', status: null, retryable: false, correlationId: null, attempts: 0 } });
   assert.deepEqual(jobBadge(dep), { label: 'Not started', tone: 'neutral' });
 });
 
@@ -93,8 +93,8 @@ test('failureText', () => {
     failureText(makeJob({ state: 'cancelled', paid: true, providerAccepted: true })),
     'Cancelled by Sam. The partial result was discarded. If the provider had accepted the work, it may still bill for it.',
   );
-  const dep = makeJob({ state: 'cancelled', error: { code: 'DEPENDENCY_FAILED', message: 'x', status: null, retryable: false, correlationId: null, attempts: 0 } });
-  assert.equal(failureText(dep), 'Not started: voiceover did not finish.');
+  const dep = makeJob({ state: 'cancelled', error: { code: 'DEPENDENCY_FAILED', message: 'Not started: the picture did not finish.', status: null, retryable: false, correlationId: null, attempts: 0 } });
+  assert.equal(failureText(dep), 'Not started: the picture did not finish.');
 });
 
 test('announcementText', () => {

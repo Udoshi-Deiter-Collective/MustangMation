@@ -49,6 +49,7 @@ import {
   setBrandMark,
 } from '../utils/productionRun';
 import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { isPresenterModelId } from '../utils/wholeVideo';
 import { StoryboardApproval } from './StoryboardApproval';
 import { ArtifactVersions } from './ArtifactVersions';
 import { StaleNarrationAlert } from './StaleNarrationAlert';
@@ -71,7 +72,10 @@ import { StageMenu } from './StageMenu';
 import { stage4Action } from '../utils/stageActions';
 import { requalifyMaster } from '../utils/mediaQaApi';
 import { RestoreUploadAlert } from './RestoreUploadAlert';
+import { VideoPreviewPanel } from './VideoPreviewPanel';
 import { WordTimingEditor } from './WordTimingEditor';
+import { timedScenes, type TimingSource } from '../utils/narrationTimeline';
+import type { TimelineResponse } from '../utils/previewApi';
 import { renderVideoFrame, type OverlayTemplate } from '../utils/canvasRenderer';
 import { ClaimFreeAudioEngine } from '../utils/audioEngine';
 import {
@@ -87,7 +91,6 @@ interface Stage4VideoProducerProps {
   isGeneratingTts: boolean;
   voiceProvider?: ProductionRouting['voiceover'];
   captionProvider?: ProductionRouting['captions'];
-  videoProvider?: ProductionRouting['sceneClips'];
   onBack: () => void;
   error: ErrorNotice | null;
   /** Resolves once the server has the job (or rejects); the voiceover controls stay busy until then. */
@@ -119,6 +122,15 @@ const OVERLAY_OPTIONS: ExpandingTabItem<OverlayTemplate>[] = [
   { id: 'reels', label: 'IG Reels', icon: Clapperboard },
   { id: 'shorts', label: 'YT Shorts', icon: Tv },
 ];
+
+/** Where a take's caption timings came from, to finish "Captions use …". */
+const CAPTION_TIMINGS: Record<TimingSource, string> = {
+  provider: 'word timings from the voice provider',
+  transcript: 'word timings from a transcript of the voiceover',
+  flite: 'word timings measured from the studio voice',
+  pauses: 'word timings measured from the pauses in the voiceover',
+  estimated: 'estimated word timings',
+};
 
 function QaCheckList({ checks }: { checks: QAGateCheck[] }) {
   return (
@@ -152,7 +164,6 @@ export function Stage4VideoProducer({
   isGeneratingTts,
   voiceProvider,
   captionProvider,
-  videoProvider,
   onBack,
   error,
   onGenerateVoiceover,
@@ -169,11 +180,15 @@ export function Stage4VideoProducer({
   provenanceError = null,
   onDeleteTopic,
 }: Stage4VideoProducerProps) {
-  const scenes = run?.stage3?.scenes ?? [];
-  const totalDuration = useMemo(
-    () => Math.max(scenes.reduce((max, s) => Math.max(max, s.endSec), 0), 1),
-    [scenes],
+  const [timing, setTiming] = useState<TimelineResponse | null>(null);
+  const narration = timing?.timeline ?? null;
+  const plannedScenes = run?.stage3?.scenes;
+  const scenes = useMemo(
+    () => (plannedScenes && narration ? timedScenes(plannedScenes, narration) : plannedScenes ?? []),
+    [plannedScenes, narration],
   );
+  const plannedDuration = Math.max((plannedScenes ?? []).reduce((max, s) => Math.max(max, s.endSec), 0), 1);
+  const totalDuration = narration?.durationSec ?? plannedDuration;
 
   const stage4: Stage4ProducerOutput = run?.stage4 ?? {
     audioDirection: {
@@ -191,7 +206,7 @@ export function Stage4VideoProducer({
     manifest: {
       asset_id: `VID_${topic.topicCode}_V1_FINAL`,
       file_path: `/renders/2026-12/VID_${topic.topicCode}_1080x1920_30fps.webm`,
-      duration_sec: Number(totalDuration.toFixed(1)),
+      duration_sec: Number(plannedDuration.toFixed(1)),
       resolution: '1080x1920',
       fps: 30,
       bitrate_mbps: 6.0,
@@ -230,18 +245,26 @@ export function Stage4VideoProducer({
   const storyboardNode = provenance?.chain.find((n) => n.stage === 'storyboard') ?? null;
   const storyboardState = storyboardNode?.state ?? null;
   const visuals = provenance?.visuals;
-  const usesClips = visuals?.mode === 'clips';
   const hasWholeVideo = visuals?.videoTakes.some((t) => t.selected) === true;
-  const hasSceneClips = visuals?.clips.some((c) => c.state !== 'preview') === true;
-  const hasGeneratedVideo = hasWholeVideo || hasSceneClips;
-  const otherPictures: { mode: VisualsStatus['mode']; label: string; choice: Pick<Stage4ProducerOutput, 'visualSource' | 'useSceneClips'> }[] = [
-    ...(hasWholeVideo ? [{ mode: 'video' as const, label: 'Use the generated video', choice: { visualSource: 'clips' as const, useSceneClips: false } }] : []),
-    ...(hasSceneClips ? [{ mode: 'clips' as const, label: hasWholeVideo ? 'Use the scene clips' : 'Use the generated video', choice: { visualSource: 'clips' as const, ...(hasWholeVideo ? { useSceneClips: true } : {}) } }] : []),
-    { mode: 'studio' as const, label: 'Use drawn graphics instead', choice: { visualSource: 'studio' as const } },
+  const selectedModel = visuals?.videoTakes.find((t) => t.selected)?.model ?? null;
+  const selectedFilmKind = isPresenterModelId(selectedModel) ? 'presenter' as const : 'illustrated' as const;
+  const otherPictures: { mode: VisualsStatus['mode']; label: string; choice: Pick<Stage4ProducerOutput, 'visualSource' | 'pictureKind'> }[] = [
+    ...(hasWholeVideo ? [{ mode: 'video' as const, label: 'Use the generated video', choice: { visualSource: 'clips' as const, pictureKind: selectedFilmKind } }] : []),
+    { mode: 'studio' as const, label: 'Use drawn graphics instead', choice: { visualSource: 'studio' as const, pictureKind: 'drawn' as const } },
   ].filter((picture) => picture.mode !== visuals?.mode);
   const renderBlockedReason =
     renderBlocker(run, { storyboardState }) ?? visuals?.blockedReason ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
   const lostUpload = lostUploadedMaster(run, provenance);
+  // `captionProvider` is the Admin route, not what timed the captions: a master made from a saved voiceover is captioned
+  // from that take's own words. A master from before `timingSource` was recorded names none.
+  const master = stage4.masterRender;
+  const masterCaptions = master?.timingSource ? CAPTION_TIMINGS[master.timingSource]
+    : master?.narration === 'saved-voiceover' ? null
+      : master?.captionProvider ? PROVIDERS[master.captionProvider].label : null;
+  const masterSources = [
+    ...(masterCaptions ? [`Captions: ${masterCaptions}`] : []),
+    ...(master?.voiceoverProvider ? [`Voiceover: ${PROVIDERS[master.voiceoverProvider].label}`] : []),
+  ];
   const blockers = publicationBlockers(run, banList, { masterCurrent: provenance?.masterCurrent ?? null })
     .map((blocker) => (lostUpload && (blocker === MASTER_FILE_QA_FAILED || blocker === EXTERNAL_FILE_QA_FAILED) ? 'Restore the uploaded video.' : blocker));
 
@@ -362,9 +385,10 @@ export function Stage4VideoProducer({
   const announceMaster = (result: MasterRenderResult) => {
     const narration = result.narration === 'saved-voiceover' ? 'saved voiceover'
       : result.narration === 'generated-voiceover' ? 'new provider narration' : 'local narration';
-    const timing = result.narrationTiming && result.narrationTiming.speed > 1
-      ? ` The ${result.narrationTiming.sourceSec.toFixed(1)} s voiceover was sped up ${Math.round((result.narrationTiming.speed - 1) * 100)}% to fit; listen for rushed delivery.`
-      : '';
+    const { sourceSec = 0, speed = 1 } = result.narrationTiming ?? {};
+    const change = Math.round(Math.abs(speed - 1) * 100);
+    const timing = change === 0 ? ''
+      : ` The ${sourceSec.toFixed(1)} s voiceover was ${speed > 1 ? 'sped up' : 'slowed'} ${change}% to fit; listen for ${speed > 1 ? 'rushed' : 'dragging'} delivery.`;
     setExportReference(undefined);
     setExportSeverity(result.report.passedAllHardChecks ? 'success' : 'error');
     setExportNote((result.report.passedAllHardChecks
@@ -700,7 +724,7 @@ export function Stage4VideoProducer({
 
   const isExternalMaster = isExternalRun(run);
   const usesUploadedAudio = isExternalMaster || lostUpload !== null;
-  const voiceoverSkipped = usesClips || stage4.voiceoverSkipped === true;
+  const voiceoverSkipped = stage4.voiceoverSkipped === true;
   const setVoiceoverSkipped = (skipped: boolean) => onUpdateStage4({ ...stage4, voiceoverSkipped: skipped });
 
   const qaSectionRef = useRef<HTMLElement>(null);
@@ -947,14 +971,12 @@ export function Stage4VideoProducer({
         <StaleNarrationAlert changedScenes={provenance.narration.changedScenes} />
       )}
 
-      {!isExternalMaster && visuals && hasGeneratedVideo && (
+      {!isExternalMaster && visuals && hasWholeVideo && (
         <div data-testid="visual-source" className="ember-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-sm text-[var(--color-on-surface)]">
             {visuals.mode === 'video'
               ? 'The finished video uses your generated video as its picture, and adds the voiceover, captions and brand mark.'
-              : usesClips
-                ? 'The finished video joins your generated clips, with their own narration, and adds captions and the brand mark.'
-                : `The finished video uses the drawn storyboard graphics. Your generated ${hasWholeVideo ? 'video is' : 'clips are'} kept.`}
+              : 'The finished video uses the drawn storyboard graphics. Your generated video is kept.'}
           </p>
           <div className="flex flex-wrap gap-2 shrink-0">
             {otherPictures.map(({ mode, label, choice }) => (
@@ -963,7 +985,7 @@ export function Stage4VideoProducer({
           </div>
         </div>
       )}
-      {!isExternalMaster && (videoProvider === 'omni' || videoProvider === 'one-pass') && visuals && !hasGeneratedVideo && (
+      {!isExternalMaster && visuals && !hasWholeVideo && (
         <div data-testid="no-video-note" role="status" className="ember-alert ember-alert-info flex-wrap items-center justify-between gap-3">
           <p>No video has been generated for this storyboard. Rendering now makes a video from the drawn graphics.</p>
           <button type="button" className="btn btn-outline btn-sm" onClick={onBack}>Generate video in Stage 3</button>
@@ -1144,7 +1166,7 @@ export function Stage4VideoProducer({
                 <div className="flex items-center justify-between text-xs ember-data text-[var(--color-on-surface-variant)]">
                   <span>{currentTime.toFixed(1)}s</span>
                   <span>1080×1920 · 30fps · 9:16</span>
-                  <span>{totalDuration.toFixed(1)}s</span>
+                  <span>{totalDuration.toFixed(1)}s{narration ? '' : ' planned'}</span>
                 </div>
                 <input
                   type="range"
@@ -1209,7 +1231,9 @@ export function Stage4VideoProducer({
                   <span className="ember-data">{stage4.audioDirection.targetLufs} LUFS</span>
                 </p>
                 <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)]">
-                  {captionProvider && captionProvider !== 'studio'
+                  {narration && timing?.timingSource
+                    ? `Captions use ${CAPTION_TIMINGS[timing.timingSource]}.`
+                    : captionProvider && captionProvider !== 'studio'
                     ? `MP4 captions use ${PROVIDERS[captionProvider].label} transcription. The preview uses storyboard timing.`
                     : 'Captions use storyboard timing.'}
                 </p>
@@ -1238,7 +1262,7 @@ export function Stage4VideoProducer({
                     ))}
                   </select>
                 )}
-                {usesClips ? null : voiceoverSkipped ? (
+                {voiceoverSkipped ? (
                   <button
                     type="button"
                     data-testid="voiceover-unskip"
@@ -1281,9 +1305,7 @@ export function Stage4VideoProducer({
               <div role="status" data-testid="voiceover-skipped-note" className="ember-alert ember-alert-info">
                 <Info className="size-4 shrink-0 mt-0.5" />
                 <p>
-                  {usesClips
-                    ? 'The generated video has its own narration, so no voiceover is needed.'
-                    : usesUploadedAudio
+                  {usesUploadedAudio
                     ? 'The uploaded video has its own audio, so no voiceover is needed.'
                     : voiceProvider && voiceProvider !== 'studio'
                       ? `Voiceover skipped. Upload a video that already has audio, or render here: a render with no up-to-date voiceover makes the narration with ${providerLabel(voiceProvider)} and uses its credits.`
@@ -1365,6 +1387,10 @@ export function Stage4VideoProducer({
             )}
           </section>
 
+          {run && !usesUploadedAudio && (
+            <VideoPreviewPanel topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} onTimeline={setTiming} />
+          )}
+
           {/* Automated QA Gate */}
           {qaResult && (
             <section ref={qaSectionRef} className="ember-card p-6 space-y-4 scroll-mt-20">
@@ -1435,12 +1461,8 @@ export function Stage4VideoProducer({
 
             {binaryReport && (
               <div className="pt-4 border-t border-[var(--color-outline-variant)] space-y-3">
-                {stage4.masterRender?.captionProvider && (
-                  <p className="text-xs text-[var(--color-on-surface-variant)]">
-                    Captions · {PROVIDERS[stage4.masterRender.captionProvider].label}
-                    {stage4.masterRender.voiceoverProvider &&
-                      ` · Voiceover · ${PROVIDERS[stage4.masterRender.voiceoverProvider].label}`}
-                  </p>
+                {masterSources.length > 0 && (
+                  <p data-testid="master-sources" className="text-xs text-[var(--color-on-surface-variant)]">{masterSources.join(' · ')}</p>
                 )}
                 <FileQaReport
                   topicId={topic.id}
