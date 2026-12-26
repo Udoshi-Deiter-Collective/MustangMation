@@ -20,7 +20,7 @@
     "test": "tsx --test src/utils/*.test.ts server/*.test.ts server/analytics/*.test.ts server/db/*.test.ts server/auth/*.test.ts server/backup/*.test.ts server/calendar/*.test.ts server/jobs/*.test.ts server/provenance/*.test.ts server/videoProviders/*.test.ts server/remotion/*.test.ts",
     "clean": "rm -rf dist build server.js",
     "lint": "tsc --noEmit",
-    "test:render": "tsx --test server/clipRender.integration.ts server/wholeVideo.integration.ts server/jobs/videoHandler.integration.ts server/headlessRenderer.integration.ts server/headlessAudio.integration.ts server/captionAlign.integration.ts server/fileQa.integration.ts server/jobs/handlers/render.integration.ts server/jobs/load.integration.ts server/jobs/restart.integration.ts server/remotion/*.integration.ts",
+    "test:render": "tsx --test server/clipRender.integration.ts server/wholeVideo.integration.ts server/jobs/videoHandler.integration.ts server/jobs/generateVideo.integration.ts server/headlessRenderer.integration.ts server/headlessAudio.integration.ts server/captionAlign.integration.ts server/fileQa.integration.ts server/jobs/handlers/render.integration.ts server/jobs/load.integration.ts server/jobs/restart.integration.ts server/remotion/*.integration.ts",
     "test:e2e": "playwright test",
     "test:deploy": "bash scripts/deploy-selftest.sh",
     "db:migrate": "tsx scripts/db-migrate.ts",
