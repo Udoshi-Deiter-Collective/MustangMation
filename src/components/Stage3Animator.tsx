@@ -37,7 +37,6 @@ import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness, type VideoProviderId }
 import { CHARACTERS_MAX, type VisualStyleSnapshot } from '../types/visualStyle';
 import { EarlierSceneClips } from './EarlierSceneClips';
 import { VideoPreviewPanel } from './VideoPreviewPanel';
-import { GenerateVideoPanel } from './GenerateVideoPanel';
 import { WholeVideoPanel } from './WholeVideoPanel';
 import type { VisualStyles } from '../hooks/useVisualStyles';
 import { defaultStyleOf } from '../data/visualStyles';
@@ -61,7 +60,6 @@ interface Stage3AnimatorProps {
   onOpenStage2Style: () => void;
   /** Saves pending edits; rejects when the server does not have them. */
   onFlushWorkspace: () => Promise<void>;
-  onPictureChoice: (picture: PictureKind) => void;
   onRefreshWorkspace: () => void;
   onRefreshProvenance: () => void;
   onRunCriticGate: () => void;
@@ -151,7 +149,6 @@ export function Stage3Animator({
   onFlushWorkspace,
   onRefreshProvenance,
   onRunCriticGate,
-  onPictureChoice,
   onRefreshWorkspace,
   onApproveStoryboard,
   provenance = null,
@@ -192,7 +189,6 @@ export function Stage3Animator({
   const storyboardNode = runProvenance?.chain.find((n) => n.stage === 'storyboard');
   const isApproved = storyboard?.verificationStatus === 'approved' && (!storyboardNode || storyboardNode.state === 'approved');
 
-  const videoPanelRef = useRef<HTMLDivElement>(null);
   const next = stage3Action({
     hasScript,
     sceneCount: storyboard?.scenes.length ?? 0,
@@ -210,7 +206,6 @@ export function Stage3Animator({
       case 'create': return onGenerateStoryboard();
       case 'approve': return onApproveStoryboard();
       case 'approve-continue': return onApproveStoryboard({ thenContinue: true });
-      case 'generate': return videoPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       case 'continue': return onProceedToStage4();
       case 'busy': return undefined;
     }
@@ -668,11 +663,7 @@ export function Stage3Animator({
             </section>
           )}
 
-          <div ref={videoPanelRef} className="space-y-8 scroll-mt-20">
-            {videoProviders && (
-              <GenerateVideoPanel key={`generate-${topic.id}`} topicId={topic.id} topicCode={topic.topicCode} run={run} providers={videoProviders} approved={isApproved}
-                onPictureChoice={onPictureChoice} onFlush={prepareVideo} onRefreshWorkspace={onRefreshWorkspace} />
-            )}
+          <div className="space-y-8">
             {videoProviders && (
               <WholeVideoPanel key={topic.id} topicId={topic.id} preferred={preferredVideoProvider} providers={videoProviders} scenes={storyboard.scenes} characters={storyboard.characters ?? ''} takes={videoTakes} inUse={topicVisuals?.mode === 'video'} approved={isApproved}
                 styles={styleLibrary} style={videoStyle} onChangeStyleInStage2={onOpenStage2Style} onFlush={prepareVideo} onChanged={onRefreshProvenance} />
@@ -689,9 +680,6 @@ export function Stage3Animator({
         tone={next.tone}
         status={next.status}
       >
-        {next.kind === 'generate' && (
-          <button type="button" onClick={onProceedToStage4} className="btn btn-outline">Continue without it</button>
-        )}
         <StageActionButton
           onClick={runNext}
           disabled={next.disabled}

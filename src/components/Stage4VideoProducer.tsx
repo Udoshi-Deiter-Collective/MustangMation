@@ -70,6 +70,9 @@ import { FileQaReport } from './FileQaReport';
 import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
 import { StageMenu } from './StageMenu';
 import { stage4Action } from '../utils/stageActions';
+import { GenerateVideoPanel } from './GenerateVideoPanel';
+import type { VideoProviderReadiness } from '../utils/wholeVideo';
+import type { PictureKind } from '../types/pipeline';
 import { requalifyMaster } from '../utils/mediaQaApi';
 import { RestoreUploadAlert } from './RestoreUploadAlert';
 import { VideoPreviewPanel } from './VideoPreviewPanel';
@@ -106,6 +109,10 @@ interface Stage4VideoProducerProps {
   onFlushWorkspace: () => Promise<void>;
   /** Pulls server-side run changes (e.g. the report Re-run QA stored) into the local workspace. */
   onRefreshWorkspace?: () => void;
+  videoProviders?: VideoProviderReadiness;
+  onPictureChoice: (picture: PictureKind) => void;
+  /** Saves pending edits before anything is bought; rejects when the server does not have them. */
+  onFlushBeforePaying: () => Promise<void>;
   onUpdateStage4: (stage4: Stage4ProducerOutput, expectedStoryboard?: Stage3StoryboardOutput) => void;
   onRegenerateFailedRun: () => void;
   onProceedToStage5: () => void;
@@ -169,6 +176,9 @@ export function Stage4VideoProducer({
   onGenerateVoiceover,
   onFlushWorkspace,
   onRefreshWorkspace,
+  videoProviders,
+  onPictureChoice,
+  onFlushBeforePaying,
   onUpdateStage4,
   onRegenerateFailedRun,
   onProceedToStage5,
@@ -748,6 +758,8 @@ export function Stage4VideoProducer({
     failedChecks: qaResult?.hardFailedCount ?? 0,
   });
   const renderMaster = () => void handleExportMasterVideo(true);
+  const isApproved = run?.stage3?.verificationStatus === 'approved' && (!storyboardNode || storyboardNode.state === 'approved');
+  const showGenerate = videoProviders !== undefined && scenes.length > 0 && !isExternalMaster;
   const runNext = () => {
     switch (next.kind) {
       case 'restore': return void recheckFile('Uploaded video restored.');
@@ -945,6 +957,11 @@ export function Stage4VideoProducer({
         </div>
       </div>
 
+      {showGenerate && (
+        <GenerateVideoPanel key={`generate-${topic.id}`} topicId={topic.id} topicCode={topic.topicCode} run={run} providers={videoProviders} approved={isApproved}
+          onPictureChoice={onPictureChoice} onFlush={onFlushBeforePaying} onRefreshWorkspace={() => onRefreshWorkspace?.()} />
+      )}
+
       {!provenance && provenanceError !== null && !(provenanceError instanceof StudioApiError && provenanceError.status === 404) && (
         <div role="alert" data-testid="provenance-error" className="ember-alert ember-alert-error">
           <AlertTriangle className="size-4 shrink-0 mt-0.5" />
@@ -987,7 +1004,6 @@ export function Stage4VideoProducer({
       {!isExternalMaster && visuals && !hasWholeVideo && (
         <div data-testid="no-video-note" role="status" className="ember-alert ember-alert-info flex-wrap items-center justify-between gap-3">
           <p>No video has been generated for this storyboard. Rendering now makes a video from the drawn graphics.</p>
-          <button type="button" className="btn btn-outline btn-sm" onClick={onBack}>Generate video in Stage 3</button>
         </div>
       )}
       {stage4.masterRender?.clipNotes?.length ? (

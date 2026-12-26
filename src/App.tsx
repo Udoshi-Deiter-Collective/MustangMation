@@ -1617,13 +1617,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               }}
               onFlushWorkspace={() => saveBeforePaying(sync, activeTopic.id)}
               onRefreshWorkspace={() => void sync.refresh()}
-              onPictureChoice={(pictureKind) => upsertRun(activeTopic.id, (prev) => {
-                if (!prev?.stage3) return prev as ProductionRun;
-                const stage4 = prev.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, prev.stage3);
-                const visualSource = pictureKind === 'drawn' ? 'studio' as const : 'clips' as const;
-                if (stage4.pictureKind === pictureKind && stage4.visualSource === visualSource) return prev;
-                return { ...prev, stage4: { ...stage4, pictureKind, visualSource }, updatedAt: new Date().toISOString() };
-              })}
               onRefreshProvenance={topicProvenance.refresh}
               onGenerateStoryboard={() => void runStage3Storyboard().catch(() => {})}
               onRunCriticGate={() => void runStage3Critic().catch(() => {})}
@@ -1674,6 +1667,15 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onGenerateVoiceover={(voice, opts) => submitVoiceoverJob(voice, activeTopic, opts)}
               onFlushWorkspace={() => sync.flush()}
               onRefreshWorkspace={() => void sync.refresh()}
+              videoProviders={settings?.videoProviders}
+              onFlushBeforePaying={() => saveBeforePaying(sync, activeTopic.id)}
+              onPictureChoice={(pictureKind) => upsertRun(activeTopic.id, (prev) => {
+                if (!prev?.stage3) return prev as ProductionRun;
+                const stage4 = prev.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, prev.stage3);
+                const visualSource = pictureKind === 'drawn' ? 'studio' as const : 'clips' as const;
+                if (stage4.pictureKind === pictureKind && stage4.visualSource === visualSource) return prev;
+                return { ...prev, stage4: { ...stage4, pictureKind, visualSource }, updatedAt: new Date().toISOString() };
+              })}
               onUpdateStage4={(stage4, expectedStoryboard) =>
                 upsertRun(activeTopic.id, (prev) => expectedStoryboard && prev && prev.stage3 !== expectedStoryboard ? prev : ({
                   ...(prev ?? {
