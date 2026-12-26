@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { StudioApiError } from './apiError';
-import { newIdempotencyKey, studioRequest, type StudioRequestOptions } from './studioRequest';
+import { IDEMPOTENCY_HEADER } from '../types/storage';
+import { newIdempotencyKey, studioRequest, studioUserHeaders, type StudioRequestOptions } from './studioRequest';
 import {
   generatePlanSchema, type GenerateVideoPlan, type GenerateVideoRequest, type GenerateVideoResponse, type GenerateVideoSubmit,
 } from './generateVideo';

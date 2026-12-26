@@ -60,6 +60,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = [
   { method: 'GET', path: '/api/jobs/:jobId', access: 'editor' },
   { method: 'POST', path: '/api/jobs/:jobId/cancel', access: 'editor' },
   { method: 'POST', path: '/api/jobs/:jobId/retry', access: 'editor' },
+  { method: 'POST', path: '/api/jobs/generate-video/plan', access: 'editor' },
+  { method: 'POST', path: '/api/jobs/generate-video', access: 'editor' },
   { method: 'POST', path: '/api/pipeline/script-reference', access: 'editor' },
   { method: 'POST', path: '/api/pipeline/script-reference/link-preview', access: 'editor' },
   { method: 'POST', path: '/api/pipeline/script', access: 'editor' },

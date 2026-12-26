@@ -49,6 +49,7 @@ import {
   setBrandMark,
 } from '../utils/productionRun';
 import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import { isPresenterModelId } from '../utils/wholeVideo';
 import { StoryboardApproval } from './StoryboardApproval';
 import { ArtifactVersions } from './ArtifactVersions';
 import { StaleNarrationAlert } from './StaleNarrationAlert';

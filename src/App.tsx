@@ -1614,6 +1614,14 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 handleSelectStage(2);
               }}
               onFlushWorkspace={() => saveBeforePaying(sync, activeTopic.id)}
+              onRefreshWorkspace={() => void sync.refresh()}
+              onPictureChoice={(pictureKind) => upsertRun(activeTopic.id, (prev) => {
+                if (!prev?.stage3) return prev as ProductionRun;
+                const stage4 = prev.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, prev.stage3);
+                const visualSource = pictureKind === 'drawn' ? 'studio' as const : 'clips' as const;
+                if (stage4.pictureKind === pictureKind && stage4.visualSource === visualSource) return prev;
+                return { ...prev, stage4: { ...stage4, pictureKind, visualSource }, updatedAt: new Date().toISOString() };
+              })}
               onRefreshProvenance={topicProvenance.refresh}
               onGenerateStoryboard={() => void runStage3Storyboard().catch(() => {})}
               onRunCriticGate={() => void runStage3Critic().catch(() => {})}

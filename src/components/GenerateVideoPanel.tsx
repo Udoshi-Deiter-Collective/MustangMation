@@ -1,0 +1,167 @@
+import { useState } from 'react';
+import { Clapperboard, Loader2 } from 'lucide-react';
+import type { PictureKind, ProductionRun } from '../types/pipeline';
+import { useControlJob } from '../hooks/useJobs';
+import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
+import type { GenerateVideoPlan, GenerateVideoRequest } from '../utils/generateVideo';
+import { generateVideoApi, planVideoApi, uploadPresenterImageApi } from '../utils/jobsApi';
+import { providerLabel } from '../utils/jobFormat';
+import { jobsStore } from '../utils/jobsStore';
+import { newIdempotencyKey } from '../utils/studioRequest';
+import { formatUsd } from '../utils/videoClips';
+import { isVideoModelId, presenterModels, videoModelName, type VideoModelId, type VideoProviderReadiness } from '../utils/wholeVideo';
+import { ErrorReference } from './ErrorReference';
+import { JobControlPanel } from './JobControlPanel';
+
+interface GenerateVideoPanelProps {
+  topicId: number;
+  topicCode: string;
+  run?: ProductionRun;
+  providers: VideoProviderReadiness;
+  approved: boolean;
+  /** Records the choice on the run; the server refuses to generate until it is saved. */
+  onPictureChoice: (picture: PictureKind) => void;
+  /** Saves pending edits; rejects when the server does not have them. */
+  onFlush: () => Promise<void>;
+  /** The server changed the run (a presenter image was added). */
+  onRefreshWorkspace: () => void;
+}
+
+const PICTURES: { id: PictureKind; label: string; help: string }[] = [
+  { id: 'illustrated', label: 'Illustrated film', help: 'One generated film that follows the storyboard.' },
+  { id: 'presenter', label: 'Presenter', help: 'One person, from your picture, speaking the script.' },
+  { id: 'drawn', label: 'Drawn graphics', help: 'The studio draws it. No picture to buy.' },
+];
+
+/** The studio's own voice is free; a provider bills its own account. */
+function voiceoverText({ action, provider }: GenerateVideoPlan['voiceover']): string {
+  if (action === 'reuse') return 'Keeps the current voiceover.';
+  if (provider === 'studio') return "Makes a new voiceover with the studio's own voice, at no charge.";
+  return `Makes a new voiceover, billed by ${providerLabel(provider)}.`;
+}
+
+export function GenerateVideoPanel({ topicId, topicCode, run, providers, approved, onPictureChoice, onFlush, onRefreshWorkspace }: GenerateVideoPanelProps) {
+  const [picture, setPicture] = useState<PictureKind>(run?.stage4?.pictureKind ?? 'illustrated');
+  const [presenter, setPresenter] = useState<VideoModelId | null>(null);
+  const [plan, setPlan] = useState<GenerateVideoPlan | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ErrorNotice | null>(null);
+  const voiceoverJob = useControlJob({ topicId, kind: 'tts' });
+  const pictureJob = useControlJob({ topicId, kind: 'video' });
+  const renderJob = useControlJob({ topicId, kind: 'render' });
+  const jobs = [voiceoverJob, pictureJob, renderJob];
+  const active = jobs.find((job) => job?.state === 'running') ?? jobs.find((job) => job?.state === 'queued') ?? null;
+  const shown = active ?? jobs.find((job) => job?.state === 'failed') ?? null;
+
+  const image = run?.stage4?.presenterImage;
+  const request: GenerateVideoRequest = { topicId, picture, ...(picture === 'presenter' && presenter ? { model: presenter } : {}) };
+
+  async function attempt(work: () => Promise<void>, fallback: string): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (err) {
+      setError(toErrorNotice(err, fallback));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const check = () => attempt(async () => {
+    onPictureChoice(picture);
+    await onFlush();
+    setPlan(await planVideoApi(request));
+  }, 'Could not work out what the video needs.');
+
+  const confirm = (confirmed: GenerateVideoPlan) => attempt(async () => {
+    // The choice made by the first click has rendered by now, so this save includes it.
+    await onFlush();
+    const response = await generateVideoApi({ ...request, maxUsd: confirmed.maxUsd }, newIdempotencyKey());
+    response.jobs.forEach((job) => jobsStore.track(job));
+    setPlan(null);
+  }, 'Could not start the video.');
+
+  const upload = (file: File) => attempt(async () => {
+    await onFlush();
+    await uploadPresenterImageApi(topicCode, file);
+    onRefreshWorkspace();
+    setPlan(null);
+  }, 'Could not upload the image.');
+
+  const price = (p: GenerateVideoPlan): string =>
+    p.maxUsd === null ? 'It uses provider plan credits; the provider sets the amount.'
+      : p.maxUsd === 0 ? 'No picture is bought.'
+        : `The picture costs ${p.exact ? 'about' : 'at most about'} ${formatUsd(p.maxUsd)}.`;
+
+  return (
+    <section data-testid="generate-video" className="ember-card p-6 space-y-4">
+      <div className="space-y-1">
+        <h2 className="text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">Generate video</h2>
+        <p className="text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
+          Voiceover, picture, captions and master in one go. You see the price before anything is bought.
+        </p>
+      </div>
+
+      <fieldset className="space-y-2" disabled={busy || active !== null}>
+        <legend className="field-label text-xs">Picture</legend>
+        {PICTURES.map((option) => (
+          <label key={option.id} className="flex items-start gap-2 text-sm text-[var(--color-on-surface)]">
+            <input type="radio" name="picture-kind" className="mt-1" checked={picture === option.id}
+              onChange={() => { setPicture(option.id); setPlan(null); }} />
+            <span>
+              <span className="font-semibold">{option.label}</span>
+              <span className="text-[var(--color-on-surface-variant)]"> {option.help}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+
+      {picture === 'presenter' && (
+        <div className="space-y-2">
+          <label htmlFor="presenter-image" className="field-label text-xs">Presenter picture (upright 9:16)</label>
+          <input id="presenter-image" type="file" accept="image/png,image/jpeg,image/webp" className="field-input text-sm" disabled={busy || active !== null}
+            onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void upload(file); }} />
+          {image && <p className="text-xs text-[var(--color-on-surface-variant)]">A {image.width} × {image.height} picture is saved. Choose a file to replace it.</p>}
+          {presenterModels(providers).length > 1 && (
+            <select aria-label="Presenter model" className="field-select w-full sm:w-auto" disabled={busy || active !== null}
+              value={presenter ?? presenterModels(providers)[0]}
+              onChange={(e) => { if (isVideoModelId(e.target.value)) { setPresenter(e.target.value); setPlan(null); } }}>
+              {presenterModels(providers).map((id) => <option key={id} value={id}>{videoModelName(id)}</option>)}
+            </select>
+          )}
+        </div>
+      )}
+
+      {plan?.problem && <p data-testid="generate-blocked" className="ember-alert ember-alert-info text-sm">{plan.problem}</p>}
+
+      {plan && !plan.problem && active === null ? (
+        <div data-testid="generate-confirm" className="ember-alert ember-alert-warning flex-wrap items-center justify-between gap-3">
+          <p>
+            {voiceoverText(plan.voiceover)} 
+            {plan.film.model && plan.film.action === 'new' && `Makes a ${plan.film.seconds}-second picture with ${videoModelName(plan.film.model)}. `}
+            {plan.film.action === 'reuse' && 'Keeps the current picture. '}
+            {plan.film.action === 'reuse-if-fits' && 'Keeps the current picture if it still fits, and buys a new one if not. '}
+            {price(plan)}
+          </p>
+          <div className="flex gap-2">
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-busy={busy} onClick={() => void confirm(plan)}>
+              {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+              Start
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => setPlan(null)}>Not now</button>
+          </div>
+        </div>
+      ) : active === null && (
+        <button type="button" className="btn btn-primary" disabled={!approved || busy} aria-busy={busy} onClick={() => void check()}>
+          {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Clapperboard className="size-4" aria-hidden="true" />}
+          Generate video
+        </button>
+      )}
+      {!approved && <p className="text-xs text-[var(--color-on-surface-variant)]">Approve the storyboard to generate its video.</p>}
+
+      {error && <p role="alert" className="ember-alert ember-alert-error text-sm">{error.message} <ErrorReference correlationId={error.correlationId} /></p>}
+      {shown && <JobControlPanel job={shown} testId="generate-job-panel" />}
+    </section>
+  );
+}

@@ -145,16 +145,16 @@ test('the whole video is one purchase, made only after the cost is accepted', as
   await openStage(page, 'AI Animator');
   const panel = page.getByTestId('whole-video');
   await expect(panel).toContainText('Approve the storyboard to generate its video.');
-  await expect(panel.getByRole('button', { name: 'Generate video' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Generate picture only' })).toBeDisabled();
   await expect(page.getByRole('button', { name: /scene clip|this scene/i })).toHaveCount(0);
   await page.getByRole('button', { name: /Approve storyboard/i }).first().click();
-  await expect(panel.getByRole('button', { name: 'Generate video' })).toBeEnabled();
+  await expect(panel.getByRole('button', { name: 'Generate picture only' })).toBeEnabled();
   await expect(panel.getByLabel('Video model')).toHaveValue('muse_video_2');
-  await panel.getByRole('button', { name: 'Generate video' }).click();
+  await panel.getByRole('button', { name: 'Generate picture only' }).click();
   await expect(page.getByTestId('video-confirm')).toContainText('one 30-second video with Muse Video 2 on Runway and costs about $2.40, charged to your Runway account');
   await panel.getByLabel('Video model').selectOption('pixverse_v7');
   await expect(page.getByTestId('video-confirm')).toHaveCount(0);
-  await panel.getByRole('button', { name: 'Generate video' }).click();
+  await panel.getByRole('button', { name: 'Generate picture only' }).click();
   await expect(page.getByTestId('video-confirm')).toContainText('PixVerse V7 on Runway and costs about $4.27');
   expect(submitted).toHaveLength(0);
   await panel.scrollIntoViewIfNeeded();
@@ -162,7 +162,7 @@ test('the whole video is one purchase, made only after the cost is accepted', as
   await panel.getByRole('button', { name: /^Generate for about/ }).click();
   await expect(page.getByTestId('video-job-panel')).toBeVisible();
   expect(submitted.map(({ kind, model, prompt, force }) => ({ kind, model, prompt, force }))).toEqual([{ kind: 'video', model: 'pixverse_v7', prompt: undefined, force: undefined }]);
-  await expect(panel.getByRole('button', { name: 'Generate video' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Generate picture only' })).toHaveCount(0);
 
   const take = (version: number, over: Partial<VideoTakeView>): VideoTakeView => ({
     versionId: 900 + version, version, downloadUrl: `/api/media/download/${topicCode}/video-${version}.mp4`, model: 'muse_video_2', createdAt: new Date().toISOString(), selected: false, state: 'current', ...over,
@@ -211,14 +211,14 @@ test('the model list follows the connected providers, and says how each one char
   const panel = page.getByTestId('whole-video');
   const model = panel.getByLabel('Video model');
   await expect(panel.getByTestId('video-blocked')).toContainText('No video provider is connected yet.');
-  await expect(panel.getByRole('button', { name: 'Generate video' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Generate picture only' })).toBeDisabled();
 
   // Omni is the default only when nothing else is connected.
   connected = { omni: true };
   await page.reload();
   await openStage(page, 'AI Animator');
   await expect(model).toHaveValue('google_omni');
-  await panel.getByRole('button', { name: 'Generate video' }).click();
+  await panel.getByRole('button', { name: 'Generate picture only' }).click();
   await expect(page.getByTestId('video-confirm')).toContainText(costSentence('google_omni'));
 
   connected = { omni: true, openart: true };
@@ -229,10 +229,10 @@ test('the model list follows the connected providers, and says how each one char
   await expect(model.locator('optgroup')).toHaveCount(2);
   await expect(model).toHaveValue(preferred);
   await expect(panel.getByTestId('video-providers-missing')).toContainText('Not connected: Runway, Higgsfield and fal.ai.');
-  await panel.getByRole('button', { name: 'Generate video' }).click();
+  await panel.getByRole('button', { name: 'Generate picture only' }).click();
   await expect(page.getByTestId('video-confirm')).toContainText(costSentence(preferred));
   await model.selectOption('openart_pixverse_v7');
-  await panel.getByRole('button', { name: 'Generate video' }).click();
+  await panel.getByRole('button', { name: 'Generate picture only' }).click();
   await expect(page.getByTestId('video-confirm')).toContainText('It uses credits from the OpenArt account signed in on the studio server');
   await expect(panel.getByRole('button', { name: 'Generate with plan credits' })).toBeEnabled();
   await panel.screenshot({ path: test.info().outputPath('providers.png') });

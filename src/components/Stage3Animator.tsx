@@ -19,6 +19,7 @@ import type {
   Stage3StoryboardOutput,
   StoryboardScene,
   TopicItem,
+  PictureKind,
 } from '../types/pipeline';
 import { renderVideoFrame } from '../utils/canvasRenderer';
 import { ensureBrandFonts } from '../utils/fonts';
@@ -36,6 +37,7 @@ import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness } from '../utils/wholeV
 import { CHARACTERS_MAX, type VisualStyleSnapshot } from '../types/visualStyle';
 import { EarlierSceneClips } from './EarlierSceneClips';
 import { VideoPreviewPanel } from './VideoPreviewPanel';
+import { GenerateVideoPanel } from './GenerateVideoPanel';
 import { WholeVideoPanel } from './WholeVideoPanel';
 import type { VisualStyles } from '../hooks/useVisualStyles';
 import { defaultStyleOf } from '../data/visualStyles';
@@ -58,6 +60,8 @@ interface Stage3AnimatorProps {
   onOpenStage2Style: () => void;
   /** Saves pending edits; rejects when the server does not have them. */
   onFlushWorkspace: () => Promise<void>;
+  onPictureChoice: (picture: PictureKind) => void;
+  onRefreshWorkspace: () => void;
   onRefreshProvenance: () => void;
   onRunCriticGate: () => void;
   /** `thenContinue` opens Stage 4 once the server has recorded the approval. */
@@ -145,6 +149,8 @@ export function Stage3Animator({
   onFlushWorkspace,
   onRefreshProvenance,
   onRunCriticGate,
+  onPictureChoice,
+  onRefreshWorkspace,
   onApproveStoryboard,
   provenance = null,
   onDecideClaims,
@@ -661,6 +667,10 @@ export function Stage3Animator({
           )}
 
           <div ref={videoPanelRef} className="space-y-8 scroll-mt-20">
+            {videoProviders && (
+              <GenerateVideoPanel key={`generate-${topic.id}`} topicId={topic.id} topicCode={topic.topicCode} run={run} providers={videoProviders} approved={isApproved}
+                onPictureChoice={onPictureChoice} onFlush={prepareVideo} onRefreshWorkspace={onRefreshWorkspace} />
+            )}
             {videoProviders && (
               <WholeVideoPanel key={topic.id} topicId={topic.id} providers={videoProviders} scenes={storyboard.scenes} characters={storyboard.characters ?? ''} takes={videoTakes} inUse={topicVisuals?.mode === 'video'} approved={isApproved}
                 styles={styleLibrary} style={videoStyle} onChangeStyleInStage2={onOpenStage2Style} onFlush={prepareVideo} onChanged={onRefreshProvenance} />
