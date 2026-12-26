@@ -15,6 +15,8 @@ import { diffItem, fieldsOf } from '../src/utils/itemFields';
 import { timedScenes, type NarrationTimeline } from '../src/utils/narrationTimeline';
 import { buildStage4ForExternalUpload, buildStage4FromStoryboard, recordMasterRender } from '../src/utils/productionRun';
 import { renderVideoFrame } from '../src/utils/canvasRenderer';
+import type { ResolvedLayout } from '../src/video/props';
+import { layoutSamplesFrom } from './remotion/layoutSamples';
 import { getProductionSettings } from './adminSettings';
 import { principalToActor, recordAudit } from './auth/audit';
 import { getPrincipal } from './auth/context';
@@ -465,12 +467,18 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
    * rendered from exactly these inputs; the caption words are the ones the render recorded on its version. Masters from
    * before that was recorded fall back to the current baseline, which can differ slightly from what was burned in.
    */
-  async function redrawLayout(topicId: number, loaded: Loaded, master: ArtifactVersionRecord): Promise<LayoutSample[]> {
+  async function redrawLayout(topicId: number, loaded: Loaded, master: ArtifactVersionRecord): Promise<LayoutSample[] | null> {
     const { run, title, topicCode } = loaded;
     // A master made on the narration clock was drawn at its take's times; a current master still has that take.
     const { clock } = masterBuild({ voiceoverDetails: null, masterDetails: master.details });
     const timeline = clock ? takeTimeline(run, usableVoiceover(run, await activeVersion(sql, topicCode, 'voiceover'))) : null;
     const { scenes, frameCount } = validateStoryboard(run.stage3, run.format, timeline ?? undefined);
+    // Remotion lays out in a browser, so a canvas redraw would judge a different picture: use what the render recorded.
+    // Without that record the layout is not measured, which fails the check rather than guessing.
+    if (master.details.engine === 'remotion') {
+      const stored = master.details.captionLayout as ResolvedLayout | undefined;
+      return stored ? layoutSamplesFrom(stored, frameCount) : null;
+    }
     const details = master.details.captionProvider;
     const captionsRoute = typeof details === 'string' ? details : run.stage4?.masterRender?.captionProvider ?? 'studio';
     let captionWords: CaptionWord[] | undefined;
