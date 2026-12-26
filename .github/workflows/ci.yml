@@ -47,6 +47,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # Unit tests decode audio and pictures with FFmpeg, FFprobe and flite.
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core flite
       - run: npm ci --no-audit --no-fund
       # After npm ci, which deletes node_modules: a cache restored earlier would be wiped.
       - name: Cache Chrome Headless Shell
