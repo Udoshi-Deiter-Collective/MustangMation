@@ -193,28 +193,28 @@ Plans:
 **Plans:** 22 plans in 9 waves
 
 Plans (listed in execution order; ids 15-21 were added in revision 1 when larger plans were split, so ids are not in wave order):
-- [ ] 06.1-01-PLAN.md — (wave 1) Requirements VID-01..VID-08 and decisions D-15..D-21 on record; caption pager with real-script tests (VID-05)
-- [ ] 06.1-02-PLAN.md — (wave 1) Narration timeline; word-timing sources; words stored on the take; one voiceover-job fingerprint helper; paid take saved before timings (VID-01)
-- [ ] 06.1-03-PLAN.md — (wave 1) One-pass only on the server: setting migrated on load, no joined clips for new masters, integration tests rewritten (VID-03)
-- [ ] 06.1-04-PLAN.md — (wave 1) Remotion toolchain: pinned packages, bundle build, Chrome in Docker/CI/deploy, licence and telemetry disclosure (VID-04, VID-06)
-- [ ] 06.1-15-PLAN.md — (wave 1) Scene-clip refusals in the job handler, REST route and MCP tool; dedup tests moved to the whole-video handler (VID-03)
-- [ ] 06.1-05-PLAN.md — (wave 2) The Remotion composition: props schema, measured layout, picture/caption/stat/title/brand/guide layers (VID-04, VID-05)
-- [ ] 06.1-06-PLAN.md — (wave 2) Render path on the narration timeline; caption-basis-2; chain and publish gate agree on the clock; timing edits under the timeline basis (VID-01)
-- [ ] 06.1-07-PLAN.md — (wave 2) Picture path on the timeline: shot times, whole-video-2, sync judgement, catalogue rules, timeline route (VID-01, VID-02)
-- [ ] 06.1-08-PLAN.md — (wave 2) One-pass only on the client: type narrowed, per-scene controls removed, earlier scene clips listed (VID-03)
-- [ ] 06.1-16-PLAN.md — (wave 2) Caption pager in the canvas renderer and timing editor; file QA recognises captions by role (VID-05)
-- [ ] 06.1-09-PLAN.md — (wave 3) Renderer interface and RENDER_ENGINE flag; engine in fingerprints, input revisions and the provenance chain (VID-04, VID-06)
-- [ ] 06.1-10-PLAN.md — (wave 3) Free preview Player in Stage 3 and Stage 4 with safe-zone and caption-band overlays (VID-04, VID-08)
-- [ ] 06.1-11-PLAN.md — (wave 3) Picture choice on the server: run fields kept through saves, presenter image upload, render follows the chosen kind (VID-02)
-- [ ] 06.1-17-PLAN.md — (wave 4) Remotion encoder: temp dir on the data volume, loopback asset server with CORS, caps, one network re-render, QA layout (VID-04, VID-06)
-- [ ] 06.1-19-PLAN.md — (wave 4) Presenter provider path: catalogue kinds, fal upload/submit with safe cleanup that survives a retry, presenter video job (VID-02)
-- [ ] 06.1-12-PLAN.md — (wave 5) Generate-video groundwork: plan and cost model, chain id, transaction enqueue, purchase record with content revision, pending inputs, ended and unusable provider tasks, cost guard (VID-07)
-- [ ] 06.1-13-PLAN.md — (wave 5) Picture choice per video in Stage 3: Illustrated, Presenter or Drawn graphics, presenter image field (VID-02)
-- [ ] 06.1-18-PLAN.md — (wave 5) Parity on the 30 s and 65 s fixtures; Re-run QA for Remotion masters; CI render timeout (VID-06)
-- [ ] 06.1-20-PLAN.md — (wave 6) Generate-video plan and execute: chained jobs, one table for every earlier attempt, grouped by purchase (resume, new, repeat charge), paid narration included; one video per topic at a time, also for direct API and MCP video jobs (VID-07)
-- [ ] 06.1-14-PLAN.md — (wave 7) The "Generate video" button and confirmation; narration-first purchase rule (VID-01, VID-07)
-- [ ] 06.1-21-PLAN.md — (wave 8) Remotion becomes the default with canvas pinned where tests mean it; one-button e2e; docs (VID-06, VID-07)
-- [ ] 06.1-22-PLAN.md — (wave 9) [checkpoint] First live paid generation (rapid Illustrated + Presenter) and operator-approved production deploy (VID-02, VID-06, VID-07)
+- [x] 06.1-01-PLAN.md — (wave 1) Requirements VID-01..VID-08 and decisions D-15..D-21 on record; caption pager with real-script tests (VID-05)
+- [x] 06.1-02-PLAN.md — (wave 1) Narration timeline; word-timing sources; words stored on the take; one voiceover-job fingerprint helper; paid take saved before timings (VID-01)
+- [x] 06.1-03-PLAN.md — (wave 1) One-pass only on the server: setting migrated on load, no joined clips for new masters, integration tests rewritten (VID-03)
+- [x] 06.1-04-PLAN.md — (wave 1) Remotion toolchain: pinned packages, bundle build, Chrome in Docker/CI/deploy, licence and telemetry disclosure (VID-04, VID-06)
+- [x] 06.1-15-PLAN.md — (wave 1) Scene-clip refusals in the job handler, REST route and MCP tool; dedup tests moved to the whole-video handler (VID-03)
+- [x] 06.1-05-PLAN.md — (wave 2) The Remotion composition: props schema, measured layout, picture/caption/stat/title/brand/guide layers (VID-04, VID-05)
+- [x] 06.1-06-PLAN.md — (wave 2) Render path on the narration timeline; caption-basis-2; chain and publish gate agree on the clock; timing edits under the timeline basis (VID-01)
+- [x] 06.1-07-PLAN.md — (wave 2) Picture path on the timeline: shot times, whole-video-2, sync judgement, catalogue rules, timeline route (VID-01, VID-02)
+- [x] 06.1-08-PLAN.md — (wave 2) One-pass only on the client: type narrowed, per-scene controls removed, earlier scene clips listed (VID-03)
+- [x] 06.1-16-PLAN.md — (wave 2) Caption pager in the canvas renderer and timing editor; file QA recognises captions by role (VID-05)
+- [x] 06.1-09-PLAN.md — (wave 3) Renderer interface and RENDER_ENGINE flag; engine in fingerprints, input revisions and the provenance chain (VID-04, VID-06)
+- [x] 06.1-10-PLAN.md — (wave 3) Free preview Player in Stage 3 and Stage 4 with safe-zone and caption-band overlays (VID-04, VID-08)
+- [x] 06.1-11-PLAN.md — (wave 3) Picture choice on the server: run fields kept through saves, presenter image upload, render follows the chosen kind (VID-02)
+- [x] 06.1-17-PLAN.md — (wave 4) Remotion encoder: temp dir on the data volume, loopback asset server with CORS, caps, one network re-render, QA layout (VID-04, VID-06)
+- [x] 06.1-19-PLAN.md — (wave 4) Presenter provider path: catalogue kinds, fal upload/submit with safe cleanup that survives a retry, presenter video job (VID-02)
+- [ ] 06.1-12-PLAN.md — (wave 5) Generate-video groundwork: plan and cost model, chain id, transaction enqueue, purchase record with content revision, pending inputs, ended and unusable provider tasks, cost guard (VID-07) — **shipped in reduced form in PR #45: deferred inputs and a confirmed-maximum guard; no `generateVideoPlan.ts` or `chain_id` migration**
+- [ ] 06.1-13-PLAN.md — (wave 5) Picture choice per video in Stage 3: Illustrated, Presenter or Drawn graphics, presenter image field (VID-02) — **delivered differently: the choice and presenter upload are in `GenerateVideoPanel` (Stage 4), not Stage 3**
+- [ ] 06.1-18-PLAN.md — (wave 5) Parity on the 30 s and 65 s fixtures; Re-run QA for Remotion masters; CI render timeout (VID-06) — **partial: Re-run QA for Remotion masters shipped; no `parity.integration.ts`**
+- [ ] 06.1-20-PLAN.md — (wave 6) Generate-video plan and execute: chained jobs, one table for every earlier attempt, grouped by purchase (resume, new, repeat charge), paid narration included; one video per topic at a time, also for direct API and MCP video jobs (VID-07) — **shipped in reduced form: `server/jobs/generateVideo.ts`; the full earlier-attempt table was not checked against the plan**
+- [ ] 06.1-14-PLAN.md — (wave 7) The "Generate video" button and confirmation; narration-first purchase rule (VID-01, VID-07) — **delivered differently: a Stage 4 panel (PRs #45, #47), no separate dialog**
+- [ ] 06.1-21-PLAN.md — (wave 8) Remotion becomes the default with canvas pinned where tests mean it; one-button e2e; docs (VID-06, VID-07) — **partial: one-button e2e and docs shipped; the code default is still `canvas`, production sets `RENDER_ENGINE=remotion`**
+- [ ] 06.1-22-PLAN.md — (wave 9) [checkpoint] First live paid generation (rapid Illustrated + Presenter) and operator-approved production deploy (VID-02, VID-06, VID-07) — **deployed; no `06.1-LIVE-RUN.md`, and no record of a paid Presenter video**
 
 ### Phase 7: Live Publishing
 **Goal**: Approved masters can be published to YouTube, TikTok, Instagram and Facebook on authorized accounts, safely and with receipts.
@@ -254,5 +254,6 @@ Plans (listed in execution order; ids 15-21 were added in revision 1 when larger
 | 4. Durable Jobs & Artifact Provenance | 22/22 | Complete    | 2026-12-18 |
 | 5. Editorial Integrity & Measured File QA | 20/20 | Complete    | 2026-12-19 |
 | 6. Shared Beta Exit - Live Episodes & Accessibility | 11/17 | In Progress|  |
+| 06.1. One-Action Video | 15/22 | Deployed; scope gaps noted above |  |
 | 7. Live Publishing | 0/TBD | Not started | - |
 | 8. Analytics, Feedback Loop & Production Runtime | 0/TBD | Not started | - |
