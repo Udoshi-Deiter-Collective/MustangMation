@@ -14,7 +14,7 @@ export interface StageAction<Kind extends string> {
   disabled?: boolean;
 }
 
-export type Stage3Kind = 'busy' | 'write-script' | 'create' | 'approve' | 'approve-continue' | 'generate' | 'continue';
+export type Stage3Kind = 'busy' | 'write-script' | 'create' | 'approve' | 'approve-continue' | 'continue';
 
 export function stage3Action(input: {
   hasScript: boolean;
@@ -38,7 +38,7 @@ export function stage3Action(input: {
       : { kind: 'approve-continue', label: 'Approve & continue', status: flags ?? `${input.sceneCount} scenes, waiting for your approval.`, tone: 'todo', disabled: input.approving };
   }
   if (input.generatesVideo && !input.videoReady) {
-    return { kind: 'generate', label: 'Go to video generation', status: 'Approved. Generate the video, or continue with drawn graphics.', tone: 'todo' };
+    return { kind: 'continue', label: 'Continue to video', status: 'Approved. Generate the video in the next stage.', tone: 'todo' };
   }
   return { kind: 'continue', label: 'Continue to video', status: 'Storyboard approved.', tone: 'ready' };
 }

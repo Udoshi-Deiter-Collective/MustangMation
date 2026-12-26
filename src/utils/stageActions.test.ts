@@ -19,10 +19,10 @@ test('stage 3 says approving accepts open critic notes', () => {
   assert.match(stage3Action({ ...three, openFlags: 2 }).status, /2 critic notes are open/);
 });
 
-test('stage 3 stays put after approval when the video is generated there', () => {
+test('stage 3 stays put at approval, then sends the editor on to generate the video', () => {
   assert.equal(stage3Action({ ...three, generatesVideo: true }).kind, 'approve');
   const waiting = stage3Action({ ...three, generatesVideo: true, approved: true });
-  assert.equal(waiting.kind, 'generate');
+  assert.equal(waiting.kind, 'continue');
   assert.equal(stage3Action({ ...three, generatesVideo: true, approved: true, videoReady: true }).kind, 'continue');
 });
 

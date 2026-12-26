@@ -153,7 +153,7 @@ export function WholeVideoPanel({ topicId, preferred, providers, scenes, charact
               : `. It uses credits from the ${provider.account} account signed in on the studio server; ${provider.label} sets the amount.`}
           </p>
           <div className="flex gap-2">
-            <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-busy={busy} onClick={() => void generate()}>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} aria-busy={busy} onClick={() => void generate()}>
               {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
               {cost ? `Generate for about ${cost}` : 'Generate with plan credits'}
             </button>

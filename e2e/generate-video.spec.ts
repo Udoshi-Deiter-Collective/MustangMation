@@ -7,9 +7,10 @@ test('one button makes the voiceover and then the master', async ({ page }) => {
   await signIn(page);
   await selectTopic013(page);
   await ensureStoryboardApproved(page);
-  await openStage(page, 'AI Animator');
+  await openStage(page, 'Video Producer');
 
   const panel = page.getByTestId('generate-video');
+  await expect(panel).toBeVisible();
   await panel.getByRole('radio', { name: /Drawn graphics/ }).check();
   await panel.getByRole('button', { name: 'Generate video' }).click();
   await expect(panel.getByTestId('generate-confirm')).toContainText('No picture is bought.');
