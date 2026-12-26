@@ -105,7 +105,7 @@ export function AdminRouteMetaStrip({
   connected,
   onConfigureKey,
 }: AdminRouteMetaStripProps) {
-  const profile = PROVIDER_PROFILES[selected] ?? {
+  const profile = PROVIDER_PROFILES[task === 'sceneClips' ? 'one-pass' : selected] ?? {
     speed: 'Balanced' as const,
     cost: '$$' as const,
     strength: 'Configured studio provider',

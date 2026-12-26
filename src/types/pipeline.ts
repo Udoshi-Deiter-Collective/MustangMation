@@ -248,7 +248,6 @@ export interface OutputManifest {
   bitrate_mbps: number;
   audio_loudness_lufs: number;
   subtitles_burned: boolean;
-  loop_seamless: boolean;
   claim_free_audio: boolean;
   youtube_unlisted_verified: boolean;
   compliance_check: string;

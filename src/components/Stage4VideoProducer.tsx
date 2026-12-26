@@ -212,7 +212,6 @@ export function Stage4VideoProducer({
       bitrate_mbps: 6.0,
       audio_loudness_lufs: -14.0,
       subtitles_burned: true,
-      loop_seamless: true,
       claim_free_audio: true,
       youtube_unlisted_verified: false,
       compliance_check: 'PASS (General educational content)',

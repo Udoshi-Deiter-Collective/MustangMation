@@ -1,4 +1,5 @@
 import { prepareReferences, type ReferenceDraft } from './utils/scriptReferences';
+import { videoRouteProvider } from './utils/wholeVideo';
 import { useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
@@ -1588,6 +1589,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           {workspace.activeStage === 3 && (
             <Stage3Animator
               videoProviders={settings?.videoProviders}
+              preferredVideoProvider={videoRouteProvider(settings?.routing.sceneClips)}
               topic={activeTopic}
               run={activeRun}
               learnedTemplates={workspace.learnedTemplates}

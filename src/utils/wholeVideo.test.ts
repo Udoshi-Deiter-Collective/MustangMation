@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { StoryboardScene } from '../types/pipeline';
-import {
+import { videoRouteProvider,
   MAX_SHOT_DRIFT_SEC, MAX_VIDEO_STRETCH, NO_ONE_PASS_MODEL, NO_VIDEO_PROVIDERS, PRESENTER_MODEL_IDS, PRESENTER_UPLOAD_NOTICE, VIDEO_MODELS, VIDEO_MODEL_IDS, VIDEO_PROVIDER_IDS, buildVideoPrompt, defaultVideoModel, estimateVideoCostUsd,
   filmSync,  isPresenterModelId, isVideoModelId, presenterModels, presenterProblem, promptOverrun, videoModelName, videoProblem as problemWith, videoSeconds, videoShots, type VideoContent, type VideoModelId, type VideoProviderId,
 } from './wholeVideo';
@@ -245,4 +245,13 @@ test('a presenter problem names what is missing', () => {
   assert.match(presenterProblem('fal_heygen_avatar_6_turbo', { ...inputs, narrationSec: 121 }, ready)!, /Choose OmniHuman v2 on fal\.ai instead\.$/);
   assert.match(presenterProblem('fal_omnihuman_v2', { ...inputs, narrationSec: 301 }, ready)!, /301 seconds\.$/);
   for (const narrationSec of [4, 120]) assert.equal(presenterProblem('fal_heygen_avatar_6_turbo', { ...inputs, narrationSec }, ready), null);
+});
+
+test('the Admin provider comes first, and is ignored while it is not connected', () => {
+  const content = { style: 'flat', characters: '', totalSec: 30, shots: [] };
+  const both = { ...NO_VIDEO_PROVIDERS, runway: true, fal: true };
+  assert.equal(defaultVideoModel(content, both), 'muse_video_2');
+  assert.equal(defaultVideoModel(content, both, videoRouteProvider('one-pass-fal')), 'fal_muse_video_2');
+  assert.equal(defaultVideoModel(content, { ...NO_VIDEO_PROVIDERS, runway: true }, 'fal'), 'muse_video_2');
+  assert.equal(videoRouteProvider('one-pass'), null);
 });

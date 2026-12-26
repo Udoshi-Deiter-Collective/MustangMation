@@ -25,6 +25,9 @@ import { ensureDirSync, getDataDir } from './storage';
 
 /** The only scene-clip route (D-04). Earlier versions saved others, so the stored value is replaced, never trusted. */
 const SCENE_CLIPS_ROUTE = 'one-pass' as const;
+/** Values from before one-pass video ('omni', 'runway', 'veo') are not routes and load as the automatic one. */
+const isSceneClipsRoute = (value: unknown): value is ProductionRouting['sceneClips'] =>
+  (ROUTES.sceneClips.choices as readonly unknown[]).includes(value);
 
 const DEFAULT_ROUTING: ProductionRouting = {
   parser: 'gemini', script: 'gemini', storyboard: 'gemini', sceneClips: SCENE_CLIPS_ROUTE, voiceover: 'studio', captions: 'studio', publishing: 'gemini',
@@ -95,7 +98,7 @@ function readSettingsFrom(savedRaw: Record<string, unknown>, credentials: Record
   return {
     ...defaults,
     ...saved,
-    routing: { ...defaults.routing, ...saved.routing, sceneClips: SCENE_CLIPS_ROUTE },
+    routing: { ...defaults.routing, ...saved.routing, sceneClips: isSceneClipsRoute(saved.routing?.sceneClips) ? saved.routing.sceneClips : SCENE_CLIPS_ROUTE },
     geminiModels: { ...saved.geminiModels },
     providerModels: { ...saved.providerModels },
     publishing: {
@@ -491,7 +494,7 @@ export async function updateProductionSettings(
   const optionalLegacyRoutes = new Set<keyof typeof ROUTES>(['parser', 'sceneClips']);
   if (keys.some((name) => {
     if (values[name] === undefined && optionalLegacyRoutes.has(name)) return false;
-    if (name === 'sceneClips') return values[name] !== SCENE_CLIPS_ROUTE;
+    if (name === 'sceneClips') return !isSceneClipsRoute(values[name]);
     return !(ROUTES[name].choices as readonly unknown[]).includes(values[name]);
   })) return false;
   return mutateStored((settings) => {

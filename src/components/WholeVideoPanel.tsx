@@ -14,8 +14,7 @@ import { newIdempotencyKey } from '../utils/studioRequest';
 import { formatUsd } from '../utils/videoClips';
 import {
   VIDEO_MODELS, VIDEO_MODEL_IDS, VIDEO_PROVIDERS, VIDEO_PROVIDER_IDS, defaultVideoModel, estimateVideoCostUsd, isVideoModelId, videoModelName, videoProblem,
-  videoSeconds, videoShots, type VideoModelId, type VideoProviderReadiness,
-} from '../utils/wholeVideo';
+  videoSeconds, videoShots, type VideoModelId, type VideoProviderReadiness, type VideoProviderId } from '../utils/wholeVideo';
 import { ErrorReference } from './ErrorReference';
 import { JobControlPanel } from './JobControlPanel';
 import { VideoStyleSummary } from './VideoStyleSummary';
@@ -23,6 +22,8 @@ import { VideoStyleSummary } from './VideoStyleSummary';
 interface WholeVideoPanelProps {
   topicId: number;
   /** Which providers this studio can use. */
+  /** The Admin's provider, which the model list starts on. */
+  preferred: VideoProviderId | null;
   providers: VideoProviderReadiness;
   scenes: StoryboardScene[];
   characters: string;
@@ -51,7 +52,7 @@ const priceOf = (model: VideoModelId, seconds: number): string | null => {
 };
 const takeTime = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export function WholeVideoPanel({ topicId, providers, scenes, characters, takes, inUse, approved, styles, style, onChangeStyleInStage2, onFlush, onChanged }: WholeVideoPanelProps) {
+export function WholeVideoPanel({ topicId, preferred, providers, scenes, characters, takes, inUse, approved, styles, style, onChangeStyleInStage2, onFlush, onChanged }: WholeVideoPanelProps) {
   const [chosen, setChosen] = useState<VideoModelId | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -64,7 +65,7 @@ export function WholeVideoPanel({ topicId, providers, scenes, characters, takes,
   // With nothing connected the list still shows what could be, and `blocked` says what to do.
   const offered = connected.length > 0 ? connected : VIDEO_PROVIDER_IDS;
   const missing = VIDEO_PROVIDER_IDS.filter((id) => !providers[id]);
-  const model = chosen && offered.includes(VIDEO_MODELS[chosen].provider) ? chosen : defaultVideoModel(content, providers);
+  const model = chosen && offered.includes(VIDEO_MODELS[chosen].provider) ? chosen : defaultVideoModel(content, providers, preferred);
   const provider = VIDEO_PROVIDERS[VIDEO_MODELS[model].provider];
   const seconds = videoSeconds(model, content.totalSec);
   const cost = seconds === null ? null : priceOf(model, seconds);

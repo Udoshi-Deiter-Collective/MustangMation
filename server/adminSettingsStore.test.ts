@@ -248,13 +248,15 @@ for (const old of ['omni', 'runway', 'veo', 'studio', '', 42, 'anything-else']) 
   });
 }
 
-test('saving accepts one-pass only for scene clips', async () => {
+test('saving accepts the automatic route or a named provider for scene clips', async () => {
   await withSavableStore(async (db) => {
     const { routing, elevenLabsVoiceId } = getProductionSettings();
-    for (const sceneClips of ['omni', 'runway', 'veo', 'studio', '', 42, null, 'anything-else']) {
+    for (const sceneClips of ['omni', 'runway', 'veo', 'one-pass-nobody', 'studio', '', 42, null, 'anything-else']) {
       assert.equal(await updateProductionSettings({ ...routing, sceneClips }, elevenLabsVoiceId), false, JSON.stringify(sceneClips));
     }
     assert.equal(await updateProductionSettings({ ...routing, sceneClips: 'one-pass' }, elevenLabsVoiceId), true);
     assert.equal((await storedRouting(db)).sceneClips, 'one-pass');
+    assert.equal(await updateProductionSettings({ ...routing, sceneClips: 'one-pass-fal' }, elevenLabsVoiceId), true);
+    assert.equal((await storedRouting(db)).sceneClips, 'one-pass-fal');
   });
 });
