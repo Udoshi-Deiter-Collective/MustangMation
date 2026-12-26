@@ -116,7 +116,12 @@ export const PROVIDERS = {
   minimax: { label: 'MiniMax', key: 'minimax' },
   elevenlabs: { label: 'ElevenLabs', key: 'elevenlabs' },
   deepgram: { label: 'Deepgram', key: 'deepgram' },
-  'one-pass': { label: 'Full video in one pass', key: null },
+  'one-pass': { label: 'Automatic (first connected provider)', key: null },
+  'one-pass-runway': { label: 'Runway', key: 'runway' },
+  'one-pass-higgsfield': { label: 'Higgsfield', key: 'higgsfield' },
+  'one-pass-fal': { label: 'fal.ai', key: 'fal' },
+  'one-pass-omni': { label: 'Google Omni', key: 'gemini' },
+  'one-pass-openart': { label: 'OpenArt', key: null },
 } as const satisfies Record<string, { label: string; key: CredentialId | null }>;
 
 export const TEXT_PROVIDER_CHOICES = [
@@ -150,8 +155,8 @@ export const ROUTES = {
   },
   sceneClips: {
     label: 'Video generation',
-    detail: 'The whole video in one pass, with the provider and model chosen in Stage 3',
-    choices: ['one-pass'],
+    detail: 'The provider Stage 3 starts with; an editor can still pick another model there',
+    choices: ['one-pass', 'one-pass-runway', 'one-pass-higgsfield', 'one-pass-fal', 'one-pass-omni', 'one-pass-openart'],
   },
   voiceover: {
     label: 'Voiceover',

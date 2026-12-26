@@ -131,7 +131,7 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
   }
 
   async function prepare(input: JobSubmitInput): Promise<PreparedJob> {
-    if (routing() !== 'one-pass') throw jobError(400, 'VALIDATION', 'Choose "Full video in one pass" for video generation in Admin first.');
+    if (!routing().startsWith('one-pass')) throw jobError(400, 'VALIDATION', 'Choose "Full video in one pass" for video generation in Admin first.');
     const topicCode = assertSafeTopicCode(formatTopicCode(input.topicId));
     const job = (model: VideoModelId, fingerprintInputs: unknown, params: Record<string, unknown>): PreparedJob => ({
       topicId: input.topicId, topicCode, sceneNumber: null, fingerprintInputs, serialKey: `video:${topicCode}`,

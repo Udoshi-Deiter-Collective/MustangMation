@@ -33,7 +33,7 @@ import {
   type PendingCriticProposal,
 } from './CriticDiffReview';
 import type { ClaimsDecision, TopicProvenance } from '../types/provenance';
-import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness } from '../utils/wholeVideo';
+import { NO_VIDEO_PROVIDERS, type VideoProviderReadiness, type VideoProviderId } from '../utils/wholeVideo';
 import { CHARACTERS_MAX, type VisualStyleSnapshot } from '../types/visualStyle';
 import { EarlierSceneClips } from './EarlierSceneClips';
 import { VideoPreviewPanel } from './VideoPreviewPanel';
@@ -46,6 +46,7 @@ import { runVideoStyle } from '../utils/productionRun';
 interface Stage3AnimatorProps {
   /** Which providers can make a whole video; undefined until the settings load. */
   videoProviders?: VideoProviderReadiness;
+  preferredVideoProvider?: VideoProviderId | null;
   topic: TopicItem;
   run?: ProductionRun;
   learnedTemplates: LearnedVisualTemplate[];
@@ -86,7 +87,7 @@ const TEMPLATE_OPTIONS: { value: SceneVisualTemplate; label: string }[] = [
   { value: 'stacked-comparison', label: 'Stacked Comparison' },
   { value: 'four-parts', label: 'Four Equal Parts' },
   { value: 'calendar-highlight', label: 'Calendar Highlight' },
-  { value: 'replay-loop', label: 'Replay Loop' },
+  { value: 'replay-loop', label: 'End Button' },
   { value: 'growth-curve', label: 'Growth Curve' },
   { value: 'split-comparison', label: 'Two-Row Split Compare' },
   { value: 'metric-callout', label: 'Bold Metric Spotlight' },
@@ -136,6 +137,7 @@ function SceneThumbnailCanvas({ scene, topicTitle }: { scene: StoryboardScene; t
 
 export function Stage3Animator({
   videoProviders,
+  preferredVideoProvider = null,
   topic,
   run,
   learnedTemplates,
@@ -672,7 +674,7 @@ export function Stage3Animator({
                 onPictureChoice={onPictureChoice} onFlush={prepareVideo} onRefreshWorkspace={onRefreshWorkspace} />
             )}
             {videoProviders && (
-              <WholeVideoPanel key={topic.id} topicId={topic.id} providers={videoProviders} scenes={storyboard.scenes} characters={storyboard.characters ?? ''} takes={videoTakes} inUse={topicVisuals?.mode === 'video'} approved={isApproved}
+              <WholeVideoPanel key={topic.id} topicId={topic.id} preferred={preferredVideoProvider} providers={videoProviders} scenes={storyboard.scenes} characters={storyboard.characters ?? ''} takes={videoTakes} inUse={topicVisuals?.mode === 'video'} approved={isApproved}
                 styles={styleLibrary} style={videoStyle} onChangeStyleInStage2={onOpenStage2Style} onFlush={prepareVideo} onChanged={onRefreshProvenance} />
             )}
           </div>

@@ -38,9 +38,9 @@ export const VISUAL_TEMPLATES: Record<SceneVisualTemplate, VisualTemplateSpec> =
     slots: { unit: 'repeated label', note: 'highlight shown on the flipped tile (two short words)' },
   },
   'replay-loop': {
-    summary: 'A pulsing button with a hovering cursor that loops back to the opening.',
+    summary: 'A pulsing button with a hovering cursor, for the closing action.',
     required: ['value'],
-    slots: { value: 'button text', label: 'card header (optional)', note: 'amount at top right (optional)', footer: 'loop hint (optional)' },
+    slots: { value: 'button text', label: 'card header (optional)', note: 'amount at top right (optional)', footer: 'closing line (optional)' },
   },
   'growth-curve': {
     summary: 'An exponential mint curve pulling away from a flat coral baseline.',

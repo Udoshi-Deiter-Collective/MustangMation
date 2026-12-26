@@ -1198,8 +1198,6 @@ export function AdminPanel({
                         {(Object.keys(ROUTES) as ProductionRoute[]).map((task) => {
                           const route = ROUTES[task];
                           const selected = settings.routing[task];
-                          // Video is only made in one pass, so there is nothing to choose here (D-04).
-                          const fixed = task === 'sceneClips';
                           const credential = PROVIDERS[selected].key;
                           const isTextRoute =
                             task === 'parser' || task === 'script' || task === 'storyboard' || task === 'publishing';
@@ -1216,19 +1214,12 @@ export function AdminPanel({
                           return (
                             <div key={task} className="grid gap-3 py-4 sm:grid-cols-[1fr_1fr] sm:items-center">
                               <div>
-                                {fixed ? (
-                                  <p className="field-label">{route.label}</p>
-                                ) : (
-                                  <label htmlFor={`route-${task}`} className="field-label">
-                                    {route.label}
-                                  </label>
-                                )}
+                                <label htmlFor={`route-${task}`} className="field-label">
+                                  {route.label}
+                                </label>
                                 <p className="field-helper mt-0.5">{route.detail}</p>
                               </div>
                               <div>
-                                {fixed ? (
-                                  <p className="text-sm text-[var(--color-on-surface)]">Video is generated in one pass</p>
-                                ) : (
                                   <select
                                     id={`route-${task}`}
                                     disabled={busy}
@@ -1270,14 +1261,13 @@ export function AdminPanel({
                                       ))
                                     )}
                                   </select>
-                                )}
                                 <AdminRouteMetaStrip
                                   task={task}
                                   selected={selected}
                                   activeModelLabel={activeModelLabel}
                                   credential={credential ?? null}
                                   credentialState={credential ? settings.credentials[credential] : null}
-                                  connected={selected === 'one-pass' ? VIDEO_PROVIDER_IDS.filter((id) => settings.videoProviders[id]).map((id) => VIDEO_PROVIDERS[id].label) : undefined}
+                                  connected={task === 'sceneClips' ? VIDEO_PROVIDER_IDS.filter((id) => settings.videoProviders[id]).map((id) => VIDEO_PROVIDERS[id].label) : undefined}
                                   onConfigureKey={() => setSection('ai-media')}
                                 />
                               </div>

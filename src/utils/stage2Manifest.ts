@@ -172,7 +172,7 @@ export function buildStage2VideoManifest({
       lines.push(`- Opening Visual Action: ${activeHook.visualCue}`);
     }
     if (index === script.beats.length - 1) {
-      lines.push('- Loop Ending Note: Deliver final clause smoothly so audio & visuals loop seamlessly back into Beat 1 Frame 1 (no end card or outro).');
+      lines.push('- Ending Note: Finish on a complete final sentence and a settled last shot. Do not loop back to the opening.');
     }
     lines.push('');
   });

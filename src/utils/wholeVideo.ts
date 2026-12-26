@@ -221,9 +221,19 @@ const PREFERRED_MODEL_IDS: readonly VideoModelId[] = [
   ...VIDEO_MODEL_IDS.filter((id) => id !== 'google_omni'), ...VIDEO_MODEL_IDS.filter((id) => id === 'google_omni'),
 ];
 
-/** The first model that can film this storyboard, among the connected providers when any is connected. */
-export function defaultVideoModel(content: VideoContent, ready: VideoProviderReadiness): VideoModelId {
-  const connected = PREFERRED_MODEL_IDS.filter(isReady(ready));
+/** The provider an Admin video route names; null for "one-pass", which leaves the choice to the studio. */
+export function videoRouteProvider(route: string | undefined): VideoProviderId | null {
+  return VIDEO_PROVIDER_IDS.find((id) => route === `one-pass-${id}`) ?? null;
+}
+
+/**
+ * The first model that can film this storyboard, among the connected providers when any is connected.
+ * The Admin's provider comes first as long as it is connected.
+ */
+export function defaultVideoModel(content: VideoContent, ready: VideoProviderReadiness, preferred: VideoProviderId | null = null): VideoModelId {
+  const usable = PREFERRED_MODEL_IDS.filter(isReady(ready));
+  const own = usable.filter((id) => VIDEO_MODELS[id].provider === preferred);
+  const connected = own.length > 0 ? own : usable;
   const choices = connected.length > 0 ? connected : PREFERRED_MODEL_IDS;
   return choices.find((id) => fits(id, content)) ?? choices.find((id) => videoSeconds(id, content.totalSec) !== null) ?? choices[0];
 }

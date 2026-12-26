@@ -281,10 +281,9 @@ test('a saved Omni setting shows one-pass', async ({ page }) => {
     await openAdminFromMenu(page);
     await page.locator('aside[aria-label="Admin categories"]').getByRole('button', { name: /Overview & Routing/ }).click();
     const form = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Production provider routing' }) });
-    await expect(form.getByText('Video is generated in one pass')).toBeVisible();
-    await expect(form.locator('#route-sceneClips')).toHaveCount(0);
+    await expect(form.locator('#route-sceneClips')).toHaveValue('one-pass');
     await expect(form.locator('#route-script')).toBeVisible();
-    await expect(form.locator('option').filter({ hasText: /Omni|Runway|Veo/ })).toHaveCount(0);
+    await expect(form.locator('#route-sceneClips option')).toHaveCount(6);
     await page.getByTestId('route-meta-sceneClips').scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath('admin-one-pass.png') });
 

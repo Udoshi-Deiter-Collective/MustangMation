@@ -11,7 +11,8 @@ Speech starts in frame 1 with no intro. Say the promise and
 the keyword by 3 s; show proof before 5 s. Use 13–16 shots
 of 4–5 s each and 3–5 numbered beats, one open loop closed
 by 60 s. Deliver the payoff as promised, then one spoken
-"send this to…" line. The final line loops into the opening.
+"send this to…" line. End on a complete final sentence and a
+settled last shot; never loop back into the opening.
 Burned captions at y 950–1250, 2 lines max; all key content
 inside x90–990, y270–1250. Original or claim-free music
 under the voice. No watermarks, logos, end cards, outros,
@@ -66,15 +67,6 @@ export const INITIAL_AB_HYPOTHESES: ABHypothesis[] = [
     metric: 'Instagram Reels sends ÷ reach',
     status: 'testing',
     notes: 'Mosseri Jan 2025 confirmed sends per reach leads non-follower distribution.',
-  },
-  {
-    id: 'test-seamless-loop',
-    tag: '60–68s Seamless Loop',
-    hypothesis:
-      'Flow the final spoken clause directly into frame 1 without an end card or outro to lift play duration past 100%.',
-    metric: 'Average % viewed (play duration for TikTok CRP & Shorts)',
-    status: 'testing',
-    notes: 'Note: repeats boost play duration but do not add duplicate CRP qualified views.',
   },
 ];
 
@@ -224,7 +216,7 @@ export const SAMPLE_RUN_TOPIC_13: ProductionRun = {
         graphicLabels: { label: 'WATER', value: 'ICE FLOATS', footer: 'WHY?' },
         hasFace: false,
         highlightWords: ['ICE', 'FLOATS'],
-        assetPrompt: 'Vertical 9:16 vector animation on dark charcoal with mint and coral accents. A clear glass with a single cube breaking the waterline. Loop on its first bounce.',
+        assetPrompt: 'Vertical 9:16 vector animation on dark charcoal with mint and coral accents. A clear glass with a single cube breaking the waterline.',
       },
       {
         sceneNumber: 2,
@@ -278,14 +270,14 @@ export const SAMPLE_RUN_TOPIC_13: ProductionRun = {
         startSec: 26,
         endSec: 30,
         voiceover: 'Send this to a friend who loves a kitchen experiment.',
-        visualAction: 'Return to the glass as a second cube falls toward the water. Match the opening angle.',
+        visualAction: 'Pull back to the whole glass with the ice floating, and hold on it.',
         kineticText: 'TRY IT AT HOME',
         audioSfx: 'The first drop touches the surface.',
         visualTemplate: 'replay-loop',
         graphicLabels: { label: 'ICE', note: 'WHY?', value: 'FLOATS' },
         hasFace: false,
         highlightWords: ['FRIEND', 'EXPERIMENT'],
-        assetPrompt: 'Vertical 9:16 vector animation on dark charcoal with mint and coral accents. Close-up of a clear glass and a suspended ice cube. End just before the first splash.',
+        assetPrompt: 'Vertical 9:16 vector animation on dark charcoal with mint and coral accents. A clear glass with an ice cube floating still. A calm final frame.',
       },
     ],
     criticFlags: [
@@ -329,7 +321,6 @@ export const SAMPLE_RUN_TOPIC_13: ProductionRun = {
       bitrate_mbps: 6.2,
       audio_loudness_lufs: -14.0,
       subtitles_burned: true,
-      loop_seamless: true,
       claim_free_audio: true,
       youtube_unlisted_verified: true,
       compliance_check: 'PASS (General educational content)',

@@ -9,7 +9,7 @@ import { providerLabel } from '../utils/jobFormat';
 import { jobsStore } from '../utils/jobsStore';
 import { newIdempotencyKey } from '../utils/studioRequest';
 import { formatUsd } from '../utils/videoClips';
-import { isVideoModelId, presenterModels, videoModelName, type VideoModelId, type VideoProviderReadiness } from '../utils/wholeVideo';
+import { VIDEO_MODELS, VIDEO_MODEL_IDS, VIDEO_PROVIDERS, isVideoModelId, presenterModels, videoModelName, type VideoModelId, type VideoProviderReadiness } from '../utils/wholeVideo';
 import { ErrorReference } from './ErrorReference';
 import { JobControlPanel } from './JobControlPanel';
 
@@ -43,6 +43,7 @@ function voiceoverText({ action, provider }: GenerateVideoPlan['voiceover']): st
 export function GenerateVideoPanel({ topicId, topicCode, run, providers, approved, onPictureChoice, onFlush, onRefreshWorkspace }: GenerateVideoPanelProps) {
   const [picture, setPicture] = useState<PictureKind>(run?.stage4?.pictureKind ?? 'illustrated');
   const [presenter, setPresenter] = useState<VideoModelId | null>(null);
+  const [film, setFilm] = useState<VideoModelId | null>(null);
   const [plan, setPlan] = useState<GenerateVideoPlan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorNotice | null>(null);
@@ -54,7 +55,9 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
   const shown = active ?? jobs.find((job) => job?.state === 'failed') ?? null;
 
   const image = run?.stage4?.presenterImage;
-  const request: GenerateVideoRequest = { topicId, picture, ...(picture === 'presenter' && presenter ? { model: presenter } : {}) };
+  const chosen = picture === 'presenter' ? presenter : picture === 'illustrated' ? film : null;
+  const request: GenerateVideoRequest = { topicId, picture, ...(chosen ? { model: chosen } : {}) };
+  const filmModels = VIDEO_MODEL_IDS.filter((id) => VIDEO_MODELS[id].kind === 'illustrated' && providers[VIDEO_MODELS[id].provider]);
 
   async function attempt(work: () => Promise<void>, fallback: string): Promise<void> {
     setBusy(true);
@@ -116,6 +119,17 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
           </label>
         ))}
       </fieldset>
+
+      {picture === 'illustrated' && filmModels.length > 0 && (
+        <div className="space-y-1">
+          <label htmlFor="film-model" className="field-label text-xs">Video generator</label>
+          <select id="film-model" className="field-select w-full sm:w-auto" disabled={busy || active !== null} value={film ?? ''}
+            onChange={(e) => { setFilm(isVideoModelId(e.target.value) ? e.target.value : null); setPlan(null); }}>
+            <option value="">Studio default (set in Admin)</option>
+            {filmModels.map((id) => <option key={id} value={id}>{VIDEO_PROVIDERS[VIDEO_MODELS[id].provider].label}: {VIDEO_MODELS[id].label}</option>)}
+          </select>
+        </div>
+      )}
 
       {picture === 'presenter' && (
         <div className="space-y-2">

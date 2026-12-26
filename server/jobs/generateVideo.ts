@@ -6,7 +6,7 @@ import type { ProductionRun } from '../../src/types/pipeline';
 import { FORMAT_WINDOWS } from '../../src/utils/narrationTimeline';
 import type { GenerateVideoPlan, GenerateVideoRequest, GenerateVideoSubmit } from '../../src/utils/generateVideo';
 import {
-  PRESENTER_MODEL_IDS, defaultVideoModel, estimateVideoCostUsd, isPresenterModelId, isVideoModelId, presenterModels, presenterProblem,
+  PRESENTER_MODEL_IDS, defaultVideoModel, videoRouteProvider, estimateVideoCostUsd, isPresenterModelId, isVideoModelId, presenterModels, presenterProblem,
   videoProblem, videoSeconds, type VideoModelId, type VideoProviderReadiness,
 } from '../../src/utils/wholeVideo';
 import { formatTopicCode } from '../../src/utils/taxonomy';
@@ -82,11 +82,11 @@ export async function planGenerateVideo(deps: PlanDeps, request: GenerateVideoRe
     seconds = totalSec;
     problem = presenterProblem(presenter, { narrationSec: totalSec, timingSource: clock.timeline?.source ?? 'estimated', hasImage: run.stage4?.presenterImage !== undefined }, ready);
   } else {
-    model = request.model && !isPresenterModelId(request.model) ? request.model : defaultVideoModel(content, ready);
+    model = request.model && !isPresenterModelId(request.model) ? request.model : defaultVideoModel(content, ready, videoRouteProvider(routing.sceneClips));
     seconds = videoSeconds(model, totalSec);
     problem = videoProblem(model, content, ready);
   }
-  if (routing.sceneClips !== 'one-pass') problem ??= 'Choose "Full video in one pass" for video generation in Admin first.';
+  if (!routing.sceneClips.startsWith('one-pass')) problem ??= 'Choose "Full video in one pass" for video generation in Admin first.';
 
   // A new voiceover always needs a new lip sync; an illustrated film may still fit it.
   const action = !usable || (!reuseTake && picture === 'presenter') ? 'new' : reuseTake ? 'reuse' : 'reuse-if-fits';

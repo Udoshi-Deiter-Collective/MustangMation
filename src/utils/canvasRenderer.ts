@@ -359,7 +359,7 @@ function drawSceneGraphic(
     }
 
     case 'replay-loop': {
-      // Zoom replay button + hovering cursor + loop arrow
+      // Closing button + hovering cursor
       drawRoundedRect(ctx, 180, 340, 720, 420, 32);
       ctx.fillStyle = '#151B26';
       ctx.fill();
@@ -404,11 +404,11 @@ function drawSceneGraphic(
       ctx.fill();
       ctx.stroke();
 
-      // Seamless loop indicator
+      // Closing line
       ctx.fillStyle = '#94A3B8';
       ctx.font = '500 28px "JetBrains Mono", "DejaVu Sans Mono", monospace';
       ctx.textAlign = 'center';
-      fillFitted(ctx, labels.footer || '↻  LOOPS TO FRAME 1', 540, 860, 760);
+      if (labels.footer) fillFitted(ctx, labels.footer, 540, 860, 760);
       break;
     }
 

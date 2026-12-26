@@ -180,13 +180,13 @@ ${
    - 5–15s: First full value point + open 1 curiosity loop
    - 15–45s: 3–4 numbered beats (each ~7–8s), closing secondary loop
    - 45–60s: Biggest payoff promised at 0–3s + spoken send trigger
-   - 60–65s: Real bonus beat (not padding) whose final words loop seamlessly back into frame 1.`
+   - 60–65s: Real bonus beat (not padding), then a clear ending: a complete final sentence that closes the video. Never write a loop: the last words and last shot must not lead back into the opening.`
     : `8. Format is RAPID 30-SECOND FOUR-BEAT ANIMATION (29–30 seconds total, 72–85 words at 165 WPM). Follow 5 tight beats:
    - 0–3s: Hook (pattern interrupt + topic keyword)
    - 3–11s: The mechanism (concrete proof numbers before 5s)
    - 11–20s: The psychology / visual metaphor
    - 20–26s: Actionable learning pearl / catch
-   - 26–30s: Curiosity / seamless loop CTA linking back to opening.`
+   - 26–30s: A clear ending: close on the takeaway and the send trigger. Never write a loop: the last words and last shot must not lead back into the opening.`
 }
 Use Google Search to verify every statistic. Never write URLs in the output; sources are attached automatically.
 ${learnedHooks.length ? `Winning hook formulas from prior telemetry (adapt where relevant): ${learnedHooks.map((h) => h.formula).join(' | ')}` : ''}`;
@@ -430,7 +430,7 @@ Audit a 9:16 vertical storyboard for:
 2. Global Neutrality: any specific trademarked consumer brand names that should be replaced with generic evergreen UI labels.
 3. Safe Zone: ensure captions and icons stay within x90–990, y270–1250.
 4. Negative Prompt compliance: zero banned intros/outros/trademarks (${banList.join(', ')}).
-5. Retention Rules: proof before 5s, seamless loop ending, ${params.format === 'crosspost-65s' ? '62–68s total duration and 13–16 shots' : '29–30s total duration'}.
+5. Retention Rules: proof before 5s, a clear ending (the last scene must not loop or wrap back to the opening; rewrite it if it does), ${params.format === 'crosspost-65s' ? '62–68s total duration and 13–16 shots' : '29–30s total duration'}.
 6. On-screen figures: each scene's graphicLabels must state this topic's own figures, agree with its voiceover, and fill the chosen template's required slots. Keep correct labels unchanged in refinedScenes; fix wrong ones. Templates:
 ${describeVisualTemplatesForPrompt()}
 7. Claim integrity: quote verbatim any absolute or over-precise wording (always, never, guaranteed, exactly/precisely on an estimate, false precision) in narration, on-screen text or labels. Do not rewrite it in refinedScenes; report it. Report it in claimFlags with the scene number, the field (voiceover, kineticText or labels) and the exact quote.

@@ -151,12 +151,12 @@ test('a film of a storyboard that changed since keeps its reason, unless the dra
   assert.equal(visualsBlockedReason(await visualsFor(db.sql, STALE_FILM, withStage4({ pictureKind: 'drawn' }))), null);
 });
 
-/** Hashes taken from the code before `pictureKind` existed (31a555b). If one moves, masters saved earlier go out of date. */
+/** Hashes of saved runs from before `pictureKind` existed, retaken when the sample ending changed (the loop was removed). If one moves, masters saved earlier go out of date. */
 const BEFORE_PICTURE_KIND = {
-  drawnMaster: 'c4a69d181390db030b69783904fe2576eafb60961abeaf969df4a8baff5d9eba',
-  filmMaster: '02382d51465c5d300a513a04ef176f2173bf70a55b1467255281ee146136bc95',
-  savedRun: '9d15d77440158e3c5662d6f7c24686793541ef12f53411b2ef2a5c0148fd22ad',
-  editedStage4: '5875fda7063aea696f6b11621e36b08d2d52d227486d43231f3c72a7692d5813',
+  drawnMaster: '0d6c09f14e233cdad4c70d45cbd10dff07a7cb6216c69ec8b8f41add7e48cbdd',
+  filmMaster: '18884691d67bc93f476dca003daad7f360235403ac12a98bbbea94a5d0333796',
+  savedRun: 'f5260390a5fe139af33b613698b2bbf8161288a7181200b515fe42dde05a1be1',
+  editedStage4: 'bcc62e0b013291cd62c1e6f80344a959918177662ac29bda043ba07a64935f5a',
 };
 
 test('runs saved before the picture kind keep the exact inputs of their masters', async () => {

@@ -311,6 +311,7 @@ These hard specs come directly from the user's attached Playbook & Checklist PDF
 1. **Length**: Cross-post masters MUST be **62.0–68.0s** (never `60.0s` — TikTok Creator Rewards pays only on videos strictly over `1:00`). Rapid template is `27.0–32.0s`.
 2. **Master File Specs**: `1080×1920`, `9:16` full frame, `30 fps`, `H.264 + AAC`, `≥ 5.0 Mbps`, no letterbox/black bars, no watermarks or other-app logos (own MustangMation logo is allowed).
 3. **Safe Zones**: All key visuals/text inside `x 90–990`, `y 270–1250`. Burned captions centered at `y 950–1250`, `≤ 2` lines, `5–7` words/line.
+- **Ending** (all formats): a video has a start and an end. No loop or wrap-around: the last words and last shot never lead back into the opening.
 4. **Audio**: Never silent (`> 0.5s` silence fails QA). Zero licensed/claimable tracks (a YouTube Short >60s with any copyright claim earns `$0`). Speech starts `≤ 0.33s` (frame 1). First proof number/result appears `< 5.0s`.
 5. **Negative Prompts**: Never allow `"hey guys"`, `"welcome back"`, `"follow for more"`, `"link in bio"`, silent intros, end cards, or trademarked consumer brand names in scripts/storyboards.
 6. **Brand Visual Bible**: Deep Charcoal `#0E1117`, Mint Green `#00F5A0` (progress), Electric Coral `#FF4D6D` (warnings), Pure White `#FFFFFF` (kinetic type).
