@@ -43,6 +43,17 @@ export interface JobSubmitInput {
   then?: 'render';
 }
 
+/**
+ * Set on a job that waits for another one and whose inputs are the other's result: a picture is timed to the voiceover,
+ * a master shows the picture. The runtime fixes the real inputs when the job starts, and refuses above the price limit.
+ */
+export interface DeferredInputs {
+  /** The most this step may cost; null when only the provider knows its price. */
+  maxUsd: number | null;
+  /** Buy again even when an earlier result still fits. */
+  fresh: boolean;
+}
+
 export interface JobContext {
   job: JobRecord;
   signal: AbortSignal;
@@ -75,6 +86,10 @@ export interface JobHandler {
   /** True when a succeeded job's result is still usable (its artifact exists and is not purged), so a resubmission returns it (D-05). */
   reuseSucceeded(job: JobRecord): Promise<boolean>;
   run(ctx: JobContext): Promise<JobHandlerResult>;
+  /** For a deferred job: the result that is already current, so nothing is made or bought. */
+  currentResult?(job: JobRecord): Promise<JobHandlerResult | null>;
+  /** The estimated price of a prepared job; null when only the provider knows. */
+  estimateUsd?(prepared: PreparedJob): number | null;
   recover?(job: JobRecord): RecoveryDecision;
   /** True when picking up this job's stored provider task would pay for more work, so a retry has to be confirmed first. */
   chargesOnResume?(job: JobRecord): boolean;

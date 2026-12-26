@@ -32,6 +32,8 @@ const GAP = 20;
 const CARD = { padX: 30, padY: 12, single: 290, double: 175, curve: 340 } as const;
 const SMALL_ROW = 38;
 const FILM_FACT_HEIGHT = 230;
+/** Long enough to read twice; then the picture is uncovered again. */
+const FILM_FACT_SEC = 5;
 const SMALLEST_PX = 4;
 
 const TEXT_STYLE = {
@@ -200,7 +202,8 @@ function sceneLayout(input: MasterInput, scene: SceneInput, isFirst: boolean, me
   // A film shows what the words describe, but not a figure: "76 OF 77" is still written over it, low enough to clear a face.
   if (!drawn && cards.length === 0 && /\d/.test(scene.kineticText)) {
     const top = CONTENT.y + CONTENT.h - FILM_FACT_HEIGHT - TITLE_PADDING.y;
-    texts.push(...place('kinetic', scene.kineticText, { ...CONTENT, x: CONTENT.x + TITLE_PADDING.x, w: CONTENT.w - 2 * TITLE_PADDING.x, y: top, h: FILM_FACT_HEIGHT }, 'text'));
+    texts.push(...place('kinetic', scene.kineticText, { ...CONTENT, x: CONTENT.x + TITLE_PADDING.x, w: CONTENT.w - 2 * TITLE_PADDING.x, y: top, h: FILM_FACT_HEIGHT }, 'text')
+      .map((line) => ({ ...line, hideAtSec: Math.min(line.hideAtSec, line.showFromSec + FILM_FACT_SEC) })));
   }
   const reserved = !drawn && texts.some((text) => text.kind === 'kinetic') ? FILM_FACT_HEIGHT + 2 * TITLE_PADDING.y : cardsHeight;
   const space = CONTENT.h - (reserved > 0 ? reserved + GAP : 0);

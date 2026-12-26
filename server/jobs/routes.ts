@@ -57,6 +57,23 @@ export function registerJobRoutes(app: Express, deps: { sql: Sql; dataDir?: stri
     }
   });
 
+  // Reading only, so it needs no idempotency key; POST because it carries the editor's choices.
+  app.post('/api/jobs/generate-video/plan', async (req, res) => {
+    try {
+      res.json({ plan: await service().planVideo(req.body) });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  app.post('/api/jobs/generate-video', idempotent('jobs.generate-video', { settings: { lockSeconds: 30 } }), async (req, res) => {
+    try {
+      res.status(202).json(await service().generateVideo(req.body, requestJobPrincipal(req, res), { correlationId: getCorrelationId() ?? null }));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
   app.get('/api/jobs/:jobId', async (req, res) => {
     try {
       res.json({ job: await service().get(jobIdOf(req), requestJobPrincipal(req, res)) });

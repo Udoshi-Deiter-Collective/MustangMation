@@ -245,9 +245,11 @@ export function Stage4VideoProducer({
   const storyboardState = storyboardNode?.state ?? null;
   const visuals = provenance?.visuals;
   const hasWholeVideo = visuals?.videoTakes.some((t) => t.selected) === true;
-  const otherPictures: { mode: VisualsStatus['mode']; label: string; choice: Pick<Stage4ProducerOutput, 'visualSource'> }[] = [
-    ...(hasWholeVideo ? [{ mode: 'video' as const, label: 'Use the generated video', choice: { visualSource: 'clips' as const } }] : []),
-    { mode: 'studio' as const, label: 'Use drawn graphics instead', choice: { visualSource: 'studio' as const } },
+  const selectedModel = visuals?.videoTakes.find((t) => t.selected)?.model ?? null;
+  const selectedFilmKind = isPresenterModelId(selectedModel) ? 'presenter' as const : 'illustrated' as const;
+  const otherPictures: { mode: VisualsStatus['mode']; label: string; choice: Pick<Stage4ProducerOutput, 'visualSource' | 'pictureKind'> }[] = [
+    ...(hasWholeVideo ? [{ mode: 'video' as const, label: 'Use the generated video', choice: { visualSource: 'clips' as const, pictureKind: selectedFilmKind } }] : []),
+    { mode: 'studio' as const, label: 'Use drawn graphics instead', choice: { visualSource: 'studio' as const, pictureKind: 'drawn' as const } },
   ].filter((picture) => picture.mode !== visuals?.mode);
   const renderBlockedReason =
     renderBlocker(run, { storyboardState }) ?? visuals?.blockedReason ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);

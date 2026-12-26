@@ -5,6 +5,7 @@ import { runWithSpendTracking, type SpendState } from '../idempotencySpend';
 import { getLogger } from '../logger';
 import { newCorrelationId, runOutsideContext, runWithContext, type RequestContext } from '../requestContext';
 import type { JobConfig } from './config';
+import { startDeferred } from './deferred';
 import { cancelledFailure, interruptedFailure, recoverJobs, recoveryDecisionFor } from './recovery';
 import {
   cancelBlockedDependents, claimJobs, completeJob, failJob, getJobById, heartbeatJob, markJobSpent, recordProviderTask, recordProviderUploads, requeueJob,
@@ -351,7 +352,8 @@ export function createJobRuntime(deps: { sql: Sql; handlers: JobHandlerRegistry;
       }, config.heartbeatSeconds * 1000);
       heartbeat.unref();
       try {
-        const outcome = await runWithSpendTracking(spend, () => handler.run(ctx));
+        const started = await startDeferred({ sql, instanceId, handler, job });
+        const outcome = started.done ?? await runWithSpendTracking(spend, () => handler.run({ ...ctx, job: started.job }));
         await flushProgress();
         finished = true;
         if (spend.spent) await persistSpend();

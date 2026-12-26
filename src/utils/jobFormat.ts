@@ -70,7 +70,7 @@ type StepContext = Pick<JobView, 'progressPct' | 'queuePosition' | 'provider' | 
 export function stepLabel(step: JobStepId, job: StepContext): string {
   switch (step) {
     case 'waiting_dependency':
-      return 'Waiting for voiceover';
+      return 'Waiting for the step before';
     case 'queued':
       return queueLabel(job.queuePosition);
     case 'narration':
@@ -136,7 +136,7 @@ export function failureText(job: JobView): string {
     return `Interrupted when the studio restarted. ${providerLabel(job.provider)} may or may not have started this work, so we didn't resubmit it. Retry?`;
   }
   if (job.state === 'cancelled') {
-    if (job.error?.code === 'DEPENDENCY_FAILED') return 'Not started: voiceover did not finish.';
+    if (job.error?.code === 'DEPENDENCY_FAILED') return job.error.message || 'Not started: voiceover did not finish.';
     const base = `Cancelled by ${(job.cancelledBy ?? job.createdBy).label}. The partial result was discarded.`;
     return job.paid && job.providerAccepted
       ? `${base} If the provider had accepted the work, it may still bill for it.`

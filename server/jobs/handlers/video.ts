@@ -15,7 +15,7 @@ import { JOB_STEPS } from '../../../src/types/jobs';
 import type { ProductionRun } from '../../../src/types/pipeline';
 import { formatTopicCode } from '../../../src/utils/taxonomy';
 import {
-  VIDEO_MODELS, VIDEO_PROVIDERS, buildVideoPrompt, defaultVideoModel, isPresenterModelId, isVideoModelId, videoProblem, videoSeconds,
+  VIDEO_MODELS, VIDEO_PROVIDERS, buildVideoPrompt, defaultVideoModel, estimateVideoCostUsd, isPresenterModelId, isVideoModelId, videoProblem, videoSeconds,
   type PresenterModelId, type VideoModelId, type VideoProviderId, type VideoProviderReadiness,
 } from '../../../src/utils/wholeVideo';
 import { getProductionSettings, videoProviderReadiness } from '../../adminSettings';
@@ -27,7 +27,7 @@ import { providerError } from '../../providerClient';
 import { activateVersion, cancelVersion, completeVersion, failVersion, getVersion, reserveVersion, toVersionView } from '../../provenance/artifacts';
 import { isStoryboardApproved } from '../../provenance/chain';
 import { jobFingerprint } from '../../provenance/revisions';
-import { legacyVideoContentRevision, takeClock, videoContent, videoContentRevision } from '../../provenance/wholeVideo';
+import { legacyVideoContentRevision, takeClock, videoContent, videoContentRevision, wholeVideo } from '../../provenance/wholeVideo';
 import { ProviderTaskFailed } from '../../providerTasks';
 import { downloadClipOutput } from '../../sceneClips';
 import { assertSafeTopicCode, resolveArtifactFilePath } from '../../storage';
@@ -270,6 +270,21 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
       await ctx.setStep('downloading');
       return save(ctx, code, provider, film);
     },
+
+    async currentResult(job) {
+      const { run, topicCode, clock } = await approved(job.topicId);
+      const { selected, current } = await wholeVideo(sql, topicCode, run, clock);
+      const wanted = isPresenterModelId(job.params.model);
+      if (!selected || !current || (selected.details.pictureKind === 'presenter') !== wanted) return null;
+      const { downloadUrl } = toVersionView(selected);
+      if (!downloadUrl || typeof selected.details.durationSec !== 'number') return null;
+      return {
+        result: { kind: 'video', downloadUrl, model: selected.model, durationSec: selected.details.durationSec, artifactVersionId: selected.id },
+        artifactVersionId: selected.id,
+      };
+    },
+
+    estimateUsd: ({ params }) => (isVideoModelId(params.model) ? estimateVideoCostUsd(params.model, Number(params.durationSec)) : null),
 
     recover: (job) => (job.providerTaskId && chargesOnResume(job) ? 'interrupt' : defaultRecoveryDecision(job)),
     chargesOnResume,

@@ -866,6 +866,8 @@ function fakeJobs(opts: { job?: JobView; submitError?: Error; cancelError?: Erro
       return { job: { ...base, id: jobId, state: 'cancelled' }, effect: 'cancelled_queued' };
     },
     async retry() { throw new Error('unused'); },
+    async planVideo() { throw new Error('unused'); },
+    async generateVideo() { throw new Error('unused'); },
     async get(jobId) { return { ...base, id: jobId }; },
     async list() { return { active: [base], recent: [], olderCursor: null }; },
     async wait(jobId, ms) { waits.push(ms); return { ...base, id: jobId }; },

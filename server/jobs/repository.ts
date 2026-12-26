@@ -525,14 +525,41 @@ export async function expiredLeases(tx: TxSql): Promise<JobRecord[]> {
 /** A queued job whose dependency ended without succeeding can never run; cancel it with an explanatory message. */
 export async function cancelBlockedDependents(sql: Sql): Promise<number> {
   return guarded(async () => {
-    const rows = await sql`
-      update studio.jobs j set state = 'cancelled', finished_at = now(), error_code = 'DEPENDENCY_FAILED',
-        error_message = 'Not started: voiceover did not finish.', error_retryable = false, updated_at = now()
-      where j.state = 'queued' and j.depends_on is not null
-        and exists (select 1 from studio.jobs d where d.workspace_id = j.workspace_id and d.id = j.depends_on
-          and d.state in ('failed', 'cancelled', 'interrupted'))
-      returning j.id`;
-    return rows.length;
+    let total = 0;
+    // Each pass reaches one step further: voiceover, then the picture that waited for it, then the master.
+    for (;;) {
+      const rows = await sql`
+        update studio.jobs j set state = 'cancelled', finished_at = now(), error_code = 'DEPENDENCY_FAILED',
+          error_message = case d.kind when 'video' then 'Not started: the picture did not finish.' else 'Not started: voiceover did not finish.' end,
+          error_retryable = false, updated_at = now()
+        from studio.jobs d
+        where j.state = 'queued' and d.workspace_id = j.workspace_id and d.id = j.depends_on
+          and d.state in ('failed', 'cancelled', 'interrupted')
+        returning j.id`;
+      if (rows.length === 0) return total;
+      total += rows.length;
+    }
+  });
+}
+
+/** Steps that never started because this job did not finish; retrying the job queues them again. */
+export async function blockedDependents(sql: Sql, job: Pick<JobRecord, 'id' | 'workspaceId'>): Promise<JobRecord[]> {
+  return guarded(async () => (await sql<Row[]>`
+    select * from studio.jobs where workspace_id = ${job.workspaceId} and depends_on = ${job.id} and state = 'cancelled'
+      and error_code = 'DEPENDENCY_FAILED' and params ? 'deferred' order by created_at`).map(toJobRecord));
+}
+
+/** Writes the inputs a deferred job was given when it started. False when another instance holds the job. */
+export async function fixDeferredInputs(
+  sql: Sql, id: string, instanceId: string,
+  input: Pick<NewJob, 'fingerprint' | 'paid' | 'provider' | 'params' | 'steps'>,
+): Promise<JobRecord | null> {
+  return guarded(async () => {
+    const rows = await sql<Row[]>`
+      update studio.jobs set fingerprint = ${input.fingerprint}, paid = ${input.paid}, provider = ${input.provider},
+        params = ${json(sql, input.params)}, steps = ${json(sql, input.steps)}, updated_at = now()
+      where id = ${id} and locked_by = ${instanceId} and state = 'running' returning *`;
+    return rows[0] ? toJobRecord(rows[0]) : null;
   });
 }
 

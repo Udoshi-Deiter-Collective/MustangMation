@@ -61,7 +61,8 @@ export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimelin
 
   const scenes = run.stage3?.scenes;
   const includeBrandMark = run.stage4?.audioDirection.includeBrandMark ?? true;
-  const useFilm = run.stage4?.visualSource !== 'studio';
+  const chosen = run.stage4?.pictureKind;
+  const useFilm = chosen === undefined ? run.stage4?.visualSource !== 'studio' : chosen !== 'drawn';
   const preview = useMemo<Preview | null>(() => {
     if (!response || !scenes?.length) return null;
     try {

@@ -106,6 +106,7 @@ test('over a film a scene keeps its words only when they state a figure no card 
   const fact = firstScene({ kineticText: '76 OF 77 EXPERTS: ZERO EVIDENCE', visualTemplate: 'metric-callout' }, film);
   const written = resolveLayout(fact, measure, FONTS);
   assert.equal(written.texts.filter((text) => text.kind === 'kinetic' && text.sceneNumber === 1).map((text) => text.text).join(' '), '76 OF 77 EXPERTS: ZERO EVIDENCE');
+  assert.ok(written.texts.every((text) => text.kind !== 'kinetic' || text.hideAtSec - text.showFromSec <= 5));
   assertRules(written, 'fact');
   assertNoOverlap(written, 1);
   for (const texts of [drawn, filmed]) {

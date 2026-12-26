@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { StudioApiError } from './apiError';
 import { newIdempotencyKey, studioRequest, type StudioRequestOptions } from './studioRequest';
+import {
+  generatePlanSchema, type GenerateVideoPlan, type GenerateVideoRequest, type GenerateVideoResponse, type GenerateVideoSubmit,
+} from './generateVideo';
 import type {
   JobListResponse,
   JobResult,
@@ -130,6 +133,30 @@ export async function submitJobApi(
 ): Promise<JobSubmitResponse> {
   const data = await studioRequest<unknown>('/api/jobs', 'POST', request, { ...options, idempotencyKey });
   return parse<JobSubmitResponse>(jobSubmitSchema, data);
+}
+
+export async function planVideoApi(request: GenerateVideoRequest, options: CallOptions = {}): Promise<GenerateVideoPlan> {
+  const data = await studioRequest<unknown>('/api/jobs/generate-video/plan', 'POST', request, options);
+  return parse<{ plan: GenerateVideoPlan }>(z.object({ plan: generatePlanSchema }), data).plan;
+}
+
+export async function generateVideoApi(
+  request: GenerateVideoSubmit, idempotencyKey: string = newIdempotencyKey(), options: CallOptions = {},
+): Promise<GenerateVideoResponse> {
+  const data = await studioRequest<unknown>('/api/jobs/generate-video', 'POST', request, { ...options, idempotencyKey });
+  return parse<GenerateVideoResponse>(z.object({ jobs: z.array(jobViewSchema) }), data);
+}
+
+/** The image itself is the body; the server checks what it really is. */
+export async function uploadPresenterImageApi(topicCode: string, file: File): Promise<void> {
+  const url = `/api/media/presenter-image/${encodeURIComponent(topicCode)}`;
+  const response = await fetch(url, {
+    method: 'POST', body: file, credentials: 'same-origin',
+    headers: { 'X-Studio-Request': '1', ...studioUserHeaders(url), [IDEMPOTENCY_HEADER]: newIdempotencyKey(), 'Content-Type': file.type || 'application/octet-stream' },
+  });
+  if (response.ok) return;
+  const data = await response.json().catch(() => ({})) as { error?: string };
+  throw new StudioApiError(data.error ?? 'Could not upload the image.', { status: response.status, correlationId: response.headers.get('X-Correlation-Id') ?? undefined });
 }
 
 export async function cancelJobApi(
