@@ -27,4 +27,6 @@ Please judge the video itself too:
 
 ## Not part of this test
 
+Skip **Presenter** for now: it charges money and has not had a paid test run yet.
+
 Publishing to social accounts and analytics have not been tried against real accounts. Do not publish.
