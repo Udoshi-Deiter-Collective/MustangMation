@@ -9,7 +9,7 @@ import { providerLabel } from '../utils/jobFormat';
 import { jobsStore } from '../utils/jobsStore';
 import { newIdempotencyKey } from '../utils/studioRequest';
 import { formatUsd } from '../utils/videoClips';
-import { VIDEO_MODELS, VIDEO_MODEL_IDS, VIDEO_PROVIDERS, isVideoModelId, presenterModels, videoModelName, type VideoModelId, type VideoProviderReadiness } from '../utils/wholeVideo';
+import { PRESENTER_UPLOAD_NOTICE, VIDEO_MODELS, VIDEO_MODEL_IDS, VIDEO_PROVIDERS, isVideoModelId, presenterModels, videoModelName, type VideoModelId, type VideoProviderReadiness } from '../utils/wholeVideo';
 import { ErrorReference } from './ErrorReference';
 import { JobControlPanel } from './JobControlPanel';
 
@@ -30,7 +30,7 @@ interface GenerateVideoPanelProps {
 const PICTURES: { id: PictureKind; label: string; help: string }[] = [
   { id: 'drawn', label: 'Studio Motion', help: 'Animate your storyboard with narration and captions. No video model charge.' },
   { id: 'illustrated', label: 'Cinematic', help: 'Generate a film from the visual directions. Provider charges apply.' },
-  { id: 'presenter', label: 'Presenter', help: 'Coming soon. Live verification pending.' },
+  { id: 'presenter', label: 'Presenter', help: 'Make a portrait speak your narration with HeyGen Avatar 6 Turbo. Provider charges apply.' },
 ];
 
 /** The studio's own voice is free; a provider bills its own account. */
@@ -41,8 +41,9 @@ function voiceoverText({ action, provider }: GenerateVideoPlan['voiceover']): st
 }
 
 export function GenerateVideoPanel({ topicId, topicCode, run, providers, approved, onPictureChoice, onFlush, onRefreshWorkspace }: GenerateVideoPanelProps) {
-  const [picture, setPicture] = useState<PictureKind>(run?.stage4?.pictureKind === 'illustrated' ? 'illustrated' : 'drawn');
-  const [presenter, setPresenter] = useState<VideoModelId | null>(null);
+  const presenter = 'fal_heygen_avatar_6_turbo' as const;
+  const presenterReady = presenterModels(providers).includes(presenter);
+  const [picture, setPicture] = useState<PictureKind>(run?.stage4?.pictureKind ?? 'drawn');
   const [film, setFilm] = useState<VideoModelId | null>(null);
   const [plan, setPlan] = useState<GenerateVideoPlan | null>(null);
   const [busy, setBusy] = useState(false);
@@ -112,11 +113,11 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
         <legend className="field-label mb-3">Picture</legend>
         {PICTURES.map((option) => (
           <label key={option.id} className="studio-option flex items-start gap-3 text-sm text-[var(--color-on-surface)]">
-            <input type="radio" disabled={option.id === 'presenter'} name="picture-kind"  className="mt-1" checked={picture === option.id}
+            <input type="radio" disabled={option.id === 'presenter' && !presenterReady} name="picture-kind"  className="mt-1" checked={picture === option.id}
               onChange={() => { setPicture(option.id); setPlan(null); }} />
             <span>
               <span className="block font-semibold">{option.label}</span>
-              <span className="text-[var(--color-on-surface-variant)]"> {option.help}</span>
+              <span className="text-[var(--color-on-surface-variant)]"> {option.id === 'presenter' && !presenterReady ? 'Connect fal.ai in Admin to use Presenter.' : option.help}</span>
             </span>
           </label>
         ))}
@@ -135,17 +136,11 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
 
       {picture === 'presenter' && (
         <div className="space-y-2">
+          <p className="text-sm">{PRESENTER_UPLOAD_NOTICE}</p>
           <label htmlFor="presenter-image" className="field-label text-xs">Presenter picture (upright 9:16)</label>
           <input id="presenter-image" type="file" accept="image/png,image/jpeg,image/webp" className="field-input text-sm" disabled={busy || active !== null}
             onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void upload(file); }} />
           {image && <p className="text-xs text-[var(--color-on-surface-variant)]">A {image.width} × {image.height} picture is saved. Choose a file to replace it.</p>}
-          {presenterModels(providers).length > 1 && (
-            <select aria-label="Presenter model" className="field-select w-full sm:w-auto" disabled={busy || active !== null}
-              value={presenter ?? presenterModels(providers)[0]}
-              onChange={(e) => { if (isVideoModelId(e.target.value)) { setPresenter(e.target.value); setPlan(null); } }}>
-              {presenterModels(providers).map((id) => <option key={id} value={id}>{videoModelName(id)}</option>)}
-            </select>
-          )}
         </div>
       )}
 
@@ -169,7 +164,7 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
           </div>
         </div>
       ) : active === null && (
-        <button type="button" className="btn btn-secondary" disabled={!approved || busy} aria-busy={busy} onClick={() => void check()}>
+        <button type="button" className="btn btn-secondary" disabled={!approved || busy || (picture === 'presenter' && (!presenterReady || !image))} aria-busy={busy} onClick={() => void check()}>
           {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Clapperboard className="size-4" aria-hidden="true" />}
           Generate video
         </button>
