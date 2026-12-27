@@ -137,3 +137,19 @@ test('the layout is deterministic and leaves its input alone', () => {
   assert.deepEqual(resolveLayout(input, measure, FONTS), resolveLayout(input, measure, FONTS));
   assert.deepEqual(input, before);
 });
+
+test('film comparison cards stay above the speaker and clear the brand mark', () => {
+  const layout = resolveLayout(firstScene({
+    visualTemplate: 'stacked-comparison',
+    graphicLabels: { label: 'Water', value: '100 mL', note: 'Before', compareNote: 'After', compareLabel: 'Ice', compareValue: '109 mL' },
+  }, film), measure, FONTS);
+  const cards = layout.panels.filter(item => item.sceneNumber === 1);
+  assert.equal(cards.length, 2);
+  assert.ok(cards[0]!.box.x + cards[0]!.box.w < cards[1]!.box.x);
+  for (const card of cards) {
+    assert.ok(card.box.y + card.box.h <= 450);
+    assert.ok(card.box.x > layout.brandMark!.x + layout.brandMark!.w);
+  }
+  assertRules(layout, 'presenter');
+  assertNoOverlap(layout, 1);
+});

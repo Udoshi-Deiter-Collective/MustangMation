@@ -31,7 +31,6 @@ const CONTENT: Box = { x: SAFE_ZONE.x0, y: 364, w: SAFE_ZONE.x1 - SAFE_ZONE.x0, 
 const GAP = 20;
 const CARD = { padX: 30, padY: 12, single: 290, double: 175, curve: 340 } as const;
 const SMALL_ROW = 38;
-const FILM_FACT_HEIGHT = 230;
 /** Long enough to read twice; then the picture is uncovered again. */
 const FILM_FACT_SEC = 5;
 const SMALLEST_PX = 4;
@@ -166,7 +165,15 @@ function sceneLayout(input: MasterInput, scene: SceneInput, isFirst: boolean, me
   const cardCount = isCurve ? 1 : cards.length;
   const cardsHeight = cardCount * cardHeight + Math.max(0, cardCount - 1) * GAP;
   const cardsTop = CONTENT.y + CONTENT.h - cardsHeight;
-  const cardBox = (i: number): Box => ({ ...CONTENT, y: cardsTop + i * (cardHeight + GAP), h: cardHeight });
+  // A stack at mid-frame hides the mouth of a speaking presenter. Keep the
+  // comparison in one row beside the brand mark, above the centre of the shot.
+  const overlayLeft = input.includeBrandMark ? BRAND_MARK.x + BRAND_MARK.w + GAP : SAFE_ZONE.x0;
+  const overlayWidth = SAFE_ZONE.x1 - overlayLeft;
+  const cardBox = (i: number): Box => {
+    if (drawn) return { ...CONTENT, y: cardsTop + i * (cardHeight + GAP), h: cardHeight };
+    const w = (overlayWidth - GAP * (cardCount - 1)) / cardCount;
+    return { x: overlayLeft + i * (w + GAP), y: SAFE_ZONE.y0, w, h: CARD.double };
+  };
 
   const stats: Extras['stats'] = [];
   const texts: Extras['texts'] = [];
@@ -199,17 +206,19 @@ function sceneLayout(input: MasterInput, scene: SceneInput, isFirst: boolean, me
     ...(isFirst && input.title.trim() ? [{ kind: 'title' as const, text: input.title }] : []),
     ...(drawn && !isSplit && scene.kineticText.trim() ? [{ kind: 'kinetic' as const, text: scene.kineticText }] : []),
   ];
-  // A film shows what the words describe, but not a figure: "76 OF 77" is still written over it, low enough to clear a face.
+  // Numeric facts without cards use the same space above the subject.
   if (!drawn && cards.length === 0 && /\d/.test(scene.kineticText)) {
-    const top = CONTENT.y + CONTENT.h - FILM_FACT_HEIGHT - TITLE_PADDING.y;
-    texts.push(...place('kinetic', scene.kineticText, { ...CONTENT, x: CONTENT.x + TITLE_PADDING.x, w: CONTENT.w - 2 * TITLE_PADDING.x, y: top, h: FILM_FACT_HEIGHT }, 'text')
+    const top = SAFE_ZONE.y0 + TITLE_PADDING.y;
+    texts.push(...place('kinetic', scene.kineticText, { x: overlayLeft + TITLE_PADDING.x, w: overlayWidth - 2 * TITLE_PADDING.x, y: top, h: CARD.double - 2 * TITLE_PADDING.y }, 'text')
       .map((line) => ({ ...line, hideAtSec: Math.min(line.hideAtSec, line.showFromSec + FILM_FACT_SEC) })));
   }
-  const reserved = !drawn && texts.some((text) => text.kind === 'kinetic') ? FILM_FACT_HEIGHT + 2 * TITLE_PADDING.y : cardsHeight;
+  const reserved = cardsHeight;
   const space = CONTENT.h - (reserved > 0 ? reserved + GAP : 0);
   const rowHeight = (space - Math.max(0, headline.length - 1) * GAP) / Math.max(1, headline.length);
   headline.forEach(({ kind, text }, i) => {
-    const row = { ...CONTENT, y: CONTENT.y + i * (rowHeight + GAP), h: rowHeight };
+    const row = drawn
+      ? { ...CONTENT, y: CONTENT.y + i * (rowHeight + GAP), h: rowHeight }
+      : { ...CONTENT, y: 832, h: 98 };
     // Over a film the title sits on a plate, which needs room inside the safe zone.
     const pad = drawn ? 0 : TITLE_PADDING.x;
     texts.push(...place(kind, text, { ...row, x: row.x + pad, w: row.w - 2 * pad }, 'text'));

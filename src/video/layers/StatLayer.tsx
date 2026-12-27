@@ -58,11 +58,11 @@ export function StatLayer({ layout, overFilm }: { layout: ResolvedLayout; overFi
   return (
     <>
       {visibleAt(layout.panels, timeSec).filter((panel) => panel.kind === 'card' && withFigures.has(panel.sceneNumber)).map((panel) => (
-        <Panel key={`panel-${panel.sceneNumber}-${panel.box.y}`} panel={panel} overFilm={overFilm} />
+        <Panel key={`panel-${panel.sceneNumber}-${panel.box.x}-${panel.box.y}`} panel={panel} overFilm={overFilm} />
       ))}
-      {stats.map((stat) => <PlacedLine key={`stat-${stat.sceneNumber}-${stat.box.y}`} line={stat} face={FACES.figure} />)}
+      {stats.map((stat) => <PlacedLine key={`stat-${stat.sceneNumber}-${stat.box.x}-${stat.box.y}`} line={stat} face={FACES.figure} />)}
       {visibleAt(layout.texts, timeSec).filter((text) => text.kind === 'label' || text.kind === 'note').map((text) => (
-        <PlacedLine key={`${text.kind}-${text.sceneNumber}-${text.box.y}`} line={text} face={text.kind === 'label' ? FACES.figure : FACES.note} />
+        <PlacedLine key={`${text.kind}-${text.sceneNumber}-${text.box.x}-${text.box.y}`} line={text} face={text.kind === 'label' ? FACES.figure : FACES.note} />
       ))}
     </>
   );
