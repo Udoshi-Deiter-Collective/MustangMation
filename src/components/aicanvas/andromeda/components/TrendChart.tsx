@@ -451,7 +451,8 @@ export const TrendChart = forwardRef<HTMLDivElement, TrendChartProps>(function T
             {yLabel}
           </span>
         ) : null}
-        <motion.div style={{ width: '100%', height: plotHeight }} {...revealProps}>
+        {/* Keep the previous plot inside its column until ResizeObserver measures the new width. */}
+        <motion.div style={{ width: '100%', height: plotHeight, overflowX: 'clip' }} {...revealProps}>
           <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 480, height: 240 }}>
             {chart}
           </ResponsiveContainer>

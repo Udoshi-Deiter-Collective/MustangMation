@@ -29,7 +29,7 @@ export function StageActionBar({ testId, back, tone, status, statusId, detail, c
   return (
     <footer
       data-testid={testId}
-      className="sticky bottom-0 z-20 mt-auto -mb-8 -mx-4 sm:-mx-6 lg:-mx-8 xl:-mx-10 px-4 sm:px-6 lg:px-8 xl:px-10 py-3 bg-[var(--color-surface)] border-t border-[var(--color-outline-variant)] shadow-[var(--shadow-2)] flex flex-wrap items-center gap-x-4 gap-y-2"
+      className="stage-dock sticky bottom-0 z-20 mt-auto -mb-8 -mx-4 sm:-mx-6 lg:-mx-8 xl:-mx-10 px-4 sm:px-6 lg:px-8 xl:px-10 pt-3 bg-[var(--color-surface)] border-t border-[var(--color-outline-variant)] flex flex-wrap items-center gap-x-4 gap-y-2"
     >
       {back && (
         <button type="button" onClick={back.onClick} className="btn btn-ghost shrink-0">

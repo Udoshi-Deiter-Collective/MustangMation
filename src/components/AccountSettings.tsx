@@ -224,7 +224,7 @@ export function AccountSettings({
           aria-label="Account sections"
           className="w-full lg:w-[312px] shrink-0 lg:sticky lg:top-20 rounded-[var(--radius-2xl)] border border-[var(--color-outline-variant)] bg-[var(--color-surface)] shadow-[var(--shadow-1)] p-4"
         >
-          <nav className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
+          <nav className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-visible p-2 -m-2">
             {NAV.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
@@ -236,7 +236,7 @@ export function AccountSettings({
                   onClick={() => setSection(item.id)}
                   className={`shrink-0 lg:w-full text-left rounded-[var(--radius-xl)] px-3.5 py-3 transition-colors cursor-pointer flex items-center gap-3 border ${
                     active
-                      ? 'bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)] border-[var(--color-primary-strong)]/35 shadow-[var(--shadow-1)]'
+                      ? 'bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)] border-[var(--color-primary-strong)]/35'
                       : 'bg-transparent border-transparent text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] hover:border-[var(--color-outline-variant)]'
                   }`}
                 >

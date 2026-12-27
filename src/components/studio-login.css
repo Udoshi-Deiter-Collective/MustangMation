@@ -1,5 +1,5 @@
 /*
- * MustangMation Studio — Split Liquid Glass Auth Showcase
+ * MustangMation Studio — Neumorphic Auth Showcase
  * Architecture adapted from DayFlow AuthShowcase, themed with MustangMation's
  * Obsidian & Ember marketing palette (`src/overview/overview.css`).
  */
@@ -23,19 +23,16 @@ html:has(.mm-auth-viewer[open]) {
   --mm-page-bg: #f6f0ea;
   --mm-page-aura-a: rgba(255, 92, 22, 0.12);
   --mm-page-aura-b: rgba(187, 23, 55, 0.08);
-  --mm-card-bg: rgba(255, 252, 249, 0.88);
+  --mm-card-bg: var(--color-surface);
   --mm-card-border: rgba(138, 62, 32, 0.18);
   --mm-card-rim-top: rgba(255, 255, 255, 0.9);
-  --mm-card-shadow:
-    0 24px 64px -18px rgba(34, 14, 8, 0.22),
-    0 6px 20px -6px rgba(34, 14, 8, 0.1);
+  --mm-card-shadow: var(--shadow-2);
   --mm-ink-primary: #1a1210;
   --mm-ink-secondary: #584c46;
   --mm-ink-accent: #b83f0a;
-  --mm-input-bg: #ffffff;
+  --mm-input-bg: var(--color-surface);
   --mm-input-border: rgba(88, 76, 70, 0.34);
   --mm-input-border-hover: rgba(184, 63, 10, 0.52);
-  --mm-input-focus-ring: rgba(255, 92, 22, 0.22);
   --mm-pill-bg: rgba(26, 18, 16, 0.05);
   --mm-pill-hover: rgba(26, 18, 16, 0.09);
   --mm-pill-border: rgba(26, 18, 16, 0.14);
@@ -43,7 +40,6 @@ html:has(.mm-auth-viewer[open]) {
   --mm-cta-top: #ff7a45;
   --mm-cta-bottom: #ff5c16;
   --mm-cta-ink: #1a0700;
-  --mm-cta-shadow: 0 10px 26px -8px rgba(255, 92, 22, 0.55);
 
   position: relative;
   isolation: isolate;
@@ -66,19 +62,16 @@ html:has(.mm-auth-viewer[open]) {
   --mm-page-bg: #0c0404;
   --mm-page-aura-a: rgba(239, 53, 28, 0.22);
   --mm-page-aura-b: rgba(187, 23, 55, 0.16);
-  --mm-card-bg: rgba(22, 12, 11, 0.78);
+  --mm-card-bg: var(--color-surface);
   --mm-card-border: rgba(255, 196, 164, 0.16);
   --mm-card-rim-top: rgba(255, 224, 200, 0.22);
-  --mm-card-shadow:
-    0 32px 84px -20px rgba(0, 0, 0, 0.85),
-    0 0 0 1px rgba(255, 130, 85, 0.08);
+  --mm-card-shadow: var(--shadow-2);
   --mm-ink-primary: #fffaf3;
   --mm-ink-secondary: #d7cbc4;
   --mm-ink-accent: #ff8255;
-  --mm-input-bg: rgba(10, 5, 5, 0.72);
+  --mm-input-bg: var(--color-surface);
   --mm-input-border: rgba(255, 222, 204, 0.2);
   --mm-input-border-hover: rgba(255, 130, 85, 0.56);
-  --mm-input-focus-ring: rgba(255, 130, 85, 0.28);
   --mm-pill-bg: rgba(255, 250, 243, 0.06);
   --mm-pill-hover: rgba(255, 250, 243, 0.12);
   --mm-pill-border: rgba(255, 222, 204, 0.16);
@@ -86,7 +79,6 @@ html:has(.mm-auth-viewer[open]) {
   --mm-cta-top: #ff8f61;
   --mm-cta-bottom: #ff6429;
   --mm-cta-ink: #150602;
-  --mm-cta-shadow: 0 12px 30px -8px rgba(255, 100, 41, 0.52);
 }
 
 .mm-auth-backdrop {
@@ -141,7 +133,7 @@ html:has(.mm-auth-viewer[open]) {
   color: var(--mm-ink-accent);
 }
 
-/* Split Liquid Glass Shell */
+/* Neumorphic Shell */
 .mm-auth-shell {
   display: grid;
   grid-template-columns: minmax(0, 430px) minmax(0, 1fr);
@@ -151,7 +143,7 @@ html:has(.mm-auth-viewer[open]) {
   align-items: stretch;
 }
 
-/* Left Panel — Liquid Glass Auth Card */
+/* Left Panel — Raised auth card */
 .mm-auth-card {
   display: flex;
   flex-direction: column;
@@ -278,6 +270,7 @@ html:has(.mm-auth-viewer[open]) {
 }
 
 .mm-auth-input {
+  box-shadow: var(--recessed);
   width: 100%;
   min-height: 46px;
   padding: 0 14px 0 42px;
@@ -306,9 +299,10 @@ html:has(.mm-auth-viewer[open]) {
 }
 
 .mm-auth-input:focus {
-  outline: none;
+  outline: 2px solid var(--mm-ink-accent);
+  outline-offset: 2px;
   border-color: var(--mm-ember);
-  box-shadow: 0 0 0 3px var(--mm-input-focus-ring);
+  box-shadow: var(--recessed);
 }
 
 /* High-contrast modes drop box shadows, so the ring has to be an outline there. */
@@ -363,7 +357,8 @@ html:has(.mm-auth-viewer[open]) {
     transform 120ms ease;
 }
 
-.mm-auth-btn:active:not(:disabled) {
+.mm-auth-btn:active:not(:disabled), .mm-auth-theme-btn:active {
+  box-shadow: var(--recessed);
   transform: translateY(1px);
 }
 
@@ -383,7 +378,7 @@ html:has(.mm-auth-viewer[open]) {
   background: linear-gradient(180deg, var(--mm-cta-top), var(--mm-cta-bottom));
   border-color: rgba(255, 175, 115, 0.5);
   color: var(--mm-cta-ink);
-  box-shadow: var(--mm-cta-shadow);
+  box-shadow: var(--raised), inset 0 1px #ffffff55;
 }
 
 .mm-auth-btn--primary:hover:not(:disabled) {
@@ -392,6 +387,7 @@ html:has(.mm-auth-viewer[open]) {
 }
 
 .mm-auth-btn--soft {
+  box-shadow: var(--raised);
   background: var(--mm-pill-bg);
   color: var(--mm-ink-primary);
 }
@@ -922,4 +918,22 @@ html:has(.mm-auth-viewer[open]) {
     transition: none;
     transform: none;
   }
+}
+
+.mm-auth-theme-btn:not(:active) {
+  background-color: var(--color-surface);
+  box-shadow: var(--raised);
+}
+
+.mm-auth-showcase {
+  --glint: #ffe5d31f;
+  --shade: #02010199;
+}
+
+.mm-auth-gallery-btn, .mm-auth-stage-chip {
+  box-shadow: var(--raised);
+}
+
+.mm-auth-gallery-btn:active, .mm-auth-gallery-track, .mm-auth-stage-chip__num {
+  box-shadow: var(--groove);
 }

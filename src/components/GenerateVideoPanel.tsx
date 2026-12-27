@@ -106,14 +106,14 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
         </p>
       </div>
 
-      <fieldset className="space-y-2" disabled={busy || active !== null}>
-        <legend className="field-label text-xs">Picture</legend>
+      <fieldset className="grid gap-3 md:grid-cols-3" disabled={busy || active !== null}>
+        <legend className="field-label mb-3">Picture</legend>
         {PICTURES.map((option) => (
-          <label key={option.id} className="flex items-start gap-2 text-sm text-[var(--color-on-surface)]">
+          <label key={option.id} className="studio-option flex items-start gap-3 text-sm text-[var(--color-on-surface)]">
             <input type="radio" name="picture-kind" className="mt-1" checked={picture === option.id}
               onChange={() => { setPicture(option.id); setPlan(null); }} />
             <span>
-              <span className="font-semibold">{option.label}</span>
+              <span className="block font-semibold">{option.label}</span>
               <span className="text-[var(--color-on-surface-variant)]"> {option.help}</span>
             </span>
           </label>

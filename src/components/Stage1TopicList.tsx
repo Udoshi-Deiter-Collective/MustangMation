@@ -60,6 +60,7 @@ export function Stage1TopicList({
   const selectablePillars = activePillars.length > 0 ? activePillars : pillars;
 
   const [selectedPillarId, setSelectedPillarId] = useState<number | 'all'>('all');
+  const [showPillars, setShowPillars] = useState(false);
   const [statusFilter, setStatusFilter] = useState<TopicStatus | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -296,6 +297,15 @@ export function Stage1TopicList({
           )}
         </div>
 
+        {pillarCoverage.length > 0 && (
+          <button type="button" aria-expanded={showPillars} aria-controls="queue-pillars"
+            className="btn btn-outline w-full sm:hidden" onClick={() => setShowPillars((open) => !open)}>
+            {showPillars ? 'Hide pillars' : 'Filter by pillar'}
+            {selectedPillarId !== 'all' && (
+              <span className="truncate">{pillarCoverage.find(({ pillar }) => pillar.id === selectedPillarId)?.pillar.name}</span>
+            )}
+          </button>
+        )}
         {pillarCoverage.length === 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] px-3 py-2 text-xs text-[var(--color-on-surface-variant)]">
             <span>No active pillars to display. Restore or create a pillar in Admin → Pillars and Topics.</span>
@@ -312,8 +322,9 @@ export function Stage1TopicList({
         ) : (
           <div
             role="group"
+            id="queue-pillars"
             aria-label="Filter by content pillar"
-            className="flex flex-wrap items-center gap-1.5"
+            className={`studio-filters ${showPillars ? 'flex' : 'hidden sm:flex'} flex-wrap items-center gap-2.5`}
           >
             {(() => {
               const isAll = selectedPillarId === 'all';

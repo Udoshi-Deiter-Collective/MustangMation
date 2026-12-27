@@ -121,7 +121,7 @@ export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimelin
             <input type="checkbox" className="size-[18px]" checked={guides} onChange={(e) => setGuides(e.target.checked)} />
             Show safe zone and caption band
           </label>
-          <div className="mx-auto w-full max-w-[300px]">
+          <div className="studio-monitor mx-auto w-full max-w-[316px]">
             <Suspense fallback={<p className="text-sm text-[var(--color-on-surface-variant)]">Loading preview…</p>}>
               <PreviewPlayer input={preview.input} narrationSpeed={preview.narrationSpeed} narrationLeadSec={preview.narrationLeadSec} label="Video preview" />
             </Suspense>

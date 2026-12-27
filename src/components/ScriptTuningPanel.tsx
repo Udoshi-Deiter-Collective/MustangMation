@@ -225,7 +225,7 @@ function LinkPreviewModal({
         </div>
 
         <div className="min-h-0 flex-1 overflow-auto space-y-4">
-          <div className="rounded-[var(--radius-md)] bg-[var(--color-surface-container-low)] overflow-hidden flex items-center justify-center">
+          <div className="studio-well rounded-[var(--radius-md)] bg-[var(--color-surface-container-low)] overflow-hidden flex items-center justify-center">
             {link.platform === 'youtube' && embedUrl ? (
               <div className="w-full aspect-video bg-black">
                 <iframe
@@ -506,7 +506,7 @@ function AssetPreviewModal({
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-auto flex items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-surface-container-low)] p-3">
+        <div className="min-h-0 flex-1 overflow-auto flex items-center justify-center studio-well rounded-[var(--radius-md)] bg-[var(--color-surface-container-low)] p-3">
           {kind === 'image' && url && (
             <img
               src={url}
@@ -1008,7 +1008,7 @@ export function ScriptTuningPanel({
             onDragLeave={handleDragLeave}
             onDragOver={handleDragOver}
             onDrop={handleDrop}
-            className={`rounded-[var(--radius-lg)] border-2 border-dashed transition-colors ${
+            className={`studio-well rounded-[var(--radius-lg)] border-2 border-dashed transition-colors ${
               draft.files.length > 0 ? 'p-4' : 'p-6'
             } ${
               isDragging

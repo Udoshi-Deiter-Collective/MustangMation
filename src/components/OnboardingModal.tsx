@@ -289,7 +289,7 @@ export function OnboardingModal({
                       : 'bg-[var(--color-surface)] text-[var(--color-on-surface-variant)] border-[var(--color-outline-variant)] hover:text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container)]'
                   }`}
                 >
-                  <span className="ember-data text-[11px] opacity-80 shrink-0">{tab.step}</span>
+                  <span className="ember-data text-[11px] shrink-0">{tab.step}</span>
                   <span className="truncate hidden sm:inline">{tab.label}</span>
                   <span className="truncate sm:hidden">{tab.shortLabel}</span>
                 </button>
@@ -301,6 +301,9 @@ export function OnboardingModal({
         {/* Scrollable Body */}
         <div
           ref={bodyRef}
+          tabIndex={0}
+          role="region"
+          aria-labelledby={`onboarding-tab-${activeTab}`}
           className="flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5 space-y-5"
         >
           {activeTab === 'overview' && (
