@@ -65,6 +65,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = [
   { method: 'POST', path: '/api/pipeline/script-reference', access: 'editor' },
   { method: 'POST', path: '/api/pipeline/script-reference/link-preview', access: 'editor' },
   { method: 'POST', path: '/api/pipeline/script', access: 'editor' },
+  { method: 'POST', path: '/api/pipeline/panel', access: 'editor' },
   { method: 'POST', path: '/api/pipeline/storyboard', access: 'editor' },
   { method: 'POST', path: '/api/pipeline/critic', access: 'editor' },
   { method: 'POST', path: '/api/pipeline/tts', access: 'editor' },

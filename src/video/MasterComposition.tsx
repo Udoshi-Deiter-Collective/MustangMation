@@ -14,7 +14,7 @@ import type { MasterProps } from './props';
  */
 export function MasterComposition(props: MasterProps) {
   const { layout } = props;
-  const overFilm = props.picture !== null;
+  const overFilm = props.picture !== null || Boolean(props.scenes[0]?.panelUrl);
   return (
     <AbsoluteFill style={{ backgroundColor: PALETTE.background }}>
       <PictureLayer props={props} />

@@ -1,3 +1,4 @@
+import type { PublishPlatformId } from './types/admin';
 import { prepareReferences, type ReferenceDraft } from './utils/scriptReferences';
 import { videoRouteProvider } from './utils/wholeVideo';
 import { useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
@@ -219,7 +220,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     window.history.replaceState(null, '', window.location.pathname);
   }, [isAdmin]);
   const schedule = useSchedule(true);
-  const [quickScheduleTarget, setQuickScheduleTarget] = useState<{ topicId: number; slot?: PublicationScheduleSlot } | null>(null);
+  const [quickScheduleTarget, setQuickScheduleTarget] = useState<{ topicId: number; slot?: PublicationScheduleSlot; platform?: PublishPlatformId } | null>(null);
 
   // Calendar OAuth return handler (?calendar_oauth=ok|denied|failed|expired|not_configured&provider=google|outlook)
   useEffect(() => {
@@ -294,6 +295,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     ? () => openAccount('zernio')
     : isAdmin ? () => openAdmin('publishing') : undefined;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [destinations,setDestinations] = useState<PublishPlatformId[]>([]);
+  const [simpleUpload, setSimpleUpload] = useState(false);
+  const [simpleTopic, setSimpleTopic] = useState<number | null>(null);
   const [stage4UploadOpen, setStage4UploadOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<TopicItem | null>(null);
   const [onboardingOpen, setOnboardingOpen] = useState(() => !hasSeenOnboarding());
@@ -442,6 +446,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   }, [workspace.activeStage]);
 
   const handleSelectStage = (stage: PipelineStage) => {
+    setSimpleTopic(null);
     setStageError(null);
     requestStageFocus();
     setWorkspace((prev) => ({ ...prev, activeStage: stage }));
@@ -649,6 +654,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const runStage3Storyboard = async (
     targetTopic = activeTopic,
     scriptOverride?: Stage2ScriptOutput,
+    panelCount?: number,
   ) => {
     const script = scriptOverride ?? workspace.runs[targetTopic.id]?.stage2;
     if (!script) return null;
@@ -656,6 +662,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     setIsGeneratingStoryboard(true);
     try {
       const storyboard = await generateStage3Storyboard({
+        panelCount,
         topic: targetTopic,
         script,
         learnedTemplates: workspace.learnedTemplates,
@@ -895,7 +902,13 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     targetTopic = activeTopic,
     scriptOverride?: Stage2ScriptOutput,
   ) => {
-    const script = scriptOverride ?? workspace.runs[targetTopic.id]?.stage2;
+    const stored = workspace.runs[targetTopic.id];
+    const copy = stored?.stage5?.package.youtubeShorts;
+    const script = scriptOverride ?? stored?.stage2 ?? (stored?.origin === 'external' && copy ? {
+      format: stored.format, generatedAt: new Date().toISOString(), topicKeyword: copy.title,
+      payoffStatement: copy.description || copy.title, sendTriggerLine: '', selectedHookId: 'a' as const,
+      hookVariants: [], researchStats: [], researchBullets: [], learningPearls: [], beats: [], targetWpm: 0,
+    } : undefined);
     if (!script) return null;
 
     setStageError(null);
@@ -1109,6 +1122,13 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       const refined = await runStage3Critic(targetTopic, storyboard, { autoApply: true });
       updateStep('critic', 'done', `${(refined?.criticFlags ?? []).length} flags reviewed`, Date.now() - stepStartedAt);
 
+      if (storyboard.scenes.some(s=>s.pictorial)) {
+        setAutopilotRun(prev => prev ? {...prev,status:'done',steps:prev.steps.slice(0,3)} : prev);
+        setAutopilotLabel('');
+        pushToast('Illustrate and approve the storyboard to start video production.', 'success');
+        return;
+      }
+
       currentStep = 'voiceover';
       stepStartedAt = Date.now();
       updateStep('voiceover', 'running');
@@ -1261,6 +1281,14 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
             )
           : undefined);
 
+      if (simpleUpload && stage5 && targetTopic) {
+        const caption = targetTopic.learningPearl || targetTopic.title;
+        stage5.package.tiktok = {caption, pinnedComment: ''};
+        stage5.package.instagramReels.caption = caption;
+        stage5.package.facebookReels.caption = caption;
+        stage5.package.youtubeShorts.relatedVideoLink = '';
+      }
+
       const nextRun: ProductionRun = {
         ...existingRun,
         topicId: result.topicId,
@@ -1387,6 +1415,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       </a>
 
       <Sidebar
+        onSimple={() => setSimpleUpload(true)}
         activeStage={workspace.activeStage}
         onSelectStage={handleSelectStage}
         activeTopic={activeTopic}
@@ -1587,7 +1616,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           )}
 
           {workspace.activeStage === 3 && (
-            <Stage3Animator
+            <Stage3Animator key={activeTopic.id}
               videoProviders={settings?.videoProviders}
               preferredVideoProvider={videoRouteProvider(settings?.routing.sceneClips)}
               topic={activeTopic}
@@ -1618,7 +1647,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onFlushWorkspace={() => saveBeforePaying(sync, activeTopic.id)}
               onRefreshWorkspace={() => void sync.refresh()}
               onRefreshProvenance={topicProvenance.refresh}
-              onGenerateStoryboard={() => void runStage3Storyboard().catch(() => {})}
+              onGenerateStoryboard={count => void runStage3Storyboard(activeTopic,undefined,count).catch(() => {})}
               onRunCriticGate={() => void runStage3Critic().catch(() => {})}
               pendingCriticProposal={
                 pendingCriticProposal?.topicId === activeTopic.id ? pendingCriticProposal : null
@@ -1701,6 +1730,13 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 5 && (
             <Stage5PublisherMonitor
+              key={activeTopic.id}
+              simple={simpleTopic === activeTopic.id}
+              initialDestinations={simpleTopic === activeTopic.id ? destinations : undefined}
+              onSchedulePlatform={platform => setQuickScheduleTarget({topicId:activeTopic.id,platform})}
+              onEditPackage={(pkg) => upsertRun(activeTopic.id, prev => ({
+                ...activeRun!, ...prev, stage5: { ...prev!.stage5!, package: pkg }, updatedAt: new Date().toISOString(),
+              }))}
               publishDefaults={settings?.publishDefaults}
               viaZernio={settings?.publishTransport === 'zernio'}
               provenance={topicProvenance.provenance}
@@ -1865,6 +1901,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         platformReadiness={settings?.platformReadiness}
         editingSlot={quickScheduleTarget?.slot ?? null}
         initialTopicId={quickScheduleTarget?.topicId}
+        initialPlatformId={quickScheduleTarget?.platform}
         onCreateSlot={schedule.createSlot}
         onUpdateSlot={schedule.updateSlot}
         onDeleteSlot={schedule.removeSlot}
@@ -1872,13 +1909,22 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       />
 
       <UploadVideoModal
-        open={stage4UploadOpen}
+        simple={simpleUpload}
+        readiness={settings?.platformReadiness}
+        open={simpleUpload || stage4UploadOpen}
         topics={workspace.topics}
         pillars={workspace.pillars}
-        defaultMode="existing"
+        defaultMode={simpleUpload ? "new" : "existing"}
         defaultTopicId={activeTopic.id}
-        onComplete={handleExternalUploadComplete}
-        onClose={() => setStage4UploadOpen(false)}
+        onComplete={(result) => {
+          handleExternalUploadComplete(result);
+          if (simpleUpload) {
+            handleSelectStage(5);
+            setDestinations(result.destinations ?? []);
+            setSimpleTopic(result.topicId);
+          }
+        }}
+        onClose={() => { setStage4UploadOpen(false); setSimpleUpload(false); }}
       />
 
       <DeleteTopicDialog

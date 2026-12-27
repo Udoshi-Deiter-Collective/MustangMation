@@ -106,7 +106,10 @@ const states = (jobs: JobView[]) => jobs.map((j) => `${j.kind}:${j.state}`);
 const illustrated = { topicId: TOPIC, picture: 'illustrated', model: 'muse_video_2' } as const;
 const generate = async (over: Record<string, unknown> = {}) => {
   const plan = await service.planVideo({ ...illustrated, ...over });
-  return (await service.generateVideo({ ...illustrated, maxUsd: plan.maxUsd, ...over }, principal)).jobs;
+  const jobs = (await service.generateVideo({ ...illustrated, maxUsd: plan.maxUsd, ...over }, principal)).jobs;
+  assert.ok(jobs[0]?.chainId);
+  assert.ok(jobs.every(job => job.chainId === jobs[0]!.chainId));
+  return jobs;
 };
 
 before(async () => {

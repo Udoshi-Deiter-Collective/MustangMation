@@ -144,7 +144,7 @@ function sceneLayout(input: MasterInput, scene: SceneInput, isFirst: boolean, me
   const window = input.timeline.scenes.find((candidate) => candidate.sceneNumber === scene.sceneNumber);
   if (!window) return { stats: [], texts: [], panels: [] };
   const at = { sceneNumber: scene.sceneNumber, showFromSec: window.startSec, hideAtSec: window.endSec };
-  const drawn = input.picture === null;
+  const drawn = input.picture === null && !scene.panelUrl;
   const template = resolveSceneTemplate(scene);
   const halves = scene.kineticText.split('/').map((half) => half.trim()).filter(Boolean);
   const isSplit = drawn && template === 'split-comparison' && halves.length === 2;

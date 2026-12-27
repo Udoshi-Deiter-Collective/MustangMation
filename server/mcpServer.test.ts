@@ -1025,6 +1025,10 @@ test('save_storyboard with verificationStatus approved records one mcp approval;
   const draft = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes, verificationStatus: 'draft' }, 900, editor);
   assert.equal(draft.isError, false, JSON.stringify(draft.body));
   assert.equal((await db.sql`select 1 from studio.approvals where topic_id = 13 and source = 'mcp'`).length, before);
+  const incomplete = await callTool(tempDir, 'save_storyboard', {
+    topicId: 13, format: seed.format, scenes: scenes.map(s => ({ ...s, pictorial: true })), verificationStatus: 'approved',
+  }, 9001, editor);
+  assert.equal(incomplete.isError, true);
   const approved = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes, verificationStatus: 'approved' }, 901, editor);
   assert.equal(approved.isError, false, JSON.stringify(approved.body));
   assert.equal(approved.body.approvalRecorded, true);

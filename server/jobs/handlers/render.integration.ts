@@ -45,7 +45,7 @@ const TOPIC = 13;
 const CODE = '013';
 const principal: JobPrincipal = { userId: null, label: 'Test', role: 'editor', via: 'api' };
 const baseConfig: JobConfig = {
-  ...jobConfig({}),
+  ...jobConfig({RENDER_ENGINE:'canvas'}),
   pollIntervalMs: 50,
   heartbeatSeconds: 1,
   leaseSeconds: 3,

@@ -40,7 +40,7 @@ export async function createJobProcessFixture(prefix: string): Promise<JobProces
     email: user.email,
     password: password as string,
     userId: user.id,
-    start: (env = {}) => startStudioProcess({ dbUrl: db.url, dataDir, env: { STUDIO_SETTINGS_KEY: settingsKey, JOB_POLL_INTERVAL_MS: '250', RETENTION_INTERVAL_HOURS: '0', ...env } }),
+    start: (env = {}) => startStudioProcess({ dbUrl: db.url, dataDir, env: { RENDER_ENGINE: 'canvas', STUDIO_SETTINGS_KEY: settingsKey, JOB_POLL_INTERVAL_MS: '250', RETENTION_INTERVAL_HOURS: '0', ...env } }),
     async cleanup(procs) {
       for (const proc of procs) if (proc) await proc.stop().catch(() => undefined);
       fs.rmSync(dataDir, { recursive: true, force: true });

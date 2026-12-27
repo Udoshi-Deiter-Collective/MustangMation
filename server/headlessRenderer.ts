@@ -119,7 +119,10 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
   const timeline = options.clips ? undefined : options.timeline;
   if (timeline && !(options.voiceoverPath && options.voiceoverVersion)) throw renderError(400, 'Generate a voiceover before rendering on the narration clock.');
   const { scenes, frameCount } = validateStoryboard(storyboard, format, timeline);
-  const engine = options.engine ?? 'canvas';
+  const engine = options.engine ?? jobConfig().renderEngine;
+  if (engine === 'canvas' && !options.videoPath && scenes.some(s=>s.panel)) {
+    throw renderError(400, 'Enable Remotion to render storyboard illustrations.');
+  }
   // Before any narration or captions are bought: a master that cannot be encoded must not cost anything.
   await assertEncoderReady(engine, timeline ?? null);
   const code = assertSafeTopicCode(topicCode);
@@ -138,7 +141,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     await onStep?.('narration');
     const clips = options.clips ?? null;
     const videoPath = clips ? null : options.videoPath ?? null;
-    const footage = clips !== null || videoPath !== null;
+    const footage = clips !== null || videoPath !== null || (engine === 'remotion' && scenes.every(s => s.panel));
     const savedVoiceover = clips ? undefined : options.voiceoverPath ?? undefined;
     const clipVersionIds = clips ? clips.map((c) => c.versionId) : null;
     const routing = options.routing ?? getProductionSettings().routing;

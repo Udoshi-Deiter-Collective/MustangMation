@@ -15,6 +15,7 @@ import {
 import type { PublishPlatformId } from '../types/admin';
 import type { PublicationScheduleSlot, SchedulingConfig } from '../types/calendar';
 import type {
+  PublishingPackage,
   PlatformTelemetryRow,
   ProductionRun,
   PublishReceipt,
@@ -49,14 +50,13 @@ import { PublishCheckpointDialog } from './PublishCheckpointDialog';
 import { Stage5FeedbackDiff } from './Stage5FeedbackDiff';
 import { Stage5TelemetryChart } from './Stage5TelemetryChart';
 
-const PLATFORM_LABELS: Record<PublishPlatformId, string> = {
-  youtube: 'YouTube Shorts',
-  tiktok: 'TikTok',
-  instagram: 'Instagram Reels',
-  facebook: 'Facebook Reels',
-};
+import { PLATFORM_LABELS, PublishDestinations } from './PublishDestinations';
 
 interface Stage5PublisherMonitorProps {
+  simple?: boolean;
+  initialDestinations?: PublishPlatformId[];
+  onSchedulePlatform?: (platform:PublishPlatformId) => void;
+  onEditPackage?: (pkg: PublishingPackage) => void;
   provenance?: TopicProvenance | null;
   onDecideClaims: (decision: ClaimsDecision, revision: string) => Promise<void>;
   topic: TopicItem;
@@ -89,6 +89,7 @@ interface Stage5PublisherMonitorProps {
 }
 
 export function Stage5PublisherMonitor({
+  simple, initialDestinations, onEditPackage, onSchedulePlatform,
   provenance = null,
   onDecideClaims,
   topic,
@@ -152,7 +153,9 @@ export function Stage5PublisherMonitor({
   const publishState = masterPublishState(run, topic.id, provenance);
   const masterIsCurrent = publishState.publishable;
   const blockedReason = !masterMp4Filename ? NO_VIDEO : publishState.reason;
-  const platformsToPublish = platformsLeft(readyPlatforms, stage5?.receipts);
+  const [selected, setSelected] = useState<PublishPlatformId[]>(initialDestinations ?? []);
+  const available = platformsLeft(readyPlatforms, stage5?.receipts);
+  const platformsToPublish = simple ? available.filter(id => selected.includes(id)) : available;
   const next = stage5Action({
     busy: isGeneratingPackage ? 'package' : publishingPlatform !== null ? 'publish' : null,
     hasPackage: Boolean(stage5),
@@ -302,11 +305,11 @@ export function Stage5PublisherMonitor({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
           <p className="ember-overline text-[var(--color-primary-strong)]">
-            Stage 5 · Publish and measure
+            {simple ? 'Simple Button' : 'Stage 5 · Publish and measure'}
           </p>
           <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
             <span className="ember-data mr-2">#{topic.topicCode}</span>
-            Distribution & Telemetry
+            {simple ? topic.title : 'Distribution & Telemetry'}
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
             Publish the video now or schedule it, then see how it did after 48 hours.
@@ -318,7 +321,7 @@ export function Stage5PublisherMonitor({
             <button
               type="button"
               onClick={onGeneratePackage}
-              disabled={!run?.stage2 || isGeneratingPackage}
+              disabled={(!run?.stage2 && run?.origin !== 'external') || isGeneratingPackage}
               aria-busy={isGeneratingPackage}
               className="btn btn-outline"
             >
@@ -327,7 +330,7 @@ export function Stage5PublisherMonitor({
               ) : (
                 <RefreshCw className="size-4" />
               )}
-              Rewrite captions
+              {simple ? 'Generate captions from description' : 'Rewrite captions'}
             </button>
           )}
           <StageMenu
@@ -373,7 +376,7 @@ export function Stage5PublisherMonitor({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                  5A. Publish
+                  {simple ? 'Choose destinations' : '5A. Publish'}
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)] break-words">
                   {masterMp4Filename ? <>Video: <code className="font-mono">{masterMp4Filename}</code>. You confirm every upload before it is sent.</> : 'No video yet.'}
@@ -442,6 +445,40 @@ export function Stage5PublisherMonitor({
               </div>
             )}
 
+            {simple ? (
+              <fieldset disabled={publishingPlatform !== null} className="ember-card p-5 space-y-4">
+                {run?.stage4?.masterRender && <div className="flex gap-4 flex-wrap items-center">
+                  <video controls playsInline preload="metadata" className="w-28 rounded-xl max-h-48" aria-label="Uploaded video" src={run.stage4.masterRender.downloadUrl} />
+                  <div className="min-w-0">
+                    <p>{run.stage4.masterRender.report.durationSec.toFixed(1)}s · {run.stage4.masterRender.report.width} × {run.stage4.masterRender.report.height}</p>
+                    <p>{run.stage4.masterRender.report.passedAllHardChecks ? 'File checks passed' : 'Review failed checks before publishing'}</p>
+                    {run.stage4.masterRender.report.qaChecks.filter(check=>!check.passed).map(check=><p key={check.id} className="text-xs">{check.label} · {check.measured}</p>)}
+                  </div>
+                </div>}
+                <PublishDestinations readiness={platformReadiness} available={available} selected={selected} onChange={setSelected} />
+                <label className="block">YouTube title
+                  <input className="field-input" value={stage5.package.youtubeShorts.title}
+                    onChange={e => onEditPackage?.({...stage5.package, youtubeShorts:{...stage5.package.youtubeShorts,title:e.target.value}})} />
+                </label>
+                <label className="block">Description for all destinations
+                  <textarea className="field-textarea" value={stage5.package.youtubeShorts.description}
+                    onChange={e => {
+                      const caption = e.target.value;
+                      const pkg = stage5.package;
+                      onEditPackage?.({...pkg,youtubeShorts:{...pkg.youtubeShorts,description:caption},
+                        instagramReels:{...pkg.instagramReels,caption},facebookReels:{...pkg.facebookReels,caption},tiktok:{...pkg.tiktok,caption}});
+                    }} />
+                </label>
+                {platformsToPublish.map(id => <p key={id} className="text-sm break-words"><strong>{PLATFORM_LABELS[id]} </strong>
+                  {id === 'youtube' ? stage5.package.youtubeShorts.description : stage5.package[id === 'instagram' ? 'instagramReels' : id === 'facebook' ? 'facebookReels' : 'tiktok'].caption}</p>)}
+                <button type="button" className="btn btn-primary" disabled={!platformsToPublish.length || !masterMp4Filename || !masterIsCurrent}
+                  onClick={() => setCheckpointTarget('all')}>Review &amp; publish ({platformsToPublish.length})</button>
+                {platformsToPublish.length > 0 && onSchedulePlatform && <div className="flex flex-wrap gap-2">
+                  {platformsToPublish.map(id=><button key={id} className="btn btn-outline btn-sm" disabled={!masterIsCurrent}
+                    onClick={()=>onSchedulePlatform(id)}>Schedule {PLATFORM_LABELS[id]}</button>)}
+                </div>}
+              </fieldset>
+            ) : (
             <PlatformPublishCards
               pkg={stage5.package}
               receipts={stage5.receipts}
@@ -451,6 +488,7 @@ export function Stage5PublisherMonitor({
               onPublish={setCheckpointTarget}
               onConnect={onOpenPublishingAdmin}
             />
+            )}
 
             {/* Saved Platform Upload Receipts */}
             {stage5.receipts && stage5.receipts.length > 0 && (
@@ -511,7 +549,7 @@ export function Stage5PublisherMonitor({
       <ClaimsCheck claims={provenance?.claims} onDecide={onDecideClaims} />
 
       {/* Publication Schedule & Timeliness Card */}
-      {onOpenScheduleTopic && (
+      {onOpenScheduleTopic && (!simple || topicSchedules.length > 0) && (
         <section aria-label="Publication schedule" className="ember-card p-5 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -610,7 +648,7 @@ export function Stage5PublisherMonitor({
         </section>
       )}
 
-      {stage5 && !isGeneratingPackage && (
+      {!simple && stage5 && !isGeneratingPackage && (
         <>
           {/* 5B. 48-Hour Performance Telemetry */}
           <section className="ember-card overflow-hidden">
@@ -738,7 +776,7 @@ export function Stage5PublisherMonitor({
         </>
       )}
 
-      <StageActionBar
+      {!simple && <StageActionBar
         testId="stage5-next-bar"
         back={{ label: 'Video', onClick: onBack }}
         tone={next.tone}
@@ -774,7 +812,7 @@ export function Stage5PublisherMonitor({
             {next.label}
           </StageActionButton>
         )}
-      </StageActionBar>
+      </StageActionBar>}
 
       <PublishCheckpointDialog
         open={checkpointTarget !== null}

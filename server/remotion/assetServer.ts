@@ -9,11 +9,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { pipeline } from 'node:stream/promises';
 
-export type AssetName = 'audio.wav' | 'picture.mp4';
+export type AssetName = 'audio.wav' | 'picture.mp4' | `panel-${number}.jpg`;
 export type AssetStats = Record<AssetName, { completedGets: number; bytesSent: number }>;
 
 export interface AssetServer {
   urls: { audio: string; picture?: string };
+  panels?: string[];
   /** What has been sent so far, by name. */
   stats: () => AssetStats;
   /** Ends open transfers and stops listening. */
@@ -48,8 +49,8 @@ function rangeOf(header: string | undefined, size: number): { start: number; end
   return start > last ? 'unsatisfiable' : { start, end };
 }
 
-/** The paths are fixed here, already confined by the caller; a request can only pick one of the two names. */
-export async function startAssetServer(files: { audio: string; picture: string | null }): Promise<AssetServer> {
+/** The paths are fixed here, already confined by the caller; only the media names registered for this render are served. */
+export async function startAssetServer(files: { audio: string; picture: string | null; panels?: string[] }): Promise<AssetServer> {
   const token = randomBytes(24).toString('hex');
   const expected = Buffer.from(token);
   const assets = new Map<string, Asset>([
@@ -59,6 +60,14 @@ export async function startAssetServer(files: { audio: string; picture: string |
     ]),
   ]);
   const stats: AssetStats = { 'audio.wav': { completedGets: 0, bytesSent: 0 }, 'picture.mp4': { completedGets: 0, bytesSent: 0 } };
+
+  const names: string[] = [];
+  for (const file of files.panels ?? []) {
+    const name = `panel-${names.length}.jpg` as const;
+    names.push(name);
+    assets.set(name, {path:file,size:(await stat(file)).size,type:'image/jpeg'});
+    stats[name] = { completedGets: 0, bytesSent: 0 };
+  }
 
   /** The path is compared as it was sent: a query, an encoded character or an extra segment never matches. */
   const assetFor = (url: string | undefined): [AssetName, Asset] | null => {
@@ -102,6 +111,7 @@ export async function startAssetServer(files: { audio: string; picture: string |
   });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/a/${token}`;
   return {
+    ...(names.length ? { panels:names.map(name => base + '/' + name) } : {}),
     urls: { audio: `${base}/audio.wav`, ...(files.picture === null ? {} : { picture: `${base}/picture.mp4` }) },
     stats: () => structuredClone(stats),
     close: () => new Promise((resolve) => {

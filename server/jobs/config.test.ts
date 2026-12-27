@@ -11,7 +11,7 @@ test('defaults', () => {
   assert.equal(c.maxRecoveries, 2);
   assert.deepEqual(c.retry, { maxAttempts: 3, baseDelayMs: 5000, maxDelayMs: 60000, totalCapMs: 120000 });
   assert.equal(c.renderTimeoutMs, 600_000);
-  assert.equal(c.renderEngine, 'canvas');
+  assert.equal(c.renderEngine, 'remotion');
   assert.equal(c.renderBrowserTabs, 4);
   assert.equal(c.compatWaitMs, 300_000);
   assert.equal(c.mcpWaitMaxMs, 900_000);
@@ -41,7 +41,8 @@ test('worker flag and retention switch', () => {
 
 test('RENDER_ENGINE picks a known renderer or refuses to start', () => {
   assert.equal(jobConfig({ RENDER_ENGINE: 'remotion' }).renderEngine, 'remotion');
-  for (const value of ['canvas', '', ' ']) assert.equal(jobConfig({ RENDER_ENGINE: value }).renderEngine, 'canvas');
+  assert.equal(jobConfig({ RENDER_ENGINE: 'canvas' }).renderEngine, 'canvas');
+  for (const value of ['', ' ']) assert.equal(jobConfig({ RENDER_ENGINE: value }).renderEngine, 'remotion');
   for (const value of ['Remotion', 'ffmpeg', 'true']) {
     assert.throws(() => jobConfig({ RENDER_ENGINE: value }), { message: 'RENDER_ENGINE must be canvas or remotion.' });
   }

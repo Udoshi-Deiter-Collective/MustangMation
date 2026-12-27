@@ -1,3 +1,4 @@
+import { StoryboardLayer } from "./StoryboardLayer";
 import { Audio, Video } from '@remotion/media';
 import { AbsoluteFill, Html5Audio, Html5Video, interpolate, useCurrentFrame, useRemotionEnvironment, useVideoConfig } from 'remotion';
 import { FACES, PALETTE, PLATE_COLOR } from '../brand';
@@ -23,8 +24,9 @@ export function PictureLayer({ props }: { props: MasterProps }) {
           )}
         </AbsoluteFill>
       ) : null}
-      {!picture && layout ? <DrawnScenes layout={layout} scenes={props.scenes} /> : null}
-      {picture && layout ? <KineticLines layout={layout} scenes={props.scenes} plate /> : null}
+      {!picture && props.scenes[0]?.panelUrl ? <StoryboardLayer props={props} /> : null}
+      {!picture && !props.scenes[0]?.panelUrl && layout ? <DrawnScenes layout={layout} scenes={props.scenes} /> : null}
+      {(picture || props.scenes[0]?.panelUrl) && layout ? <KineticLines layout={layout} scenes={props.scenes} plate /> : null}
       {audio && assets.audio ? (
         isRendering ? <Audio src={assets.audio} delayRenderRetries={2} /> : <Html5Audio src={assets.audio} />
       ) : null}

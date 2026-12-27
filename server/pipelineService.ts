@@ -322,15 +322,15 @@ export function sanitizeScenes(scenes: StoryboardScene[], previous: StoryboardSc
 }
 
 export async function runStage3StoryboardGeneration(params: {
+  panelCount?: number;
   topic: Pick<TopicItem, 'topicCode' | 'title'>;
   script: Stage2ScriptOutput;
   learnedTemplates?: { name: string; description: string }[];
 }): Promise<Stage3StoryboardOutput> {
   const learnedTemplates = params.learnedTemplates ?? [];
   const isLongMaster = params.script.format === 'crosspost-65s';
-  const targetShotCount = isLongMaster
-    ? '14 shots (4–5 seconds each, strictly between 13 and 16 shots covering 0 to 65 seconds)'
-    : '5 scenes (covering 0 to 30 seconds)';
+  const count = params.panelCount ?? (isLongMaster ? 8 : 6);
+  const targetShotCount = `Exactly ${count} illustrated panels covering 0 to ${isLongMaster ? 65 : 30} seconds. Preserve every word of narration in order. Show the first evidence before 5 seconds.`;
 
   const interaction = await createTextInteraction('storyboard', {
     model: geminiTextModel(),
@@ -346,7 +346,7 @@ ${describeVisualTemplatesForPrompt()}
 - characters: describe everyone who appears in more than one scene (2 people at most; new, original people invented for this video) with fixed age, build, hair, clothing and colours, so they look the same in every shot. In visualAction refer to them by the same name. Use an empty string when nobody recurs.
 - Never use real trademarked brand logos (use generic UI like "PLAY" or "SETTINGS").
 ${learnedTemplates.length ? `High-performing visual templates from prior telemetry: ${learnedTemplates.map((t) => `${t.name}: ${t.description}`).join(' | ')}` : ''}`,
-    input: `Compile a complete scene-by-scene storyboard for Topic #${params.topic.topicCode}: "${params.topic.title}".
+    input: `Compile one continuous pictorial storyboard with consistent art direction and recurring characters for Topic #${params.topic.topicCode}: "${params.topic.title}".
 Target shot count: ${targetShotCount}.
 Script beats:
 ${JSON.stringify(params.script.beats, null, 2)}
@@ -404,10 +404,15 @@ Return a JSON object with a "characters" string and a "scenes" array. Keep kinet
     interaction.output_text,
     'Stage 3 Storyboard',
   );
+  if (!Array.isArray(parsed.scenes) || parsed.scenes.length !== count || count < 6 || count > 8) {
+    throw Object.assign(new Error('Expected six to eight storyboard panels. Generate the board again.'), {statusCode:422,safeMessage:true});
+  }
   return {
     generatedAt: new Date().toISOString(),
     verificationStatus: 'draft',
-    scenes: sanitizeScenes(parsed.scenes),
+    scenes: sanitizeScenes(parsed.scenes).map((scene,i)=>({
+      ...scene,sceneNumber:i+1,pictorial:true,panel:undefined,locked:false,camera:i%2?'pull':'push',
+    })),
     criticFlags: [],
     ...(typeof parsed.characters === 'string' && parsed.characters.trim() ? { characters: parsed.characters.trim().slice(0, CHARACTERS_MAX) } : {}),
   };
@@ -430,7 +435,7 @@ Audit a 9:16 vertical storyboard for:
 2. Global Neutrality: any specific trademarked consumer brand names that should be replaced with generic evergreen UI labels.
 3. Safe Zone: ensure captions and icons stay within x90–990, y270–1250.
 4. Negative Prompt compliance: zero banned intros/outros/trademarks (${banList.join(', ')}).
-5. Retention Rules: proof before 5s, a clear ending (the last scene must not loop or wrap back to the opening; rewrite it if it does), ${params.format === 'crosspost-65s' ? '62–68s total duration and 13–16 shots' : '29–30s total duration'}.
+5. Retention Rules: proof before 5s, a clear ending (the last scene must not loop or wrap back to the opening; rewrite it if it does), ${params.format === 'crosspost-65s' ? '62–68s total duration' : '29–30s total duration'}.
 6. On-screen figures: each scene's graphicLabels must state this topic's own figures, agree with its voiceover, and fill the chosen template's required slots. Keep correct labels unchanged in refinedScenes; fix wrong ones. Templates:
 ${describeVisualTemplatesForPrompt()}
 7. Claim integrity: quote verbatim any absolute or over-precise wording (always, never, guaranteed, exactly/precisely on an estimate, false precision) in narration, on-screen text or labels. Do not rewrite it in refinedScenes; report it. Report it in claimFlags with the scene number, the field (voiceover, kineticText or labels) and the exact quote.
@@ -509,7 +514,11 @@ ${JSON.stringify(params.scenes, null, 2)}`,
     interaction.output_text,
     'Stage 3 Critic Gate',
   );
-  const refinedScenes = sanitizeScenes(audit.refinedScenes, params.scenes);
+  const refinedScenes = params.scenes.map(original => {
+    const proposed = audit.refinedScenes.find(s => s.sceneNumber === original.sceneNumber);
+    if (original.locked || !proposed) return original;
+    return {...sanitizeScenes([proposed], params.scenes)[0]!, pictorial:original.pictorial, panel:original.panel, camera:original.camera, locked:original.locked};
+  });
   return {
     criticFlags: audit.criticFlags,
     refinedScenes,

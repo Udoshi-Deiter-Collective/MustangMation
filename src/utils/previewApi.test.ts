@@ -124,3 +124,19 @@ test('names are encoded, so one cannot add a query', () => {
   const preview = build({ ...narrated, voiceover: { versionId: 1, filename: 'take?x=1.wav', leadTrimSec: 0 } });
   assert.equal(preview.mode, 'problem');
 });
+
+test('the Player receives only local board images in narration order and defers to a selected film', () => {
+  const board = scenes.map((s, i) => ({
+    ...s, camera: 'still' as const, panel: { id: String(i).repeat(64), model: 'upload', elapsedMs: 0 },
+  }));
+  for (const response of [planned, narrated]) {
+    const preview = build(response, { scenes: board });
+    assert.ok(preview.input, 'missing preview');
+    assert.deepEqual(preview.input.scenes.map(s => s.panelUrl),
+      board.map(s => '/api/media/download/013/panel-' + s.panel.id + '.jpg'));
+    assert.equal(preview.input.scenes[0]?.camera, 'still');
+  }
+  const movie = build({ ...narrated, picture: { ...film, sync: { inSync: true, reason: null } } }, { scenes: board });
+  assert.ok(movie.input?.picture);
+  assert.ok(movie.input.scenes.every(s => !s.panelUrl));
+});

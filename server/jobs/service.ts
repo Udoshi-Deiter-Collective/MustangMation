@@ -14,7 +14,8 @@ import {
   blockedDependents, cancelBlockedDependents, enqueueJob, getJob, listJobs, queuePositions, requestCancel,
   type EnqueueResult, type JobRecord, type NewJob,
 } from './repository';
-import { parseGenerateRequest, parseGenerateSubmit, planGenerateVideo, type PlanDeps } from './generateVideo';
+import { parseGenerateRequest, parseGenerateSubmit, planGenerateVideo, type PlanDeps } from './generateVideoPlan';
+import { randomUUID } from 'node:crypto';
 import { currentJobRuntime } from './runtime';
 import type { DeferredInputs, JobHandler, JobHandlerRegistry, JobPrincipal, JobSubmitInput, PreparedJob } from './types';
 import { toJobView } from './views';
@@ -133,7 +134,7 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
   /** A copy of a job that will run again; `resume` keeps the provider task it already paid for. */
   function copyOf(old: JobRecord, principal: JobPrincipal, correlationId: string | null | undefined, resume: boolean): NewJob {
     return {
-      workspaceId: old.workspaceId, kind: old.kind, topicId: old.topicId, topicCode: old.topicCode, sceneNumber: old.sceneNumber, fingerprint: old.fingerprint,
+      chainId: old.chainId, workspaceId: old.workspaceId, kind: old.kind, topicId: old.topicId, topicCode: old.topicCode, sceneNumber: old.sceneNumber, fingerprint: old.fingerprint,
       serialKey: old.serialKey, forced: false, paid: old.paid, provider: old.provider, params: old.params, steps: old.steps,
       maxAttempts: config.retry.maxAttempts, dependsOn: null, createdBy: principal.userId, createdByLabel: principal.label,
       createdVia: principal.via, correlationId: correlationId ?? null, providerTaskId: resume ? old.providerTaskId : null,
@@ -170,23 +171,29 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
       const { topicId, picture } = input;
       const { plan, topicCode, run } = await planGenerateVideo(planDeps, input);
       if (plan.problem) throw jobError(400, 'VALIDATION', plan.problem);
+      if (picture === 'drawn' && config.renderEngine === 'canvas' && run.stage3?.scenes.some(s=>s.panel)) {
+        throw jobError(400, 'VALIDATION', 'Studio Motion illustrations require Remotion. Ask an administrator to enable it before generating video.');
+      }
       if (run.stage4?.pictureKind !== picture) throw jobError(409, 'RUN_CHANGED', 'The picture choice was not saved yet. Try again.');
       const costsMore = plan.maxUsd === null ? input.maxUsd !== null : input.maxUsd !== null && plan.maxUsd > input.maxUsd;
       if (costsMore || (input.maxUsd === null && plan.maxUsd !== null && plan.maxUsd > 0)) {
         throw jobError(409, 'RUN_CHANGED', 'The price changed since it was shown. Check it, then confirm again.');
       }
+      // A failed retry may have finished just before its queued dependencies were swept.
+      await cancelBlockedDependents(sql);
       const active = (await listJobs(sql, { workspaceId: workspaceId(), scope: 'active', topicId })).jobs.filter((j) => j.kind !== 'scene_clip');
       if (active.length > 0) throw jobError(409, 'RUN_CHANGED', 'A video is already being generated for this topic. Wait for it, or cancel it first.');
       await assertEncoderReady(config.renderEngine, 'pending');
 
+      const chainId = randomUUID();
       const jobs: JobRecord[] = [];
       if (plan.voiceover.action === 'new') {
         const handler = handlerFor('tts');
         const prepared = await handler.prepare({ kind: 'tts', topicId }, principal);
-        const made = await enqueueWith(handler, baseJob(prepared, 'tts', principal, opts.correlationId));
+        const made = await enqueueWith(handler, { ...baseJob(prepared, 'tts', principal, opts.correlationId), chainId });
         if (made.status === 'existing_succeeded') {
           // That take is the one that cannot time the video, or it would have been reused.
-          const again = await enqueueWith(handler, { ...baseJob(prepared, 'tts', principal, opts.correlationId), forced: true });
+          const again = await enqueueWith(handler, { ...baseJob(prepared, 'tts', principal, opts.correlationId), chainId, forced: true });
           jobs.push(again.job);
         } else {
           jobs.push(made.job);
@@ -200,7 +207,7 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
             topicId, topicCode, sceneNumber: null, fingerprintInputs: { after, params }, serialKey: `${kind}:${topicCode}`,
             paid: false, provider: null, steps: [...JOB_STEPS[kind]], ...job, params,
           }, kind, principal, opts.correlationId),
-          forced: deferred.fresh, dependsOn: after,
+          chainId, forced: deferred.fresh, dependsOn: after,
         };
       };
       const { action, model } = plan.film;

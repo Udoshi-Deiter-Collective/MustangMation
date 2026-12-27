@@ -64,6 +64,7 @@ export function toJobView(record: JobRecord, opts: { viewer: JobPrincipal | null
     paid: record.paid,
     providerAccepted: record.providerTaskId !== null || record.spentAt !== null,
     forced: record.forced,
+    ...(record.chainId ? { chainId: record.chainId } : {}),
     dependsOn: record.dependsOn,
     resumedAfterRestart: record.resumedAfterRestart,
     cancelRequested: record.cancelRequestedAt !== null,

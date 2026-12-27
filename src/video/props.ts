@@ -29,6 +29,8 @@ const sceneNumber = z.number().int().min(0).max(1_000);
 const label = onScreenText(GRAPHIC_LABEL_MAX_LENGTH).optional();
 
 const sceneSchema = z.object({
+  panelUrl: assetUrl.optional(),
+  camera: z.enum(['push','pull','still']).optional(),
   sceneNumber,
   kineticText: onScreenText(160),
   // Saved storyboards keep retired template names, so the name is translated here and never compared raw.
@@ -112,6 +114,7 @@ export type PlacedText = z.output<typeof placedText>;
 /** Picks the fields the page needs. `assets` comes from the caller, never from the storyboard. Throws a ZodError. */
 export function masterInputFromStoryboard(args: {
   scenes: readonly StoryboardScene[];
+  panels?: string[];
   timeline: NarrationTimeline;
   title: string;
   format: VideoFormat;
@@ -128,7 +131,8 @@ export function masterInputFromStoryboard(args: {
     includeBrandMark: args.includeBrandMark,
     ...(args.guides === undefined ? {} : { guides: args.guides }),
     timeline: { durationSec: timeline.durationSec, scenes: timeline.scenes, words: timeline.words },
-    scenes: args.scenes.map((scene) => ({
+    scenes: args.scenes.map((scene,i) => ({
+      ...(args.panels?.[i] ? {panelUrl:args.panels[i],camera:scene.camera ?? (i%2 ? 'pull' : 'push')} : {}),
       sceneNumber: scene.sceneNumber,
       kineticText: scene.kineticText,
       visualTemplate: scene.visualTemplate,

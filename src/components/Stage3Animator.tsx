@@ -1,9 +1,11 @@
+import { convertStoryboard } from '../utils/convertStoryboard';
 import { ClaimsCheck } from './ClaimsCheck';
 import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
 import { StageMenu } from './StageMenu';
 import { currentTemplateId } from '../data/visualTemplates';
 import { stage3Action } from '../utils/stageActions';
-import { useEffect, useRef } from 'react';
+import { StoryboardGrid } from './StoryboardGrid';
+import { useEffect, useRef, useState } from 'react';
 import {
   Loader2,
   ShieldCheck,
@@ -52,7 +54,7 @@ interface Stage3AnimatorProps {
   isGeneratingStoryboard: boolean;
   isRunningCritic: boolean;
   error: ErrorNotice | null;
-  onGenerateStoryboard: () => void;
+  onGenerateStoryboard: (panelCount?: number) => void;
   styleLibrary: VisualStyles;
   /** Sets the style the video is generated in; the storyboard itself is not affected. */
   onVideoStyleChange: (style: VisualStyleSnapshot) => void;
@@ -166,6 +168,10 @@ export function Stage3Animator({
   onDeleteTopic,
 }: Stage3AnimatorProps) {
   const storyboard = run?.stage3;
+  const [count,setCount] = useState<number>();
+  const [illustrating,setIllustrating] = useState(false);
+  const conversion = storyboard && convertStoryboard(storyboard.scenes, count ?? (run?.format === 'crosspost-65s' ? 8 : 6));
+  const incomplete = storyboard?.scenes.some(s=>s.panel || s.pictorial) && storyboard.scenes.some(s=>!s.panel);
   const runProvenance = provenance && run && provenance.topicId === run.topicId ? provenance : null;
   const topicVisuals = runProvenance?.visuals;
   const videoTakes = runProvenance ? topicVisuals?.videoTakes ?? [] : null;
@@ -192,18 +198,18 @@ export function Stage3Animator({
   const next = stage3Action({
     hasScript,
     sceneCount: storyboard?.scenes.length ?? 0,
-    busy: isGeneratingStoryboard || isRunningCritic,
+    busy: isGeneratingStoryboard || isRunningCritic || illustrating,
     approving,
     approved: isApproved,
     openFlags: storyboard?.criticFlags.filter((f) => !f.resolved).length ?? 0,
-    // With no provider connected there is nothing to generate with, so it is not the next step.
-    generatesVideo: Object.values(videoProviders ?? NO_VIDEO_PROVIDERS).some(Boolean),
+    // After approval both production styles use the same confirmation in Video Studio.
+    generatesVideo: false,
     videoReady,
   });
   const runNext = () => {
     switch (next.kind) {
       case 'write-script': return onBack();
-      case 'create': return onGenerateStoryboard();
+      case 'create': return onGenerateStoryboard(count);
       case 'approve': return onApproveStoryboard();
       case 'approve-continue': return onApproveStoryboard({ thenContinue: true });
       case 'continue': return onProceedToStage4();
@@ -248,24 +254,30 @@ export function Stage3Animator({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
           <p className="ember-overline text-[var(--color-primary-strong)]">
-            Stage 3 · AI Animator & Verification Gate
+            Stage 3 · Visual direction
           </p>
           <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
             <span className="ember-data mr-2">#{topic.topicCode}</span>
-            Storyboard & Critic Gate
+            Storyboard
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Turns the Stage 2 script into a 2.5D storyboard, checks it with an automated critic, then generates the video in the style you choose.
+            Review the story as a whole. Select a panel to change its image, narration or camera movement.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <label className="flex gap-2 items-center text-sm">Panels
+            <select className="field-select" value={count ?? ''} onChange={e=>setCount(Number(e.target.value)||undefined)} disabled={illustrating || isGeneratingStoryboard}>
+              <option value="">Auto</option>
+              {[6,7,8].map(n=><option key={n} value={n}>{n}</option>)}
+            </select>
+          </label>
           {storyboard && (
             <>
               <button
                 type="button"
-                onClick={onGenerateStoryboard}
-                disabled={!hasScript || isGeneratingStoryboard}
+                onClick={()=>onGenerateStoryboard(count)}
+                disabled={!hasScript || isGeneratingStoryboard || illustrating || storyboard.scenes.some(s=>s.locked)}
                 aria-busy={isGeneratingStoryboard}
                 className="btn btn-outline"
               >
@@ -274,13 +286,13 @@ export function Stage3Animator({
                 ) : (
                   <RefreshCw className="size-4" />
                 )}
-                Regenerate storyboard
+                Rewrite storyboard
               </button>
 
               <button
                 type="button"
                 onClick={onRunCriticGate}
-                disabled={isRunningCritic}
+                disabled={isRunningCritic || illustrating}
                 aria-busy={isRunningCritic}
                 className="btn btn-secondary"
               >
@@ -348,7 +360,7 @@ export function Stage3Animator({
             Ready to compile the storyboard
           </h2>
           <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[56ch] mx-auto">
-            AI Animator will map each script beat to Brand Visual Bible vector templates, kinetic overlays, SFX cues, and asset prompts.
+            Create a six to eight panel board, then upload or generate the illustrations. You approve the complete board once.
           </p>
         </div>
       )}
@@ -377,22 +389,28 @@ export function Stage3Animator({
             />
           )}
 
-          {/* 3B. Scene-by-Scene Storyboard */}
           <section className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                3B. Scene-by-Scene Storyboard ({storyboard.scenes.length} scenes)
-              </h2>
-              <span className="ember-data text-xs text-[var(--color-on-surface-variant)]">
-                Avg{' '}
-                {(
-                  storyboard.scenes.reduce((a, s) => a + (s.endSec - s.startSec), 0) /
-                  Math.max(storyboard.scenes.length, 1)
-                ).toFixed(1)}
-                s / scene
-              </span>
-            </div>
-
+            <h2 className="text-xl font-semibold">Storyboard · {storyboard.scenes.length} panels</h2>
+            {storyboard.scenes.length >= 6 && storyboard.scenes.length <= 8 ?
+              <StoryboardGrid key={topic.id} scenes={storyboard.scenes} topicCode={topic.topicCode}
+                direction={[topic.title, storyboard.characters, videoStyle?.prompt].filter(Boolean).join(' • ')}
+                onBusy={setIllustrating}
+                onChange={scenes=>onUpdateStoryboard({...storyboard,scenes,verificationStatus:'draft'})}
+                fallback={scene=><SceneThumbnailCanvas scene={scene} topicTitle={topic.title}/>} />
+              : <div className="space-y-2">
+                  <p>This saved board uses the earlier format. You can keep editing below or rewrite it.</p>
+                  {conversion && <button type="button" className="btn btn-outline" disabled={isGeneratingStoryboard}
+                    onClick={() => {
+                      if (!window.confirm('Replace this board with a new draft? This keeps the narration, resets approval and clears old review flags.')) return;
+                      onUpdateStoryboard({...storyboard, generatedAt:new Date().toISOString(), verificationStatus:'draft',
+                        scenes:conversion, criticFlags:[]});
+                    }}>
+                    Convert to {conversion.length} panels for free
+                  </button>}
+                </div>}
+            <details className="space-y-4" open={storyboard.scenes.length < 6 || storyboard.scenes.length > 8}>
+              <summary className="cursor-pointer font-semibold">Advanced storyboard controls</summary>
+              <fieldset className="space-y-4" disabled={illustrating}>
             <div className="ember-card p-6">
               <label htmlFor="storyboard-characters" className="field-label text-xs mb-1">Characters</label>
               <textarea
@@ -557,6 +575,8 @@ export function Stage3Animator({
                 </article>
               ))}
             </div>
+              </fieldset>
+            </details>
           </section>
 
           {run && storyboard.scenes.length > 0 && (
@@ -584,10 +604,10 @@ export function Stage3Animator({
                     ? 'Approved for Stage 4 production'
                     : storyboard.verificationStatus === 'revision_requested'
                       ? 'Revision requested'
-                      : 'Draft — pending critic audit'}
+                      : 'Draft — awaiting approval'}
                 </span>
               </div>
-              {provenance && <StoryboardApprovalSummary provenance={provenance} />}
+              {isApproved && provenance && <StoryboardApprovalSummary provenance={provenance} />}
             </div>
 
             {storyboard.criticFlags.length > 0 && (
@@ -663,12 +683,12 @@ export function Stage3Animator({
             </section>
           )}
 
-          <div className="space-y-8">
+          <details className="space-y-4"><summary className="cursor-pointer">Advanced film settings and earlier takes</summary>
             {videoProviders && (
               <WholeVideoPanel key={topic.id} topicId={topic.id} preferred={preferredVideoProvider} providers={videoProviders} scenes={storyboard.scenes} characters={storyboard.characters ?? ''} takes={videoTakes} inUse={topicVisuals?.mode === 'video'} approved={isApproved}
                 styles={styleLibrary} style={videoStyle} onChangeStyleInStage2={onOpenStage2Style} onFlush={prepareVideo} onChanged={onRefreshProvenance} />
             )}
-          </div>
+          </details>
         </>
       )}
 
@@ -678,11 +698,11 @@ export function Stage3Animator({
         testId="stage3-next-bar"
         back={{ label: 'Script', onClick: onBack }}
         tone={next.tone}
-        status={next.status}
+        status={incomplete ? 'Finish the missing illustrations before approval.' : next.status}
       >
         <StageActionButton
           onClick={runNext}
-          disabled={next.disabled}
+          disabled={next.disabled || incomplete}
           aria-busy={next.kind === 'busy' || approving}
           className={next.quiet ? 'btn btn-outline' : 'btn btn-primary'}
         >

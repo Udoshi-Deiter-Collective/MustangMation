@@ -1,3 +1,4 @@
+import { createPanel } from './storyboard';
 import { z } from 'zod';
 import express, { type Express, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
@@ -78,6 +79,7 @@ import {
  * tests inject stubs to prove each idempotency key reaches its provider at most once.
  */
 export const defaultPipelineProviders = {
+  createPanel,
   runStage2ScriptGeneration,
   runStage3StoryboardGeneration,
   runStage3CriticAudit,
@@ -292,6 +294,20 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
     }
   });
 
+  app.post('/api/pipeline/panel', idempotent('pipeline.panel'), async (req, res) => {
+    try {
+      const code = assertSafeTopicCode(req.body?.topicCode);
+      if (await topicIdForCode(code) === null) {
+        res.status(404).json({error:NO_RUN});
+        return;
+      }
+      res.json(await d.createPanel(req.body));
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
   // STAGE 3A: AI Animator Storyboard Generator
   app.post('/api/pipeline/storyboard', idempotent('pipeline.storyboard'), async (req, res) => {
     try {
@@ -300,7 +316,13 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         res.status(400).json({ error: 'Missing topic or Stage 2 script beats.' });
         return;
       }
+      const panelCount = req.body.panelCount;
+      if (panelCount !== undefined && ![6,7,8].includes(panelCount)) {
+        res.status(400).json({error:'Choose six, seven or eight storyboard panels.'});
+        return;
+      }
       const result = await d.runStage3StoryboardGeneration({
+        panelCount,
         topic,
         script,
         learnedTemplates,
@@ -763,6 +785,11 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
     const platforms = Array.isArray(raw.platforms)
       ? raw.platforms.filter((p): p is PublishPlatformId => typeof p === 'string' && isPublishPlatformId(p))
       : undefined;
+
+    // An explicit selection must never fall back to posting to every connected service.
+    if (raw.platforms !== undefined && (!platforms?.length || platforms.length !== (raw.platforms as unknown[]).length)) {
+      throw Object.assign(new Error('Select at least one valid publishing destination.'),{statusCode:400,safeMessage:true});
+    }
 
     let topicId: number | undefined;
     if (raw.topicId !== undefined && raw.topicId !== null) {

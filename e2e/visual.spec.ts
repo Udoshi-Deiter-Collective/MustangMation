@@ -24,7 +24,7 @@ const navSteps = [
   { label: 'Studio Home', click: 'Studio Home', heading: 'Welcome back' },
   { label: 'Stage 1', click: 'The List', heading: 'Topic Production Queue' },
   { label: 'Stage 2', click: 'AI Script Writer', heading: '#013' },
-  { label: 'Stage 3', click: 'AI Animator', heading: 'Storyboard & Critic Gate' },
+  { label: 'Stage 3', click: 'AI Animator', heading: 'Storyboard' },
   { label: 'Stage 4', click: 'Video Producer', heading: '9:16 Master Assembly' },
   { label: 'Stage 5', click: 'Publisher & Monitor', heading: 'Distribution & Telemetry' },
   { label: 'Video Catalogue', click: 'Video Catalogue', heading: 'Video Catalogue' },

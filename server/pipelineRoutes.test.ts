@@ -93,6 +93,7 @@ const receipt = (platformId: 'youtube' | 'tiktok'): PublishReceipt => ({
 });
 
 const stubs: Partial<PipelineProviders> = {
+  createPanel: counted('createPanel',()=>({id:'a'.repeat(64),model:'fixture',elapsedMs:2})),
   runStage2ScriptGeneration: counted('runStage2ScriptGeneration', (args) => {
     control.lastStage2Args = args as Record<string, unknown>;
     return { beats: [], generatedAt: 'now' };
@@ -174,8 +175,9 @@ async function post(route: string, body: unknown, key: string, signal?: AbortSig
   return { status: res.status, replayed: res.headers.get('Idempotent-Replayed'), json: (await res.json()) as Record<string, unknown> };
 }
 
-const PAID_ROUTES: Array<{ route: string; provider: 'runStage2ScriptGeneration' | 'runStage3StoryboardGeneration' | 'runStage3CriticAudit' | 'runStage4TtsSynthesis' | 'transcodeMasterMp4' | 'runStage5PackageGeneration' | 'runStage5FeedbackGeneration' | 'publishEpisodeToAll' | 'publishEpisodeToPlatform'; body: unknown }> = [
+const PAID_ROUTES: Array<{ route: string; provider: 'createPanel' | 'runStage2ScriptGeneration' | 'runStage3StoryboardGeneration' | 'runStage3CriticAudit' | 'runStage4TtsSynthesis' | 'transcodeMasterMp4' | 'runStage5PackageGeneration' | 'runStage5FeedbackGeneration' | 'publishEpisodeToAll' | 'publishEpisodeToPlatform'; body: unknown }> = [
   { route: '/api/pipeline/script', provider: 'runStage2ScriptGeneration', body: { topic: { title: 'T', learningPearl: 'P' } } },
+  { route: '/api/pipeline/panel', provider:'createPanel',body:{topicCode:'013',source:{kind:'generate',direction:'A red kite'}} },
   { route: '/api/pipeline/storyboard', provider: 'runStage3StoryboardGeneration', body: { topic: { title: 'T' }, script: { beats: [{}] } } },
   { route: '/api/pipeline/critic', provider: 'runStage3CriticAudit', body: { scenes: [{}] } },
   { route: '/api/pipeline/tts', provider: 'runStage4TtsSynthesis', body: { text: 'Hello there' } },
@@ -185,6 +187,15 @@ const PAID_ROUTES: Array<{ route: string; provider: 'runStage2ScriptGeneration' 
   { route: '/api/publish/all', provider: 'publishEpisodeToAll', body: { topicCode: '013', filename: TRANSCODED, topicId: 13 } },
   { route: '/api/publish/tiktok', provider: 'publishEpisodeToPlatform', body: { topicCode: '013', filename: TRANSCODED, topicId: 13 } },
 ];
+
+test('invalid publishing selections never expand to all platforms',async ()=>{
+  const before = calls.publishEpisodeToAll;
+  for(const platforms of [[],['youtube','unknown'],null,'instagram']) {
+    const result = await post('/api/publish/all',{topicCode:'013',filename:TRANSCODED,topicId:13,platforms},randomUUID());
+    assert.equal(result.status,400);
+  }
+  assert.equal(calls.publishEpisodeToAll,before);
+});
 
 for (const { route, provider, body } of PAID_ROUTES) {
   test(`${route} calls ${provider} once per Idempotency-Key and replays the original`, async () => {

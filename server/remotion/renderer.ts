@@ -95,10 +95,11 @@ function inputFrom(
   input: PictureEncodeInput & { timeline: NonNullable<PictureEncodeInput['timeline']> },
   picture: MasterInput['picture'] | { durationSec: number; playbackRate: number },
   assets: Record<string, string>,
+  panels?: string[],
 ): MasterInput {
   try {
     return masterInputFromStoryboard({
-      scenes: input.scenes,
+      scenes: input.scenes, panels,
       // The words to draw carry the editor's caption corrections; the timeline holds the script's.
       timeline: { ...input.timeline, words: input.captionWords ?? input.timeline.words },
       title: input.title, format: input.format, includeBrandMark: input.includeBrandMark, picture, hasAudio: true, assets,
@@ -192,8 +193,14 @@ export async function remotionEncoder(input: PictureEncodeInput, deps: RemotionE
   try {
     const picture = input.videoPath === null ? null : await pictureFor(input.videoPath, timeline.durationSec, signal);
     const audio = await stereoMix(input.audioPath, input.workDir, signal);
-    assets = await (deps.startAssetServerImpl ?? startAssetServer)({ audio, picture: input.videoPath });
-    const inputProps = inputFrom({ ...input, timeline }, picture, assets.urls);
+    const panels = picture ? [] : input.scenes.flatMap(scene => {
+      if (!scene.panel) return [];
+      if (!/^[0-9a-f]{64}$/.test(scene.panel.id)) throw renderError(400, 'Replace the invalid panel image.');
+      return [path.join(path.dirname(input.workDir), 'panel-' + scene.panel.id + '.jpg')];
+    });
+    if (panels.length && panels.length !== input.scenes.length) throw renderError(400, 'Finish illustrating the storyboard before rendering.');
+    assets = await (deps.startAssetServerImpl ?? startAssetServer)({ audio, picture: input.videoPath, ...(panels.length ? {panels} : {}) });
+    const inputProps = inputFrom({ ...input, timeline }, picture, assets.urls, assets.panels);
     const layout = await attempt(inputProps).catch((err: unknown) => {
       if (stopped || !isNetworkChange(err)) throw err;
       getLogger().warn('the render browser lost its network connection; rendering once more');

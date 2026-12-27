@@ -1,3 +1,5 @@
+import type { PublishPlatformId } from '../types/admin';
+import { PublishDestinations } from './PublishDestinations';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { AlertTriangle, CheckCircle2, Film, Loader2, Upload, X } from 'lucide-react';
 import type { MasterRenderResult } from '../types/media';
@@ -24,9 +26,12 @@ export interface ExternalUploadCompletion {
   masterRender: MasterRenderResult;
   sourceTool?: string;
   initTelemetry: boolean;
+  destinations?: PublishPlatformId[];
 }
 
 interface UploadVideoModalProps {
+  simple?: boolean;
+  readiness?: Record<PublishPlatformId,boolean>;
   open: boolean;
   topics: TopicItem[];
   pillars: ContentPillar[];
@@ -61,6 +66,7 @@ function formatBytes(bytes: number): string {
 }
 
 export function UploadVideoModal({
+  simple = false, readiness,
   open,
   topics,
   pillars,
@@ -91,6 +97,7 @@ export function UploadVideoModal({
   const [formatChoice, setFormatChoice] = useState<VideoFormat | 'auto'>('auto');
   const [normalize, setNormalize] = useState(false);
   const [initTelemetry, setInitTelemetry] = useState(true);
+  const [destinations,setDestinations] = useState<PublishPlatformId[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -108,6 +115,7 @@ export function UploadVideoModal({
   useEffect(() => {
     if (!open) return;
     setMode(defaultMode);
+    setDestinations([]);
     if (defaultTopicId && sortedTopics.some((t) => t.id === defaultTopicId)) {
       setSelectedTopicId(defaultTopicId);
     } else if (sortedTopics[0]) {
@@ -228,7 +236,7 @@ export function UploadVideoModal({
                 pillarId,
                 title: title.trim(),
                 learningPearl:
-                  learningPearl.trim() ||
+                  simple ? learningPearl.trim() : learningPearl.trim() ||
                   `External video uploaded${sourceTool.trim() ? ` from ${sourceTool.trim()}` : ''}.`,
               }
             : undefined,
@@ -236,6 +244,7 @@ export function UploadVideoModal({
         masterRender: response.masterRender,
         sourceTool: sourceTool.trim() || undefined,
         initTelemetry,
+        ...(simple ? {destinations} : {}),
       });
       onClose();
     } catch (err) {
@@ -258,21 +267,21 @@ export function UploadVideoModal({
     >
       <div
         ref={dialogRef}
-        className="ember-modal w-full max-w-[560px] max-h-[calc(100vh-32px)] overflow-y-auto space-y-5"
+        className={`ember-modal w-full ${simple ? 'max-w-[720px]' : 'max-w-[560px]'} max-h-[calc(100vh-32px)] overflow-y-auto space-y-5`}
       >
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="ember-overline text-[var(--color-primary-strong)]">
-              External media ingestion
+              {simple ? 'Simple Button' : 'External media ingestion'}
             </p>
             <h2
               id="upload-video-modal-title"
               className="mt-1 text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]"
             >
-              Upload external video
+              {simple ? 'Upload a finished video' : 'Upload external video'}
             </h2>
             <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
-              Bring in finished videos produced outside the pipeline for FFprobe QA auditing, catalogue playback, and cross-platform analytics.
+              {simple ? 'We’ll check your video and save it to your catalogue. Choose destinations and confirm before posting.' : 'Bring in finished videos for QA, catalogue playback and publishing.'}
             </p>
           </div>
           <button
@@ -361,8 +370,13 @@ export function UploadVideoModal({
             )}
           </div>
 
+          {simple && <fieldset className="space-y-2" disabled={uploading}>
+            <legend className="field-label">Where do you want to post?</legend>
+            <PublishDestinations readiness={readiness} selected={destinations} onChange={setDestinations} />
+          </fieldset>}
+
           {/* Destination Mode */}
-          <div>
+          <div hidden={simple}>
             <p className="field-label text-xs mb-1.5">Catalog destination</p>
             <div role="group" aria-label="Upload destination" className="ember-segmented w-full">
               <button
@@ -408,7 +422,7 @@ export function UploadVideoModal({
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className={simple ? "hidden" : "grid grid-cols-1 sm:grid-cols-2 gap-3"}>
                 <div>
                   <label htmlFor="ext-video-pillar" className="field-label text-xs mb-1">
                     Content pillar
@@ -452,7 +466,7 @@ export function UploadVideoModal({
 
               <div>
                 <label htmlFor="ext-video-pearl" className="field-label text-xs mb-1">
-                  Summary / learning pearl (optional)
+                  {simple ? 'Description (optional)' : 'Summary / learning pearl (optional)'}
                 </label>
                 <textarea
                   id="ext-video-pearl"
@@ -511,7 +525,7 @@ export function UploadVideoModal({
 
           {/* Processing & QA Options */}
           <div className="rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-4 space-y-3">
-            <div>
+            <div hidden={simple}>
               <label htmlFor="ext-video-format" className="field-label text-xs mb-1">
                 QA duration target
               </label>
@@ -544,7 +558,7 @@ export function UploadVideoModal({
               </span>
             </label>
 
-            <label className="flex items-start gap-2.5 text-xs text-[var(--color-on-surface)] cursor-pointer">
+            {!simple && <label className="flex items-start gap-2.5 text-xs text-[var(--color-on-surface)] cursor-pointer">
               <input
                 type="checkbox"
                 disabled={uploading}
@@ -558,7 +572,7 @@ export function UploadVideoModal({
                   Adds TikTok, IG Reels, YT Shorts, and FB Reels rows so you can log views, retention, and monetization immediately.
                 </span>
               </span>
-            </label>
+            </label>}
           </div>
 
           {uploading && file && (
@@ -596,7 +610,7 @@ export function UploadVideoModal({
               ) : (
                 <Upload className="size-4" />
               )}
-              {uploading ? 'Processing…' : 'Upload & audit video'}
+              {uploading ? 'Processing…' : simple ? 'Upload & review' : 'Upload & audit video'}
             </button>
           </div>
         </form>

@@ -197,6 +197,7 @@ export function Stage4VideoProducer({
     () => (plannedScenes && narration ? timedScenes(plannedScenes, narration) : plannedScenes ?? []),
     [plannedScenes, narration],
   );
+  const illustratedBoard = scenes.some(scene=>scene.panel);
   const plannedDuration = Math.max((plannedScenes ?? []).reduce((max, s) => Math.max(max, s.endSec), 0), 1);
   const totalDuration = narration?.durationSec ?? plannedDuration;
 
@@ -344,7 +345,7 @@ export function Stage4VideoProducer({
   }, [stage4.masterRender, masterVersions, savedArtifacts]);
 
   const [monitorPreference, setMonitorPreference] = useState<'master' | 'canvas' | null>(null);
-  const monitorMode: 'master' | 'canvas' = activeMasterVideo ? (monitorPreference ?? 'master') : 'canvas';
+  const monitorMode: 'master' | 'canvas' = activeMasterVideo ? (illustratedBoard ? 'master' : monitorPreference ?? 'master') : 'canvas';
   // The server already stored the new report on the run (only if the run still records this same file), so pull it
   // rather than writing back a stage4 captured before the await: that copy would revert a render, caption timings or
   // settings that landed while QA re-ran.
@@ -757,7 +758,15 @@ export function Stage4VideoProducer({
     },
     failedChecks: qaResult?.hardFailedCount ?? 0,
   });
-  const renderMaster = () => void handleExportMasterVideo(true);
+  const renderMaster = () => {
+    if (showGenerate && !narration) {
+      const generate = document.querySelector<HTMLElement>('[data-testid="generate-video"]');
+      generate?.scrollIntoView({block:'center'});
+      generate?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+      return;
+    }
+    void handleExportMasterVideo(true);
+  };
   const isApproved = run?.stage3?.verificationStatus === 'approved' && (!storyboardNode || storyboardNode.state === 'approved');
   const showGenerate = videoProviders !== undefined && scenes.length > 0 && !isExternalMaster;
   const runNext = () => {
@@ -807,7 +816,7 @@ export function Stage4VideoProducer({
         className="btn btn-primary"
       >
         {nextBusy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-        {next.label}
+        {next.kind === 'render' && showGenerate && !narration ? 'Review generation options' : next.label}
         {next.kind === 'continue' && <ArrowRight className="size-4" aria-hidden="true" />}
       </StageActionButton>
     </StageActionBar>
@@ -816,7 +825,7 @@ export function Stage4VideoProducer({
     <StageMenu
       items={[
         { label: 'Download manifest', icon: Download, onSelect: handleDownloadManifest },
-        ...(scenes.length > 0 ? [{ label: 'Export WebM', icon: Film, onSelect: () => void handleExportMasterVideo(false), disabled: isExportingVideo }] : []),
+        ...(scenes.length > 0 && !illustratedBoard ? [{ label: 'Export WebM', icon: Film, onSelect: () => void handleExportMasterVideo(false), disabled: isExportingVideo }] : []),
         ...(onDeleteTopic ? [{ label: 'Delete topic', icon: Trash2, onSelect: () => onDeleteTopic(topic), disabled: isExportingVideo || rendering, destructive: true }] : []),
       ]}
     />
@@ -1072,11 +1081,13 @@ export function Stage4VideoProducer({
       {/* Main Two-Column Workstation */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Left: 9:16 Video Monitor (actual master video when present, with toggle to Storyboard canvas) */}
-        <section
+        {illustratedBoard && !activeMasterVideo && run ? (
+          <div className="xl:col-span-5"><VideoPreviewPanel topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} onTimeline={setTiming} /></div>
+        ) : <section
           aria-label="9:16 vertical video preview monitor"
           className="xl:col-span-5 ember-card p-6 flex flex-col items-center gap-4"
         >
-          {activeMasterVideo && (
+          {activeMasterVideo && !illustratedBoard && (
             <div
               role="group"
               aria-label="Preview monitor source"
@@ -1230,7 +1241,7 @@ export function Stage4VideoProducer({
               </div>
             </>
           )}
-        </section>
+        </section>}
 
         {/* Right: 4A Audio/Voice + Automated QA Gate + 4C Manifest */}
         <div className="xl:col-span-7 space-y-6">
@@ -1402,7 +1413,7 @@ export function Stage4VideoProducer({
             )}
           </section>
 
-          {run && !usesUploadedAudio && (
+          {run && !usesUploadedAudio && (!illustratedBoard || activeMasterVideo) && (
             <VideoPreviewPanel topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} onTimeline={setTiming} />
           )}
 

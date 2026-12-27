@@ -51,6 +51,7 @@ import type { JobPrincipal } from './jobs/types';
 import { normaliseEditorCitations } from './claimSources';
 import { principalToJobPrincipal } from './jobs/views';
 import { grantApprovalIn } from './provenance/approvals';
+import { panelProblem } from './panelAssets';
 import { storyboardApprovalRevision } from './provenance/revisions';
 import { principalToActor, recordAuditBestEffort } from './auth/audit';
 import type { Principal, RequiredRole } from './auth/context';
@@ -352,7 +353,7 @@ export const MCP_TOOLS = [
   {
     name: 'save_storyboard',
     description:
-      'Persist an agent-authored Stage 3 storyboard directly into the workspace (sanitizing graphicLabels, initializing Stage 4 manifest, and returning live QA Gate results) without calling any external LLM API. Pass verificationStatus: "approved" once self-audited against the Critic Gate checklist so render_master_mp4 can render immediately. An approved save records an approval in your name, so it needs a personal MCP token; if the approval cannot be recorded, nothing is saved and the call returns an error.',
+      'Persist an agent-authored Stage 3 storyboard directly into the workspace (sanitizing graphicLabels, initializing Stage 4 manifest, and returning live QA Gate results) without calling any external LLM API. Pass verificationStatus: "approved" once self-audited against the Critic Gate checklist and prepare a timed voiceover before rendering with Remotion. An approved save records an approval in your name, so it needs a personal MCP token; if the approval cannot be recorded, nothing is saved and the call returns an error.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -370,7 +371,7 @@ export const MCP_TOOLS = [
         },
         scenes: {
           type: 'array',
-          description: 'Ordered Stage 3 storyboard scenes (13–16 for crosspost-65s covering 62–68s, or 4–7 for rapid-30s covering 27–32s).',
+          description: 'Ordered Stage 3 storyboard scenes (6–8 panels covering 62–68s for crosspost-65s or 27–32s for rapid-30s).',
         },
         criticFlags: {
           type: 'array',
@@ -628,7 +629,7 @@ async function handleMcpRequest(
               '2. Author the Stage 2 script in-session following the retention rules and call save_script.',
               '3. Author the Stage 3 storyboard in-session using the visual templates and topic-specific graphicLabels, self-audit against the Critic Gate checklist, and call save_storyboard with verificationStatus: "approved".',
               '4. Check the returned qaGate object; fix any failed hard checks and re-save if needed.',
-              '5. Call render_master_mp4 to render the 1080x1920 30fps MP4 master locally via FFmpeg + Studio local narration (no external API keys required when voiceover is set to studio).',
+              '5. Use Studio local narration for this free workflow. Call synthesize_voiceover if a current timed take is missing. Wait for success before calling render_master_mp4 for the 1080x1920 30fps MP4.',
               '6. Call run_qa_gate to verify both script/storyboard QA and the FFprobe binary report.',
               '7. Author platform-specific TikTok, YouTube Shorts, Instagram Reels, and Facebook Reels metadata in-session and call save_publish_package.',
               '8. Optionally after 48h telemetry, author feedback actions and call save_feedback_actions with applyImmediately: true.',
@@ -637,7 +638,7 @@ async function handleMcpRequest(
             formats: {
               'crosspost-65s': {
                 durationSec: '62.0–68.0',
-                shotCount: '13–16 shots (4–5s avg)',
+                shotCount: '6–8 panels (default 8)',
                 wordBudgetAt165Wpm: '160–185 words',
                 windows: [
                   '0–1s: Frame-1 hook (first spoken word <= 0.33s) + headline <= 6 words',
@@ -651,7 +652,7 @@ async function handleMcpRequest(
               },
               'rapid-30s': {
                 durationSec: '27.0–32.0',
-                shotCount: '4–7 scenes',
+                shotCount: '6–8 panels (default 6)',
                 wordBudgetAt165Wpm: '72–85 words',
                 windows: [
                   '0–3s: Hook + topic keyword',
@@ -1391,6 +1392,10 @@ async function executeMcpTool(
         }
       }
 
+      if (verificationStatus === 'approved') {
+        const problem = await panelProblem(topic.topicCode, rawScenes, dataDir);
+        if (problem) return textResult(problem, true);
+      }
       const sanitized = sanitizeScenes(rawScenes);
       const criticFlags = Array.isArray(args.criticFlags) ? (args.criticFlags as CriticFlag[]) : [];
       const storyboard: Stage3StoryboardOutput = {

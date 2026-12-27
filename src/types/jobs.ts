@@ -68,6 +68,7 @@ export interface JobView {
   paid: boolean;
   providerAccepted: boolean;
   forced: boolean;
+  chainId?: string;
   dependsOn: string | null;
   resumedAfterRestart: boolean;
   cancelRequested: boolean;

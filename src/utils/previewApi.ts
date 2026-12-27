@@ -97,6 +97,8 @@ export function previewInput({ response, topicCode, useFilm, ...show }: {
   };
   try {
     const input = masterInputFromStoryboard({
+      panels: !film && show.scenes.every(s => s.panel && /^[a-f0-9]{64}$/.test(s.panel.id))
+        ? show.scenes.map(s => mediaUrl(topicCode, 'panel-' + s.panel!.id + '.jpg')) : undefined,
       ...show, timeline, assets, hasAudio: narrated !== null,
       picture: film && { durationSec: film.filmSec, playbackRate: film.filmSec / timeline.durationSec },
     });

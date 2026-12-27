@@ -101,7 +101,7 @@ export function visualRevision(input: { format: VideoFormat; title: string; audi
     format: input.format,
     title: input.title,
     audioDirection: direction,
-    scenes: byNumber(input.scenes).map((s) => [s.sceneNumber, s.startSec, s.endSec, s.visualTemplate, s.visualAction, s.hasFace, s.assetPrompt, s.audioSfx]),
+    scenes: byNumber(input.scenes).map((s) => [s.sceneNumber, s.startSec, s.endSec, s.visualTemplate, s.visualAction, s.hasFace, s.assetPrompt, s.audioSfx, ...(s.panel || s.camera ? [s.panel?.id ?? null, s.camera ?? null] : [])]),
   });
 }
 
@@ -114,6 +114,7 @@ export function storyboardRevision(format: VideoFormat, scenes: readonly Storybo
 }
 
 export function storyboardApprovalRevision(format: VideoFormat, scenes: readonly StoryboardScene[]): string {
+  if (scenes.some(s => s.panel || s.camera)) return storyboardRevision(format, scenes);
   return sha256Canonical({ v: 'storyboard-approval-1', format, scenes: byNumber(scenes).map((s) => [s.sceneNumber, s.startSec, s.endSec]) });
 }
 

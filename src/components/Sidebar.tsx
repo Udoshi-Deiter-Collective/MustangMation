@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Home,
+  Zap,
   ListOrdered,
   FileText,
   Layers,
@@ -21,6 +22,7 @@ import { finishedStages } from '../utils/stageActions';
 import { useFocusTrap } from '../utils/useFocusTrap';
 
 interface SidebarProps {
+  onSimple: () => void;
   activeStage: PipelineStage;
   onSelectStage: (stage: PipelineStage) => void;
   activeTopic: TopicItem;
@@ -55,6 +57,7 @@ const STAGE_ITEMS: {
 ];
 
 export function Sidebar({
+  onSimple,
   activeStage,
   onSelectStage,
   activeTopic,
@@ -178,6 +181,9 @@ export function Sidebar({
                 Overview &amp; to-dos
               </span>
             </div>
+          </button>
+          <button type="button" className="btn btn-primary mt-2 w-full justify-start gap-3" onClick={() => { onCloseMobile(); onSimple(); }}>
+            <Zap className="size-4" /> Simple Button
           </button>
         </div>
 

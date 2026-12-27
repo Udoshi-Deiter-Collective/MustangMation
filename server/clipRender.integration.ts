@@ -112,7 +112,7 @@ before(async () => {
   setSqlForTests(db.sql);
   await bootstrapStorage(db.sql, { dataDir });
   await adoptLegacyArtifacts(db.sql, { dataDir });
-  const config = { ...jobConfig({}), pollIntervalMs: 50, retry: { maxAttempts: 3, baseDelayMs: 10, maxDelayMs: 50, totalCapMs: 5000 } };
+  const config = { ...jobConfig({RENDER_ENGINE:'canvas'}), pollIntervalMs: 50, retry: { maxAttempts: 3, baseDelayMs: 10, maxDelayMs: 50, totalCapMs: 5000 } };
   const handlers = createJobHandlers({ sql: db.sql, dataDir, config });
   runtime = createJobRuntime({ sql: db.sql, handlers, config, dataDir });
   service = createJobService({ sql: db.sql, handlers, config });

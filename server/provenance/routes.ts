@@ -13,6 +13,7 @@ import { applyWriteBatch, readItem } from '../db/workspaceRepository';
 import { idempotent } from '../idempotency';
 import { formatApiError } from '../pipelineService';
 import { getCorrelationId } from '../requestContext';
+import { panelProblem } from '../panelAssets';
 import { grantApproval, grantApprovalIn } from './approvals';
 import { computeProvenance } from './chain';
 import { claimsWarningsRevision, coveredWarnings } from './claims';
@@ -131,6 +132,9 @@ export function registerProvenanceRoutes(app: Express, deps: { sql: Sql; dataDir
       const stored = await readItem(sql, 'run', topicId);
       const run = stored?.value as ProductionRun | null;
       if (!stored || !run) throw httpError(404, NO_RUN);
+
+      const problem = await panelProblem(current.topicCode, run.stage3?.scenes ?? [],dataDir);
+      if (problem) throw httpError(409,problem,'APPROVAL_BLOCKED');
 
       // The run re-read here is the one written below; it must still be the revision the editor approved.
       if (storyboardApprovalRevision(run.format, run.stage3?.scenes ?? []) !== revision) throw httpError(409, STALE_MESSAGE, 'APPROVAL_STALE');

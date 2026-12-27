@@ -6,6 +6,7 @@
  * Registered in server/jobs/handlers/index.ts by 04-15.
  */
 import fs from 'node:fs';
+import { emptyTelemetry } from '../../../src/utils/telemetryRows';
 import type { ProductionRouting } from '../../../src/types/admin';
 import { JOB_STEPS } from '../../../src/types/jobs';
 import type { MasterRenderResult } from '../../../src/types/media';
@@ -164,6 +165,9 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       const picture = await pictureForRender(sql, code, loaded.run);
       const usesClips = picture.mode === 'clips';
       const voiceover = usesClips ? null : usableVoiceover(loaded.run, await activeVersion(sql, code, 'voiceover'));
+      if (config.renderEngine === 'canvas' && picture.mode === 'studio' && loaded.run.stage3?.scenes.some(s=>s.panel)) {
+        throw jobError(400, 'VALIDATION', 'Enable Remotion to render storyboard illustrations.');
+      }
       const timeline = await validateAndCheck(sql, input.topicId, loaded, voiceover, !opts.afterVoiceover);
       // Also for a render behind a voiceover job: that voiceover may be paid, so find out now.
       await assertEncoderReady(config.renderEngine, opts.afterVoiceover ? 'pending' : timeline);
@@ -296,6 +300,8 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
             voiceoverProvider: result.voiceoverProvider ?? null, durationSec: result.report.durationSec, sizeBytes: result.report.sizeBytes,
             ...(fontStatus ? { fontStatus } : {}),
             ...(film ? { videoVersionId: film.id } : {}),
+            ...(!film && config.renderEngine === 'remotion' && run.stage3?.scenes.every(s=>s.panel)
+              ? { panelIds: run.stage3.scenes.map(s=>s.panel!.id) } : {}),
             ...masterBuild({ voiceoverDetails: voiceover?.details ?? null, masterDetails: null, engine: config.renderEngine }),
             ...captionLayoutDetails(captionLayout),
             ...(timeline ? { timingSource: timeline.source, narrationFirst: true } : {}),
@@ -326,6 +332,18 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
           ? { ...recorded, captionTimings: carriedCaptionTimings(renderedTimings, stage4.captionTimings, reproducible) }
           : recorded;
         const next: ProductionRun = { ...latestRun, stage4: withTimings, updatedAt: new Date().toISOString() };
+        // A local draft costs nothing and preserves any copy the editor already wrote.
+        if (passed && ctx.job.chainId && !latestRun.stage5) {
+          const caption = latestRun.stage2?.payoffStatement || title;
+          next.stage5 = {
+            generatedAt:next.updatedAt, telemetry:emptyTelemetry(), feedbackActions:[],
+            package:{
+              youtubeShorts:{title,description:caption,relatedVideoLink:''},
+              tiktok:{caption,pinnedComment:''}, instagramReels:{caption,coverFrameSpec:'Opening frame'},
+              facebookReels:{caption,fastTrackSlotDay:1},
+            },
+          };
+        }
         const base = fieldsOf('run', run.topicId, run);
         const response = await applyWriteBatch(sql, [{
           op: 'update', kind: 'run', id: run.topicId, baseVersion: latest.version,

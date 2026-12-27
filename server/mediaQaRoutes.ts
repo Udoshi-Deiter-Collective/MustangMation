@@ -183,7 +183,7 @@ export function sourceOf(version: Pick<ArtifactVersionRecord, 'details' | 'provi
 }
 
 /** Made from generated video, as recorded by the render. */
-const isFootage = ({ details }: Pick<ArtifactVersionRecord, 'details'>): boolean => details.narration === 'generated-clips' || typeof details.videoVersionId === 'number';
+const isFootage = ({ details }: Pick<ArtifactVersionRecord, 'details'>): boolean => details.narration === 'generated-clips' || typeof details.videoVersionId === 'number' || Array.isArray(details.panelIds);
 
 const isNameList = (value: unknown): value is string[] => Array.isArray(value) && value.every((name) => typeof name === 'string');
 

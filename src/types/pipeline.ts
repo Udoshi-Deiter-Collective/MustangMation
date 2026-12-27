@@ -182,6 +182,10 @@ export type GraphicLabelSlot = 'label' | 'value' | 'note' | 'compareLabel' | 'co
 export type SceneGraphicLabels = Partial<Record<GraphicLabelSlot, string>>;
 
 export interface StoryboardScene {
+  pictorial?: boolean;
+  panel?: { id: string; model: string; elapsedMs: number };
+  locked?: boolean;
+  camera?: 'push' | 'pull' | 'still';
   sceneNumber: number;
   startSec: number;
   endSec: number;

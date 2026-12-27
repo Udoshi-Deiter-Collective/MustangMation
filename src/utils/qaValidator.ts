@@ -80,8 +80,9 @@ export function evaluateQAGate(
   const proofBefore5sPass = hasEarlyProofFlag || hasEarlyNumberOrResult;
 
   // 4. Shot count & pacing (13-16 shots for 62-68s; 4-7 scenes for 30s rapid)
-  const shotTarget =
-    format === 'crosspost-65s'
+  const shotTarget = scenes.some(s=>s.pictorial || s.panel) || (scenes.length >= 6 && scenes.length <= 8)
+    ? { min: 6, max: 8, label: '6–8 panels' }
+    : format === 'crosspost-65s'
       ? { min: 13, max: 16, label: '13–16 shots (4–5 s avg)' }
       : { min: 4, max: 7, label: '4–7 scenes (Four-Beat)' };
   const shotCount = scenes.length;

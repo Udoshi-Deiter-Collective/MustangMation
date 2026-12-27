@@ -58,13 +58,13 @@ function formatSpecFor(format: VideoFormat): {
     return {
       label: '62–68s Cross-Post Master (>1:00 TikTok CRP / YT Shorts / Reels)',
       durationWindow: '62.0–68.0 seconds',
-      shotPacing: '13–16 visual shots averaging 4–5 seconds each across 3–5 numbered beats',
+      shotPacing: '6–8 illustrated panels, with early evidence and a clear ending',
     };
   }
   return {
     label: '30s Four-Beat Rapid (27–32s)',
     durationWindow: '27.0–32.0 seconds',
-    shotPacing: '4–7 punchy visual beats with tight sentence transitions (~75–85 words)',
+    shotPacing: '6–8 illustrated panels with tight sentence transitions (~75–85 words)',
   };
 }
 

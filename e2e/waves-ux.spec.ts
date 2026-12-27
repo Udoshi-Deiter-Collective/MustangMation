@@ -59,7 +59,7 @@ test.describe('Emberline UX upgrades (Waves 1–4)', () => {
 
     // Stage 3: Scene-by-scene AI Critic diff review (Keep/Discard + Apply + Undo) + bottom next bar
     await openStage(page, 'AI Animator');
-    await expect(page.locator('h1', { hasText: 'Storyboard & Critic Gate' })).toBeVisible();
+    await expect(page.locator('h1', { hasText: 'Storyboard' })).toBeVisible();
     await expect(page.getByTestId('stage3-next-bar')).toBeVisible();
     await page.route('**/api/pipeline/critic', async (route) => {
       const body = route.request().postDataJSON() as { scenes: Array<Record<string, unknown>> };

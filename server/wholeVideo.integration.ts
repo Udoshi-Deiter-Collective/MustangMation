@@ -93,7 +93,7 @@ before(async () => {
     if (url.includes('/tasks/')) return Response.json({ status: 'SUCCEEDED', output: ['https://cdn.cloudfront.net/film.mp4'] });
     return new Response(new Uint8Array(bytes));
   }) as typeof fetch;
-  const config = { ...jobConfig({}), pollIntervalMs: 50, clipPollIntervalMs: 1 };
+  const config = { ...jobConfig({RENDER_ENGINE:'canvas'}), pollIntervalMs: 50, clipPollIntervalMs: 1 };
   const common = { sql: db.sql, dataDir, config };
   const handlers = { ...createJobHandlers(common), video: createVideoHandler({ ...common, fetchImpl, routing: () => 'one-pass', ready: () => ({ ...NO_VIDEO_PROVIDERS, runway: true }), headers: () => ({}) }) };
   runtime = createJobRuntime({ sql: db.sql, handlers, config, dataDir });

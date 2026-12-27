@@ -8,8 +8,8 @@ import type {
 
 export const SYSTEM_PROMPT_BLOCK = `Make a 62–68 s vertical video (1080x1920, 30fps, H.264/AAC).
 Speech starts in frame 1 with no intro. Say the promise and
-the keyword by 3 s; show proof before 5 s. Use 13–16 shots
-of 4–5 s each and 3–5 numbered beats, one open loop closed
+the keyword by 3 s and show proof before 5 s. Use 6–8 panels
+with 3–5 numbered beats and one open loop closed
 by 60 s. Deliver the payoff as promised, then one spoken
 "send this to…" line. End on a complete final sentence and a
 settled last shot; never loop back into the opening.
@@ -45,7 +45,7 @@ export const INITIAL_AB_HYPOTHESES: ABHypothesis[] = [
     id: 'test-breath-trim',
     tag: 'Breath & Filler Cuts',
     hypothesis:
-      'Jump-cut out breaths and filler words inside shots without increasing scene-level cuts past 13–16.',
+      'Jump-cut out breaths and filler words inside shots while keeping the storyboard within 6–8 panels.',
     metric: '5-second pass rate (TikTok CRP KPI) and completion %',
     status: 'queued',
     notes: 'Keep scene average at 4–5s (~12 shots/min optimal per arXiv 2604.19995).',

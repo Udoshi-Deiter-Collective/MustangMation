@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Clapperboard, Loader2 } from 'lucide-react';
 import type { PictureKind, ProductionRun } from '../types/pipeline';
-import { useControlJob } from '../hooks/useJobs';
+import { useControlJob, useJobs } from '../hooks/useJobs';
 import { toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import type { GenerateVideoPlan, GenerateVideoRequest } from '../utils/generateVideo';
 import { generateVideoApi, planVideoApi, uploadPresenterImageApi } from '../utils/jobsApi';
@@ -28,9 +28,9 @@ interface GenerateVideoPanelProps {
 }
 
 const PICTURES: { id: PictureKind; label: string; help: string }[] = [
-  { id: 'illustrated', label: 'Illustrated film', help: 'One generated film that follows the storyboard.' },
-  { id: 'presenter', label: 'Presenter', help: 'One person, from your picture, speaking the script.' },
-  { id: 'drawn', label: 'Drawn graphics', help: 'The studio draws it. No picture to buy.' },
+  { id: 'drawn', label: 'Studio Motion', help: 'Animate your storyboard with narration and captions. No video model charge.' },
+  { id: 'illustrated', label: 'Cinematic', help: 'Generate a film from the visual directions. Provider charges apply.' },
+  { id: 'presenter', label: 'Presenter', help: 'Coming soon. Live verification pending.' },
 ];
 
 /** The studio's own voice is free; a provider bills its own account. */
@@ -41,7 +41,7 @@ function voiceoverText({ action, provider }: GenerateVideoPlan['voiceover']): st
 }
 
 export function GenerateVideoPanel({ topicId, topicCode, run, providers, approved, onPictureChoice, onFlush, onRefreshWorkspace }: GenerateVideoPanelProps) {
-  const [picture, setPicture] = useState<PictureKind>(run?.stage4?.pictureKind ?? 'illustrated');
+  const [picture, setPicture] = useState<PictureKind>(run?.stage4?.pictureKind === 'illustrated' ? 'illustrated' : 'drawn');
   const [presenter, setPresenter] = useState<VideoModelId | null>(null);
   const [film, setFilm] = useState<VideoModelId | null>(null);
   const [plan, setPlan] = useState<GenerateVideoPlan | null>(null);
@@ -52,7 +52,9 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
   const renderJob = useControlJob({ topicId, kind: 'render' });
   const jobs = [voiceoverJob, pictureJob, renderJob];
   const active = jobs.find((job) => job?.state === 'running') ?? jobs.find((job) => job?.state === 'queued') ?? null;
-  const shown = active ?? jobs.find((job) => job?.state === 'failed') ?? null;
+  const history = useJobs().recent.filter(job => job.topicId === topicId && job.chainId);
+  const latestChain = history[0]?.chainId;
+  const shown = active ?? jobs.find(job => job?.state === 'failed' && (!latestChain || job.chainId === latestChain)) ?? null;
 
   const image = run?.stage4?.presenterImage;
   const chosen = picture === 'presenter' ? presenter : picture === 'illustrated' ? film : null;
@@ -110,7 +112,7 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
         <legend className="field-label mb-3">Picture</legend>
         {PICTURES.map((option) => (
           <label key={option.id} className="studio-option flex items-start gap-3 text-sm text-[var(--color-on-surface)]">
-            <input type="radio" name="picture-kind" className="mt-1" checked={picture === option.id}
+            <input type="radio" disabled={option.id === 'presenter'} name="picture-kind"  className="mt-1" checked={picture === option.id}
               onChange={() => { setPicture(option.id); setPlan(null); }} />
             <span>
               <span className="block font-semibold">{option.label}</span>
@@ -176,6 +178,24 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
 
       {error && <p role="alert" className="ember-alert ember-alert-error text-sm">{error.message} <ErrorReference correlationId={error.correlationId} /></p>}
       {shown && <JobControlPanel job={shown} testId="generate-job-panel" />}
+      {history.length > 0 && (
+        <details className="text-xs">
+          <summary className="cursor-pointer">Generation history</summary>
+          <div className="overflow-auto">
+            <table className="w-full text-left">
+              <thead><tr><th>Started</th><th>Run</th><th>Step</th><th>Attempt</th><th>Status</th></tr></thead>
+              <tbody>{history.map(job => (
+                <tr key={job.id}>
+                  <td>{new Date(job.createdAt).toLocaleString()}</td>
+                  <td title={job.chainId}>{job.chainId?.slice(0, 8)}</td>
+                  <td>{job.kind === 'tts' ? 'Voiceover' : job.kind === 'video' ? 'Picture' : 'Render'}</td>
+                  <td>{job.attempt}</td><td>{job.state}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </details>
+      )}
     </section>
   );
 }

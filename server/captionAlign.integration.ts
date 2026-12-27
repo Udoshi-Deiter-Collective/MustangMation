@@ -61,7 +61,7 @@ async function withSample(body: (ctx: { dataDir: string; storyboard: NonNullable
 const studio = { voiceover: 'studio', captions: 'studio' } as const;
 const renderOptions = (dataDir: string, storyboard: Parameters<typeof renderHeadlessMaster>[0]['storyboard']) => ({
   topicCode: '013', title: 'Caption alignment fixture', format: 'rapid-30s' as const, storyboard, includeBrandMark: false, dataDir,
-  voiceoverPath: null, routing: studio,
+  engine: 'canvas' as const, voiceoverPath: null, routing: studio,
 });
 
 test('studio captions follow the narration and editor edits are drawn on the next render', async (t) => {

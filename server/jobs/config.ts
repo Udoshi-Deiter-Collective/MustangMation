@@ -33,7 +33,7 @@ function clampedInt(raw: string | undefined, fallback: number, min: number, max:
 
 /** A typing mistake must not quietly choose a renderer, so an unknown value stops the start. */
 function renderEngineFrom(raw: string | undefined): RenderEngine {
-  const value = raw?.trim() || 'canvas';
+  const value = raw?.trim() || 'remotion';
   if (value !== 'canvas' && value !== 'remotion') throw new Error('RENDER_ENGINE must be canvas or remotion.');
   return value;
 }

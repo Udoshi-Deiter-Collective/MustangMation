@@ -1,0 +1,75 @@
+# Studio workflow development plan
+
+Ship a direct publishing path first. Prove rendering parity before changing the default. Build a single versioned board and use its approved assets for preview and production. Verify locally before any release.
+
+## 1. Simple Button
+- [x] Place below Home, preserve existing navigation and uploads.
+- [x] Upload into an independent workspace record, inspect file and prevent invalid posts.
+- [x] Select connected destinations, edit metadata, offer AI copy and scheduling.
+- [x] Confirm visibility, retain receipts and retry failures without reposting successes.
+
+## 2. Remotion
+- [x] Compare both engines on 30 and 65 second narrated fixtures, all eleven checks and exact stream properties.
+- [x] Check static bitrate, job provenance, publish eligibility and repeated QA.
+- [x] Switch default, retain explicit canvas and handle missing timings.
+- [x] Check the CI render command, example configuration and deployed symlink.
+
+## 3. Storyboard intelligence
+- [x] Map script to 6–8 timed panels with shared direction and separate assets.
+- [x] Preserve old projects, offer local conversion, invalidate changed revisions and retain each picture’s model and elapsed time.
+- [ ] Compare five scripts across candidate models with cost, latency and consistency scores.
+
+## 4. Board editor
+- [x] Show responsive grid, narration and timing, edit, reorder, lock, replace and regenerate.
+- [x] Approve the complete board once, preserve access to advanced controls.
+
+## 5. Motion
+- [x] Play approved images on the narration clock with camera movement and transitions.
+- [x] Use the same image sequence in Player and server output. Verify captions, audio, layout and existing film support.
+
+## 6. Production
+- [x] Offer Studio Motion by default, Cinematic as optional, gate Presenter.
+- [x] Confirm the video plan, preserve cancellation and retry, deduplicate requests and prepare metadata.
+- [x] Persist attempt history and chain identifiers.
+
+## 7. Validation
+- [x] Typecheck, build, unit, database and render integration tests.
+- [x] Exercise desktop and mobile workflows and workspace isolation.
+- [ ] Release verification requires production authorization, live provider budget and test destinations. Record actual evidence only.
+
+## Local acceptance record · 27 December 2026
+
+- Simple Button creates a separate external-video topic. The creator selects connected accounts, reviews the master and editable captions, and confirms publication or schedules a destination. AI copy uses the supplied description. Changing pages returns to the normal Studio workflow. No live posts were made.
+- Stage 3 requests six panels for 30 seconds or eight for 65 seconds by default. An explicit choice of six, seven or eight overrides that default. A saved legacy board can be converted locally after confirmation. That creates a draft, clears obsolete review flags and requires fresh approval. It preserves narration and can reuse visual directions across split panels.
+- The board stores one JPEG per distinct image in the workspace. The server checks image hashes at approval and before generation. A new image request sends the direction and a previous image, when available, to Gemini. An uploaded illustration stays local unless subsequently used as a generation reference.
+- Studio Motion uses the actual illustrations with pushes, pulls, holds and dissolves. Narration supplies the clock. Cinematic uses the existing single-film provider with text directions. It does not animate individual panel images. Presenter remains unavailable in the new chooser.
+- Local parity used synthesized speech with fixture timings. Both engines passed all 11 checks at 30 and 65 seconds. The test also checks H.264 at 1080 × 1920 and 30 fps, AAC at 48 kHz, duration within one frame and at least 5 Mbps video. Remotion masters passed publish eligibility and repeat QA. A low-motion fixture separately checks encoding and bitrate. These checks do not establish pixel equality. Illustrated content uses the footage QA path, so human review of the art is still needed.
+
+## Model comparison awaiting a spending limit
+
+Use the same approved scripts, prompts and panel counts for both image models. Keep the text planner fixed to isolate illustration quality. Record the actual planner model, image model, provider bill, wall time, failed requests and manual replacements for each board. Disable automatic retries. Stop before exceeding the approved budget.
+
+| Test script | Seconds | Panels | Review focus |
+| --- | ---: | ---: | --- |
+| Why ice floats | 30 | 6 | Accurate change of state |
+| A seed becomes a plant | 30 | 6 | Continuity over time |
+| A parcel crosses a city | 30 | 7 | Recurring character and object |
+| The path of a solar eclipse | 65 | 8 | Spatial relationships |
+| From cocoa bean to chocolate | 65 | 8 | Process order and distinct shots |
+
+Compare `gemini-nano-banana-3` and `gemini-nano-banana-2.1` via `STORYBOARD_IMAGE_MODEL` on an isolated instance. The full comparison requires 70 image requests before any retries. Score each board from 1 to 5 for script fidelity, visual continuity, distinct shots and caption clearance. Reject boards with factual mistakes or missing panels. Rank by usable boards first, then average score, then cost per usable board and latency. The configured model is provisional.
+
+## Release checklist
+
+- [ ] Reconcile the local changes with the Studio styling on release `4dd70e4`. Verify the release candidate in a clean checkout with PostgreSQL 17, Chrome, FFmpeg and flite.
+- [ ] Back up the database. Apply `0014_generation_chain.sql` through the normal migration runner before serving the new job queries. Deploy only with operator approval via `scripts/deploy.sh --migrate`.
+- [ ] Confirm the effective engine from an actual master’s provenance. Render both lengths, watch and listen, run QA again and check the Player against the export. Explicit `RENDER_ENGINE=canvas` supports legacy work. Illustrated Studio Motion needs Remotion.
+- [ ] With authorized private test accounts, verify a real upload, scheduled delivery, receipts and failure recovery. Check account isolation. Do not retry successful destinations.
+- [ ] After separate paid authorization, record the comparison, a Cinematic run and a Presenter run with actual costs and QA in the phase evidence. Keep Presenter gated until verified.
+
+## Test evidence
+
+- TypeScript, production app build, Remotion bundle and `git diff --check` passed. Vite still reports its chunk size warning.
+- The full unit run passed 1,534 tests. A subsequent focused run passed 57 tests covering MCP, conversion, preview, panel storage and the simulated image provider. Counts overlap.
+- The full render run passed 92 of 93 tests. The legacy MCP fixture failed because its untimed audio reached the new default engine. Passing its explicit Canvas service through the MCP harness corrected the fixture. The corrected test passed in a 48-test run with migration, routing, generation and rendering coverage. The entire render suite was not rerun after this correction.
+- Four Chromium scenarios passed together. Three passed again after isolating the storyboard project and adding FFmpeg checks for six panels in sequence and movement of a marker in the opening shot. The tests used actual uploads, local speech, rendering and repeat QA. The text planner and social posting responses were simulated. The mobile check covered the upload UI.

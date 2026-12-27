@@ -9,6 +9,7 @@ import { JobServiceError, jobError } from './errors';
 type Db = Sql | TxSql;
 
 export interface JobRecord {
+  chainId?: string | null;
   /** The account workspace the job was submitted in; the runtime executes it there. */
   id: string; workspaceId: string; kind: JobKind; topicId: number; topicCode: string; sceneNumber: number | null; state: JobState;
   fingerprint: string; serialKey: string; forced: boolean; paid: boolean; provider: string | null; params: Record<string, unknown>;
@@ -24,6 +25,7 @@ export interface JobRecord {
 }
 
 export interface NewJob {
+  chainId?: string | null;
   /** Captured from the request or MCP context at submit (workspaceId()). */
   workspaceId: string;
   kind: JobKind; topicId: number; topicCode: string; sceneNumber: number | null; fingerprint: string; serialKey: string;
@@ -58,6 +60,7 @@ function toJobRecord(r: Row): JobRecord {
   const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
   return {
     id: r.id as string,
+    chainId: r.chain_id as string | null,
     workspaceId: r.workspace_id as string,
     kind: r.kind as JobKind,
     topicId: Number(r.topic_id),
@@ -160,9 +163,9 @@ export async function enqueueJob(
       }
       const created = await sql.begin(async (tx) => {
         const rows = await tx<Row[]>`
-          insert into studio.jobs (id, workspace_id, kind, topic_id, topic_code, scene_number, fingerprint, serial_key, forced, paid, provider, params,
+          insert into studio.jobs (id, chain_id, workspace_id, kind, topic_id, topic_code, scene_number, fingerprint, serial_key, forced, paid, provider, params,
             depends_on, step, steps, max_attempts, created_by, created_by_label, created_via, correlation_id, provider_task_id, spent_at, provider_uploads)
-          values (${randomUUID()}, ${input.workspaceId}, ${input.kind}, ${input.topicId}, ${input.topicCode}, ${input.sceneNumber}, ${input.fingerprint},
+          values (${randomUUID()}, ${input.chainId ?? null}, ${input.workspaceId}, ${input.kind}, ${input.topicId}, ${input.topicCode}, ${input.sceneNumber}, ${input.fingerprint},
             ${input.serialKey}, ${input.forced}, ${input.paid}, ${input.provider}, ${json(tx, input.params)}, ${input.dependsOn},
             ${input.step ?? (input.dependsOn ? 'waiting_dependency' : 'queued')}, ${json(tx, input.steps)}, ${input.maxAttempts},
             ${input.createdBy}, ${input.createdByLabel}, ${input.createdVia}, ${input.correlationId}, ${input.providerTaskId ?? null},
