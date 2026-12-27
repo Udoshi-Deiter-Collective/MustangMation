@@ -691,7 +691,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const runStage3Critic = async (
     targetTopic = activeTopic,
     storyboardOverride?: Stage3StoryboardOutput,
-    opts: { autoApply?: boolean } = {},
+    opts: { autoApply?: boolean; quietFailure?: boolean } = {},
   ) => {
     const currentRun = workspace.runs[targetTopic.id];
     const sb = storyboardOverride ?? currentRun?.stage3;
@@ -742,7 +742,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       }
       return updatedStoryboard;
     } catch (err) {
-      setStageError(toErrorNotice(err, 'Critic Gate failed.'));
+      if (opts.quietFailure) pushToast('The critic could not review this board. Run it again from the stage menu.', 'error');
+      else setStageError(toErrorNotice(err, 'Critic Gate failed.'));
       throw err;
     } finally {
       setIsRunningCritic(false);
@@ -1617,37 +1618,15 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 3 && (
             <Stage3Animator key={activeTopic.id}
-              videoProviders={settings?.videoProviders}
-              preferredVideoProvider={videoRouteProvider(settings?.routing.sceneClips)}
               topic={activeTopic}
               run={activeRun}
-              learnedTemplates={workspace.learnedTemplates}
               isGeneratingStoryboard={isGeneratingStoryboard}
               isRunningCritic={isRunningCritic}
               error={stageError}
-              styleLibrary={styleLibrary}
-              onVideoStyleChange={(videoStyle) => upsertRun(activeTopic.id, (prev) => {
-                const base = prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() };
-                const nextStage4 = base.stage4
-                  ? { ...base.stage4, videoStyle }
-                  : base.stage3
-                    ? { ...buildStage4FromStoryboard(activeTopic.topicCode, base.stage3), videoStyle }
-                    : undefined;
-                return {
-                  ...base,
-                  videoStyle,
-                  ...(nextStage4 ? { stage4: nextStage4 } : {}),
-                  updatedAt: new Date().toISOString(),
-                };
-              })}
-              onOpenStage2Style={() => {
-                setScrollToStage2Style(true);
-                handleSelectStage(2);
-              }}
-              onFlushWorkspace={() => saveBeforePaying(sync, activeTopic.id)}
-              onRefreshWorkspace={() => void sync.refresh()}
-              onRefreshProvenance={topicProvenance.refresh}
-              onGenerateStoryboard={count => void runStage3Storyboard(activeTopic,undefined,count).catch(() => {})}
+              onGenerateStoryboard={(count) => void runStage3Storyboard(activeTopic, undefined, count)
+                // The critic reviews every new board. The board is kept when the review cannot run.
+                .then((storyboard) => (storyboard ? runStage3Critic(activeTopic, storyboard, { quietFailure: true }) : null))
+                .catch(() => {})}
               onRunCriticGate={() => void runStage3Critic().catch(() => {})}
               pendingCriticProposal={
                 pendingCriticProposal?.topicId === activeTopic.id ? pendingCriticProposal : null
@@ -1697,6 +1676,26 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onFlushWorkspace={() => sync.flush()}
               onRefreshWorkspace={() => void sync.refresh()}
               videoProviders={settings?.videoProviders}
+              preferredVideoProvider={videoRouteProvider(settings?.routing.sceneClips)}
+              styleLibrary={styleLibrary}
+              onVideoStyleChange={(videoStyle) => upsertRun(activeTopic.id, (prev) => {
+                const base = prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() };
+                const nextStage4 = base.stage4
+                  ? { ...base.stage4, videoStyle }
+                  : base.stage3
+                    ? { ...buildStage4FromStoryboard(activeTopic.topicCode, base.stage3), videoStyle }
+                    : undefined;
+                return {
+                  ...base,
+                  videoStyle,
+                  ...(nextStage4 ? { stage4: nextStage4 } : {}),
+                  updatedAt: new Date().toISOString(),
+                };
+              })}
+              onOpenStage2Style={() => {
+                setScrollToStage2Style(true);
+                handleSelectStage(2);
+              }}
               onFlushBeforePaying={() => saveBeforePaying(sync, activeTopic.id)}
               onPictureChoice={(pictureKind) => upsertRun(activeTopic.id, (prev) => {
                 if (!prev?.stage3) return prev as ProductionRun;

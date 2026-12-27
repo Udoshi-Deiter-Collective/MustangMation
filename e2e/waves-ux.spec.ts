@@ -90,7 +90,8 @@ test.describe('Emberline UX upgrades (Waves 1–4)', () => {
       });
     });
 
-    await page.getByRole('button', { name: /Run AI Critic & refine/i }).click();
+    await page.getByTestId('stage-menu').click();
+    await page.getByRole('menuitem', { name: 'Run critic again' }).click();
     const diffReview = page.getByTestId('critic-diff-review');
     await expect(diffReview).toBeVisible();
 

@@ -71,7 +71,10 @@ import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar'
 import { StageMenu } from './StageMenu';
 import { stage4Action } from '../utils/stageActions';
 import { GenerateVideoPanel } from './GenerateVideoPanel';
-import type { VideoProviderReadiness } from '../utils/wholeVideo';
+import { FilmTakes } from './FilmTakes';
+import type { VideoProviderId, VideoProviderReadiness } from '../utils/wholeVideo';
+import type { VisualStyleSnapshot } from '../types/visualStyle';
+import type { VisualStyles } from '../hooks/useVisualStyles';
 import type { PictureKind } from '../types/pipeline';
 import { requalifyMaster } from '../utils/mediaQaApi';
 import { RestoreUploadAlert } from './RestoreUploadAlert';
@@ -110,6 +113,13 @@ interface Stage4VideoProducerProps {
   /** Pulls server-side run changes (e.g. the report Re-run QA stored) into the local workspace. */
   onRefreshWorkspace?: () => void;
   videoProviders?: VideoProviderReadiness;
+  /** The Admin's provider, which the film model list starts on. */
+  preferredVideoProvider?: VideoProviderId | null;
+  styleLibrary: VisualStyles;
+  /** Sets the style the video is generated in; the storyboard itself is not affected. */
+  onVideoStyleChange: (style: VisualStyleSnapshot) => void;
+  /** Opens Stage 2D scrolled to the Video Style selector. */
+  onOpenStage2Style: () => void;
   onPictureChoice: (picture: PictureKind) => void;
   /** Saves pending edits before anything is bought; rejects when the server does not have them. */
   onFlushBeforePaying: () => Promise<void>;
@@ -177,6 +187,10 @@ export function Stage4VideoProducer({
   onFlushWorkspace,
   onRefreshWorkspace,
   videoProviders,
+  preferredVideoProvider = null,
+  styleLibrary,
+  onVideoStyleChange,
+  onOpenStage2Style,
   onPictureChoice,
   onFlushBeforePaying,
   onUpdateStage4,
@@ -1473,6 +1487,12 @@ export function Stage4VideoProducer({
                 </details>
               )}
             </section>
+          )}
+
+          {run && !isExternalMaster && (
+            <FilmTakes topic={topic} run={run} providers={videoProviders} preferredProvider={preferredVideoProvider} provenance={provenance ?? null}
+              approved={isApproved} styles={styleLibrary} onVideoStyleChange={onVideoStyleChange} onOpenStage2Style={onOpenStage2Style}
+              onFlush={onFlushBeforePaying} onChanged={() => onRefreshProvenance?.()} />
           )}
 
           {/* 4C. Finalized Output Manifest & Server Render Artifacts */}

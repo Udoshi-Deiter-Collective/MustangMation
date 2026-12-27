@@ -1,6 +1,6 @@
 import { stableEqual } from '../utils/itemFields';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { StoryboardScene } from '../types/pipeline';
+import type { CriticFlag, StoryboardScene } from '../types/pipeline';
 import { newIdempotencyKey, studioRequest } from '../utils/studioRequest';
 import { toErrorNotice } from '../utils/apiError';
 
@@ -23,12 +23,16 @@ interface Props {
   topicCode: string;
   direction: string;
   scenes: StoryboardScene[];
+  /** The critic's notes; each is shown on the panel whose number it names. */
+  flags: readonly CriticFlag[];
   fallback: (scene: StoryboardScene) => ReactNode;
-  onChange: (scenes: StoryboardScene[]) => void;
+  /** `swapped` names two panel numbers that traded places, so notes can follow their panel. */
+  onChange: (scenes: StoryboardScene[], swapped?: [number, number]) => void;
+  onToggleFlag: (flagId: string) => void;
   onBusy: (busy: boolean) => void;
 }
 
-export function StoryboardGrid({ topicCode, direction, scenes, fallback, onChange, onBusy }: Props) {
+export function StoryboardGrid({ topicCode, direction, scenes, flags, fallback, onChange, onToggleFlag, onBusy }: Props) {
   const editor = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<number | null>(null);
   useEffect(() => {
@@ -55,6 +59,7 @@ export function StoryboardGrid({ topicCode, direction, scenes, fallback, onChang
     [copy[i], copy[j]] = [copy[j]!, copy[i]!];
     onChange(
       copy.map((s, k) => ({ ...s, sceneNumber: k + 1, startSec: scenes[k]!.startSec, endSec: scenes[k]!.endSec })),
+      [i + 1, j + 1],
     );
     setSelected(j);
     setConfirm([]);
@@ -104,6 +109,8 @@ export function StoryboardGrid({ topicCode, direction, scenes, fallback, onChang
   const missing = unlocked.filter((i) => !scenes[i]!.panel);
   const i = selected ?? -1;
   const scene = scenes[i];
+  const openNotes = (panelNumber: number) => flags.filter((f) => f.sceneNumber === panelNumber && !f.resolved).length;
+  const sceneFlags = flags.filter((f) => f.sceneNumber === i + 1);
   return (
     <fieldset disabled={Boolean(working)} className="min-w-0 space-y-4">
       <div className="flex flex-wrap gap-2 items-center">
@@ -129,7 +136,7 @@ export function StoryboardGrid({ topicCode, direction, scenes, fallback, onChang
       )}
       <div
         className={
-          'grid grid-cols-2 gap-3 ' + (scenes.length === 6 ? 'md:grid-cols-3 xl:grid-cols-6' : 'md:grid-cols-4')
+          'grid gap-2 ' + (scenes.length === 6 ? 'grid-cols-3 sm:grid-cols-6' : 'grid-cols-4')
         }
       >
         {scenes.map((s, k) => (
@@ -154,7 +161,7 @@ export function StoryboardGrid({ topicCode, direction, scenes, fallback, onChang
                 {s.startSec.toFixed(1)}–{s.endSec.toFixed(1)}s
               </span>
             </div>
-            <div className="aspect-[9/16] w-full max-h-64 self-center overflow-hidden rounded-xl [&_canvas]:w-full [&_canvas]:h-full">
+            <div className="aspect-[9/16] w-full max-h-48 self-center overflow-hidden rounded-xl [&_canvas]:w-full [&_canvas]:h-full">
               {s.panel ? (
                 <img
                   className="w-full h-full object-contain"
@@ -165,8 +172,12 @@ export function StoryboardGrid({ topicCode, direction, scenes, fallback, onChang
                 fallback(s)
               )}
             </div>
-            <span className="block w-full mt-2 font-semibold text-sm truncate">{s.kineticText || s.visualAction}</span>
-            <span className="line-clamp-2 text-xs mt-1">{s.voiceover}</span>
+            <span className="block w-full mt-1 font-semibold text-xs truncate">{s.kineticText || s.visualAction}</span>
+            {openNotes(k + 1) > 0 && (
+              <span className="ember-badge ember-badge-error self-start mt-1">
+                {openNotes(k + 1)} critic {openNotes(k + 1) === 1 ? 'note' : 'notes'}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -194,6 +205,23 @@ export function StoryboardGrid({ topicCode, direction, scenes, fallback, onChang
               src={'/api/media/download/' + encodeURIComponent(topicCode) + '/panel-' + scene.panel.id + '.jpg'}
             />
           )}
+          {sceneFlags.length > 0 && (
+            <ul data-testid="panel-critic-notes" className="space-y-2">
+              {sceneFlags.map((flag) => (
+                <li key={flag.id} className="flex flex-wrap items-start justify-between gap-3 text-sm">
+                  <span className="min-w-0 flex-1">
+                    <span className={'ember-badge mr-2 ' + (flag.resolved ? 'ember-badge-success' : 'ember-badge-error')}>
+                      {flag.resolved ? 'Resolved' : flag.category}
+                    </span>
+                    {flag.issue} <span className="text-[var(--color-on-surface-variant)]">Suggested: {flag.refinement}</span>
+                  </span>
+                  <button type="button" className="btn btn-outline btn-sm shrink-0" onClick={() => onToggleFlag(flag.id)}>
+                    {flag.resolved ? 'Re-open note' : 'Mark resolved'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <label className="block">
             Narration
             <textarea
@@ -209,6 +237,15 @@ export function StoryboardGrid({ topicCode, direction, scenes, fallback, onChang
               className="field-textarea"
               value={scene.visualAction}
               onChange={(e) => update(i, { visualAction: e.target.value })}
+            />
+          </label>
+          <label className="block">
+            On-screen text
+            <input
+              type="text"
+              className="field-input"
+              value={scene.kineticText}
+              onChange={(e) => update(i, { kineticText: e.target.value })}
             />
           </label>
           <label className="block">

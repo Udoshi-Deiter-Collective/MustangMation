@@ -242,7 +242,7 @@ export function StudioHomeView({
         tone: 'warning',
         category: 'Critic gate',
         title: `Resolve ${openCriticCount} critic ${openCriticCount === 1 ? 'flag' : 'flags'} on #${activeTopic.topicCode}`,
-        detail: 'Run AI Critic refinement or review flagged scenes in Stage 3 before rendering.',
+        detail: 'Review the critic notes on the flagged panels in Stage 3 before rendering.',
         actionLabel: 'Open Stage 3',
         onAction: () => onOpenTopicInStage(activeTopic.id, 3),
       });
