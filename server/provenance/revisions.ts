@@ -101,7 +101,7 @@ export function visualRevision(input: { format: VideoFormat; title: string; audi
     format: input.format,
     title: input.title,
     audioDirection: direction,
-    scenes: byNumber(input.scenes).map((s) => [s.sceneNumber, s.startSec, s.endSec, s.visualTemplate, s.visualAction, s.hasFace, s.assetPrompt, s.audioSfx, ...(s.panel || s.camera ? [s.panel?.id ?? null, s.camera ?? null] : [])]),
+    scenes: byNumber(input.scenes).map((s) => [s.sceneNumber, s.startSec, s.endSec, s.visualTemplate, s.visualAction, s.hasFace, s.assetPrompt, s.audioSfx, ...(s.panel || s.camera ? [s.panel?.id ?? null, s.camera ?? null, ...(s.motionDirection || s.comicEffect || s.motionVersion ? [s.motionDirection??null,s.comicEffect??null,s.motionVersion??0]:[])] : [])]),
   });
 }
 

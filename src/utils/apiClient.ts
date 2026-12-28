@@ -97,6 +97,7 @@ export function generateStage2Script(params: {
 
 export function generateStage3Storyboard(params: {
   panelCount?: number;
+  style?: import('../types/visualStyle').VisualStyleSnapshot;
   topic: TopicItem;
   script: Stage2ScriptOutput;
   learnedTemplates: { name: string; description: string }[];

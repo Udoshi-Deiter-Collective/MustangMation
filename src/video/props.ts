@@ -32,6 +32,7 @@ const sceneSchema = z.object({
   panelUrl: assetUrl.optional(),
   camera: z.enum(['push','pull','still']).optional(),
   sceneNumber,
+  comicEffect: z.string().max(10).optional(),
   kineticText: onScreenText(160),
   // Saved storyboards keep retired template names, so the name is translated here and never compared raw.
   visualTemplate: z.string().max(200).transform((id): SceneVisualTemplate => currentTemplateId(id) ?? 'metric-callout'),
@@ -134,6 +135,7 @@ export function masterInputFromStoryboard(args: {
     scenes: args.scenes.map((scene,i) => ({
       ...(args.panels?.[i] ? {panelUrl:args.panels[i],camera:scene.camera ?? (i%2 ? 'pull' : 'push')} : {}),
       sceneNumber: scene.sceneNumber,
+      ...(scene.comicEffect ? {comicEffect:scene.comicEffect} : {}),
       kineticText: scene.kineticText,
       visualTemplate: scene.visualTemplate,
       highlightWords: scene.highlightWords,

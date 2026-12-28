@@ -773,7 +773,7 @@ export function Stage4VideoProducer({
     failedChecks: qaResult?.hardFailedCount ?? 0,
   });
   const renderMaster = () => {
-    if (showGenerate && !narration) {
+    if (showGenerate) {
       const generate = document.querySelector<HTMLElement>('[data-testid="generate-video"]');
       generate?.scrollIntoView({block:'center'});
       generate?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
@@ -783,7 +783,10 @@ export function Stage4VideoProducer({
   };
   const isApproved = run?.stage3?.verificationStatus === 'approved' && (!storyboardNode || storyboardNode.state === 'approved');
   const showGenerate = videoProviders !== undefined && scenes.length > 0 && !isExternalMaster;
+  const reviewGeneration = showGenerate && (next.kind==='render' || next.kind==='regenerate-narration'
+    || (next.kind==='open-stage3' && isApproved && Boolean(visuals?.blockedReason)));
   const runNext = () => {
+    if (reviewGeneration) return renderMaster();
     switch (next.kind) {
       case 'restore': return void recheckFile('Uploaded video restored.');
       case 'recheck': return void recheckFile('File checks finished.');
@@ -813,12 +816,12 @@ export function Stage4VideoProducer({
           type="button"
           data-testid="render-master-button"
           onClick={renderMaster}
-          disabled={renderBlockedReason !== null}
-          title={renderBlockedReason ?? undefined}
+          disabled={!showGenerate && renderBlockedReason !== null}
+          title={showGenerate ? undefined : renderBlockedReason ?? undefined}
           className="btn btn-outline"
         >
           <Film className="size-4" aria-hidden="true" />
-          Render again
+          {showGenerate ? 'Review generation options' : 'Render again'}
         </button>
       )}
       <StageActionButton
@@ -830,7 +833,7 @@ export function Stage4VideoProducer({
         className="btn btn-primary"
       >
         {nextBusy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-        {next.kind === 'render' && showGenerate && !narration ? 'Review generation options' : next.label}
+        {reviewGeneration ? 'Review generation options' : next.label}
         {next.kind === 'continue' && <ArrowRight className="size-4" aria-hidden="true" />}
       </StageActionButton>
     </StageActionBar>

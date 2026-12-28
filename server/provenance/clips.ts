@@ -14,7 +14,7 @@ import { normaliseNarration, sha256Canonical } from './revisions';
 
 export const DEFAULT_NARRATOR = 'Conversational, sharp, gender-neutral narrator (a curious peer, not a lecturing professor).';
 
-/** The style chosen for this video, else the account's default. The storyboard's own 2.5D look never applies. */
+/** The style chosen for this video, else the account's default. */
 export async function videoStylePrompt(sql: Sql, run: ProductionRun): Promise<string> {
   return run.videoStyle?.prompt ?? run.stage4?.videoStyle?.prompt ?? (await resolveVisualStyle(sql)).prompt;
 }

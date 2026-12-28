@@ -82,6 +82,7 @@ test('a style can be chosen in Stage 2D, exported in the manifest, shown in Stag
   await expect(picker.locator('option:checked')).toHaveText('Ink wash');
 
   // Export Manifest reflects the chosen style from Section 2D.
+  await page.getByTestId('stage-menu').click();
   await page.getByTestId('stage2-export-manifest').click();
   await expect(page.getByTestId('stage2-manifest-style-badge')).toContainText('Style: Ink wash');
   await expect(page.getByTestId('stage2-manifest-textarea')).toHaveValue(/Video Style: Ink wash/);
@@ -93,7 +94,7 @@ test('a style can be chosen in Stage 2D, exported in the manifest, shown in Stag
   const summary3d = page.getByTestId('stage3-video-style');
   await expect(summary3d).toContainText('Ink wash');
   await expect(summary3d).toContainText('Loose ink wash on rice paper');
-  await summary3d.getByRole('button', { name: 'Change in Stage 2D' }).click();
+  await summary3d.getByRole('button', { name: 'Change theme in Script' }).click();
   await expect(page.getByTestId('stage2-video-style')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('styles.png'), fullPage: true });
 
@@ -205,7 +206,7 @@ test('the model list follows the connected providers, and says how each one char
   await selectTopic(page, topicCode);
   await openStage(page, 'AI Animator');
   // With nothing to generate a video with, approving goes straight on to Stage 4.
-  await page.getByRole('button', { name: 'Approve & continue' }).click();
+  await page.getByRole('button', { name: 'Approve & review generation' }).click();
   await expect(page.locator('h1', { hasText: '9:16 Master Assembly' })).toBeVisible();
   await openStage(page, 'AI Animator');
   const panel = page.getByTestId('whole-video');

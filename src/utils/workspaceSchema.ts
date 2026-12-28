@@ -139,6 +139,9 @@ const stage2 = z.looseObject({
 
 const scene = z.looseObject({
   pictorial: z.boolean().optional(),
+  motionVersion: z.number().int().nonnegative().optional(),
+  motionDirection: z.string().max(1000).optional(),
+  comicEffect: z.string().max(10).optional(),
   panel: z.object({ id: z.string().regex(/^[a-f0-9]{64}$/), model: shortText, elapsedMs: z.number().nonnegative() }).optional(),
   locked: z.boolean().optional(),
   camera: z.enum(['push','pull','still']).optional(),

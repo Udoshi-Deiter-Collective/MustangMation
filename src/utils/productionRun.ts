@@ -43,6 +43,10 @@ export function buildStage4FromStoryboard(
   if (existing?.useSceneClips !== undefined) voiceover.useSceneClips = existing.useSceneClips;
   if (existing?.videoSyncAccepted !== undefined) voiceover.videoSyncAccepted = existing.videoSyncAccepted;
   if (existing?.pictureKind !== undefined) voiceover.pictureKind = existing.pictureKind;
+  else if (storyboard.scenes.some(scene=>scene.pictorial || scene.panel)) {
+    voiceover.pictureKind = 'illustrated';
+    voiceover.visualSource = 'clips';
+  }
   if (existing?.presenterImage !== undefined) voiceover.presenterImage = existing.presenterImage;
   if (existing?.videoStyle !== undefined) voiceover.videoStyle = existing.videoStyle;
   // Editor caption timings are keyed by their own basis hash and discarded by the server only when that basis moves,

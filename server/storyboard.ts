@@ -65,7 +65,7 @@ export async function createPanel(
       contents: [
         {
           text:
-            'Create one original vertical editorial illustration. No letters, text, logos or borders. Match the reference style and recurring characters. Keep the main subject above the caption area. ' +
+            'Create one original vertical keyframe in the specified medium. No letters, text, logos or borders. Match the reference style and recurring characters. Keep the main subject above the caption area. ' +
             source.direction,
         },
         ...(reference ? [{ inlineData: { mimeType: 'image/jpeg', data: reference.toString('base64') } }] : []),

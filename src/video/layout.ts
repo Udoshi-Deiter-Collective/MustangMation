@@ -161,6 +161,9 @@ function sceneLayout(input: MasterInput, scene: SceneInput, isFirst: boolean, me
       { label: labels.compareLabel, value: halves[1]!, tone: 'alert', kind: 'kinetic' },
     ]
     : figuresOf(scene).map((figure) => ({ ...figure, kind: 'value' as const }));
+  const comic = !drawn && input.scenes.some(s=>s.comicEffect);
+  // The opening title already states the hook. Leave the character's face visible.
+  if (comic && isFirst && !cards.some(c=>/\d/.test(c.value))) cards.length=0;
   const cardHeight = isCurve ? CARD.curve : cards.length > 1 ? CARD.double : CARD.single;
   const cardCount = isCurve ? 1 : cards.length;
   const cardsHeight = cardCount * cardHeight + Math.max(0, cardCount - 1) * GAP;
@@ -172,7 +175,7 @@ function sceneLayout(input: MasterInput, scene: SceneInput, isFirst: boolean, me
   const cardBox = (i: number): Box => {
     if (drawn) return { ...CONTENT, y: cardsTop + i * (cardHeight + GAP), h: cardHeight };
     const w = (overlayWidth - GAP * (cardCount - 1)) / cardCount;
-    return { x: overlayLeft + i * (w + GAP), y: SAFE_ZONE.y0, w, h: CARD.double };
+    return { x: overlayLeft + i * (w + GAP), y: comic && !isFirst ? 750 : SAFE_ZONE.y0, w, h: CARD.double };
   };
 
   const stats: Extras['stats'] = [];
@@ -221,7 +224,8 @@ function sceneLayout(input: MasterInput, scene: SceneInput, isFirst: boolean, me
       : { ...CONTENT, y: 832, h: 98 };
     // Over a film the title sits on a plate, which needs room inside the safe zone.
     const pad = drawn ? 0 : TITLE_PADDING.x;
-    texts.push(...place(kind, text, { ...row, x: row.x + pad, w: row.w - 2 * pad }, 'text'));
+    const lines=place(kind, text, { ...row, x: row.x + pad, w: row.w - 2 * pad }, 'text');
+    texts.push(...(drawn ? lines : lines.map(line=>({...line,hideAtSec:Math.min(line.hideAtSec,line.showFromSec+2.4)}))));
   });
   return { stats, texts, panels };
 }

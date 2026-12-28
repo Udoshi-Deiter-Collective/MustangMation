@@ -172,7 +172,7 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
       const { plan, topicCode, run } = await planGenerateVideo(planDeps, input);
       if (plan.problem) throw jobError(400, 'VALIDATION', plan.problem);
       if (picture === 'drawn' && config.renderEngine === 'canvas' && run.stage3?.scenes.some(s=>s.panel)) {
-        throw jobError(400, 'VALIDATION', 'Studio Motion illustrations require Remotion. Ask an administrator to enable it before generating video.');
+        throw jobError(400, 'VALIDATION', 'Slideshow illustrations require Remotion. Ask an administrator to enable it before generating video.');
       }
       if (run.stage4?.pictureKind !== picture) throw jobError(409, 'RUN_CHANGED', 'The picture choice was not saved yet. Try again.');
       const costsMore = plan.maxUsd === null ? input.maxUsd !== null : input.maxUsd !== null && plan.maxUsd > input.maxUsd;

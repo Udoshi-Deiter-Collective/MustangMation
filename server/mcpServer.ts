@@ -672,7 +672,7 @@ async function handleMcpRequest(
                 kineticTypography: '#FFFFFF',
               },
               safeZone: 'x 90–990 px, y 270–1250 px (captions at y 950–1250 px, <= 2 lines, <= 6 words per line)',
-              nonFaceRule: 'Include at least one non-face 2.5D diagram/demo scene before 30s (hasFace: false).',
+              nonFaceRule: 'Include at least one non-face diagram/demo scene before 30s (hasFace: false).',
             },
             visualTemplates: describeVisualTemplatesForPrompt(),
             graphicLabelSlots: GRAPHIC_LABEL_SLOTS,
@@ -1011,8 +1011,8 @@ async function executeMcpTool(
         target_demographic: 'General audience',
         format:
           format === 'crosspost-65s'
-            ? '62–68s cross-post vertical 2.5D master (1080x1920, 30fps)'
-            : '30-second vertical 2.5D motion graphic (9:16)',
+            ? '62–68s cross-post vertical master (1080x1920, 30fps)'
+            : '30-second vertical video (9:16)',
         goal: next.learningPearl,
         queue_priority: next.priority,
       });

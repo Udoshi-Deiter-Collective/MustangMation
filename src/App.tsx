@@ -1,3 +1,6 @@
+import {impactFor} from './utils/artDirection';
+import {runVideoStyle} from './utils/productionRun';
+import {defaultStyleOf} from './data/visualStyles';
 import type { PublishPlatformId } from './types/admin';
 import { prepareReferences, type ReferenceDraft } from './utils/scriptReferences';
 import { videoRouteProvider } from './utils/wholeVideo';
@@ -650,6 +653,14 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     }
   };
 
+  const choosePicture = (pictureKind:import('./types/pipeline').PictureKind) => upsertRun(activeTopic.id, (prev) => {
+                if (!prev?.stage3) return prev as ProductionRun;
+                const stage4 = prev.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, prev.stage3);
+                const visualSource = pictureKind === 'drawn' ? 'studio' as const : 'clips' as const;
+                if (stage4.pictureKind === pictureKind && stage4.visualSource === visualSource) return prev;
+                return { ...prev, stage4: { ...stage4, pictureKind, visualSource }, updatedAt: new Date().toISOString() };
+              });
+
   // STAGE 3A: Generate Storyboard
   const runStage3Storyboard = async (
     targetTopic = activeTopic,
@@ -661,7 +672,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     setStageError(null);
     setIsGeneratingStoryboard(true);
     try {
+      const style = runVideoStyle(workspace.runs[targetTopic.id]) ?? defaultStyleOf(styleLibrary.styles ?? []);
       const storyboard = await generateStage3Storyboard({
+        style,
         panelCount,
         topic: targetTopic,
         script,
@@ -673,6 +686,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           format: script.format,
           updatedAt: new Date().toISOString(),
         }),
+        videoStyle: style,
         stage3: storyboard,
         stage4: buildStage4FromStoryboard(targetTopic.topicCode, storyboard, prev?.stage4),
         updatedAt: new Date().toISOString(),
@@ -1598,19 +1612,32 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 return null;
               }}
               styleLibrary={styleLibrary}
-              onVideoStyleChange={(videoStyle: VisualStyleSnapshot) => upsertRun(activeTopic.id, (prev) => {
-                const base = prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() };
-                const nextStage4 = base.stage4 ? { ...base.stage4, videoStyle } : undefined;
-                return {
-                  ...base,
-                  videoStyle,
-                  ...(nextStage4 ? { stage4: nextStage4 } : {}),
-                  updatedAt: new Date().toISOString(),
-                };
-              })}
+              onVideoStyleChange={(videoStyle: VisualStyleSnapshot) => {
+                const oldStyle = runVideoStyle(activeRun);
+                if (oldStyle?.id===videoStyle.id && oldStyle.prompt===videoStyle.prompt) return;
+                if (activeRun?.stage3?.scenes.some(s=>s.panel) && !window.confirm(
+                  'Change theme and return this board to draft? Unlocked illustrations will need to be generated again. Locked images and previous exports stay available.'
+                )) return;
+                upsertRun(activeTopic.id, (prev) => {
+                  const base = prev ?? {topicId:activeTopic.id,format:effectiveFormat,updatedAt:new Date().toISOString()};
+                  const board=prev?.stage3;
+                  const stage3=board?.scenes.some(s=>s.pictorial || s.panel) ? {
+                    ...board,verificationStatus:'draft' as const,
+                    scenes:board.scenes.map((scene,i)=>({...scene,pictorial:true,
+                      panel:scene.locked ? scene.panel : undefined, comicEffect:impactFor(videoStyle,i)}))
+                  } : board;
+                  return {...base,videoStyle,stage3,
+                    ...(base.stage4 ? {stage4:{...base.stage4,videoStyle}} : {}),
+                    updatedAt:new Date().toISOString()};
+                });
+              }}
               scrollToVideoStyle={scrollToStage2Style}
               onScrolledToVideoStyle={() => setScrollToStage2Style(false)}
-              onProceedToStage3={() => handleSelectStage(3)}
+              onProceedToStage3={() => {
+                handleSelectStage(3);
+                if (!activeRun?.stage3 && !isGeneratingStoryboard) void runStage3Storyboard(activeTopic)
+                  .then(board => board && runStage3Critic(activeTopic,board,{quietFailure:true})).catch(()=>{});
+              }}
               onBack={() => handleSelectStage(1)}
               onDeleteTopic={setDeleteTarget}
             />
@@ -1641,6 +1668,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onDismissCriticReceipt={() => setCriticReceipt(null)}
               provenance={topicProvenance.provenance}
               approving={storyboardApproving}
+              onPictureChoice={choosePicture}
               onApproveStoryboard={approveStoryboard}
               onDecideClaims={decideClaims}
               onUpdateStoryboard={(storyboard) => {
@@ -1657,6 +1685,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               }}
               onProceedToStage4={() => handleSelectStage(4)}
               onBack={() => handleSelectStage(2)}
+              onEditTheme={() => {setScrollToStage2Style(true); handleSelectStage(2);}}
               onDeleteTopic={setDeleteTarget}
             />
           )}
@@ -1697,13 +1726,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 handleSelectStage(2);
               }}
               onFlushBeforePaying={() => saveBeforePaying(sync, activeTopic.id)}
-              onPictureChoice={(pictureKind) => upsertRun(activeTopic.id, (prev) => {
-                if (!prev?.stage3) return prev as ProductionRun;
-                const stage4 = prev.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, prev.stage3);
-                const visualSource = pictureKind === 'drawn' ? 'studio' as const : 'clips' as const;
-                if (stage4.pictureKind === pictureKind && stage4.visualSource === visualSource) return prev;
-                return { ...prev, stage4: { ...stage4, pictureKind, visualSource }, updatedAt: new Date().toISOString() };
-              })}
+              onPictureChoice={choosePicture}
               onUpdateStage4={(stage4, expectedStoryboard) =>
                 upsertRun(activeTopic.id, (prev) => expectedStoryboard && prev && prev.stage3 !== expectedStoryboard ? prev : ({
                   ...(prev ?? {

@@ -29,7 +29,7 @@ test('styles: built-ins, own styles, one default, separate per account', async (
   const defaultId = (styles: VisualStyle[]) => styles.filter((s) => s.isDefault).map((s) => s.id);
   try {
     const first = await call('GET');
-    assert.equal(first.styles.length, 10);
+    assert.equal(first.styles.length, 11);
     assert.deepEqual(names(first.styles), BUILTIN_STYLES.map((s) => s.name));
     assert.equal(first.styles.some((s) => s.id === 'flat-2-5d'), false);
     assert.deepEqual(defaultId(first.styles), [FALLBACK_STYLE_ID]);

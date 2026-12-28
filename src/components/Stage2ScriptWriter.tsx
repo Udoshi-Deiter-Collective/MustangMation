@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
 import { StageMenu } from './StageMenu';
 import type { ReferenceDraft } from '../utils/scriptReferences';
-import { Loader2, RefreshCw, ArrowRight, AlertTriangle, SearchCheck, Trash2, FileText } from 'lucide-react';
+import { Loader2, ArrowRight, AlertTriangle, SearchCheck, Trash2, FileText } from 'lucide-react';
 import { CitationEditor } from './CitationEditor';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { sourcedSummary, type CitationEdit } from '../utils/citations';
@@ -107,14 +107,14 @@ export function Stage2ScriptWriter({
   const hasRunningClips = jobs.active.some(
     (j) =>
       j.topicId === topic.id &&
-      j.kind === 'scene_clip' &&
+      (j.kind === 'scene_clip' || j.kind === 'video') &&
       (j.state === 'queued' || j.state === 'running'),
   );
   const savedVideoStyle = runVideoStyle(run);
   const effectiveVideoStyle = savedVideoStyle ?? defaultStyleOf(styleLibrary.styles ?? []);
 
   useEffect(() => {
-    if (!scrollToVideoStyle || !script) return;
+    if (!scrollToVideoStyle) return;
     const node = videoStyleRef.current;
     if (node) {
       node.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -203,25 +203,9 @@ export function Stage2ScriptWriter({
             </button>
           </div>
 
-          {script && (
-            <button
-              type="button"
-              onClick={onGenerateScript}
-              disabled={isGenerating}
-              aria-busy={isGenerating}
-              className="btn btn-outline"
-            >
-              {isGenerating ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <RefreshCw className="size-4" />
-              )}
-              Regenerate script
-            </button>
-          )}
-
           <StageMenu
             items={[
+              ...(script ? [{label:'Export manifest',icon:FileText,testId:'stage2-export-manifest',onSelect:()=>setManifestModalOpen(true)}] : []),
               ...(onDeleteTopic ? [{ label: 'Delete topic', icon: Trash2, onSelect: () => onDeleteTopic(topic), disabled: isGenerating, destructive: true }] : []),
             ]}
           />
@@ -239,6 +223,27 @@ export function Stage2ScriptWriter({
         </div>
       )}
 
+            <div
+              id="stage2-video-style"
+              ref={videoStyleRef}
+              data-testid="stage2-video-style"
+              className="ember-card p-6 space-y-3"
+            >
+              <div>
+                <h3 className="text-base font-semibold text-[var(--color-on-surface)]">
+                  Video Style Direction
+                </h3>
+                <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)]">
+                  This theme directs the storyboard, illustrations and motion. Changing theme keeps locked illustrations and resets other panels for review.
+                </p>
+              </div>
+              <VisualStylePicker
+                library={styleLibrary}
+                value={savedVideoStyle}
+                onChange={onVideoStyleChange}
+                locked={hasRunningClips}
+              />
+            </div>
       {!script && !isGenerating && (
         <section className="space-y-4">
           <div className="ember-card p-10 text-center">
@@ -260,6 +265,7 @@ export function Stage2ScriptWriter({
             disabled={isGenerating}
             hasScript={false}
           />
+          <button className="btn btn-primary" type="button" onClick={onGenerateScript}>Write script</button>
 
         </section>
       )}
@@ -531,28 +537,6 @@ export function Stage2ScriptWriter({
               ))}
             </div>
 
-            {/* Video Style Selector (bottom of Section 2D — feeds Export Manifest & Stage 3D) */}
-            <div
-              id="stage2-video-style"
-              ref={videoStyleRef}
-              data-testid="stage2-video-style"
-              className="ember-card p-6 space-y-3"
-            >
-              <div>
-                <h3 className="text-base font-semibold text-[var(--color-on-surface)]">
-                  Video Style Direction
-                </h3>
-                <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)]">
-                  Sets the visual look compiled into the Export Manifest and used when Stage 3D generates video clips.
-                </p>
-              </div>
-              <VisualStylePicker
-                library={styleLibrary}
-                value={savedVideoStyle}
-                onChange={onVideoStyleChange}
-                locked={hasRunningClips}
-              />
-            </div>
           </section>
 
           {/* Learned Hook Formulas fed back from Stage 5 */}
@@ -593,7 +577,7 @@ export function Stage2ScriptWriter({
         </>
       )}
 
-      <StageActionBar
+      {(script || isGenerating) && <StageActionBar
         testId="stage2-next-bar"
         back={{ label: 'Topics', onClick: onBack }}
         tone={isGenerating ? 'busy' : script && bannedHits.length === 0 ? 'ready' : 'todo'}
@@ -608,27 +592,16 @@ export function Stage2ScriptWriter({
           <span className="ember-data">{metrics.totalWords} words · about {metrics.spokenDurationSec}s spoken · {metrics.timelineDurationSec}s timeline</span>
         )}
       >
-        {script && (
-          <button
-            type="button"
-            data-testid="stage2-export-manifest"
-            onClick={() => setManifestModalOpen(true)}
-            className="btn btn-outline"
-          >
-            <FileText className="size-4" aria-hidden="true" />
-            Export manifest
-          </button>
-        )}
         <StageActionButton
           onClick={script ? onProceedToStage3 : onGenerateScript}
           disabled={isGenerating}
           aria-busy={isGenerating}
           className="btn btn-primary"
         >
-          {isGenerating ? 'Writing…' : script ? 'Continue to storyboard' : 'Write script'}
+          {isGenerating ? 'Writing…' : script ? (run?.stage3 ? 'Review storyboard' : 'Approve script & create storyboard') : 'Write script'}
           {!isGenerating && <ArrowRight className="size-4" aria-hidden="true" />}
         </StageActionButton>
-      </StageActionBar>
+      </StageActionBar>}
     </div>
   );
 }

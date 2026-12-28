@@ -162,7 +162,7 @@ export function evaluateQAGate(
       id: 'qa-nonface-30s',
       label: 'Non-Face Visual/Demo < 30 s [TEST]',
       requirement: 'At least one diagram, b-roll, or demo shot before 30 s',
-      measured: hasNonFaceBefore30s ? '2.5D visual demo present' : 'Face-only before 30 s',
+      measured: hasNonFaceBefore30s ? 'Visual demonstration present' : 'Face-only before 30 s',
       passed: hasNonFaceBefore30s,
       severity: 'test',
     },

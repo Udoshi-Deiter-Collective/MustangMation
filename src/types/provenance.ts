@@ -67,6 +67,7 @@ export interface SceneClipView {
 
 /** One generated film of the whole storyboard. `stale` was made from an earlier version of it. */
 export interface VideoTakeView {
+  panelKeys?: string[];
   versionId: number;
   version: number;
   downloadUrl: string | null;

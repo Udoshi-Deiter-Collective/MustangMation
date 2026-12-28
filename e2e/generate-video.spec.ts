@@ -12,7 +12,7 @@ test('one button makes the voiceover and then the master', async ({ page }) => {
   const panel = page.getByTestId('generate-video');
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('radio', { name: /Presenter/ })).toBeDisabled();
-  await panel.getByRole('radio', { name: /Studio Motion/ }).check();
+  await panel.getByRole('radio', { name: /Slideshow/ }).check();
   await panel.getByRole('button', { name: 'Generate video' }).click();
   await expect(panel.getByTestId('generate-confirm')).toContainText('No picture is bought.');
   await page.screenshot({ path: test.info().outputPath('confirm.png') });

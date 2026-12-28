@@ -233,6 +233,19 @@ export async function renderMasterAudio(params: {
   const dry = params.needDryNarration ? Buffer.allocUnsafe(sampleCount * 2) : undefined;
   const stepSamples = Math.round((30 / MUSIC_BPM) * SAMPLE_RATE);
   const ducked = Math.pow(10, -18 / 20);
+  const accents = new Float32Array(sampleCount);
+  for (const scene of scenes) {
+    if (!scene.comicEffect) continue;
+    const start = Math.round((scene.startSec + (scene===scenes[0] ? 2.6 : 0.45)) * SAMPLE_RATE);
+    const zap = scene.comicEffect === 'ZAP!';
+    const impact = /POW|BOOM/.test(scene.comicEffect);
+    for (let i = 0; i < SAMPLE_RATE * 0.3 && start+i < sampleCount; i++) {
+      const t = i / SAMPLE_RATE;
+      const hz = zap ? 1150 : impact ? 160 : 340;
+      accents[start+i] = 0.085 * Math.sin(2*Math.PI*hz*t*(1-1.5*t))
+        * Math.min(1,t*100) * Math.exp(-16*t);
+    }
+  }
   let envelope = 0;
   for (let sample = 0; sample < sampleCount; sample++) {
     const speech = voice[sample] ?? 0;
@@ -246,7 +259,7 @@ export async function renderMasterAudio(params: {
     const pluck = triangle * Math.min(noteTime / 0.015, 1) * Math.exp(-17 * noteTime);
     const bedGain = 1 - (1 - ducked) * Math.min(envelope * 18, 1);
     const bed = (0.13 * pluck + 0.018 * Math.sin(2 * Math.PI * 130.815 * sample / SAMPLE_RATE)) * bedGain;
-    const value = Math.max(-1, Math.min(1, speech * 0.85 + bed));
+    const value = Math.max(-1, Math.min(1, speech * 0.85 + bed + accents[sample]));
     mixed.writeInt16LE(Math.round(value * 32767), sample * 2);
   }
 

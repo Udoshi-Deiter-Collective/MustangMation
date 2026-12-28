@@ -316,6 +316,11 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         res.status(400).json({ error: 'Missing topic or Stage 2 script beats.' });
         return;
       }
+      const style = z.object({id:z.string().max(128),name:z.string().max(80),prompt:z.string().max(600)}).optional().safeParse(req.body.style);
+      if (!style.success) {
+        res.status(400).json({error:'Invalid storyboard style.'});
+        return;
+      }
       const panelCount = req.body.panelCount;
       if (panelCount !== undefined && ![6,7,8].includes(panelCount)) {
         res.status(400).json({error:'Choose six, seven or eight storyboard panels.'});
@@ -323,6 +328,7 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       }
       const result = await d.runStage3StoryboardGeneration({
         panelCount,
+        style: style.data,
         topic,
         script,
         learnedTemplates,

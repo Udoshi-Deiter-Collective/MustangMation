@@ -892,14 +892,14 @@ export function ScriptTuningPanel({
                 Video · Gemini required
               </span>
             )}
-            {hasScript && hasTuning && onRegenerate && (
+            {hasScript && onRegenerate && (
               <button
                 type="button"
                 onClick={onRegenerate}
                 className="btn btn-outline btn-sm"
               >
                 <RefreshCw className="size-3.5" aria-hidden="true" />
-                Regenerate with tuning
+                {hasTuning ? 'Regenerate with tuning' : 'Regenerate script'}
               </button>
             )}
           </div>

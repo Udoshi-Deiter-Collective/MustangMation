@@ -1,3 +1,4 @@
+import {artDirection,impactFor} from '../src/utils/artDirection';
 import { CHARACTERS_MAX } from '../src/types/visualStyle';
 import { measuredRow } from '../src/utils/telemetryRows';
 import { getLogger } from './logger';
@@ -323,6 +324,7 @@ export function sanitizeScenes(scenes: StoryboardScene[], previous: StoryboardSc
 
 export async function runStage3StoryboardGeneration(params: {
   panelCount?: number;
+  style?: import('../src/types/visualStyle').VisualStyleSnapshot;
   topic: Pick<TopicItem, 'topicCode' | 'title'>;
   script: Stage2ScriptOutput;
   learnedTemplates?: { name: string; description: string }[];
@@ -335,9 +337,9 @@ export async function runStage3StoryboardGeneration(params: {
   const interaction = await createTextInteraction('storyboard', {
     model: geminiTextModel(),
     system_instruction: `You are Stage 3 (AI Animator) for MustangMation Studio.
-Brand Visual Bible:
-- Style: Crisp flat 2.5D motion graphics (layered shapes with clear editorial illustrations). This is how the storyboard itself is drawn. The video made from it may be in any style, so visualAction describes a filmable scene (who, where, what happens and moves), never an art style, colour codes, panels, cards or other interface elements.
-- Palette for on-screen text and graphics: Deep Charcoal #0E1117 background, Mint Green #00F5A0 for key ideas and positive changes, Electric Coral #FF4D6D for warnings and contrasts, Pure White #FFFFFF for kinetic typography.
+Selected art and motion direction:
+${artDirection(params.style)}
+- Each visualAction describes one filmable continuous action with an opening pose, physical movement and a clear end pose leading into the next panel. Keep text and sound effects out of the illustration. Template IDs are metadata for the renderer.
 - Safe Zone: All key text & icons locked strictly inside x 90–990 px, y 270–1250 px (captions at y 950–1250 px, <= 2 lines, <= 6 words per line).
 - Visual Template options (pick the best semantic fit for each scene; use exactly one of these IDs):
 ${describeVisualTemplatesForPrompt()}
@@ -411,7 +413,7 @@ Return a JSON object with a "characters" string and a "scenes" array. Keep kinet
     generatedAt: new Date().toISOString(),
     verificationStatus: 'draft',
     scenes: sanitizeScenes(parsed.scenes).map((scene,i)=>({
-      ...scene,sceneNumber:i+1,pictorial:true,panel:undefined,locked:false,camera:i%2?'pull':'push',
+      ...scene,comicEffect:impactFor(params.style,i),sceneNumber:i+1,pictorial:true,panel:undefined,locked:false,camera:i%2?'pull':'push',
     })),
     criticFlags: [],
     ...(typeof parsed.characters === 'string' && parsed.characters.trim() ? { characters: parsed.characters.trim().slice(0, CHARACTERS_MAX) } : {}),
@@ -517,7 +519,7 @@ ${JSON.stringify(params.scenes, null, 2)}`,
   const refinedScenes = params.scenes.map(original => {
     const proposed = audit.refinedScenes.find(s => s.sceneNumber === original.sceneNumber);
     if (original.locked || !proposed) return original;
-    return {...sanitizeScenes([proposed], params.scenes)[0]!, pictorial:original.pictorial, panel:original.panel, camera:original.camera, locked:original.locked};
+    return {...sanitizeScenes([proposed], params.scenes)[0]!, pictorial:original.pictorial, panel:original.panel, camera:original.camera, locked:original.locked, motionVersion:original.motionVersion, motionDirection:original.motionDirection, comicEffect:original.comicEffect};
   });
   return {
     criticFlags: audit.criticFlags,

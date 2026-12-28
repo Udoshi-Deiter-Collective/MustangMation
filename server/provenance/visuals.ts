@@ -33,6 +33,7 @@ export async function visualsFor(sql: Sql, topicCode: string, run: ProductionRun
   const chosen = run.stage4?.pictureKind;
   const drawn = chosen === undefined ? run.stage4?.visualSource === 'studio' : chosen === 'drawn';
   // Never 'clips' (D-03, D-04): separately generated clips are not stitched, so `useSceneClips` and 'clips' are ignored.
+  if(!video.selected && chosen && !drawn) return {mode:'studio',clips,video,wrongFilm:'Generate the selected video before rendering. Choose Slideshow explicitly to use still images.'};
   if (drawn || !video.selected) return { mode: 'studio', clips, video, wrongFilm: null };
   // A film of the other kind stays the mode and blocks the master: switching to the drawings would hide the mistake.
   const wrongFilm = chosen !== undefined && chosen !== 'drawn' && chosen !== filmKind(video.selected) ? WRONG_FILM[chosen] : null;
@@ -41,6 +42,7 @@ export async function visualsFor(sql: Sql, topicCode: string, run: ProductionRun
 
 /** Why the master cannot be made yet; null when it can. */
 export function visualsBlockedReason({ mode, clips, video, wrongFilm }: Visuals): string | null {
+  if(wrongFilm)return wrongFilm;
   if (mode === 'video') return wrongFilm ?? videoBlockedReason(video);
   return mode === 'clips' ? clipsBlockedReason(clips) : null;
 }

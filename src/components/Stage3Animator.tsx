@@ -1,3 +1,5 @@
+import {PICTURES} from './GenerateVideoPanel';
+import {artDirection} from '../utils/artDirection';
 import { convertStoryboard } from '../utils/convertStoryboard';
 import { ClaimsCheck } from './ClaimsCheck';
 import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
@@ -33,7 +35,9 @@ interface Stage3AnimatorProps {
   onDecideClaims: (decision: ClaimsDecision, revision: string) => Promise<void>;
   approving?: boolean;
   onUpdateStoryboard: (storyboard: Stage3StoryboardOutput) => void;
+  onPictureChoice: (kind:import('../types/pipeline').PictureKind)=>void;
   onProceedToStage4: () => void;
+  onEditTheme: () => void;
   onBack: () => void;
   pendingCriticProposal?: PendingCriticProposal | null;
   criticReceipt?: AppliedCriticReceipt | null;
@@ -91,7 +95,9 @@ export function Stage3Animator({
   onDecideClaims,
   approving = false,
   onUpdateStoryboard,
+  onPictureChoice,
   onProceedToStage4,
+  onEditTheme,
   onBack,
   pendingCriticProposal = null,
   criticReceipt = null,
@@ -135,7 +141,7 @@ export function Stage3Animator({
     switch (next.kind) {
       case 'write-script': return onBack();
       case 'create': return onGenerateStoryboard(count);
-      case 'approve': return onApproveStoryboard();
+      case 'approve': return onApproveStoryboard({thenContinue:true});
       case 'approve-continue': return onApproveStoryboard({ thenContinue: true });
       case 'continue': return onProceedToStage4();
       case 'busy': return undefined;
@@ -209,6 +215,11 @@ export function Stage3Animator({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <StageMenu items={menuItems} />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-3 items-center">
           {hasScript && (
             <label className="flex gap-2 items-center text-sm">Panels
               <select className="field-select" value={count ?? ''} onChange={(e) => setCount(Number(e.target.value) || undefined)} disabled={illustrating || busy}>
@@ -229,10 +240,7 @@ export function Stage3Animator({
               Rewrite storyboard
             </button>
           )}
-          <StageMenu items={menuItems} />
-        </div>
       </div>
-
       {error && (
         <div role="alert" data-testid="stage-error" className="ember-alert ember-alert-error">
           <AlertTriangle className="size-4 shrink-0 mt-0.5" />
@@ -320,8 +328,13 @@ export function Stage3Animator({
                   Select a panel to change its image, narration, on-screen text or camera movement.
                 </p>
               </div>
-              <StoryboardGrid key={topic.id} scenes={storyboard.scenes} topicCode={topic.topicCode}
-                direction={[topic.title, storyboard.characters, runVideoStyle(run)?.prompt].filter(Boolean).join(' • ')}
+              <div data-testid="stage3-video-style" className="flex flex-wrap items-center gap-3">
+                <strong>{runVideoStyle(run)?.name ?? 'Visual theme'}</strong>
+                <p className="text-xs">{artDirection(runVideoStyle(run))}</p>
+                <button className="btn btn-outline btn-sm" onClick={onEditTheme}>Change theme in Script</button>
+              </div>
+              <StoryboardGrid panelKeys={runProvenance?.visuals?.videoTakes.find(t=>t.selected && t.state==='current')?.panelKeys} key={topic.id} scenes={storyboard.scenes} topicCode={topic.topicCode}
+                direction={[artDirection(runVideoStyle(run)), topic.title, storyboard.characters].filter(Boolean).join(' • ')}
                 flags={storyboard.criticFlags}
                 onToggleFlag={handleToggleFlag}
                 onBusy={setIllustrating}
@@ -365,6 +378,14 @@ export function Stage3Animator({
             </section>
           </div>
 
+          <fieldset className="ember-card p-5 grid gap-3 md:grid-cols-3" disabled={busy || illustrating || approving}>
+            <legend className="field-label">How should the storyboard play?</legend>
+            {PICTURES.map(option=><label key={option.id} className="studio-option flex items-start gap-2 text-sm">
+              <input type="radio" name="production-mode" checked={option.id===(run?.stage4?.pictureKind ?? (storyboard.scenes.some(s=>s.pictorial || s.panel)?'illustrated':'drawn'))}
+                onChange={()=>onPictureChoice(option.id)} />
+              <span><strong className="block">{option.label}</strong>{option.help}</span>
+            </label>)}
+          </fieldset>
           <ClaimsCheck claims={provenance?.claims} onDecide={onDecideClaims} />
         </>
       )}
@@ -376,12 +397,12 @@ export function Stage3Animator({
         status={incomplete ? 'Finish the missing illustrations before approval.' : next.status}
       >
         <StageActionButton
-          onClick={runNext}
-          disabled={next.disabled || incomplete}
+          onClick={incomplete ? ()=>document.getElementById('illustrate-missing')?.click() : runNext}
+          disabled={next.disabled || Boolean(incomplete && !storyboard?.scenes.some(s=>!s.panel && !s.locked))}
           aria-busy={next.kind === 'busy' || approving}
           className={next.quiet ? 'btn btn-outline' : 'btn btn-primary'}
         >
-          {next.label}
+          {incomplete && !illustrating ? 'Illustrate missing panels' : next.kind==='approve-continue' || next.kind==='approve' ? 'Approve & review generation' : next.label}
           {['write-script', 'create', 'approve-continue', 'continue'].includes(next.kind) && <ArrowRight className="size-4" aria-hidden="true" />}
         </StageActionButton>
       </StageActionBar>

@@ -70,6 +70,7 @@ export const ANIME_90S_STYLE: VisualStyleSnapshot = {
 };
 
 export const BUILTIN_STYLES: readonly VisualStyleSnapshot[] = [
+  { id: "silver-age-comic", name: "Silver Age Comic Book", prompt: "Original 1960s adventure comic art. Bold hand-inked outlines, Ben-Day halftones, saturated primary colors, warm off-white paper, dynamic diagonal framing, dramatic shadows and expressive poses. No existing comic characters or insignia. Leave lettering and impact bursts to post-production." },
   CUT_PAPER_SHADOWBOX_STYLE,
   RISOGRAPH_ZINE_STYLE,
   NEEDLE_FELTED_CLAYMATION_STYLE,

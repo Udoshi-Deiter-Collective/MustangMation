@@ -28,7 +28,7 @@ Ship a direct publishing path first. Prove rendering parity before changing the 
 - [x] Use the same image sequence in Player and server output. Verify captions, audio, layout and existing film support.
 
 ## 6. Production
-- [x] Offer Studio Motion by default, Cinematic as optional, gate Presenter.
+- [x] Default new pictorial boards to Animated Video. Offer Slideshow explicitly and gate Presenter.
 - [x] Confirm the video plan, preserve cancellation and retry, deduplicate requests and prepare metadata.
 - [x] Persist attempt history and chain identifiers.
 
@@ -36,6 +36,25 @@ Ship a direct publishing path first. Prove rendering parity before changing the 
 - [x] Typecheck, build, unit, database and render integration tests.
 - [x] Exercise desktop and mobile workflows and workspace isolation.
 - [x] Verify release and provider integrations within the $25 cap. Live posting was expressly excluded.
+
+## Animated boards · 28 December 2026
+
+The goal is to turn each approved picture into a moving shot. Keep the script, scene order, spoken timing and style consistent through the final render.
+
+- [x] Choose a theme in Script. Write after adding sources or tuning. Export from More. Creating the first storyboard starts the text planner and critic. Opening an existing board preserves it.
+- [x] Pass the saved theme to the planner, image generator and motion model. Keep original characters and the same visual medium across the board. Give each of the eleven built-ins distinct movement instructions.
+- [x] Review six to eight panels together. Edit motion and camera per shot. Lock pictures to keep them across theme changes. Changing the theme resets unlocked panels and approval after confirmation.
+- [x] Choose Animated Video, Slideshow or Presenter. Approve the whole board. Review the video quote and any separate voice provider charge before Start. Illustration generation has its own confirmation.
+- [x] Use fal Muse Video 2 image-to-video for pictorial animation, one approved JPEG per shot. Round generated seconds up to a minimum of four per shot and reject shots over 30 seconds. Retime and concatenate at 30 fps on narration boundaries. Remotion adds captions, titles, branding and comic effects.
+- [x] Block a missing selected film at render time. Require an explicit Slideshow choice for stills. Keep the earlier film controls for legacy boards.
+- [x] Cache motion by image, direction, generation version, duration and model inside each topic. A recorded provider task resumes collection. A pending receipt without a valid task ID blocks a second purchase until reconciled. An operator should check the provider before clearing a pending receipt.
+- [x] Verify the saved #017 narration and six actions in two isolated trials using new images and a fictional scientist. Compare the selected clay theme with Silver Age Comic Book. Keep the production master intact.
+
+### Local run record
+
+Both 32-second masters contain 960 H.264 frames at 1080 × 1920, AAC narration, captions and a music bed. The comic version adds timed lettering, wipes and sound accents. Both passed all eleven file checks and the publish eligibility check. Inspect the rendered frames as well as QA. An earlier isolated run passed file checks with the seed database's unrelated titles. The corrected runs used the original topic title and a zero-dollar animation limit.
+
+Twelve Gemini Nano Banana 3 images and twelve animation tasks produced 70 billed video seconds across both variants. The test reused the original narration. Image costs are estimated from the previous comparison. No social posts were made. Each trial used a separate PostgreSQL database. The comic variant's temporary ID 018 does not refer to the live topic with that number.
 
 ## Local acceptance record · 27 December 2026
 

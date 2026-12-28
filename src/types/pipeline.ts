@@ -182,6 +182,9 @@ export type GraphicLabelSlot = 'label' | 'value' | 'note' | 'compareLabel' | 'co
 export type SceneGraphicLabels = Partial<Record<GraphicLabelSlot, string>>;
 
 export interface StoryboardScene {
+  motionDirection?: string;
+  motionVersion?: number;
+  comicEffect?: string;
   pictorial?: boolean;
   panel?: { id: string; model: string; elapsedMs: number };
   locked?: boolean;
@@ -295,7 +298,7 @@ export interface Stage4ProducerOutput {
   pictureKind?: PictureKind;
   /** The image a presenter video is made from; the bytes are the `presenter_image` version of the same id. */
   presenterImage?: PresenterImage;
-  /** Style the video is generated in; absent = the account's default. The storyboard is always drawn in flat 2.5D. */
+  /** Style the video is generated in; absent = the account's default. The storyboard and its clips share this direction. */
   videoStyle?: VisualStyleSnapshot;
   youtubeUnlistedVerified: boolean;
   exportedVideoUrl?: string;

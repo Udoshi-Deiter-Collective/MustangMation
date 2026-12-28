@@ -103,6 +103,7 @@ export function WholeVideoPanel({ topicId, preferred, providers, scenes, charact
 
   return (
     <section data-testid="whole-video" className="ember-card p-6 space-y-4">
+      {!scenes.some(scene=>scene.panel || scene.pictorial) && <>
       <div className="space-y-1">
         <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">3D. Video generation</h2>
         <p className="text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
@@ -167,6 +168,7 @@ export function WholeVideoPanel({ topicId, preferred, providers, scenes, charact
         </button>
       )}
 
+      </>}
       {error && <p role="alert" className="ember-alert ember-alert-error text-sm">{error.message} <ErrorReference correlationId={error.correlationId} /></p>}
       {job && <JobControlPanel job={job} testId="video-job-panel" />}
 

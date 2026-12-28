@@ -17,6 +17,7 @@ import { readItem } from '../db/workspaceRepository';
 import { isStoryboardApproved } from '../provenance/chain';
 import { takeClock, videoContent, wholeVideo } from '../provenance/wholeVideo';
 import { assertSafeTopicCode } from '../storage';
+import { PANEL_MODEL, motionPlan, missingSeconds } from '../panelMotion';
 import { panelProblem } from '../panelAssets';
 import { jobError } from './errors';
 
@@ -71,7 +72,8 @@ export async function planGenerateVideo(deps: PlanDeps, request: GenerateVideoRe
 
   const film = await wholeVideo(sql, topicCode, run, clock);
   const filmKind = film.selected?.details.pictureKind === 'presenter' ? 'presenter' : 'illustrated';
-  const usable = !request.newPicture && film.selected !== null && film.current && filmKind === picture;
+  const animate = picture==='illustrated' && run.stage3.scenes.some(s=>s.panel);
+  const usable = (!animate || film.selected?.details.panelAnimation===true) && !request.newPicture && film.selected !== null && film.current && filmKind === picture;
   const content = { ...(await videoContent(sql, run, clock.timeline)), totalSec };
 
   let model: VideoModelId;
@@ -82,6 +84,11 @@ export async function planGenerateVideo(deps: PlanDeps, request: GenerateVideoRe
     model = presenter;
     seconds = totalSec;
     problem = presenterProblem(presenter, { narrationSec: totalSec, timingSource: clock.timeline?.source ?? 'estimated', hasImage: run.stage4?.presenterImage !== undefined }, ready);
+  } else if(animate){
+    model=PANEL_MODEL;
+    const panels=motionPlan(run,content)!;
+    seconds = reuseTake ? await missingSeconds(topicCode,panels,deps.dataDir) : Math.ceil(totalSec)+4*panels.length;
+    problem = request.newPicture ? 'Edit the motion direction on the panel you want to regenerate.' : ready.fal ? null : 'Connect fal.ai for panel animation or choose Slideshow.';
   } else {
     model = request.model && !isPresenterModelId(request.model) ? request.model : defaultVideoModel(content, ready, videoRouteProvider(routing.sceneClips));
     seconds = videoSeconds(model, totalSec);

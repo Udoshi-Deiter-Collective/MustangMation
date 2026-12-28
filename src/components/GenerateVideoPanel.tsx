@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Clapperboard, Loader2 } from 'lucide-react';
 import type { PictureKind, ProductionRun } from '../types/pipeline';
 import { useControlJob, useJobs } from '../hooks/useJobs';
@@ -27,9 +27,9 @@ interface GenerateVideoPanelProps {
   onRefreshWorkspace: () => void;
 }
 
-const PICTURES: { id: PictureKind; label: string; help: string }[] = [
-  { id: 'drawn', label: 'Studio Motion', help: 'Animate your storyboard with narration and captions. No video model charge.' },
-  { id: 'illustrated', label: 'Cinematic', help: 'Generate a film from the visual directions. Provider charges apply.' },
+export const PICTURES: { id: PictureKind; label: string; help: string }[] = [
+  { id: 'drawn', label: 'Slideshow', help: 'Still illustrations with camera moves and narration. No video model charge.' },
+  { id: 'illustrated', label: 'Animated Video', help: 'Generate motion for each illustrated panel. Provider charges apply.' },
   { id: 'presenter', label: 'Presenter', help: 'Make a portrait speak your narration with HeyGen Avatar 6 Turbo. Provider charges apply.' },
 ];
 
@@ -43,7 +43,8 @@ function voiceoverText({ action, provider }: GenerateVideoPlan['voiceover']): st
 export function GenerateVideoPanel({ topicId, topicCode, run, providers, approved, onPictureChoice, onFlush, onRefreshWorkspace }: GenerateVideoPanelProps) {
   const presenter = 'fal_heygen_avatar_6_turbo' as const;
   const presenterReady = presenterModels(providers).includes(presenter);
-  const [picture, setPicture] = useState<PictureKind>(run?.stage4?.pictureKind ?? 'drawn');
+  const panels = run?.stage3?.scenes.filter(scene=>scene.panel).length ?? 0;
+  const [picture, setPicture] = useState<PictureKind>(run?.stage4?.pictureKind ?? (panels ? 'illustrated' : 'drawn'));
   const [film, setFilm] = useState<VideoModelId | null>(null);
   const [plan, setPlan] = useState<GenerateVideoPlan | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,7 +59,7 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
   const shown = active ?? jobs.find(job => job?.state === 'failed' && (!latestChain || job.chainId === latestChain)) ?? null;
 
   const image = run?.stage4?.presenterImage;
-  const chosen = picture === 'presenter' ? presenter : picture === 'illustrated' ? film : null;
+  const chosen = picture === 'presenter' ? presenter : picture === 'illustrated' && !panels ? film : null;
   const request: GenerateVideoRequest = { topicId, picture, ...(chosen ? { model: chosen } : {}) };
   const filmModels = VIDEO_MODEL_IDS.filter((id) => VIDEO_MODELS[id].kind === 'illustrated' && providers[VIDEO_MODELS[id].provider]);
 
@@ -80,6 +81,14 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
     setPlan(await planVideoApi(request));
   }, 'Could not work out what the video needs.');
 
+  // Entering from an approved board only requests a quote. Start is the sole purchase action.
+  const reviewed = useRef(false);
+  useEffect(()=>{
+    if (!approved || !panels || reviewed.current || busy || active || run?.stage4?.masterRender || run?.stage4?.pictureKind!==picture || (picture==='presenter' && !image)) return;
+    reviewed.current=true;
+    void check();
+  }, [approved,panels,active,busy,picture,image]);
+
   const confirm = (confirmed: GenerateVideoPlan) => attempt(async () => {
     // The choice made by the first click has rendered by now, so this save includes it.
     await onFlush();
@@ -98,7 +107,7 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
   const price = (p: GenerateVideoPlan): string =>
     p.maxUsd === null ? 'It uses provider plan credits; the provider sets the amount.'
       : p.maxUsd === 0 ? 'No picture is bought.'
-        : `The picture costs ${p.exact ? 'about' : 'at most about'} ${formatUsd(p.maxUsd)}.`;
+        : `Video generation costs ${p.exact ? 'about' : 'at most about'} ${formatUsd(p.maxUsd)}.`;
 
   return (
     <section data-testid="generate-video" className="ember-card p-6 space-y-4">
@@ -114,7 +123,7 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
         {PICTURES.map((option) => (
           <label key={option.id} className="studio-option flex items-start gap-3 text-sm text-[var(--color-on-surface)]">
             <input type="radio" disabled={option.id === 'presenter' && !presenterReady} name="picture-kind"  className="mt-1" checked={picture === option.id}
-              onChange={() => { setPicture(option.id); setPlan(null); }} />
+              onChange={() => { reviewed.current=true; setPicture(option.id); onPictureChoice(option.id); setPlan(null); }} />
             <span>
               <span className="block font-semibold">{option.label}</span>
               <span className="text-[var(--color-on-surface-variant)]"> {option.id === 'presenter' && !presenterReady ? 'Connect fal.ai in Admin to use Presenter.' : option.help}</span>
@@ -123,7 +132,7 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
         ))}
       </fieldset>
 
-      {picture === 'illustrated' && filmModels.length > 0 && (
+      {picture === 'illustrated' && !panels && filmModels.length > 0 && (
         <div className="space-y-1">
           <label htmlFor="film-model" className="field-label text-xs">Video generator</label>
           <select id="film-model" className="field-select w-full sm:w-auto" disabled={busy || active !== null} value={film ?? ''}
@@ -150,13 +159,14 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
         <div data-testid="generate-confirm" className="ember-alert ember-alert-warning flex-wrap items-center justify-between gap-3">
           <p>
             {voiceoverText(plan.voiceover)} 
-            {plan.film.model && plan.film.action === 'new' && `Makes a ${plan.film.seconds}-second picture with ${videoModelName(plan.film.model)}. `}
+            {plan.film.model && plan.film.action === 'new' && panels>0 && picture==='illustrated' && `Up to ${plan.film.seconds} newly generated seconds across ${panels} panels, timed to narration. `}
+            {plan.film.model && plan.film.action === 'new' && (!panels || picture!=='illustrated') && `Makes a ${plan.film.seconds}-second picture with ${videoModelName(plan.film.model)}. `}
             {plan.film.action === 'reuse' && 'Keeps the current picture. '}
             {plan.film.action === 'reuse-if-fits' && 'Keeps the current picture if it still fits, and buys a new one if not. '}
             {price(plan)}
           </p>
           <div className="flex gap-2">
-            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} aria-busy={busy} onClick={() => void confirm(plan)}>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !approved} aria-busy={busy} onClick={() => void confirm(plan)}>
               {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
               Start
             </button>

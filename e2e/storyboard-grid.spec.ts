@@ -14,7 +14,7 @@ test.afterAll(async ({ browser }) => {
   await removeSampleCopyTopic(browser, topicCode);
 });
 
-test('approve a pictorial storyboard and render its actual images with Studio Motion', async ({ page }) => {
+test('approve a pictorial storyboard and render its actual images with Slideshow', async ({ page }) => {
   test.setTimeout(300000);
   await signIn(page);
   await selectTopic(page, topicCode);
@@ -43,7 +43,8 @@ test('approve a pictorial storyboard and render its actual images with Studio Mo
   await page.getByRole('button', { name: 'Rewrite storyboard' }).click();
   await expect(page.getByText('0 of 6 illustrations ready')).toBeVisible();
   const approve = page.getByTestId('stage3-next-bar').getByRole('button', { name: /Approve/ });
-  await expect(approve).toBeDisabled();
+  await expect(approve).toHaveCount(0);
+  await expect(page.getByRole('radio',{name: /Animated Video/})).toBeChecked();
   for (let i = 0; i < 6; i++) {
     const canvas = createCanvas(270, 480);
     const ctx = canvas.getContext('2d');
@@ -79,11 +80,15 @@ test('approve a pictorial storyboard and render its actual images with Studio Mo
   await page.reload();
   await openStage(page, 'AI Animator');
   await expect(page.getByText('6 of 6 illustrations ready')).toBeVisible();
+  await expect(page.getByRole('radio', {name: /Animated Video/})).toBeChecked();
   await approve.click();
   const panel = page.getByTestId('generate-video');
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole('radio', { name: /Studio Motion/ })).toBeChecked();
-  await panel.getByRole('button', { name: 'Generate video' }).click();
+  await expect(panel.getByRole('radio', {name: /Animated Video/})).toBeChecked();
+  await expect(panel.getByTestId('generate-blocked')).toContainText('Connect fal.ai');
+  await expect(panel.getByRole('button', {name: 'Start'})).toHaveCount(0);
+  await panel.getByRole('radio', {name: /Slideshow/}).check();
+  await panel.getByRole('button', {name: 'Generate video'}).click();
   const submitted = page.waitForResponse((r) => r.url().endsWith('/api/jobs/generate-video'));
   await panel.getByRole('button', { name: 'Start' }).click();
   const jobs = (await (await submitted).json()).jobs;

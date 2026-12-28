@@ -1,3 +1,4 @@
+import { ComicLayer } from './layers/ComicLayer';
 import { AbsoluteFill } from 'remotion';
 import { PALETTE } from './brand';
 import { BrandMark } from './layers/BrandMark';
@@ -18,6 +19,7 @@ export function MasterComposition(props: MasterProps) {
   return (
     <AbsoluteFill style={{ backgroundColor: PALETTE.background }}>
       <PictureLayer props={props} />
+      <ComicLayer {...props} />
       {layout ? (
         <>
           <StatLayer layout={layout} overFilm={overFilm} />

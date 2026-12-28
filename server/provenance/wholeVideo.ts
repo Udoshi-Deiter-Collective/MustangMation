@@ -5,6 +5,7 @@
  * is compared by drift: a new voiceover take moves every shot a little, and that must not cost a new film. Neither
  * looks at the narration text, the prompt wording or the model.
  */
+import {artDirection} from '../../src/utils/artDirection';
 import fs from 'node:fs';
 import { z } from 'zod';
 import type { ProductionRun } from '../../src/types/pipeline';
@@ -49,15 +50,18 @@ export async function takeClock(sql: Sql, topicCode: string, run: ProductionRun)
 /** With a timeline the shot times are the narration's; without one, the storyboard's. */
 export async function videoContent(sql: Sql, run: ProductionRun, timeline?: NarrationTimeline | null): Promise<VideoContent> {
   return {
-    style: (await videoStylePrompt(sql, run)).trim(),
+    style: run.stage3?.scenes.some(s=>s.panel) && (run.videoStyle || run.stage4?.videoStyle)
+      ? artDirection(run.videoStyle ?? run.stage4?.videoStyle)
+      : (await videoStylePrompt(sql, run)).trim(),
+    ...(run.stage3?.scenes.some(s=>s.panel) ? {panelRevision:sha256Canonical(run.stage3.scenes.map(s=>[s.panel?.id,s.motionDirection,s.camera,...(s.motionVersion?[s.motionVersion]:[])]))} : {}),
     characters: (run.stage3?.characters ?? '').trim(),
     ...videoShots(run.stage3?.scenes ?? [], timeline ?? undefined),
   };
 }
 
 /** What the film shows, without when: a new voiceover take never changes it. */
-export function videoContentRevision({ style, characters, shots }: VideoContent): string {
-  return sha256Canonical({ v: 'whole-video-2', style, characters, shots: shots.map((s) => [s.sceneNumber, s.action]) });
+export function videoContentRevision({ style, characters, shots, panelRevision }: VideoContent): string {
+  return sha256Canonical({ v: 'whole-video-2', ...(panelRevision?{panelRevision}:{}), style, characters, shots: shots.map((s) => [s.sceneNumber, s.action]) });
 }
 
 /**
@@ -150,6 +154,8 @@ export async function wholeVideo(sql: Sql, topicCode: string, run: ProductionRun
     takes: versions.map((v) => {
       const { downloadUrl, createdAt } = toVersionView(v);
       return {
+        ...(Array.isArray(v.details.panelKeys) && v.details.panelKeys.every(k=>typeof k==='string' && /^[a-f0-9]{64}$/.test(k))
+          ? {panelKeys:v.details.panelKeys as string[]} : {}),
         versionId: v.id, version: v.version, downloadUrl, model: v.model, createdAt,
         selected: v.id === selected?.id, state: judgeFilm(v, now).current ? 'current' : 'stale',
       };

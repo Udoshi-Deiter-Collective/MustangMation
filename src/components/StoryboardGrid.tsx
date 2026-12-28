@@ -1,3 +1,4 @@
+import {panelDirection} from '../utils/artDirection';
 import { stableEqual } from '../utils/itemFields';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CriticFlag, StoryboardScene } from '../types/pipeline';
@@ -22,6 +23,7 @@ async function encodePhoto(file: File) {
 interface Props {
   topicCode: string;
   direction: string;
+  panelKeys?:string[];
   scenes: StoryboardScene[];
   /** The critic's notes; each is shown on the panel whose number it names. */
   flags: readonly CriticFlag[];
@@ -32,7 +34,7 @@ interface Props {
   onBusy: (busy: boolean) => void;
 }
 
-export function StoryboardGrid({ topicCode, direction, scenes, flags, fallback, onChange, onToggleFlag, onBusy }: Props) {
+export function StoryboardGrid({ topicCode, panelKeys, direction, scenes, flags, fallback, onChange, onToggleFlag, onBusy }: Props) {
   const editor = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<number | null>(null);
   useEffect(() => {
@@ -81,7 +83,7 @@ export function StoryboardGrid({ topicCode, direction, scenes, flags, fallback, 
           : {
               kind: 'generate',
               reference,
-              direction: [direction, scene.visualAction, scene.assetPrompt, scene.voiceover].join('\n').slice(0, 6000),
+              direction: panelDirection(direction,scene),
             };
         const panel = await studioRequest<StoryboardScene['panel']>(
           '/api/pipeline/panel',
@@ -118,7 +120,7 @@ export function StoryboardGrid({ topicCode, direction, scenes, flags, fallback, 
           {scenes.filter((s) => s.panel).length} of {scenes.length} illustrations ready
         </span>
         {missing.length > 0 && (
-          <button className="btn btn-primary" onClick={() => setConfirm(missing)}>
+          <button className="btn btn-primary" id="illustrate-missing" onClick={() => setConfirm(missing)}>
             Illustrate missing panels
           </button>
         )}
@@ -136,7 +138,7 @@ export function StoryboardGrid({ topicCode, direction, scenes, flags, fallback, 
       )}
       <div
         className={
-          'grid gap-2 ' + (scenes.length === 6 ? 'grid-cols-3 sm:grid-cols-6' : 'grid-cols-4')
+          'grid gap-2 ' + (scenes.length === 6 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2 sm:grid-cols-4')
         }
       >
         {scenes.map((s, k) => (
@@ -161,7 +163,7 @@ export function StoryboardGrid({ topicCode, direction, scenes, flags, fallback, 
                 {s.startSec.toFixed(1)}–{s.endSec.toFixed(1)}s
               </span>
             </div>
-            <div className="aspect-[9/16] w-full max-h-48 self-center overflow-hidden rounded-xl [&_canvas]:w-full [&_canvas]:h-full">
+            <div className="aspect-[9/16] w-full self-center overflow-hidden rounded-xl [&_canvas]:w-full [&_canvas]:h-full">
               {s.panel ? (
                 <img
                   className="w-full h-full object-contain"
@@ -240,6 +242,24 @@ export function StoryboardGrid({ topicCode, direction, scenes, flags, fallback, 
             />
           </label>
           <label className="block">
+            Motion direction
+            <textarea className="field-textarea" maxLength={1000} value={scene.motionDirection ?? ''}
+              placeholder="Describe how the subject moves through the shot."
+              onChange={(e)=>update(i,{motionDirection:e.target.value})} />
+            <span className="text-xs">Editing motion keeps the image. Generation reuses unchanged clips.</span>
+          </label>
+          {panelKeys?.[i] && <div className="flex flex-wrap gap-3 items-center">
+            <video className="w-40 rounded-xl" muted controls playsInline preload="metadata"
+              aria-label={`Generated motion for panel ${i+1}`} src={`/api/media/download/${topicCode}/motion-${panelKeys[i]}.mp4`} />
+            <button className="btn btn-outline" onClick={()=>update(i,{motionVersion:(scene.motionVersion??0)+1})}>
+              Request new motion on next generation
+            </button>
+          </div>}
+          {scene.comicEffect !== undefined && <label className="block">Impact lettering
+            <input className="field-input" maxLength={10} value={scene.comicEffect}
+              onChange={e=>update(i,{comicEffect:e.target.value.toUpperCase()})}/>
+          </label>}
+          <label className="block">
             On-screen text
             <input
               type="text"
@@ -293,7 +313,7 @@ export function StoryboardGrid({ topicCode, direction, scenes, flags, fallback, 
         </div>
       )}
       {confirm.length > 0 && (
-        <div className="ember-alert ember-alert-warning flex-wrap">
+        <div ref={node=>node?.scrollIntoView({block:"nearest"})} className="ember-alert ember-alert-warning flex-wrap">
           Generate {confirm.length} image(s) with Gemini? Provider charges apply. Direction and an existing illustration
           may be sent for continuity.
           <button className="btn btn-primary" onClick={() => void illustrate(confirm)}>

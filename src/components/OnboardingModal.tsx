@@ -56,7 +56,7 @@ const PIPELINE_STAGES = [
     num: '03',
     name: 'AI Animator',
     role: 'Storyboard & gate',
-    detail: 'Map beats to 2.5D visual templates, kinetic text & graphic labels.',
+    detail: 'Review six to eight illustrated panels, narration and motion.',
     guardrail: '6-point Critic Gate (approved unlocks render)',
     icon: Layers,
   },
@@ -87,7 +87,7 @@ const FIRST_15_STEPS = [
   {
     num: '2',
     title: 'Inspect the one starter sample',
-    body: 'Open Topic 013 in 01 · The List and browse Stages 2 and 3 to see how hooks, beats, and 2.5D templates connect.',
+    body: 'Open Topic 013 in 01 · The List and browse Stages 2 and 3 to see how hooks, beats, and visual directions connect.',
   },
   {
     num: '3',
@@ -602,7 +602,7 @@ export function OnboardingModal({
                   Keep key visuals inside the 9:16 safe zone (<span className="ember-data">x 90&ndash;990, y 270&ndash;1250</span>)
                   and captions at <span className="ember-data">y 950&ndash;1250</span> (&le;2 lines). Every episode is checked for
                   duration window, frame-1 speech, proof &lt;5s, shot count, caption length, ban-list matches, and a non-face
-                  2.5D shot before 30s. After a YouTube upload, check there for copyright claims before making it public.
+                  demonstration shot before 30s. After a YouTube upload, check there for copyright claims before making it public.
                 </p>
               </div>
 

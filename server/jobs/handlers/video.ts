@@ -7,6 +7,7 @@
  *
  * A presenter model makes one talking take from the voiceover and one image instead (./videoPresenter.ts).
  */
+import { animatePanels, missingSeconds, billableSeconds, motionPlan, PANEL_MODEL } from '../../panelMotion';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -110,13 +111,15 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
 
   /** Read from the stored storyboard, so what is bought cannot differ from what was approved. */
   async function request(topicId: number, chosen?: VideoModelId) {
-    const { run, clock: { voiceover, timeline } } = await approved(topicId);
+    const { run, topicCode, clock: { voiceover, timeline } } = await approved(topicId);
     const content = await videoContent(sql, run, timeline);
     const model = chosen ?? defaultVideoModel(content, ready());
-    const problem = videoProblem(model, content, ready());
-    const seconds = videoSeconds(model, content.totalSec);
+    const panels=model===PANEL_MODEL ? motionPlan(run,content):null;
+    const problem = panels ? (!ready().fal?'Connect fal.ai to animate panels.':null) : videoProblem(model, content, ready());
+    const seconds = panels ? billableSeconds(panels) : videoSeconds(model, content.totalSec);
     if (problem || seconds === null) throw jobError(400, 'VALIDATION', problem ?? CHANGED);
     const timing = {
+      ...(panels ? {panelAnimation:true, panelKeys:panels.map(p=>p.key), purchaseSeconds:await missingSeconds(topicCode,panels,dataDir)}:{}),
       timing: timeline ? 'narration' : 'planned',
       shots: content.shots.map(({ sceneNumber, fromSec, toSec }) => ({ sceneNumber, fromSec, toSec })),
       totalSec: content.totalSec,
@@ -125,7 +128,7 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
     // Unlike the film's own revision, this one contains the shot times: the same scenes at other times are another purchase.
     const timedRevision = legacyVideoContentRevision(content);
     return {
-      model, seconds, content, prompt: buildVideoPrompt(content, seconds), timing, revision: videoContentRevision(content),
+      run, model, seconds, content, prompt: buildVideoPrompt(content, seconds), timing, revision: videoContentRevision(content),
       fingerprintInputs: { revision: timedRevision, model, seconds, ...(timeline && voiceover ? { take: voiceover.id } : {}) },
     };
   }
@@ -222,7 +225,7 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
       await store(ctx, code, version.filename, provider, film);
       const media = isPresenterModelId(model) ? await probePresenterFilm(file, Number(job.params.durationSec), ctx.signal) : await probeClip(file, ctx.signal);
       const done = await completeVersion(sql, version.id, {
-        details: { ...media, filmSec: media.durationSec, requestedSec: job.params.durationSec, ...madeFor(job.params), ...presenterDetails(job.params, film) },
+        details: { ...media, ...(job.params.panelAnimation ? {panelAnimation:true,panelKeys:job.params.panelKeys}:{}), filmSec: media.durationSec, requestedSec: job.params.durationSec, ...madeFor(job.params), ...presenterDetails(job.params, film) },
       });
       await ctx.assertOwned();
       await activateVersion(sql, version.id);
@@ -266,7 +269,11 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
     async run(ctx) {
       const code = assertSafeTopicCode(ctx.job.topicCode);
       const provider = providerOf(ctx.job);
-      const film = await makeFilm(ctx, code, provider);
+      const panels = ctx.job.params.model===PANEL_MODEL ? await request(ctx.job.topicId,PANEL_MODEL):null;
+      const film = panels?.content.panelRevision ? await (async()=>{
+        assertUnchanged(ctx.job,code,panels.fingerprintInputs);
+        return animatePanels(ctx,panels.run,panels.content,providers.fal,dataDir);
+      })() : await makeFilm(ctx, code, provider);
       await ctx.setStep('downloading');
       return save(ctx, code, provider, film);
     },
@@ -275,6 +282,7 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
       const { run, topicCode, clock } = await approved(job.topicId);
       const { selected, current } = await wholeVideo(sql, topicCode, run, clock);
       const wanted = isPresenterModelId(job.params.model);
+      if (job.params.model===PANEL_MODEL && run.stage3?.scenes.some(s=>s.panel) && selected?.details.panelAnimation!==true) return null;
       if (!selected || !current || (selected.details.pictureKind === 'presenter') !== wanted) return null;
       const { downloadUrl } = toVersionView(selected);
       if (!downloadUrl || typeof selected.details.durationSec !== 'number') return null;
@@ -284,7 +292,7 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
       };
     },
 
-    estimateUsd: ({ params }) => (isVideoModelId(params.model) ? estimateVideoCostUsd(params.model, Number(params.durationSec)) : null),
+    estimateUsd: ({ params }) => (isVideoModelId(params.model) ? estimateVideoCostUsd(params.model, Number(params.purchaseSeconds ?? params.durationSec)) : null),
 
     recover: (job) => (job.providerTaskId && chargesOnResume(job) ? 'interrupt' : defaultRecoveryDecision(job)),
     chargesOnResume,
