@@ -200,3 +200,24 @@ test('a catalog with custom headings can drive its own clickable ad without a gl
   expect(markup).toContain('href="https://example.test/rose"');
   expect(markup).toContain('aria-label="Perfume on silk"');
 });
+
+test('reframing a vertical ad leaves the square layout untouched and the image can be relinked',async({page})=>{
+  await page.goto('/');
+  await page.getByTitle('Use Fragrance launch template').click();
+  await button(page,'Media').click();
+  const select=page.getByLabel('Canvas size');
+  const zoom=page.getByRole('slider',{name:'Zoom'});
+  await select.selectOption('story');
+  await page.getByText('Adjust only Story').click();
+  await zoom.press('End');
+  await expect(zoom).toHaveValue('3');
+  await select.selectOption('square');
+  await expect(zoom).toHaveValue('1');
+  await button(page,'Fit entire image').click();
+  await select.selectOption('story');
+  await expect(zoom).toHaveValue('3');
+  await expect(button(page,'Fill')).toHaveAttribute('aria-pressed','true');
+  await page.getByText('Adjust only Story').click();
+  await expect(zoom).toHaveValue('1');
+  await expect(button(page,'Fit entire image')).toHaveAttribute('aria-pressed','true');
+});

@@ -1,4 +1,4 @@
-import { atTime, FORMATS, readableInk, type Campaign, type Shot } from './model';
+import { atTime, cropFor, FORMATS, readableInk, type Campaign, type Shot } from './model';
 
 type Context = CanvasRenderingContext2D;
 export type Visual = HTMLImageElement | HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas;
@@ -104,8 +104,9 @@ function photo(ctx: Context, rect: Rect, shot: Shot, layers: Layers, c: Campaign
   const art = layers.get(shot.media);
   const { x, y, w, h } = rect;
   if (art) {
-    const zoom = shot.motion === 'Glide' && shot.fit === 'fill' ? 1 + .11 * p : 1;
-    const box = imageBox(art, rect, shot, zoom);
+    const crop = cropFor(shot,c.format);
+    const zoom = shot.motion === 'Glide' && crop.fit === 'fill' ? 1 + .11 * p : 1;
+    const box = imageBox(art, rect, crop, zoom);
     if (box) {
       if (shot.exposure || c.monochrome) ctx.filter = `brightness(${1 + shot.exposure}) grayscale(${c.monochrome ? 1 : 0})`;
       ctx.drawImage(art, box.x, box.y, box.w, box.h);

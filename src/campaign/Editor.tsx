@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, AudioLines, ChevronLeft, ChevronRight, ChevronsLeft, Clapperboard, CloudCheck, Columns2, Copy, CopyPlus, Download, Expand, History, Image as ImageIcon, LayoutTemplate, MoreHorizontal, Move, Paintbrush, Plus, Redo2, Scan, Send, ShieldCheck, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react';
-import { type Project, type Campaign, type Shot, atTime, applyVariant, timeline, FORMATS, newShot } from './model';
+import { type Project, type Campaign, type Shot, atTime, applyVariant, cropFor, cropPatch, timeline, FORMATS, newShot } from './model';
 import { useCreative } from './studio';
 import { type SaveHook, useDocument } from './editorState';
 import { Preview, PlayerBar, Thumbnail, usePlayback } from './Preview';
@@ -75,7 +75,7 @@ function Sequence({ controls, current }: { controls: Controls; current: Campaign
   const insert = (copy: boolean) => {
     const shots = [...c.shots];
     const s = c.shots[index];
-    shots.splice(index + 1,0,copy ? {...s} : { ...newShot('','',s.media),x:s.x,y:s.y,fit:s.fit,zoom:s.zoom });
+    shots.splice(index + 1,0,copy ? {...s} : { ...newShot('','',s.media),x:s.x,y:s.y,fit:s.fit,zoom:s.zoom,crops:s.crops });
     update(shots,index+1);
     if (!copy) select('Copy');
   };
@@ -206,16 +206,16 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
           onDoubleClick={() => select('Copy')}
           onPointerDown={e => {
             if (!move || e.button !== 0 || !(e.target instanceof HTMLCanvasElement)) return;
-            const s = c.shots[index];
+            const s = cropFor(c.shots[index],c.format);
             e.currentTarget.setPointerCapture(e.pointerId);
             drag.current={left:e.clientX,top:e.clientY,index,x:s.x,y:s.y,scale:Math.max(60,e.target.clientWidth*.7)};
           }}
           onPointerMove={e => {
             const d = drag.current;
             if (!d || !move || d.index !== index) return;
-            const sign = c.shots[index].fit === 'fill' ? -1 : 1;
+            const sign = cropFor(c.shots[index],c.format).fit === 'fill' ? -1 : 1;
             const axis = (v:number,delta:number) => Math.max(0,Math.min(1,v+sign*delta/d.scale));
-            edit.shot(index,{x:axis(d.x,e.clientX-d.left),y:axis(d.y,e.clientY-d.top)});
+            edit.shot(index,cropPatch(c.shots[index],c.format,{x:axis(d.x,e.clientX-d.left),y:axis(d.y,e.clientY-d.top)}));
           }}
           onLostPointerCapture={() => {drag.current=null;}}>
           <Preview campaign={current} clock={clock} guide={guide} quiet onIssues={setIssues}/>

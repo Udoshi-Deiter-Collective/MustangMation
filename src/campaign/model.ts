@@ -52,15 +52,37 @@ export const kitSchema = z.object({
 }).strict();
 export type BrandKit = z.infer<typeof kitSchema>;
 
-export const shotSchema = z.object({
-  headline: z.string().max(120), body: z.string().max(280),
-  media: assetKey, x: z.number().min(0).max(1), y: z.number().min(0).max(1),
+const cropSchema = z.object({
+  x: z.number().min(0).max(1), y: z.number().min(0).max(1),
   zoom: z.number().min(1).max(3), fit: z.enum(['fill', 'contain']),
+}).strict();
+export type Crop = z.infer<typeof cropSchema>;
+
+export const shotSchema = cropSchema.extend({
+  headline: z.string().max(120), body: z.string().max(280), media: assetKey,
+  crops: z.partialRecord(z.enum(formats),cropSchema).optional(),
   exposure: z.number().min(-0.6).max(0.6),
   motion: z.enum(MOTIONS), weight: z.number().int().min(1).max(12),
   start: z.number().min(0).max(3600),
 }).strict();
 export type Shot = z.infer<typeof shotSchema>;
+
+export const defaultCrop = ():Crop=>({ x:.5,y:.5,zoom:1,fit:'fill' });
+
+// Overrides are per scene and placement. Relinking discards only the local crop.
+export function cropFor(s:Shot,format:Format):Crop {
+  const {x,y,fit,zoom}=s;
+  return s.crops?.[format] ?? {x,y,fit,zoom};
+}
+export function cropPatch(s:Shot,format:Format,patch:Partial<Crop>):Partial<Shot> {
+  return s.crops?.[format] ? {crops:{...s.crops,[format]:{...cropFor(s,format),...patch}}} : patch;
+}
+export function setLocalCrop(s:Shot,format:Format,local:boolean):Partial<Shot> {
+  const crops={...s.crops};
+  if(local) crops[format]=cropFor(s,format);
+  else delete crops[format];
+  return {crops:Object.keys(crops).length ? crops : undefined};
+}
 
 export const variantSchema = z.object({
   key: z.string().trim().min(1).max(64), headline: z.string().max(120), body: z.string().max(280),
@@ -113,7 +135,7 @@ export const defaultKit = (): BrandKit => ({
   face: 'Modern', tone: 'Clear and conversational', disclosure: '', avoid: '', locked: false,
 });
 export const newShot = (headline = '', body = '', media = 'abstract'): Shot => ({
-  headline, body, media, x: .5, y: .5, zoom: 1, fit: 'fill', exposure: 0, motion: 'Glide', weight: 1, start: 0,
+  headline, body, media, ...defaultCrop(), exposure: 0, motion: 'Glide', weight: 1, start: 0,
 });
 export const emptyCampaign = (): Campaign => ({
   title: 'Untitled campaign', kind: 'still', format: 'square', industry: 'Other', product: '', brief: '', audience: '',

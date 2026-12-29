@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { registerBrandFonts } from '../../server/brandFonts';
 import { catalog, fromDirection } from '../campaign/catalog';
-import { formats, mediaUrl, timeline } from '../campaign/model';
+import { campaignSchema, cropFor, cropPatch, formats, mediaUrl, setLocalCrop, timeline } from '../campaign/model';
 import { paint, type Layers, type Visual } from '../campaign/paint';
 
 test('every industry has its own working image and the complete story fits all placements', async () => {
@@ -25,4 +25,21 @@ test('every industry has its own working image and the complete story fits all p
     }
   }
   assert.deepEqual(issues, []);
+});
+
+test('a local placement crop survives a campaign round trip and can return to the common framing', () => {
+  const c=fromDirection(catalog[1]);
+  const s=c.shots[0];
+  const separate={...s,...setLocalCrop(s,'story',true)};
+  const portrait={...separate,...cropPatch(separate,'story',{x:.25,y:.8,zoom:2})};
+  const saved=campaignSchema.parse({...c,shots:[portrait]}).shots[0];
+  assert.deepEqual(cropFor(saved,'story'),{x:.25,y:.8,zoom:2,fit:'fill'});
+  assert.deepEqual(cropFor(saved,'square'),cropFor(s,'square'));
+  const shared={...saved,...cropPatch(saved,'square',{fit:'contain'})};
+  assert.equal(cropFor(shared,'story').fit,'fill');
+  assert.equal(cropFor(shared,'link').fit,'contain');
+  const again={...shared,...setLocalCrop(shared,'story',false)};
+  assert.deepEqual(cropFor(again,'story'),cropFor(again,'square'));
+  assert.equal(again.crops,undefined);
+  assert.ok(!campaignSchema.safeParse({...c,shots:[{...s,crops:{unknown:cropFor(s,'square')}}]}).success);
 });

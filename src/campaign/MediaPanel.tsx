@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Eraser, ImagePlus, RotateCcw, Sparkles } from 'lucide-react';
-import { ART, artLabel, mediaUrl, type Asset } from './model';
+import { ART, artLabel, cropFor, cropPatch, defaultCrop, setLocalCrop, FORMATS, type Crop, type Format, mediaUrl, type Asset } from './model';
 import { providerNotice, type Controls } from './inspector';
 import { useCreative } from './studio';
 import { visualAccept, messageOf } from './client';
@@ -100,9 +100,13 @@ export function MediaPanel({ edit, index, clock }: Controls) {
   const { busy, error, run } = useTask();
   const asset = library.assets.find(a => a.id === s.media);
   const visuals = library.assets.filter(a => !a.mime.startsWith('audio/'));
+  const crop = cropFor(s,c.format);
+  const frame = (patch:Partial<Crop>) => shot(index,cropPatch(s,c.format,patch));
+  const local=!!s.crops?.[c.format];
+  const independent=Object.keys(s.crops ?? {}) as Format[];
   const pick = (media: string) => {
     clock.pause();
-    shot(index,{media,x:.5,y:.5,start:0,zoom:1,fit:'fill',exposure:0});
+    if(media!==s.media) shot(index,{media,...defaultCrop(),crops:undefined,start:0,exposure:0});
   };
   const attach = (files: File[]) => run(async () => {
     if (files.some(f => !visualAccept.split(',').includes(f.type))) throw new Error('Choose photos or video clips.');
@@ -151,14 +155,19 @@ export function MediaPanel({ edit, index, clock }: Controls) {
       <small>Clips loop to fill the scene. Add audio separately on the Audio tab.</small>
     </>}
     <div className="vc-row"><h3>Framing</h3>
-      <IconButton icon={RotateCcw} label="Reset framing" onClick={() => pick(s.media)}/></div>
+      <IconButton icon={RotateCcw} label="Reset framing" onClick={() => frame(defaultCrop())}/></div>
+    <Toggle label={'Adjust only '+FORMATS[c.format].name} checked={local}
+      onChange={value=>shot(index,setLocalCrop(s,c.format,value))}/>
+    <small>{local ? 'Zoom, position and fit apply to this size. Turn off to restore the shared framing.' :
+      independent.length ? 'Changes apply to all sizes except '+independent.map(id=>FORMATS[id].name).join(', ')+'.' :
+      'Zoom, position and fit apply to every size of this scene.'}</small>
     <div className="vc-group">
-      <button type="button" aria-pressed={s.fit === 'fill'} onClick={() => shot(index,{fit:'fill'})}>Fill</button>
-      <button type="button" aria-pressed={s.fit === 'contain'} onClick={() => shot(index,{fit:'contain',zoom:1})}>Fit entire image</button>
+      <button type="button" aria-pressed={crop.fit === 'fill'} onClick={() => frame({fit:'fill'})}>Fill</button>
+      <button type="button" aria-pressed={crop.fit === 'contain'} onClick={() => frame({fit:'contain',zoom:1})}>Fit entire image</button>
     </div>
-    <Slider label="Zoom" min={1} max={3} value={s.zoom} onChange={zoom => shot(index,{zoom})}/>
-    <Slider label="Horizontal position" value={s.x} onChange={x => shot(index,{x})}/>
-    <Slider label="Vertical position" value={s.y} onChange={y => shot(index,{y})}/>
+    <Slider label="Zoom" min={1} max={3} value={crop.zoom} onChange={zoom => frame({zoom})}/>
+    <Slider label="Horizontal position" value={crop.x} onChange={x => frame({x})}/>
+    <Slider label="Vertical position" value={crop.y} onChange={y => frame({y})}/>
     <Slider label="Exposure" min={-.6} max={.6} value={s.exposure} onChange={exposure => shot(index,{exposure})}/>
     <Toggle label="Black and white across scenes" checked={c.monochrome} onChange={monochrome => change({monochrome})}/>
     <hr/><h3>Studio images</h3>
@@ -168,6 +177,6 @@ export function MediaPanel({ edit, index, clock }: Controls) {
           'radial-gradient(ellipse at top right, ' + c.brand.accent + ', ' + c.brand.base + ')'}}>{id}</span>}
       </button>)}
     </div>
-    {cutout && asset && <Cutout asset={asset} apply={media => shot(index,{media,fit:'contain',x:.5,y:.5,zoom:1})} close={() => setCutout(false)}/>}
+    {cutout && asset && <Cutout asset={asset} apply={media => shot(index,{media,...defaultCrop(),crops:undefined,fit:'contain'})} close={() => setCutout(false)}/>}
   </div>;
 }
