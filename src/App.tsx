@@ -1,5 +1,5 @@
 import { draftPosts } from './utils/platformCopy';
-import { productionQueue } from './campaign/productionQueue';
+import { productionProgress, productionQueue } from './campaign/productionQueue';
 import { advertisingBrief } from './campaign/direction';
 import CampaignStudio from './campaign/CampaignStudio';
 import { productionBrief, linkedMasters, prepareMaster } from './campaign/bridge';
@@ -148,7 +148,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const [advanced,setAdvanced] = useState(() => window.location.pathname === '/production' || new URLSearchParams(window.location.search).has('calendar_oauth'));
   const creativeReturn = useRef(window.location.hash || '#create');
   const switchWorkspace = (production: boolean) => {
-    if (production) creativeReturn.current = window.location.hash || '#create';
+    if (production && !advanced) creativeReturn.current = window.location.hash || '#create';
     window.history.pushState(null,'',production ? '/production' : '/studio' + creativeReturn.current);
     setAdvanced(production);
     window.scrollTo(0,0);
@@ -182,7 +182,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     if (stageFirstRun.current) {
       stageFirstRun.current = false;
       // A reload moves no focus unless the user just signed in.
-      if (focusHeadingOnMount) cancelFocus = focusStageHeadingWhenReady(() => mainRef.current, frames);
+      if (focusHeadingOnMount || userInitiated) cancelFocus = focusStageHeadingWhenReady(() => mainRef.current, frames);
     } else if (userInitiated) {
       // The new stage's h1 may mount after async data, so retry for a bounded number of frames.
       cancelFocus = focusStageHeadingWhenReady(
@@ -199,7 +199,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       cancelFocus?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace.activeStage, advanced]);
+  }, [workspace.activeStage, workspace.activeTopicId, advanced]);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminSection, setAdminSection] = useState<AdminSectionId>('overview');
   const user = useSessionUser();
@@ -1414,6 +1414,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
   const production: Production = {
     user,settings,syncNotice,masters:linkedMasters(workspace),
+    listBriefs: () => activeTopics.map(topic => ({
+      topic, stage: productionProgress(topic, workspace.runs[topic.id], workspace.banList, topicProvenance.provenance).stage,
+    })),
     channels:openPublishingSetup,
     admin:isAdmin ? () => openAdmin('overview') : undefined,
     account:() => openAccount(),
@@ -1430,7 +1433,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       }
       if (topic) handleOpenTopicInStage(topic,stage);
       else handleSelectStage(stage);
-      switchWorkspace(true);
+      if (!advanced) switchWorkspace(true);
     },
     installBoard:async (topicId, {script,board,postCopy})=>{
       setWorkspace(prev=>{
@@ -1509,6 +1512,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
       <div className="flex-1 min-w-0 flex flex-col">
         <TopBar
+          production={production}
+          goToCampaignPage={(page) => { creativeReturn.current = '#' + page; switchWorkspace(false); }}
+          showActiveBrief={activeTopics.some(t => t.id === activeTopic.id)}
           activeStage={workspace.activeStage}
           activeTopic={activeTopic}
           isAutopilotRunning={isAutopilotRunning}
