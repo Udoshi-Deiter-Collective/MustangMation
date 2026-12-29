@@ -123,7 +123,7 @@ before(async () => {
   await edit((run) => ({ ...run, stage4: { ...run.stage4!, pictureKind: 'illustrated', visualSource: 'clips' } }));
   const video = createVideoHandler({
     sql: db.sql, dataDir, config, fetchImpl, routing: () => 'one-pass', ready: () => ({ ...NO_VIDEO_PROVIDERS, runway: true }),
-    headers: () => ({}), sleep: async () => {},
+    headers: () => ({}), sleep: () => new Promise((r) => setTimeout(r, 1)),
   });
   const handlers = {
     video,
