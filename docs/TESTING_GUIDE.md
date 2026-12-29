@@ -61,3 +61,9 @@ Follow the [editing kit guide](OPENREEL.md) with three shots, a 30-second local 
 Run through Create, the editor and the production monitor using a keyboard. Use Control or Command with K, the arrow keys, Enter, Tab, Shift with Tab, Space and Escape. Check focus after closing dialogs. Test light, dark and forced colors. Repeat the editor at 1024 × 768 and 1440 × 900. Confirm play controls remain reachable, and try an interrupted save and a stale revision in separate tabs.
 
 Report the page, project or test topic, revision, role, browser, window size, steps, expected result, observed result and any reference code. For media, include the timestamp, whether voice or other sound was present and the output dimensions. Redact personal details and credentials. The [coverage inventory](UI_CHECKLIST.md) maps the automated checks to the screens.
+
+## Reproduce a desktop verification run
+
+Follow the [repository checks](../README.md#checks) with a disposable PostgreSQL instance and no external test URL. Leave `RENDER_ENGINE` unset and run the suites one at a time. After a successful production build, use `E2E_SKIP_BUILD=1 VERIO_RENDER_BOARD=1 npm run test:e2e` in that same checkout. This exercises the complete storyboard on the default compositor. Rebuild if you change the application.
+
+On Linux, choose a short temporary directory on a volume where test programs can run. A long `TMPDIR` can make child processes collide on the local `tsx` socket and report `EADDRINUSE` on a `.pipe` path. A volume mounted with `noexec` prevents the OpenArt and FFprobe test doubles from starting. A short private directory on an executable volume resolves both cases without changing application permissions or test thresholds.

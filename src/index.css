@@ -1,7 +1,10 @@
-@import "tailwindcss";
+/* Only application sources define UI classes. Archives can lack Git ignore
+   metadata, and may link dependencies next to other worktrees and exports. */
+@import "tailwindcss" source("./");
 @import "./campaign/core.css";
 @import "./brand/verio.css";
 @import "./components/production.css";
+@source "../index.html";
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* One desktop workspace across Create, video production, account and admin. */
