@@ -152,7 +152,9 @@ export async function renderOne(opts: RenderOpts) {
   if (output === 'gif' && Math.max(w,h) > 1920) throw new Error('Choose a GIF placement up to 1920 pixels.');
   canvas.width = w;
   canvas.height = h;
-  const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: output === 'gif' });
+  // Use the preview's alpha-capable surface. An opaque context can bake
+  // colored LCD subpixels into small lettering. paint() fills the whole frame.
+  const ctx = canvas.getContext('2d', { willReadFrequently: output === 'gif' });
   if (!ctx) throw new Error('Canvas rendering is unavailable.');
   const media = await SceneMedia.load(c, assets, client.source, output === 'movie', signal);
   const draw: Draw = async (t, hold = false) => {

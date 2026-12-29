@@ -235,7 +235,7 @@ export async function openreelBundle(plan: EditPlan, signal: AbortSignal, report
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d', { alpha: false });
+  const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('This browser cannot draw video frames.');
   const clips = [];
   const titles = plan.titleLayer ? document.createElement('canvas') : null;

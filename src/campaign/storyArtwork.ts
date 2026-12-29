@@ -19,7 +19,7 @@ export async function preparePictures(
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
   canvas.height = 1920;
-  const ctx = canvas.getContext('2d', { alpha: false });
+  const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('The browser could not prepare the artwork.');
   const layers = await SceneMedia.load(movie, assets, source);
   try {

@@ -7,6 +7,16 @@
 /* One desktop workspace across Create, video production, account and admin. */
 #root { min-width: 1024px; }
 
+/* A canvas in the editor inherits typographic settings from its ancestors.
+   Keep measured copy independent of interface tracking, as it is on the
+   detached export canvas and the server. Each painter sets its own spacing. */
+canvas {
+  letter-spacing: normal;
+  word-spacing: normal;
+  font-feature-settings: normal;
+  font-variant: normal;
+}
+
 /* The interface, customer creative and measured video layouts share these faces. */
 @font-face {
   font-family: 'DM Sans';

@@ -131,7 +131,7 @@ export async function previewDraft(source: DraftSource, signal: AbortSignal, pro
   const canvas = document.createElement('canvas');
   canvas.width = FRAME_SIZE.width / 2;
   canvas.height = FRAME_SIZE.height / 2;
-  const ctx = canvas.getContext('2d', { alpha: false });
+  const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('This browser cannot draw draft video frames.');
   ctx.scale(0.5, 0.5);
   const film = await filmFrames(source, frames, canvas.width, canvas.height, signal);

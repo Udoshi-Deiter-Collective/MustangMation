@@ -47,3 +47,51 @@ test('Arabic split layout, direction overrides and unspaced caption exports', as
   expect(cues.length).toBeGreaterThan(2);
   expect(cues.join('')).toBe(text);
 });
+
+test('campaign canvas uses the same text width and line breaks as the exported PNG', async ({ page }, info) => {
+  await page.goto('/');
+  await page.getByTitle('Use Fragrance launch template').click();
+  await page.getByLabel('Canvas size').selectOption('rectangle');
+  await page.getByRole('textbox', { name: 'Headline', exact: true }).fill('An evening to remember');
+  await page.getByLabel('Supporting text').fill('Two fresh scents for spring.');
+  const canvas = page.locator('.vc-canvas canvas');
+  await expect(canvas).toHaveAttribute('width', '300');
+  await expect(page.locator('.vc-canvas .vc-loading')).toHaveCount(0);
+  // Chromium can inherit letter spacing from the editor even when the context
+  // reports none. A real title changed lines at the 888 px production limit.
+  const sizes = await canvas.evaluate(async (element: HTMLCanvasElement) => {
+    const font = '700 92px "Bricolage Grotesque", "DejaVu Sans", sans-serif';
+    await document.fonts.load(font);
+    return [element, document.createElement('canvas')].map((surface) => {
+      const ctx = surface.getContext('2d')!;
+      ctx.save();
+      ctx.font = font;
+      ctx.textRendering = 'geometricPrecision';
+      const width = ctx.measureText('MORE SPACE / LESS').width;
+      ctx.restore();
+      return width;
+    });
+  });
+  const preview = await canvas.evaluate((element: HTMLCanvasElement) => element.toDataURL().split(',')[1]);
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByLabel('File format').selectOption('png');
+  const received = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PNG', exact: true }).click();
+  const path = info.outputPath('typeset.png');
+  await (await received).saveAs(path);
+
+  // The left column contains just the type and a solid background, so the
+  // comparison is independent of any photograph resampling.
+  const pixels = async (source: string | Buffer) => {
+    const image = await loadImage(source);
+    expect([image.width, image.height]).toEqual([300, 250]);
+    const ctx = createCanvas(300, 250).getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    return Buffer.from(ctx.getImageData(0, 0, 140, 250).data);
+  };
+  const proof = await pixels(Buffer.from(preview, 'base64'));
+  const png = await pixels(path);
+  expect.soft(sizes[0]).toBeCloseTo(sizes[1], 3);
+  expect(sizes[0]).toBeGreaterThan(888);
+  expect(proof.equals(png), 'The PNG changed the lettering or its antialiasing.').toBe(true);
+});
