@@ -3,6 +3,7 @@ import { fileName } from './batch';
 import { applyVariant, atTime, FORMATS, timeline, type Campaign, type Format, type Variant } from './model';
 import { SceneMedia } from './media';
 import { paint } from './paint';
+import { breakRun, textDirection } from './typography';
 import type { RenderOpts } from './export';
 
 // A review contains flattened frames and the public copy only. There are no
@@ -66,14 +67,9 @@ export function wrapProof(text: string, width: number, measure: Width) {
       if (line) lines.push(line);
       line = word;
       if (measure(word) > width) {
-        line = '';
-        for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(word)) {
-          if (line && measure(line + segment) > width) {
-            lines.push(line);
-            line = '';
-          }
-          line += segment;
-        }
+        const parts = breakRun(word, width, measure);
+        line = parts.pop() ?? '';
+        lines.push(...parts);
       }
     }
     lines.push(line);
@@ -160,7 +156,7 @@ function textTools(doc: PDFDocument, regular: PDFFont, bold: PDFFont) {
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#18181c';
     ctx.font = (strong ? '700' : '400') + ' ' + size + 'px "DM Sans", sans-serif';
-    ctx.direction = /^[^\p{L}]*[\u0590-\u08ff]/u.test(text) ? 'rtl' : 'ltr';
+    ctx.direction = textDirection(text);
     ctx.textAlign = 'left';
     ctx.fillText(text, 0, size * 1.25, w - 2);
     const image = await doc.embedPng(ctx.canvas.toDataURL('image/png'));
