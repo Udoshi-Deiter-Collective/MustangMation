@@ -1,32 +1,53 @@
-# Verio: guide for testers
+# Try Verio on desktop
 
-Sign in at https://www.mustangmation.com with the account you were invited to.
+Use an isolated local server or a test workspace. Start with a fresh browser profile and a 1024 × 768 or larger window. The first exercise works without an account. The remaining exercises use two invited editors, locally generated speech, your own media and disconnected or simulated channels. Leave live provider purchases, external uploads to social networks and real schedules off.
 
-## Make a video
+## 1. Make a first ad
 
-1. Pick a topic. Topic 013 is ready-made; for a new one, write the script (Stage 2), then the storyboard (Stage 3).
-2. In **AI Animator** (Stage 3), approve the storyboard.
-3. In **Video Producer** (Stage 4), use the **Generate video** panel at the top. Choose a picture:
-   - **Drawn graphics**: no picture to buy. Start here.
-   - **Illustrated film** or **Presenter**: a video provider charges for these. Pick the **Video generator**; the price is shown before you confirm. An admin must first connect a provider with credit (Admin, AI & Media).
-4. Press **Generate video**, read the price, then **Start**.
-5. When it finishes, watch it on the same page and read the file checks.
+1. Open `/`. In **Campaign brief**, enter “Create a 12-second 9:16 video for Cedar coffee for hikers. 15% off through June 7. Ready for dawn? Shop now.” Drop in a product photo you own or pick a template.
+2. Check the suggested size, duration and offer. Choose **Create ad**. Change the headline and add an exact disclosure under **Design**.
+3. Under **Product**, reposition the packshot. Switch to square, change only the square position, then return to portrait. Check the label, proportions and logo. Record any overlap with the offer or action.
+4. Select **Motion**, change the text entrance and scrub the timeline. Add a middle keyframe and scale the headline down. Verify that the disclosure stays still. Undo and redo.
+5. Open **Export** and download a PNG of a later frame. Compare it to the frame chooser. Try a clean photo. Check that the latter includes the product and omits the added type and logo.
+6. Save a .verio file, open it in another browser session and confirm the media and edits arrived. A new workspace should contain zero prior campaigns. A template becomes a project only when used.
 
-If the provider fails a picture, press **Generate video** again. It shows the price again before buying.
+Record time to first editable ad and time to first successful download. Include anything you had to search for.
 
-## What to report
+## 2. Check real timing
 
-For each problem: the topic number, what you pressed, what you expected, what happened, and the reference code if one is shown.
+1. Use **Audio** to upload a short voice recording. Enter the exact transcript. If a local voice is enabled, you can generate a test take from the transcript.
+2. Open **Edit timing or import SRT**. Import the plain UTF-8 sample below, play it, set a new start using the playhead, enable **Show captions in video** and apply. Adjust the speech or transcript for your delivery.
+3. Download the SRT. Check the silent gap, timing, punctuation and words against the video. Try an overlapping caption and check that Apply remains disabled until fixed.
+4. Choose **Karaoke** and add a background audio file you have permission to use. Enable **Lower background audio during speech**. Listen during the voice and during a pause. Compare the monitor to the actual exported file with sound on.
 
-Please judge the video itself too:
+```srt
+1
+00:00:00,250 --> 00:00:01,500
+Ready for dawn?
 
-- Do the captions match the voice, and are they easy to read?
-- Do the on-screen cards help, or do they hide the picture?
-- Does the picture match what is being said?
-- Would you post it?
+2
+00:00:02,000 --> 00:00:04,250
+Take Cedar on the trail.
+```
 
-## Not part of this test
+## 3. Review and adapt
 
-Skip **Presenter** for now: it charges money and has not had a paid test run yet.
+1. Sign in, save a private brand kit and apply it. Save the ad as a template without audio. Confirm the new draft contains no voice, transcript or captions.
+2. Create two variants with separate offers and URLs. Change a later scene using **Adapt full ad**. Preview each, then import an update to one row. Check the other row and its results stay intact.
+3. Make a translated draft. Keep an exact numeral, review the disclosure and confirm the previous voice and captions are gone. Check a right-to-left headline and an unspaced caption in campaign output.
+4. Request review from the second editor. Review the correct version and send it back with comments. Approve a revision and edit the original. The old approval must no longer authorize delivery. Consult version history and restore a previous revision.
+5. Export a review PDF and a ZIP for selected versions. Check names, dimensions, prices, URLs, alt text, file sizes and any .srt files. Verify that internal notes and results are absent from the PDF.
 
-Publishing to social accounts and analytics have not been tried against real accounts. Do not publish.
+## 4. Verify both video paths
+
+- **Use the campaign as designed.** Prepare a portrait version for publishing. Review the actual MP4, file checks, creative revision, copy, account, mode and visibility for each selected channel. Leave the final confirmation untouched.
+- **Make a narrated production.** Choose **Script & storyboard** and **Use my script and visuals**. Give each of six panels a line. Use **Check timing with local voice**. Create a draft, inspect each panel and approve the correct version. Choose **Slideshow** with a local voice where available. Check that new work starts with the corner emblem off. Review the actual output in **Master** and use **Preview** to check the same frames, safety guides and captions. Confirm the final panel contains the action and disclosure.
+- **Bring a finished file.** Choose **Upload & publish** with an isolated 1080 × 1920 test MP4. An unsuitable file must explain what failed. Verify a valid master has measurable file checks and a separate publishing review. A disabled or disconnected destination should say how to connect it.
+
+Test retry, scheduled publishing, partial failure and duplicate prevention only with the local integration fixtures. Keep real channels disconnected throughout this exercise.
+
+## 5. Check access and recovery
+
+Run through Create, the editor and the production monitor using a keyboard. Use Control or Command with K, the arrow keys, Enter, Tab, Shift with Tab, Space and Escape. Check focus after closing dialogs. Test light, dark and forced colors. Repeat the editor at 1024 × 768 and 1440 × 900. Confirm play controls remain reachable, and try an interrupted save and a stale revision in separate tabs.
+
+Report the page, project or test topic, revision, role, browser, window size, steps, expected result, observed result and any reference code. For media, include the timestamp, whether voice or other sound was present and the output dimensions. Redact personal details and credentials. The [coverage inventory](UI_CHECKLIST.md) maps the automated checks to the screens.

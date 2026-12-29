@@ -1,25 +1,53 @@
-# Verio front-end conversion
+# Verio desktop coverage
 
-A check marks implementation for the listed sections. Browser coverage is recorded separately below. Shared controls live in src/index.css. Public pages have their own stylesheets.
+Each check identifies implemented interface states. The test map below identifies which flows have automated coverage. Use the [tester guide](TESTING_GUIDE.md) for hands-on acceptance.
 
-## Public and session
-- [x] Overview hero, mobile menu, image navigation, film playback, workflow steps, tour tabs, screenshot viewer, storyboard strip and direction, FAQ, final action and footer
-- [x] Sign-in, SSO, theme, gallery and motion toggle, stage chips, overview link, demo viewer, access help, invitation and password reset including validating, expired, used, invalid and unavailable links
-- [x] Access denied, session ended, disabled account, development login, active-work sign-out confirmation, loading, retry, sync errors and conflict drafts
+## Access and navigation
 
-## Workspace
-- [x] Sidebar, stage disclosure, project transfer, mobile navigation, breadcrumb, help, theme and user menu
-- [x] Home greeting and resume, KPI shortcuts, to-do list, active episode, upcoming schedule, pipeline health, recent episodes and monetization
+- [x] Desktop Create landing page, theme choice, guest workspace, empty states, sign-in and draft transfer
+- [x] Sign-in, SSO, reduced motion, access help, invitation and password reset with expired, used and invalid links
+- [x] Access denied, session ended, disabled account, development sign-in, active work on sign-out, loading, retry and conflict drafts
+- [x] Expanded and collapsed navigation, campaign and production switch, help, Control or Command with K, keyboard result selection, empty search and focus return
+- [x] One desktop layout from 1024 px wide, including 1024 × 768 and 1440 × 900. Vertical and small display ad outputs remain selectable.
+
+## Campaign workspace
+
+- [x] Create, freeform brief, structured details, product page, attach and remove media, type and placement overrides, industry recommendations, recent work
+- [x] Campaign list, search, filters, duplicate, rename, delete, empty results and open .verio file with failed import recovery
+- [x] Templates, industry and type filters, original examples, private templates, save with optional audio and variants, reuse without results or approvals
+- [x] Media library, file picker, upload, preview, error, asset in use and removal
+- [x] Brand kit editor with logo, colors, preferred voice, restricted language, required disclosure and lock
+- [x] Reviews, incoming and outgoing, pending and outdated, review request, selected variants, comments, request changes, approval and updated status
+- [x] Publish, connected and disconnected destinations, finished upload, catalogue, calendar and performance entry points
+
+## Editor
+
+- [x] Document name, changing, saving, saved, conflict, retry, save a copy, version list and restore, undo and redo, additional actions, collapsible inspector, full preview
+- [x] Copy, offer, supporting text, action, brand, destination, audience, industry, writing alternatives and explicit provider confirmation
+- [x] Design, layouts, typography, size, alignment, overlay, logo, palette, required wording and brand kit
+- [x] Media, original and generated assets, per-placement framing, relink, drag and numeric controls, replace all, clip trim, repeat, volume and image issue
+- [x] Product, source label, cutout, background sampling, tolerance, preserved internal details, pose, shadow, movement and placement override
+- [x] Motion, scene strip, scene order, duplicate, delete, durations, text presets, easing, keyframe addition, deletion, position, opacity, scale and vertical offset
+- [x] Audio, microphone, file, local and paid voice, transcript, duration fit, voice rate, loop, volume, soundtrack, automatic background reduction and audible preview
+- [x] Captions, estimated and imported timing, selectable list, playhead, split, merge, add, remove, overlaps, undo, cancel, word effects, SRT and burned text
+- [x] Variants, manual edit, opening or full sequence, map spreadsheet fields, preview impact, merge or replace, per-row links and results, clean adaptation to another language
+- [x] Review, creative checks, sizing issues, unresolved wording, notes, approval and variant-specific publishing
+- [x] Export, later frame and clean photo, stills, GIF size checks, HTML package, video, row and size selection, ZIP manifest, captions, proof PDF, cancellation and errors
+- [x] Preparation for production, chosen script, line-per-panel mapping, local timing read, final card, confirmation and separate draft. Preparation for publishing, portrait version, revision check, channel choice and file measurement
+
+## Production workspace
+- [x] Sidebar, stage disclosure, project transfer, campaign workspace link, search, breadcrumb, help, theme and user menu
+- [x] Empty studio, resume, KPI shortcuts, current tasks, active production, upcoming schedule, pipeline health, recent work and monetization
 - [x] Onboarding, autopilot plan, import confirmation, stage menus and sticky actions
 - [x] Jobs tray, status, progress, controls, cost confirmation, cancellation, toasts and error references
 
 ## Production
-- [x] Queue, pillar coverage, search, mobile pillar disclosure, filters, sorting, row actions, add, import, delete and schedule
+- [x] Queue, pillar coverage, search, pillar visibility, filters, sorting, row actions, add, import, delete and schedule
 - [x] Writer, format, tuning, script and style references, link and file preview dialogs, upload errors, compile progress, hook comparison, visual style picker, research, citation editor and lookup, manifest
 - [x] Animator, prerequisite and compile states, brand swatches, scene labels, style summary, preview, storyboard, claims, critic diff, approval, scene generation, earlier clips and whole-video controls
 - [x] Producer, illustrated, presenter and drawn picture choices, model, image upload, price confirmation, blocked state and job controls
-- [x] Producer master and canvas monitors, preview, guides, voice, stale narration, word timing, captions, assembly, export, external upload, versions, restore alert and file QA
-- [x] Publisher, platform cards, claims, checkpoint, unlisted verification, publication schedule, timeliness, telemetry chart, feedback diff and applied actions
+- [x] One monitor for Master, Preview and Storyboard tools where available. Frame stepping, PNG snapshot, overlays, guides, voice, stale narration, corrected word timing, caption editing, opt-in emblem, assembly, external upload, versions, restore alert and file QA
+- [x] Actual video, download, destination cards, captions, visibility, claims, checkpoint, unlisted verification, per-channel schedule, consent, receipts, failures, partial retries and feedback
 
 ## Library and planning
 - [x] Calendar, metrics, period controls, slot editor, status, connections drawer and timeliness
@@ -44,17 +72,24 @@ A check marks implementation for the listed sections. Browser coverage is record
 - [x] Andromeda token bridge, data tables, date picker, icon buttons, segmented controls, waveform, gauges and charts. Chart data marks and media frames retain their domain colors.
 - [x] System theme, explicit overrides, reduced motion and forced-color fallbacks
 
-## Verification
+## Test map
 
-The checks above refer to styling. The following tests exercise representative states with isolated local accounts. They do not certify every provider response, source upload, permission combination or live publishing flow.
+The named specs live under [e2e](../e2e/). Each local browser run creates disposable accounts and storage.
 
-| Suite | Coverage |
+| Area | Representative checks |
 | --- | --- |
-| neumorphism.spec.ts | Computed raised and inset effects, dashboard icons, all ten destinations in light and dark, 390px reflow, mobile filters and navigation, forced-color focus, seven Admin and five Account sections |
-| visual.spec.ts and fonts.spec.ts | Sign-in and theme, queue actions, modal focus, widescreen sizing, stages, catalogue, analytics, sign-out and self-hosted fonts |
-| overview.spec.ts | Gallery, film playback, scroll preview, tour, enlarged viewer, FAQ, sign-in and reduced-motion mobile menu |
-| a11y-axe.spec.ts and a11y-offpath.spec.ts | Critical light and dark scans, additional light theme scans including onboarding, Admin, Account and dialogs |
-| keyboard.spec.ts | Sign-in through publish readiness and overlay focus |
-| generate-video.spec.ts | Local drawn graphics, confirmation, voice and master generation |
+| Entry and blank state | overview, invite, campaign-start, campaign-baseline, campaign-navigation, roles |
+| Desktop and input | campaign-accessibility, a11y-axe, a11y-offpath, visual, fonts, keyboard, neumorphism |
+| Editing and recovery | campaign-workflow, campaign-product, campaign-portable, campaign-import, concurrent-editors, failure |
+| International and bulk | campaign-typography, campaign-localization, campaign-feed, campaign-export, campaign-proof |
+| Timing and playback | campaign-motion, campaign-captions, preview, preview-parity, storyboard-grid, video-generation |
+| Review and production | approvals, campaign-board, claims-check, sources, generate-video, jobs, topic-import |
+| Delivery | campaign-studio, simple-button, publish-outcome, calendar-scheduling, telemetry, zz-restore-upload |
+| Administration | account-tokens, account-zernio, roles, sec04-assets, campaign-guides |
 
-To capture fresh screenshots run `STUDIO_CAPTURE_UI=1 npx playwright test neumorphism` with the local scratch database configuration. Use only the seeded demo workspace for public images. The capture mode substitutes a fictional display name. The overview imports screens 03 through 10 from `docs/screenshots`.
+## Evidence still needed outside the local run
+
+- [ ] Human usability sessions across industries, including screen-reader feedback and observed time to first delivery
+- [ ] Provider account and payment checks for the actual configured installation
+- [ ] Controlled publication with an authorized destination and confirmation that the platform accepted, published and returned metrics for the correct asset
+- [ ] Jurisdiction, claim substantiation, rights and disclosure review by the advertiser before distribution
