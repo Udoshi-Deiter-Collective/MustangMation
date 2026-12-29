@@ -171,6 +171,10 @@ const campaign = {
           'Check current prices, inventory, dates and offer conditions. Confirm permissions for every likeness, image, clip, voice and soundtrack. Route sensitive claims to the right reviewer.',
         ],
         [
+          'Download a review PDF',
+          'In Export, choose placements and versions. Download review PDF includes contact sheets, the project name and copy, without the editable source files. For video, also share the final export to check timing and sound.',
+        ],
+        [
           'Ask a teammate',
           'Open Review and enter the email of another Verio account. The request appears in their Reviews inbox. They can preview this revision and its attached media, then approve it or describe changes.',
         ],
