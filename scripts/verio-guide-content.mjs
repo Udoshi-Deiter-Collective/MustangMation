@@ -426,6 +426,30 @@ const campaign = {
       ],
     },
     {
+      section: 'Delivery',
+      title: 'Check the finished frames',
+      image: '24-review-frames',
+      lead: 'Pause the uploaded or rendered video in Video Producer. Choose Inspect frames below the player to examine the stored file.',
+      steps: [
+        [
+          'Visit the opening',
+          'Frame numbers begin at zero. Choose Opening and then Before 5 s. Look for the first proof and check whether there is enough time to read it.',
+        ],
+        [
+          'Compare a cut',
+          'Enter a frame from cuts.csv. Use Previous frame and Next frame to check both sides. With the slider focused, use the arrow keys. Verify the title, picture and subtitles change together.',
+        ],
+        [
+          'Check the type',
+          'On a vertical master, show the safe zone and caption band. Check the lettering and required wording. Save frame PNG keeps the decoded picture without the guides.',
+        ],
+      ],
+      tip: [
+        'Finish the review',
+        'Close with Escape. Play the entire file with sound. Inspecting a frame leaves the master, QA result and publishing decision unchanged.',
+      ],
+    },
+    {
       section: 'Distribution',
       title: 'Decide where it goes',
       image: '07-stage5-publisher-monitor',

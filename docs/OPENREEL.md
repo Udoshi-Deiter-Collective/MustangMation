@@ -50,6 +50,17 @@ Do not copy lines from spreadsheets into a sponsored post without checking punct
 
 ![Upload dialog with the kit title, public copy and required wording ready for review](screenshots/23-return-edit.png)
 
+## Inspect a cut on the finished file
+
+In **Video Producer**, pause the uploaded or rendered master and choose **Inspect frames** below its player. Verio reads the picture timestamps from the stored file. Time is shown in minutes, seconds and milliseconds. The first picture is frame **0**.
+
+1. Choose **Opening** and **Before 5 s** to check the first proof figure. The latter opens the last picture that starts before five seconds.
+2. Enter a start frame from `cuts.csv`, then use **Previous frame** and **Next frame**. The slider also accepts arrow keys. If your editor changed the frame rate or trimmed the start, compare by time.
+3. For a 9:16 file, turn on **Show safe zone and caption band**. Check lettering, required wording and line breaks. **Save frame PNG** saves the decoded picture without guides. Use **Last frame** to check the final offer and action.
+4. Press Escape and watch the full master with sound. Inspection does not modify the file, resolve unassessed checks or authorize publishing. If your browser cannot read the codec or the file has ambiguous timestamps, download the master and review it in your editor.
+
+![Inspecting a finished master with the safe zone and caption band visible](screenshots/24-review-frames.png)
+
 ## What the return test measured
 
 One local OpenReel trial used three silent clips, a separate 48 kHz narration track and six timed subtitles. It exported 900 frames at 30 fps. The first upload failed two checks. Verio finished a new copy and measured it again.

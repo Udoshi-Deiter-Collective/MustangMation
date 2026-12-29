@@ -60,6 +60,7 @@ const names = [
   '21-caption-timing',
   '22-editing-kit',
   '23-return-edit',
+  '24-review-frames',
 ];
 const ready = names.map((name) => {
   const file = name + '.png';

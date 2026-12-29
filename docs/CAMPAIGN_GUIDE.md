@@ -89,6 +89,8 @@ For one video or animation, choose **Export → Editing kit**. Select the creati
 
 Follow the [OpenReel workflow](OPENREEL.md) to assemble the clips, WAV tracks, timed SRT and optional titles. Use **Upload finished edit** or **Publish → Upload video** for the completed portrait file. Review the manifest before applying its text. All eleven file checks run again. Check proof, safe zones and type visually. Confirm each destination and post separately from the upload.
 
+Choose **Inspect frames** under a finished video to [check the actual cuts](OPENREEL.md#inspect-a-cut-on-the-finished-file). Step between pictures, compare the opening proof and final offer, or show the safe zone and caption band. Frame numbering begins at zero. A saved PNG excludes the guides.
+
 ## From review to a scheduled post
 
 **Campaign.** Choose a ready version. For a still or a wide canvas, use **Make a vertical copy** and check the new crop and timing. Provide audio. Review and approve the saved version. Choose destinations or prepare the file first. **Prepare and check master** produces a file for review. The channel confirmation follows separately.
