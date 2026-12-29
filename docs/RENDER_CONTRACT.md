@@ -112,3 +112,6 @@ Compared with Remotion on the same inputs, for illustrated, drawn-card, comic, w
 - `src/video/layout.ts` now holds only the DOM measuring that the Remotion composition uses. The rules are in
   `src/video/compositor/layout.ts`.
 - Right-to-left lines keep their punctuation on the correct side. Remotion put the closing question mark on the wrong one.
+- A canvas in the page must carry its own `letter-spacing: normal; word-spacing: normal; font-feature-settings: normal`.
+  Chrome applies the page's inherited values to canvas text while `ctx.letterSpacing` still reports `0px`, and setting it
+  to `0px` changes nothing. Without this the preview measures text narrower than the render and can break lines elsewhere.
