@@ -982,7 +982,7 @@ export function Stage4VideoProducer({
             9:16 Master Assembly
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Preview the master against TikTok, Reels, and Shorts safe zones, generate narration, check file QA, and export a master.
+            Check the picture, voice and captions. Render a master to review the file before publishing.
           </p>
         </div>
 
@@ -995,132 +995,14 @@ export function Stage4VideoProducer({
         </div>
       </div>
 
-      {showGenerate && (
-        <GenerateVideoPanel key={`generate-${topic.id}`} topicId={topic.id} topicCode={topic.topicCode} run={run} providers={videoProviders} approved={isApproved}
-          onPictureChoice={onPictureChoice} onFlush={onFlushBeforePaying} onRefreshWorkspace={() => onRefreshWorkspace?.()} />
-      )}
-
-      {run && !isExternalMaster && (
-        <FilmTakes topic={topic} run={run} providers={videoProviders} preferredProvider={preferredVideoProvider} provenance={provenance ?? null}
-          approved={isApproved} styles={styleLibrary} onVideoStyleChange={onVideoStyleChange} onOpenStage2Style={onOpenStage2Style}
-          onFlush={onFlushBeforePaying} onChanged={() => onRefreshProvenance?.()} />
-      )}
-
-      {!provenance && provenanceError !== null && !(provenanceError instanceof StudioApiError && provenanceError.status === 404) && (
-        <div role="alert" data-testid="provenance-error" className="ember-alert ember-alert-error">
-          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-          <div className="min-w-0 space-y-2">
-            <p>Could not load the approval for this topic. {toErrorNotice(provenanceError, 'Please try again.').message}</p>
-            <ErrorReference correlationId={toErrorNotice(provenanceError, '').correlationId} />
-            {onRefreshProvenance && (
-              <button type="button" className="btn btn-outline btn-sm" onClick={onRefreshProvenance}>
-                Retry loading
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {restoreAlert}
-
-      {provenance && onApproveStoryboard && (
-        <StoryboardApproval provenance={provenance} />
-      )}
-
-      {narrationStale && provenance && (
-        <StaleNarrationAlert changedScenes={provenance.narration.changedScenes} />
-      )}
-
-      {!isExternalMaster && visuals && hasWholeVideo && (
-        <div data-testid="visual-source" className="ember-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <p className="text-sm text-[var(--color-on-surface)]">
-            {visuals.mode === 'video'
-              ? 'The finished video uses your generated video as its picture, and adds the voiceover, captions and brand mark.'
-              : 'The finished video uses the drawn storyboard graphics. Your generated video is kept.'}
-          </p>
-          <div className="flex flex-wrap gap-2 shrink-0">
-            {otherPictures.map(({ mode, label, choice }) => (
-              <button key={mode} type="button" className="btn btn-outline btn-sm" onClick={() => onUpdateStage4({ ...stage4, ...choice })}>{label}</button>
-            ))}
-          </div>
-        </div>
-      )}
-      {!isExternalMaster && visuals && !hasWholeVideo && (
-        <div data-testid="no-video-note" role="status" className="ember-alert ember-alert-info flex-wrap items-center justify-between gap-3">
-          <p>No video has been generated for this storyboard. Rendering now makes a video from the drawn graphics.</p>
-        </div>
-      )}
-      {stage4.masterRender?.clipNotes?.length ? (
-        <div data-testid="clip-notes" role="status" className="ember-alert ember-alert-warning">
-          <Info className="size-4 shrink-0 mt-0.5" />
-          <ul className="space-y-1">{stage4.masterRender.clipNotes.map((note) => <li key={note}>{note}</li>)}</ul>
-        </div>
-      ) : null}
-
-      {renderJob && (
-        <JobControlPanel
-          job={renderJob}
-          testId="render-job-panel"
-          dedupNotice={renderDedup}
-          focusOnMount={focusRenderPanel}
-          onNewTake={async () => {
-            await submitRender(true);
-            setRenderDedup(null);
-            setFocusRenderPanel(true);
-            pushToast('New take queued.', 'success');
-          }}
-        />
-      )}
-
-      {error && (
-        <div role="alert" data-testid="stage-error" className="ember-alert ember-alert-error">
-          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold">Voiceover synthesis failed</p>
-            <p className="text-xs mt-0.5">{error.message}</p>
-            <ErrorReference correlationId={error.correlationId} className="mt-1" />
-          </div>
-        </div>
-      )}
-
-      {exportNote && (
-        <div
-          role={exportSeverity === 'error' ? 'alert' : 'status'}
-          data-testid="export-notice"
-          data-severity={exportSeverity}
-          className={`ember-alert ${
-            exportSeverity === 'success'
-              ? 'ember-alert-success'
-              : exportSeverity === 'error'
-                ? 'ember-alert-error'
-                : 'ember-alert-info'
-          }`}
-        >
-          {exportSeverity === 'success' ? (
-            <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
-          ) : exportSeverity === 'error' ? (
-            <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-          ) : (
-            <Info className="size-4 shrink-0 mt-0.5" />
-          )}
-          <div className="min-w-0">
-            <p className="ember-data text-sm">
-              {exportNote}
-              {exportProgressPct > 0 && isExportingVideo && <span> {exportProgressPct}%</span>}
-            </p>
-            {exportSeverity === 'error' && <ErrorReference correlationId={exportReference} className="mt-1" />}
-          </div>
-        </div>
-      )}
-
       {/* Main Two-Column Workstation */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      <div className="studio-production-monitor">
         {/* Left: 9:16 Video Monitor (actual master video when present, with toggle to Storyboard canvas) */}
         {illustratedBoard && !activeMasterVideo && run ? (
-          <div className="xl:col-span-5"><VideoPreviewPanel topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} onTimeline={setTiming} /></div>
+          <div className="studio-picture"><VideoPreviewPanel topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} onTimeline={setTiming} /></div>
         ) : <section
           aria-label="9:16 vertical video preview monitor"
-          className="xl:col-span-5 ember-card p-6 flex flex-col items-center gap-4"
+          className="studio-picture ember-card p-6 flex flex-col items-center gap-4"
         >
           {activeMasterVideo && !illustratedBoard && (
             <div
@@ -1168,7 +1050,7 @@ export function Stage4VideoProducer({
                 </span>
               </div>
 
-              <div className="relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
+              <div className="studio-frame relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
                 <video
                   key={activeMasterVideo.downloadUrl}
                   controls
@@ -1212,7 +1094,7 @@ export function Stage4VideoProducer({
               )}
 
               {/* 9:16 Canvas Viewport (isolated Brand Visual Bible canvas) */}
-              <div className="relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
+              <div className="studio-frame relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
                 <canvas
                   ref={previewCanvasRef}
                   data-testid="video-preview-canvas"
@@ -1279,13 +1161,131 @@ export function Stage4VideoProducer({
         </section>}
 
         {/* Right: 4A Audio/Voice + Automated QA Gate + 4C Manifest */}
-        <div className="xl:col-span-7 space-y-6">
+        <div className="studio-production-settings space-y-5">
+          {showGenerate && (
+            <GenerateVideoPanel key={`generate-${topic.id}`} topicId={topic.id} topicCode={topic.topicCode} run={run} providers={videoProviders} approved={isApproved}
+              onPictureChoice={onPictureChoice} onFlush={onFlushBeforePaying} onRefreshWorkspace={() => onRefreshWorkspace?.()} />
+          )}
+
+          {run && !isExternalMaster && (
+            <FilmTakes topic={topic} run={run} providers={videoProviders} preferredProvider={preferredVideoProvider} provenance={provenance ?? null}
+              approved={isApproved} styles={styleLibrary} onVideoStyleChange={onVideoStyleChange} onOpenStage2Style={onOpenStage2Style}
+              onFlush={onFlushBeforePaying} onChanged={() => onRefreshProvenance?.()} />
+          )}
+
+          {!provenance && provenanceError !== null && !(provenanceError instanceof StudioApiError && provenanceError.status === 404) && (
+            <div role="alert" data-testid="provenance-error" className="ember-alert ember-alert-error">
+              <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+              <div className="min-w-0 space-y-2">
+                <p>Could not load the approval for this topic. {toErrorNotice(provenanceError, 'Please try again.').message}</p>
+                <ErrorReference correlationId={toErrorNotice(provenanceError, '').correlationId} />
+                {onRefreshProvenance && (
+                  <button type="button" className="btn btn-outline btn-sm" onClick={onRefreshProvenance}>
+                    Retry loading
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {restoreAlert}
+
+          {provenance && onApproveStoryboard && (
+            <StoryboardApproval provenance={provenance} />
+          )}
+
+          {narrationStale && provenance && (
+            <StaleNarrationAlert changedScenes={provenance.narration.changedScenes} />
+          )}
+
+          {!isExternalMaster && visuals && hasWholeVideo && (
+            <div data-testid="visual-source" className="ember-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-sm text-[var(--color-on-surface)]">
+                {visuals.mode === 'video'
+                  ? 'The master uses the generated video, with your voice and caption settings.'
+                  : 'The master uses the storyboard. Your generated video is saved separately.'}
+              </p>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                {otherPictures.map(({ mode, label, choice }) => (
+                  <button key={mode} type="button" className="btn btn-outline btn-sm" onClick={() => onUpdateStage4({ ...stage4, ...choice })}>{label}</button>
+                ))}
+              </div>
+            </div>
+          )}
+          {!isExternalMaster && visuals && !hasWholeVideo && (
+            <div data-testid="no-video-note" role="status" className="ember-alert ember-alert-info flex-wrap items-center justify-between gap-3">
+              <p>The master will use your storyboard pictures. Choose Animated Video above to generate motion.</p>
+            </div>
+          )}
+          {stage4.masterRender?.clipNotes?.length ? (
+            <div data-testid="clip-notes" role="status" className="ember-alert ember-alert-warning">
+              <Info className="size-4 shrink-0 mt-0.5" />
+              <ul className="space-y-1">{stage4.masterRender.clipNotes.map((note) => <li key={note}>{note}</li>)}</ul>
+            </div>
+          ) : null}
+
+          {renderJob && (
+            <JobControlPanel
+              job={renderJob}
+              testId="render-job-panel"
+              dedupNotice={renderDedup}
+              focusOnMount={focusRenderPanel}
+              onNewTake={async () => {
+                await submitRender(true);
+                setRenderDedup(null);
+                setFocusRenderPanel(true);
+                pushToast('New take queued.', 'success');
+              }}
+            />
+          )}
+
+          {error && (
+            <div role="alert" data-testid="stage-error" className="ember-alert ember-alert-error">
+              <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">Voiceover synthesis failed</p>
+                <p className="text-xs mt-0.5">{error.message}</p>
+                <ErrorReference correlationId={error.correlationId} className="mt-1" />
+              </div>
+            </div>
+          )}
+
+          {exportNote && (
+            <div
+              role={exportSeverity === 'error' ? 'alert' : 'status'}
+              data-testid="export-notice"
+              data-severity={exportSeverity}
+              className={`ember-alert ${
+                exportSeverity === 'success'
+                  ? 'ember-alert-success'
+                  : exportSeverity === 'error'
+                    ? 'ember-alert-error'
+                    : 'ember-alert-info'
+              }`}
+            >
+              {exportSeverity === 'success' ? (
+                <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
+              ) : exportSeverity === 'error' ? (
+                <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+              ) : (
+                <Info className="size-4 shrink-0 mt-0.5" />
+              )}
+              <div className="min-w-0">
+                <p className="ember-data text-sm">
+                  {exportNote}
+                  {exportProgressPct > 0 && isExportingVideo && <span> {exportProgressPct}%</span>}
+                </p>
+                {exportSeverity === 'error' && <ErrorReference correlationId={exportReference} className="mt-1" />}
+              </div>
+            </div>
+          )}
+
           {/* 4A. Audio & Voice Direction */}
-          <section className="ember-card p-6 space-y-4">
+          <section className="studio-voice ember-card p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                  4A. Voiceover & Claim-Free Audio
+                  4A. Voice and soundtrack
                 </h2>
                 <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
                   {voiceProvider ? PROVIDERS[voiceProvider].label : 'Configured voice provider'} · Target{' '}

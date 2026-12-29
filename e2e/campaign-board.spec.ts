@@ -98,6 +98,7 @@ test('a local advertising storyboard keeps all six uploaded visuals, the script 
   await expect
     .poll(() => images.evaluateAll((items) => items.every((item) => (item as HTMLImageElement).naturalWidth === 1080)))
     .toBe(true);
+  if (camera.capture) await expect(page.getByTestId('preview-time')).toBeVisible({ timeout: 20000 });
   await camera.take('05-stage3-animator');
   await panel.click();
   await expect(page.getByRole('textbox', { name: 'Narration', exact: true })).toHaveValue(script[0]);
@@ -132,6 +133,10 @@ test('a local advertising storyboard keeps all six uploaded visuals, the script 
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.getByTestId('proceed-to-publish-button')).toBeEnabled({ timeout: 15000 });
     await expect(page.getByTestId('generate-video').getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+    const master = page.locator('video[aria-label^="Master video preview"]').first();
+    await expect(master).toBeInViewport();
+    await master.evaluate((player: HTMLVideoElement) => { player.currentTime = 1.5 });
+    await expect.poll(() => master.evaluate((player: HTMLVideoElement) => !player.seeking && player.readyState >= 2)).toBe(true);
     await camera.take('06-stage4-video-producer');
     await openStage(page, 'Video Catalogue');
     if (camera.capture) {
