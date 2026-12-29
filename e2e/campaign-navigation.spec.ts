@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signIn } from './support/studio';
+import { selectTopic013, signIn } from './support/studio';
 import { createSampleCopyTopic, removeSampleCopyTopic } from './support/sampleTopic';
 import { expectNoSeriousViolations } from './support/axe';
 
@@ -30,6 +30,7 @@ test('jump from campaigns to a specific production, across stages and back by ke
     await expect(page).toHaveURL(/\/production$/);
     await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Maré summer');
     await expect(page.locator('#stage-heading')).toBeFocused();
+    await expect(page.locator('#stage-heading')).toContainText('Storyboard');
     const trigger = page.getByRole('button', { name: 'Search Verio' });
     await trigger.click();
     await expect(search).toBeFocused();
@@ -61,5 +62,55 @@ test('jump from campaigns to a specific production, across stages and back by ke
     await expect(page.getByRole('heading', { name: 'Campaigns', exact: true })).toBeVisible();
   } finally {
     await removeSampleCopyTopic(browser, code);
+  }
+});
+
+test('an earlier search check cannot move the highlighted or clicked project past its review', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(140000);
+  const a = await createSampleCopyTopic(browser, 'Cove series dawn');
+  const b = await createSampleCopyTopic(browser, 'Cove series sunset');
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await signIn(page);
+    await selectTopic013(page);
+    const pending = page.waitForRequest('**/api/topics/' + Number(a) + '/provenance');
+    let attempts = 0;
+    await page.route('**/api/topics/' + Number(a) + '/provenance', async (route) => {
+      attempts++;
+      if (attempts > 1) return route.continue();
+      const data = await (await route.fetch()).json();
+      await delayed;
+      data.chain[0].state = 'approved';
+      await route.fulfill({ json: data }).catch(() => undefined);
+    });
+    await page.keyboard.press('ControlOrMeta+k');
+    const search = page.getByRole('combobox', { name: 'Search Verio' });
+    const selected = page.getByRole('option', { selected: true });
+    await search.fill('Cove series dawn');
+    await pending;
+    await expect(selected).toContainText('Checking');
+    await search.fill('Cove series sunset');
+    await expect(selected).toContainText('#' + b);
+    await expect(selected).toContainText('Storyboard');
+    release();
+    await search.fill('Cove series');
+    await expect(selected).toContainText('#' + b);
+    const dawn = page.getByRole('option', { name: /Cove series dawn/ });
+    await expect(dawn).toHaveAttribute('aria-selected', 'false');
+    await dawn.click();
+    await expect(search).toBeHidden();
+    await expect(page.locator('#stage-heading')).toContainText('#' + a);
+    await expect(page.locator('#stage-heading')).toContainText('Storyboard');
+    expect(attempts).toBeGreaterThanOrEqual(2);
+  } finally {
+    release();
+    await removeSampleCopyTopic(browser, b);
+    await removeSampleCopyTopic(browser, a);
   }
 });

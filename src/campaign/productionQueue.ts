@@ -49,3 +49,28 @@ export function productionProgress(
     published || videoReady ? 5 : uploaded ? 4 : !hasScript ? 2 : !storyboardApproved ? 3 : 4;
   return { ready, stage, count: Object.values(ready).filter(Boolean).length };
 }
+
+/** Search has the approval record for the open production only. An imported
+ * "approved" flag can survive a copy without its approval. Resolve other
+ * productions on demand, with their review screen as the offline fallback. */
+export function briefSearchTarget(
+  topic: TopicItem,
+  run: ProductionRun | undefined,
+  banList: string[],
+  provenance?: TopicProvenance | null,
+) {
+  const stage = productionProgress(topic, run, banList, provenance).stage;
+  if (stage !== 4 || !run || provenance?.topicId === topic.id || (isExternalRun(run) && !run.stage4?.masterRender)) {
+    return { topic, stage };
+  }
+  const review = isExternalRun(run) ? (4 as const) : (3 as const);
+  return {
+    topic,
+    stage: review,
+    verify: {
+      key: String(topic.id) + '/' + run.updatedAt,
+      stageFor: (ledger: TopicProvenance | null) =>
+        ledger?.topicId === topic.id ? productionProgress(topic, run, banList, ledger).stage : review,
+    },
+  };
+}

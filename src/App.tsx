@@ -1,7 +1,7 @@
 import type { EditReturn } from './utils/editReturn';
 import { qaEvidence } from './utils/fileQaView';
 import { draftPosts } from './utils/platformCopy';
-import { productionProgress, productionQueue } from './campaign/productionQueue';
+import { briefSearchTarget, productionQueue } from './campaign/productionQueue';
 import { advertisingBrief } from './campaign/direction';
 import CampaignStudio from './campaign/CampaignStudio';
 import { productionBrief, linkedMasters, prepareMaster } from './campaign/bridge';
@@ -1423,9 +1423,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
   const production: Production = {
     user,settings,syncNotice,masters:linkedMasters(workspace),
-    listBriefs: () => activeTopics.map(topic => ({
-      topic, stage: productionProgress(topic, workspace.runs[topic.id], workspace.banList, topicProvenance.provenance).stage,
-    })),
+    listBriefs: () => activeTopics.map(topic =>
+      briefSearchTarget(topic, workspace.runs[topic.id], workspace.banList, topicProvenance.provenance),
+    ),
     channels:openPublishingSetup,
     admin:isAdmin ? () => openAdmin('overview') : undefined,
     account:() => openAccount(),

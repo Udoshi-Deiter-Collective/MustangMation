@@ -14,6 +14,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { type PipelineStage } from '../types/pipeline';
+import type { TopicProvenance } from '../types/provenance';
+import { fetchTopicProvenance } from '../utils/provenanceApi';
 import { messageOf } from './client';
 import { ErrorLine, Modal } from './common';
 import type { Page, Production } from './studio';
@@ -24,6 +26,11 @@ type Entry = {
   icon: LucideIcon;
   keywords?: string;
   action: () => void | Promise<unknown>;
+  verify?: {
+    key: string;
+    topicId: number;
+    destination: (ledger: TopicProvenance | null) => Pick<Entry, 'type' | 'action'>;
+  };
 };
 
 const stepLabel = {
@@ -51,13 +58,23 @@ export function productionEntries(production: Production): Entry[] {
       keywords,
       action: () => open(stage),
     })),
-    ...listBriefs().map(({ topic, stage }) => ({
-      title: `#${topic.topicCode} · ${topic.title}`,
-      type: stepLabel[stage],
-      icon: Clapperboard,
-      keywords: `${topic.learningPearl} ${topic.status} brief video`,
-      action: () => open(stage, topic.id),
-    })),
+    ...listBriefs().map(({ topic, stage, verify }) => {
+      const destination = (next: keyof typeof stepLabel) => ({
+        type: stepLabel[next],
+        action: () => open(next, topic.id),
+      });
+      return {
+        title: `#${topic.topicCode} · ${topic.title}`,
+        icon: Clapperboard,
+        keywords: `${topic.learningPearl} ${topic.status} brief video`,
+        ...destination(stage),
+        verify: verify && {
+          key: verify.key,
+          topicId: topic.id,
+          destination: (ledger: TopicProvenance | null) => destination(verify.stageFor(ledger)),
+        },
+      };
+    }),
   ];
 }
 
@@ -108,6 +125,14 @@ const folded = (value: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
 
+function checkBrief(topicId: number, cancel?: AbortSignal) {
+  const timeout = AbortSignal.timeout(4000);
+  return fetchTopicProvenance(topicId, {
+    networkRetries: 0,
+    signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout,
+  }).catch(() => null); // An unavailable ledger opens review, never an assumed approval.
+}
+
 export function SearchDialog({
   close,
   items,
@@ -148,11 +173,43 @@ export function SearchDialog({
   useEffect(() => {
     ref.current?.children[active]?.scrollIntoView({ block: 'nearest' });
   }, [active, search]);
+  // Check just the highlighted production. Opening a result with the mouse
+  // can skip highlighting entirely. Both paths use the same review decision.
+  const [checked, setChecked] = useState<{
+    key: string;
+    request: Promise<TopicProvenance | null>;
+    ledger?: TopicProvenance | null;
+  }>();
+  const { key, topicId } = entries[active]?.verify ?? {};
+  useEffect(() => {
+    if (!key || !topicId) {
+      setChecked(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    const request = checkBrief(topicId, controller.signal);
+    setChecked({ key, request });
+    void request.then((ledger) => {
+      if (!controller.signal.aborted) setChecked({ key, request, ledger });
+    });
+    return () => controller.abort();
+  }, [key, topicId]);
+  const label = ({ verify, type }: Entry) => {
+    if (!verify) return type;
+    if (verify.key !== key) return 'Video production';
+    if (checked?.key !== key || checked?.ledger === undefined) return 'Checking…';
+    return verify.destination(checked.ledger).type;
+  };
   const pick = async (i: number) => {
     if (busy || !entries[i]) return;
     setBusy(true);
     try {
-      await entries[i].action();
+      const entry = entries[i];
+      const check = entry.verify;
+      const destination = check
+        ? check.destination(await (checked?.key === check.key ? checked.request : checkBrief(check.topicId)))
+        : entry;
+      await destination.action();
       close();
     } catch (e) {
       setBusy(false);
@@ -200,7 +257,7 @@ export function SearchDialog({
         </label>
         <ErrorLine text={error} />
         <div className="vc-options" id={id} ref={ref} role="listbox" aria-label="Search results" aria-busy={busy}>
-          {entries.map(({ title, icon: Icon, type }, i) => (
+          {entries.map(({ title, icon: Icon }, i) => (
             <button
               type="button"
               id={id + '-' + i}
@@ -214,7 +271,7 @@ export function SearchDialog({
             >
               <Icon size={17} aria-hidden="true" />
               <span>{title}</span>
-              <small>{type}</small>
+              <small>{label(entries[i])}</small>
               {active === i && <ArrowRight size={15} aria-hidden="true" />}
             </button>
           ))}
