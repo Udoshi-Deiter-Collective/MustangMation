@@ -38,6 +38,7 @@ import type { JobConfig } from '../config';
 import { jobError } from '../errors';
 import { defaultRecoveryDecision } from '../recovery';
 import type { JobRecord } from '../repository';
+import { assertDrawableText } from '../textGuard';
 import type { JobContext, JobHandler, JobHandlerResult, JobSubmitInput, PreparedJob } from '../types';
 import { PresenterFilmUnusable, presenterRequest, presenterSource, probePresenterFilm, type PresenterSource } from './videoPresenter';
 
@@ -105,8 +106,9 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
     return { run, topicCode, clock };
   }
 
-  async function presenter(topicId: number, model: PresenterModelId): Promise<PresenterSource> {
-    return presenterSource({ sql, dataDir, ready: ready(), ...await approved(topicId) }, model);
+  async function presenter(topicId: number, model: PresenterModelId): Promise<PresenterSource & { run: ProductionRun }> {
+    const topic = await approved(topicId);
+    return { ...await presenterSource({ sql, dataDir, ready: ready(), ...topic }, model), run: topic.run };
   }
 
   /** Read from the stored storyboard, so what is bought cannot differ from what was approved. */
@@ -144,9 +146,11 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
     });
     if (isPresenterModelId(input.model)) {
       const source = await presenter(input.topicId, input.model);
+      await assertDrawableText(sql, config.renderEngine, input.topicId, source.run);
       return job(source.model, source.fingerprintInputs, source.params);
     }
-    const { model, seconds, revision, timing, fingerprintInputs } = await request(input.topicId, input.model);
+    const { run, model, seconds, revision, timing, fingerprintInputs } = await request(input.topicId, input.model);
+    await assertDrawableText(sql, config.renderEngine, input.topicId, run);
     return job(model, fingerprintInputs, { durationSec: seconds, revision, ...timing });
   }
 
@@ -159,8 +163,9 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
   async function buy(ctx: JobContext, code: string): Promise<VideoRequest> {
     const { job } = ctx;
     if (!isVideoModelId(job.params.model)) throw jobError(400, 'VALIDATION', 'Choose a video model.');
-    const { model, seconds, content, prompt, fingerprintInputs } = await request(job.topicId, job.params.model);
+    const { run, model, seconds, content, prompt, fingerprintInputs } = await request(job.topicId, job.params.model);
     assertUnchanged(job, code, fingerprintInputs);
+    await assertDrawableText(sql, config.renderEngine, job.topicId, run);
     await ctx.setStep('submitted');
     return { model, seconds, content, prompt };
   }
@@ -168,6 +173,7 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
   async function buyPresenter(ctx: JobContext, code: string, model: PresenterModelId): Promise<PresenterRequest> {
     const source = await presenter(ctx.job.topicId, model);
     assertUnchanged(ctx.job, code, source.fingerprintInputs);
+    await assertDrawableText(sql, config.renderEngine, ctx.job.topicId, source.run);
     const request = await presenterRequest(source, ctx.signal);
     await ctx.setStep('submitted');
     return request;
@@ -272,7 +278,8 @@ export function createVideoHandler(deps: VideoHandlerDeps): JobHandler {
       const panels = ctx.job.params.model===PANEL_MODEL ? await request(ctx.job.topicId,PANEL_MODEL):null;
       const film = panels?.content.panelRevision ? await (async()=>{
         assertUnchanged(ctx.job,code,panels.fingerprintInputs);
-        return animatePanels(ctx,panels.run,panels.content,providers.fal,dataDir);
+        return animatePanels(ctx,panels.run,panels.content,providers.fal,dataDir,
+          () => assertDrawableText(sql, config.renderEngine, ctx.job.topicId, panels.run));
       })() : await makeFilm(ctx, code, provider);
       await ctx.setStep('downloading');
       return save(ctx, code, provider, film);

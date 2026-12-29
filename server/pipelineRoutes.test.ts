@@ -212,6 +212,25 @@ for (const { route, provider, body } of PAID_ROUTES) {
   });
 }
 
+test('a paid illustration is refused when the video cannot show the topic\'s text; an uploaded one is not', async () => {
+  const before = calls.createPanel ?? 0;
+  const [{ title }] = await db.sql<{ title: string }[]>`select value->>'title' as title from studio.topics where id = 13`;
+  const retitle = (next: string) => db.sql`update studio.topics set value = jsonb_set(value, '{title}', to_jsonb(${next}::text)) where id = 13`;
+  const previous = process.env.RENDER_ENGINE;
+  process.env.RENDER_ENGINE = 'compositor';
+  try {
+    await retitle('얼음은 왜 뜰까');
+    const refused = await post('/api/pipeline/panel', { topicCode: '013', source: { kind: 'generate', direction: 'A red kite' } }, randomUUID());
+    assert.equal(refused.status, 422);
+    assert.match(String(refused.json.error), /title has text in Korean/);
+    assert.equal(calls.createPanel, before);
+    assert.equal((await post('/api/pipeline/panel', { topicCode: '013', source: { kind: 'upload', jpeg: '/9j/AAAA' } }, randomUUID())).status, 200);
+  } finally {
+    await retitle(title);
+    if (previous === undefined) delete process.env.RENDER_ENGINE; else process.env.RENDER_ENGINE = previous;
+  }
+});
+
 test('publish records receipts exactly once across a replay', async () => {
   const [{ n }] = await db.sql<{ n: number }[]>`select count(*)::int as n from studio.publish_receipts where topic_id = 13`;
   assert.equal(n, 2, 'one receipt from publish/all and one from publish/tiktok');

@@ -88,7 +88,7 @@ function fromEnqueue(r: EnqueueResult): { job: JobRecord; deduplicated: JobSubmi
 
 export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry; config: JobConfig; dataDir?: string; plan?: Pick<PlanDeps, 'routing' | 'ready'> }): JobService {
   const { sql, handlers, config } = deps;
-  const planDeps: PlanDeps = { sql, dataDir: deps.dataDir, ...deps.plan };
+  const planDeps: PlanDeps = { sql, dataDir: deps.dataDir, renderEngine: config.renderEngine, ...deps.plan };
 
   const handlerFor = (kind: JobKind): JobHandler => {
     const h = handlers[kind];

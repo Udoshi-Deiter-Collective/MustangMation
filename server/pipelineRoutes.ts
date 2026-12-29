@@ -64,6 +64,7 @@ import { takeClock, wholeVideo } from './provenance/wholeVideo';
 import { markTopicArtifactsDeleted } from './retention';
 import { CHARACTERS_MAX } from '../src/types/visualStyle';
 import { readClipMetadata } from './sceneClips';
+import { assertDrawableText } from './jobs/textGuard';
 import { SCENE_CLIPS_RETIRED } from './jobs/handlers/sceneClip';
 import {
   assertSafeFilename,
@@ -297,9 +298,15 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
   app.post('/api/pipeline/panel', idempotent('pipeline.panel'), async (req, res) => {
     try {
       const code = assertSafeTopicCode(req.body?.topicCode);
-      if (await topicIdForCode(code) === null) {
+      const topicId = await topicIdForCode(code);
+      if (topicId === null) {
         res.status(404).json({error:NO_RUN});
         return;
+      }
+      // Uploads are free, and campaigns use them for pictures that never reach the topic renderer.
+      if (req.body?.source?.kind === 'generate') {
+        const run = (await readItem(getSql(), 'run', topicId))?.value as ProductionRun | null | undefined;
+        if (run) await assertDrawableText(getSql(), jobConfig().renderEngine, topicId, run);
       }
       res.json(await d.createPanel(req.body));
     } catch (err) {

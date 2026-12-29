@@ -26,7 +26,6 @@ import {
 import {
   approvedScenes, RENDER_INPUT_FIELDS, RUN_CHANGED_MESSAGE, renderHeadlessMaster, validateStoryboard, type HeadlessRenderResult,
 } from '../../headlessRenderer';
-import { findUndrawableText } from '../../../src/video/compositor';
 import { assertEncoderReady, isNarrationEngine, type RenderEngine } from '../../masterEncoder';
 import { timelineForTake } from '../../narrationClock';
 import { adoptTopicIfNeeded } from '../../provenance/adoption';
@@ -41,6 +40,7 @@ import { jobFingerprint, masterBuild, masterInputRevision, runRevisions } from '
 import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath, resolveConfinedPath } from '../../storage';
 import type { JobConfig } from '../config';
 import { jobError } from '../errors';
+import { assertDrawableText } from '../textGuard';
 import type { JobRecord } from '../repository';
 import type { JobContext, JobHandler, JobHandlerResult, JobPrincipal, JobSubmitInput, PreparedJob, RecoveryDecision } from '../types';
 import { ttsJobFingerprint } from '../ttsFingerprint';
@@ -171,8 +171,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
         throw jobError(400, 'VALIDATION', 'Enable Remotion to render storyboard illustrations.');
       }
       const timeline = await validateAndCheck(sql, input.topicId, loaded, voiceover, !opts.afterVoiceover);
-      const undrawable = config.renderEngine === 'compositor' ? findUndrawableText({ title: loaded.title, scenes: loaded.run.stage3?.scenes ?? [] }) : null;
-      if (undrawable) throw jobError(422, 'VALIDATION', undrawable.message);
+      await assertDrawableText(sql, config.renderEngine, input.topicId, loaded.run);
       // Also for a render behind a voiceover job: that voiceover may be paid, so find out now.
       await assertEncoderReady(config.renderEngine, opts.afterVoiceover ? 'pending' : timeline);
 
