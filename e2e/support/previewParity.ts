@@ -1,0 +1,90 @@
+import { execFileSync } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
+import { expect, type Page, type TestInfo } from '@playwright/test';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
+
+const w = 270,
+  h = 480;
+const cells = w * h;
+
+/** Compare decoded file pixels with the real player's pixels. The quarter-size
+ * comparison smooths codec noise and differences in font antialiasing. */
+export async function compareMaster(page: Page, info: TestInfo, file: string, seconds: number[]) {
+  const group = page.getByRole('group', { name: 'Video preview' });
+  const canvas = group.getByTestId('preview-canvas');
+  const slider = group.getByLabel('Preview position');
+  await expect(page.getByTestId('preview-length')).toContainText('from the voiceover', { timeout: 30000 });
+  await expect(slider).toBeVisible();
+  await expect(group).not.toContainText('Some brand fonts did not load');
+  const sheet = createCanvas(w * seconds.length, h * 2);
+  const ctx = sheet.getContext('2d');
+  const rows = [];
+  for (const [index, time] of seconds.entries()) {
+    const frame = Math.round(time * 30);
+    await slider.fill(String(time));
+    await expect(canvas).toHaveAttribute('data-frame', String(frame));
+    const preview = await canvas.evaluate(
+      (source: HTMLCanvasElement, { w, h }) => {
+        const small = document.createElement('canvas');
+        small.width = w;
+        small.height = h;
+        const context = small.getContext('2d')!;
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(source, 0, 0, w, h);
+        return small.toDataURL('image/png').split(',')[1];
+      },
+      { w, h },
+    );
+    const still = execFileSync('ffmpeg', [
+      '-nostdin',
+      '-loglevel',
+      'error',
+      '-threads',
+      '2',
+      '-ss',
+      String(time),
+      '-i',
+      file,
+      '-map',
+      '0:v:0',
+      '-frames:v',
+      '1',
+      '-vf',
+      `scale=${w}:${h}:flags=area`,
+      '-c:v',
+      'png',
+      '-threads',
+      '1',
+      '-f',
+      'image2pipe',
+      '-',
+    ]);
+    ctx.drawImage(await loadImage(Buffer.from(preview, 'base64')), index * w, 0);
+    ctx.drawImage(await loadImage(still), index * w, h);
+    const a = ctx.getImageData(index * w, 0, w, h).data;
+    const b = ctx.getImageData(index * w, h, w, h).data;
+    let difference = 0,
+      changed = 0,
+      lightest = 0,
+      darkest = 255;
+    for (let i = 0; i < a.length; i += 4) {
+      let peak = 0;
+      for (let channel = 0; channel < 3; channel++) {
+        const d = Math.abs(a[i + channel] - b[i + channel]);
+        difference += d;
+        peak = Math.max(peak, d);
+        lightest = Math.max(lightest, b[i + channel]);
+        darkest = Math.min(darkest, b[i + channel]);
+      }
+      if (peak > 48) changed++;
+    }
+    rows.push({ time, frame, mean: difference / (cells * 3), changed: changed / cells, contrast: lightest - darkest });
+  }
+  await writeFile(info.outputPath('preview-over-master.png'), sheet.toBuffer('image/png'));
+  await writeFile(info.outputPath('frame-comparison.json'), JSON.stringify(rows, null, 2));
+  for (const row of rows) {
+    expect(row.contrast, 'master looks blank at ' + row.time).toBeGreaterThan(80);
+    expect(row.mean, 'average channel difference at ' + row.time).toBeLessThan(5);
+    expect(row.changed, 'fraction of pixels materially different at ' + row.time).toBeLessThan(0.02);
+  }
+}

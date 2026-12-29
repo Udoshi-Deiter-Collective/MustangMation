@@ -1,3 +1,4 @@
+import { compareMaster } from './support/previewParity';
 import { writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { signIn, openStage } from './support/studio';
@@ -98,6 +99,7 @@ test('a local advertising storyboard keeps all six uploaded visuals, the script 
   await expect
     .poll(() => images.evaluateAll((items) => items.every((item) => (item as HTMLImageElement).naturalWidth === 1080)))
     .toBe(true);
+  if (camera.capture) await expect(page.getByTestId('preview-time')).toBeVisible({ timeout: 20000 });
   await camera.take('05-stage3-animator');
   await panel.click();
   await expect(page.getByRole('textbox', { name: 'Narration', exact: true })).toHaveValue(script[0]);
@@ -129,9 +131,14 @@ test('a local advertising storyboard keeps all six uploaded visuals, the script 
     const file = await page.request.get((await download.getAttribute('href'))!);
     expect(file.ok()).toBe(true);
     await writeFile(info.outputPath('mare-weekend.mp4'), await file.body());
+    await compareMaster(page, info, info.outputPath('mare-weekend.mp4'), [0.7, 3.4, 16.4, 24.5, 9.6]);
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.getByTestId('proceed-to-publish-button')).toBeEnabled({ timeout: 15000 });
     await expect(page.getByTestId('generate-video').getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+    const master = page.locator('video[aria-label^="Master video preview"]').first();
+    await expect(master).toBeInViewport();
+    await master.evaluate((player: HTMLVideoElement) => { player.currentTime = 1.5 });
+    await expect.poll(() => master.evaluate((player: HTMLVideoElement) => !player.seeking && player.readyState >= 2)).toBe(true);
     await camera.take('06-stage4-video-producer');
     await openStage(page, 'Video Catalogue');
     if (camera.capture) {
@@ -148,6 +155,11 @@ test('a local advertising storyboard keeps all six uploaded visuals, the script 
       await expect(card).toContainText('Not connected');
     }
     await expect(page.getByTestId('publish-blocker')).toHaveCount(0);
+    if (camera.capture) {
+      const preview = page.getByTestId('publish-preview').locator('video');
+      await preview.evaluate((player: HTMLVideoElement) => { player.currentTime = 2 });
+      await expect.poll(() => preview.evaluate((player: HTMLVideoElement) => !player.seeking && player.readyState >= 2)).toBe(true);
+    }
     await camera.take('07-stage5-publisher-monitor');
     await button('Edit channel copy').click();
     await page.getByRole('textbox', { name: 'TikTok caption', exact: true }).fill('A new weekend on the coast.');

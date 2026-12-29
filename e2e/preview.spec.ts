@@ -57,7 +57,7 @@ async function open(page: Page, stage: 'AI Animator' | 'Video Producer'): Promis
 
 const position = async (page: Page): Promise<number> => Number(await playerOf(page).getByLabel('Preview position').inputValue());
 
-/** The sounding audio element: the Player keeps silent spare ones on the page. */
+/** The live monitor has one narration element, independent of the voiceover file controls. */
 const narration = (page: Page) => page.evaluate(() => {
   const audio = [...document.querySelectorAll('audio')].find((el) => !el.controls && el.src.includes('/api/media/download/'));
   return audio ? { time: audio.currentTime, paused: audio.paused, rate: audio.playbackRate, pitch: audio.preservesPitch } : null;
@@ -111,6 +111,12 @@ test('narration preview', async ({ page }) => {
   expect(Math.abs(before!.time - soundAt(await position(page)))).toBeLessThan(0.5);
   await playerOf(page).getByRole('button', { name: 'Pause' }).click();
 
+  const take = playerOf(page).locator('audio');
+  await playerOf(page).getByRole('button', { name: 'Mute', exact: true }).click();
+  await expect(take).toHaveJSProperty('muted', true);
+  await playerOf(page).getByRole('button', { name: 'Unmute', exact: true }).click();
+  await expect(take).toHaveJSProperty('muted', false);
+
   // Scrubbing moves the sound too.
   await playerOf(page).getByLabel('Preview position').fill('20');
   await expect(playerOf(page).getByText(/more space\. Same|mass, more space/).first()).toBeVisible();
@@ -123,8 +129,12 @@ test('guides', async ({ page }) => {
   await open(page, 'AI Animator');
   await expect(playerOf(page).getByLabel('Preview position')).toBeVisible();
   const guides = panelOf(page).getByLabel('Show safe zone and caption band');
+  await playerOf(page).getByLabel('Preview position').fill('9.6');
+  const canvas = playerOf(page).getByTestId('preview-canvas');
+  await expect(canvas).toHaveAttribute('data-frame', '288');
   await expect(playerOf(page).getByText('Safe zone')).toHaveCount(0);
   await guides.check();
+  await expect(canvas).toHaveAttribute('data-frame', '288');
   await expect(playerOf(page).getByText('Safe zone')).toBeVisible();
   await expect(playerOf(page).getByText('Caption band')).toBeVisible();
   await guides.uncheck();

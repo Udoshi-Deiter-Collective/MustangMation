@@ -67,7 +67,7 @@ export function Preview({ campaign: c, guide, clock, source, assets, frame, clea
   const src = source ?? client.source;
   const pool = assets ?? library.assets;
   const ids = [c.brand.logo, ...c.shots.flatMap(s => [s.media,s.productLayer?.asset]), audio && c.voice?.id, audio && c.soundtrack?.id];
-  const key = ids.map(id => id + ':' + (pool.find(a => a.id === id)?.mime || '')).join(',');
+  const key = (audio && c.voice && c.duckingDb ? 'duck:' : '') + ids.map(id => id + ':' + (pool.find(a => a.id === id)?.mime || '')).join(',');
   const { w, h } = FORMATS[c.format];
   const scale = Math.min(1, resolution / Math.max(w,h));
   useEffect(() => {

@@ -62,6 +62,21 @@ const campaign = {
       ],
     },
     {
+      section: 'Product photography',
+      title: 'Keep the label in focus',
+      image: '18-product',
+      lead: 'Use separate layers for the background and the product. A real product image keeps the packaging and label intact when you change the setting.',
+      steps: [
+        ['Pick a setting', 'Use Media to place a photo, clip or color behind your product. Apply the background to all scenes for a consistent look.'],
+        ['Add a product', 'Choose Product and upload a transparent PNG or WebP. For a plain backdrop, try Remove solid background. Inspect the edge and check light-colored labels before saving a copy.'],
+        ['Pose the product', 'Drag to position, then adjust size, rotation and shadow. Choose a motion and play the result. Apply it across scenes if the same product appears throughout.'],
+      ],
+      tip: [
+        'Check a second shape',
+        'Switch from landscape to vertical. Adjust the product only for this placement to keep the original crop intact. Check that text, the logo and the action are clear.',
+      ],
+    },
+    {
       section: 'Motion & sound',
       title: 'Play it before you export',
       lead: 'A still uses the first scene. An animation or video plays the timeline. Keep the product visible long enough for someone to understand the offer.',
@@ -110,11 +125,11 @@ const campaign = {
       steps: [
         [
           'Prepare your rows',
-          'Use a header row and one item per line. Import a CSV or tab-separated file with up to 100 variants. Map the columns and review the values before importing.',
+          'Use a header row and one item per line. Import up to 100 variants. Matching keys update in place. Review changed and removed rows. Unchanged ads keep their results.',
         ],
         [
           'Replace the right fields',
-          'A variant changes the opening scene, action and optional link or alt text. Keep the rest of the sequence consistent for a hook test. For another product or language, check the remaining scenes and recorded speech.',
+          'For a hook test, change the opening, action or link. Choose Full ad CSV to vary later scenes, products and scripts as well. Check each row before importing.',
         ],
         [
           'Match each visual',
@@ -135,6 +150,21 @@ const campaign = {
       tip: [
         'Start small',
         'Check the first file. In Export use Choose specific creatives or Variants only to skip the original. Select a few rows or download every version.',
+      ],
+    },
+    {
+      section: 'Variants',
+      title: 'Preview a full catalog ad',
+      image: '19-catalog',
+      lead: 'Start with a video and a few products. In Variants choose Import catalog CSV. Open Full ad CSV for an example with one row per version.',
+      steps: [
+        ['Choose the scope', 'Use sequence in the scope column or choose Apply every row to the full ad. Map product_image to the exact filename of a product you have uploaded.'],
+        ['Review every scene', 'Set scene_2_headline, scene_2_body or scene_2_media to change a specific scene. Use the number of a scene already in the video. Expand a row to check the pictures, offer and link.'],
+        ['Prepare a new take', 'Import the rows. Select a version, then check its transcript. Open it as a separate campaign to record or generate matching speech and request its own approval.'],
+      ],
+      tip: [
+        'Listen again',
+        'A replacement transcript does not change a spoken recording. Full ads mute the original voice and clip sound. Review any shared soundtrack for the new market.',
       ],
     },
     {
@@ -169,6 +199,10 @@ const campaign = {
         [
           'Verify what you can support',
           'Check current prices, inventory, dates and offer conditions. Confirm permissions for every likeness, image, clip, voice and soundtrack. Route sensitive claims to the right reviewer.',
+        ],
+        [
+          'Download a review PDF',
+          'In Export, choose placements and versions. Download review PDF includes contact sheets, the project name and copy, without the editable source files. For video, also share the final export to check timing and sound.',
         ],
         [
           'Ask a teammate',
@@ -289,7 +323,7 @@ const campaign = {
         ],
         [
           'Review the actual post',
-          'Check the title, text, disclosure, account and audience for each selection. Customize copy by channel. Verify the final confirmation before authorizing an upload or schedule.',
+          'Play the master. Select the channels you want. Check titles, required wording, accounts and privacy. Review each channel before confirming an upload or choosing a time.',
         ],
         [
           'Check the receipt',

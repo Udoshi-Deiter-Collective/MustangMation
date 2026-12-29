@@ -133,6 +133,7 @@ export const campaignSchema = z.object({
   audience: z.string().max(200), goal: z.enum(GOALS), url: z.string().max(2048),
   brand: kitSchema, layout: z.enum(LAYOUTS), cta: z.string().max(38),
   shots: z.array(shotSchema).min(1).max(12), duration: z.number().int().min(3).max(90),
+  duckingDb:z.number().int().min(1).max(36).optional(),
   voice: audio, soundtrack: audio, narration: z.string().max(2000), captions: z.boolean(),
   variants: z.array(variantSchema).max(100), results: z.array(resultSchema).max(101),
   alt: z.string().max(400), notes: z.string().max(1500), stageTopic: z.number().int().positive().nullable(),

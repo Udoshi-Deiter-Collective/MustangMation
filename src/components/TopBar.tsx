@@ -7,6 +7,7 @@ import {
   Loader2,
   LogOut,
   Moon,
+  Search,
   Settings2,
   Sun,
   UserRound,
@@ -24,7 +25,13 @@ import { useFocusTrap } from '../utils/useFocusTrap';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { JobsTray } from './JobsTray';
 
+import { ProductionSearch, useSearchShortcut } from '../campaign/Search';
+import type { Production, Page } from '../campaign/studio';
+
 interface TopBarProps {
+  production: Production;
+  goToCampaignPage: (page: Page) => void;
+  showActiveBrief: boolean;
   activeStage: PipelineStage;
   activeTopic: TopicItem;
   isAutopilotRunning: boolean;
@@ -58,6 +65,9 @@ function initialsOf(name: string): string {
 }
 
 export function TopBar({
+  production,
+  goToCampaignPage,
+  showActiveBrief,
   activeStage,
   activeTopic,
   isAutopilotRunning,
@@ -70,6 +80,7 @@ export function TopBar({
   onSignOut,
 }: TopBarProps) {
   const user = useOptionalSessionUser();
+  const [search, setSearch] = useSearchShortcut();
   const [menuOpen, setMenuOpen] = useState(false);
   const [jobsOpen, setJobsOpen] = useState(false);
   // null until the store has loaded its first snapshot, so jobs already running at load are not announced as new.
@@ -210,7 +221,7 @@ export function TopBar({
           <span aria-current="page" className="truncate font-semibold text-[var(--color-on-surface)]">
             {STAGE_TITLES[activeStage]}
           </span>
-          {typeof activeStage === 'number' && (
+          {showActiveBrief && typeof activeStage === 'number' && (
             <>
               <span className="text-[var(--color-outline)] hidden md:inline" aria-hidden="true">
                 ·
@@ -234,6 +245,18 @@ export function TopBar({
             {autopilotLabel}
           </span>
         )}
+
+        <button
+          type="button"
+          aria-label="Search Verio"
+          aria-keyshortcuts="Control+k Meta+k"
+          title="Search Verio (Ctrl or ⌘ + K)"
+          onClick={() => setSearch(true)}
+          className="btn-icon border border-[var(--color-outline-variant)]"
+        >
+          <Search className="size-4" />
+        </button>
+        {search && <ProductionSearch production={production} close={() => setSearch(false)} go={goToCampaignPage} />}
 
         {onOpenOnboarding && (
           <button

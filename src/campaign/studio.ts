@@ -26,6 +26,7 @@ export interface Production {
   signOut: () => Promise<void>;
   installBoard: (topic: number, draft:import('./storyPlan').StoryPlan)=>Promise<void>;
   produce: (campaign: Campaign, media: File[], publicTitle?: string) => Promise<number>;
+  listBriefs: () => {topic:import('../types/pipeline').TopicItem; stage:2|3|4|5}[];
   masters: Record<string,{ topic:number; revision:number; passed:boolean }>;
   publish: (campaign: Project, file: File, platforms: PublishPlatformId[], signal:AbortSignal) => Promise<void>;
 }

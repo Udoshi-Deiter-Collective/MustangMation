@@ -1,3 +1,4 @@
+import { compareMaster } from './support/previewParity';
 import { expect, test } from '@playwright/test';
 import { createCanvas } from '@napi-rs/canvas';
 import { SAMPLE_RUN_TOPIC_13 } from '../src/data/sampleRun';
@@ -112,6 +113,7 @@ test('approve a pictorial storyboard and render its actual images with Slideshow
   const file = test.info().outputPath('motion.mp4');
   await writeFile(file, await download.body());
   try {
+    await compareMaster(page, test.info(), file, [0.8, 5.1, 21.4, 12.2]);
     const pixels = execFileSync('ffmpeg', [
       '-v',
       'error',

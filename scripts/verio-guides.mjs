@@ -97,6 +97,8 @@ th:not(:first-child){white-space:nowrap}
 .toc b{font-size:1.12em}
 .toc small{color:var(--v-muted);font-weight:500}
 .toc .list{margin-top:27px}
+.toc .list:has(a:nth-child(13)) a{padding:9px 0}
+.toc .list:has(a:nth-child(16)) a{padding:6px 0}
 .toc .note{margin-top:25px}
 `;
 

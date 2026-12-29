@@ -162,11 +162,11 @@ export function Sidebar({
           >
             <div className="flex items-center justify-between gap-2">
               <span className="ember-overline text-[var(--color-on-surface-variant)]">
-                Active production
+                {totalTopics ? 'Active production' : 'Video workflow'}
               </span>
               <span className="inline-flex items-center gap-1 text-[var(--color-on-surface-variant)] shrink-0">
                 <span className="ember-data text-[11px] font-semibold">
-                  {completedStagesCount}/5
+                  {totalTopics ? completedStagesCount : 0}/5
                 </span>
                 {pipelineExpanded ? (
                   <ChevronDown className="size-3.5" aria-hidden="true" />
@@ -177,17 +177,17 @@ export function Sidebar({
             </div>
             <p className="mt-1 text-sm font-semibold text-[var(--color-on-surface)] leading-5 line-clamp-2">
               <span className="ember-data text-[var(--color-primary-strong)] mr-1.5">
-                #{activeTopic.topicCode}
+                {totalTopics ? '#' + activeTopic.topicCode : 'Get started'}
               </span>
-              {activeTopic.title}
+              {totalTopics ? activeTopic.title : ''}
             </p>
             <p className="mt-1 text-xs text-[var(--color-on-surface-variant)] ember-data">
-              {publishedCount}/{totalTopics} published · {format}
+              {totalTopics ? publishedCount + '/' + totalTopics + ' published · ' + format : 'Add or import a brief'}
             </p>
             <span className="mt-2.5 flex gap-1" aria-hidden="true">
               {STAGE_ITEMS.map(({ id }) => (
                 <span key={id} className={`studio-track h-1.5 flex-1 rounded-full ${
-                  typeof id === 'number' && stageCompletion[id] ? 'bg-[var(--color-success)]' : ''
+                  totalTopics > 0 && typeof id === 'number' && stageCompletion[id] ? 'bg-[var(--color-success)]' : ''
                 }`} />
               ))}
             </span>

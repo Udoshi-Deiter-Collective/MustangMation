@@ -2,12 +2,13 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
 import type { ProductionRun } from '../types/pipeline';
 import { showStudioEmblem } from '../utils/productionRun';
+import { fetchCaptionTimings } from '../utils/mediaQaApi';
 import { announce } from '../utils/announce';
 import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { fetchTimeline, previewInput, type Preview, type TimelineResponse } from '../utils/previewApi';
 import { ErrorReference } from './ErrorReference';
 
-// Its own chunk: Remotion is only loaded when a preview is shown.
+// Keep playback and media decoding out of the initial workspace load.
 const PreviewPlayer = lazy(() => import('../video/PreviewPlayer').then((m) => ({ default: m.PreviewPlayer })));
 
 interface VideoPreviewPanelProps {
@@ -32,6 +33,7 @@ function Notice({ tone, children }: { tone: 'info' | 'warning'; children: string
 
 /** Plays the composition the finished video is made from, with the real voiceover once there is one. */
 export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimeline }: VideoPreviewPanelProps) {
+  const hasCorrectedWords = Boolean(run.stage4?.captionTimings?.edited);
   const [response, setResponse] = useState<TimelineResponse | null>(null);
   const [error, setError] = useState<ErrorNotice | null>(null);
   const [unsaved, setUnsaved] = useState(false);
@@ -43,8 +45,17 @@ export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimelin
   useEffect(() => {
     const controller = new AbortController();
     fetchTimeline(topicCode, controller.signal)
-      .then((next) => {
+      .then(async (next) => {
         if (controller.signal.aborted) return;
+        // Only the timing endpoint knows whether a correction still belongs to this take.
+        // Never use an old basis or replace its authoritative scene cuts or tempo.
+        if (hasCorrectedWords && next.timeline && next.voiceover) {
+          const view = await fetchCaptionTimings(Number(topicCode), { signal: controller.signal });
+          if (controller.signal.aborted) return;
+          if (view.available && view.source === 'editor' && Math.abs(view.durationSec-next.timeline.durationSec) < .04) {
+            next = { ...next, timeline: { ...next.timeline, words: view.words } };
+          }
+        }
         // Most refreshes change nothing; keeping the same object keeps the preview playing.
         setResponse((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
         setError(null);
@@ -54,11 +65,12 @@ export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimelin
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
         const isUnsaved = err instanceof StudioApiError && err.status === 404;
+        setResponse(null);
         setUnsaved(isUnsaved);
         setError(isUnsaved ? null : toErrorNotice(err, 'Could not load the preview.'));
       });
     return () => controller.abort();
-  }, [topicCode, refreshKey, attempt]);
+  }, [topicCode, refreshKey, attempt, hasCorrectedWords, run.stage4?.captionTimings?.edited?.at]);
 
   const scenes = run.stage3?.scenes;
   const includeBrandMark = showStudioEmblem(run.stage4);

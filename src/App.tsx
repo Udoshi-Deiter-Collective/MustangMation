@@ -1,4 +1,5 @@
 import { draftPosts } from './utils/platformCopy';
+import { productionProgress, productionQueue } from './campaign/productionQueue';
 import { advertisingBrief } from './campaign/direction';
 import CampaignStudio from './campaign/CampaignStudio';
 import { productionBrief, linkedMasters, prepareMaster } from './campaign/bridge';
@@ -147,7 +148,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const [advanced,setAdvanced] = useState(() => window.location.pathname === '/production' || new URLSearchParams(window.location.search).has('calendar_oauth'));
   const creativeReturn = useRef(window.location.hash || '#create');
   const switchWorkspace = (production: boolean) => {
-    if (production) creativeReturn.current = window.location.hash || '#create';
+    if (production && !advanced) creativeReturn.current = window.location.hash || '#create';
     window.history.pushState(null,'',production ? '/production' : '/studio' + creativeReturn.current);
     setAdvanced(production);
     window.scrollTo(0,0);
@@ -181,7 +182,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     if (stageFirstRun.current) {
       stageFirstRun.current = false;
       // A reload moves no focus unless the user just signed in.
-      if (focusHeadingOnMount) cancelFocus = focusStageHeadingWhenReady(() => mainRef.current, frames);
+      if (focusHeadingOnMount || userInitiated) cancelFocus = focusStageHeadingWhenReady(() => mainRef.current, frames);
     } else if (userInitiated) {
       // The new stage's h1 may mount after async data, so retry for a bounded number of frames.
       cancelFocus = focusStageHeadingWhenReady(
@@ -198,7 +199,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       cancelFocus?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace.activeStage, advanced]);
+  }, [workspace.activeStage, workspace.activeTopicId, advanced]);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminSection, setAdminSection] = useState<AdminSectionId>('overview');
   const user = useSessionUser();
@@ -357,9 +358,13 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState<ErrorNotice | null>(null);
 
+  const queue = useMemo(
+    () => productionQueue(workspace.topics, workspace.runs, references, schedule.slots),
+    [workspace.topics, workspace.runs, references, schedule.slots],
+  );
   const activeTopics = useMemo(
-    () => workspace.topics.filter((t) => !t.archived),
-    [workspace.topics],
+    () => queue.filter((t) => !t.archived),
+    [queue],
   );
 
   const activeTopic = useMemo(
@@ -495,22 +500,16 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   };
 
   const handleAddTopic = async (input: { pillarId: number; title: string; learningPearl: string }) => {
-    try {
-      const { id } = await reserveWorkspaceId('topic');
-      setWorkspace((prev) => {
-        const result = addTaxonomyTopic(prev, {
-          pillarId: input.pillarId,
-          title: input.title,
-          learningPearl: input.learningPearl,
-          id,
-          placement: 'top',
-          makeActive: true,
-        });
-        return result.ok ? result.workspace : prev;
-      });
-    } catch (err) {
-      pushToast(toErrorNotice(err, 'Could not add the topic.').message, 'error');
-    }
+    const { id } = await reserveWorkspaceId('topic');
+    const next = { ...input, id, placement: 'top' as const, makeActive: true };
+    // The sync engine applies the edit synchronously against its current workspace.
+    let error: string | null = 'The workspace is still loading. Try again.';
+    setWorkspace((prev) => {
+      const updated = addTaxonomyTopic(prev, next);
+      error = updated.ok ? null : updated.error;
+      return updated.ok ? updated.workspace : prev;
+    });
+    return error;
   };
 
   const handleTopicsImported = async (result: CommitTopicImportResponse) => {
@@ -617,7 +616,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   };
 
   const handlePullNextQueued = () => {
-    const next = getNextQueuedTopic(workspace.topics);
+    const next = getNextQueuedTopic(queue);
     if (!next) return;
     requestStageFocus();
     setSelectedFormat('crosspost-65s');
@@ -1079,10 +1078,10 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   // FULL PIPELINE AUTOPILOT (Stages 2 -> 3A -> 3B -> 4 -> 5A)
   const handleRunFullPipeline = async () => {
     if (isAutopilotRunning) return;
-    // If currently on the already-published sample Topic 13 from Stage 1, pull the next queued topic automatically
+    // Continue with the first real brief if the selected production is already published.
     const targetTopic =
       workspace.activeStage === 1 && activeTopic.status === 'published'
-        ? getNextQueuedTopic(workspace.topics) ?? activeTopic
+        ? getNextQueuedTopic(queue) ?? activeTopic
         : activeTopic;
 
     const targetFormat: VideoFormat = workspace.runs[targetTopic.id]?.format ?? selectedFormat;
@@ -1415,6 +1414,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
   const production: Production = {
     user,settings,syncNotice,masters:linkedMasters(workspace),
+    listBriefs: () => activeTopics.map(topic => ({
+      topic, stage: productionProgress(topic, workspace.runs[topic.id], workspace.banList, topicProvenance.provenance).stage,
+    })),
     channels:openPublishingSetup,
     admin:isAdmin ? () => openAdmin('overview') : undefined,
     account:() => openAccount(),
@@ -1431,7 +1433,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       }
       if (topic) handleOpenTopicInStage(topic,stage);
       else handleSelectStage(stage);
-      switchWorkspace(true);
+      if (!advanced) switchWorkspace(true);
     },
     installBoard:async (topicId, {script,board,postCopy})=>{
       setWorkspace(prev=>{
@@ -1510,6 +1512,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
       <div className="flex-1 min-w-0 flex flex-col">
         <TopBar
+          production={production}
+          goToCampaignPage={(page) => { creativeReturn.current = '#' + page; switchWorkspace(false); }}
+          showActiveBrief={activeTopics.some(t => t.id === activeTopic.id)}
           activeStage={workspace.activeStage}
           activeTopic={activeTopic}
           isAutopilotRunning={isAutopilotRunning}
@@ -1586,7 +1591,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           )}
           {workspace.activeStage === 'home' && (
             <StudioHomeView
-              topics={workspace.topics}
+              banList={workspace.banList}
+              onStartCampaign={() => { creativeReturn.current = '#create'; switchWorkspace(false); }}
+              topics={queue}
               pillars={workspace.pillars}
               runs={workspace.runs}
               activeTopic={activeTopic}
@@ -1605,7 +1612,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 1 && (
             <Stage1TopicList
-              topics={workspace.topics}
+              topics={queue}
               pillars={workspace.pillars}
               runs={workspace.runs}
               activeTopicId={activeTopic.id}
@@ -1613,7 +1620,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onPromoteTopic={handlePromoteTopic}
               onAddTopic={handleAddTopic}
               onPullNextQueued={handlePullNextQueued}
-              onOpenTaxonomyAdmin={() => openAdmin('pillars-topics')}
+              onOpenTaxonomyAdmin={isAdmin ? () => openAdmin('pillars-topics') : undefined}
               parserProvider={settings?.routing.parser}
               onTopicsImported={handleTopicsImported}
               onOpenAdminRouting={isAdmin ? () => openAdmin('overview') : undefined}
@@ -1904,7 +1911,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           {workspace.activeStage === 'calendar' && (
             <ScheduleCalendarView
               schedule={schedule}
-              topics={workspace.topics}
+              topics={queue}
               pillars={workspace.pillars}
               runs={workspace.runs}
               platformReadiness={settings?.platformReadiness}
@@ -1916,7 +1923,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 'catalogue' && (
             <VideoCatalogue
-              topics={workspace.topics}
+              topics={queue}
               pillars={workspace.pillars}
               runs={workspace.runs}
               monetization={workspace.monetization}
@@ -1937,7 +1944,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 'analytics' && (
             <AnalyticsView
-              topics={workspace.topics}
+              topics={queue}
               pillars={workspace.pillars}
               runs={workspace.runs}
               monetization={workspace.monetization}

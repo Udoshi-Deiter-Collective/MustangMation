@@ -17,8 +17,10 @@ execFileSync(
     'e2e/campaign-board.spec.ts',
     'e2e/campaign-guides.spec.ts',
     'e2e/campaign-localization.spec.ts',
+    'e2e/campaign-product.spec.ts',
+    'e2e/campaign-feed.spec.ts',
     '--grep-invert',
-    'Verio PDF|translator requires',
+    'Verio PDF|translator requires|a cutout becomes',
     '--output',
     out,
     '--reporter=list',
@@ -49,6 +51,8 @@ const names = [
   '15-board-plan',
   '16-welcome',
   '17-market',
+  '18-product',
+  '19-catalog',
 ];
 const ready = names.map((name) => {
   const file = name + '.png';

@@ -87,6 +87,9 @@ test('stage 5 names what publishing will do', () => {
   assert.equal(stage5Action(five).label, 'Publish to 2 platforms');
   assert.equal(stage5Action({ ...five, left: ['tiktok'] }).label, 'Publish to TikTok');
   assert.equal(stage5Action({ ...five, left: [] }).kind, 'done');
+  const deselected = stage5Action({ ...five, left: [], available: ['youtube'] });
+  assert.equal(deselected.disabled, true);
+  assert.equal(deselected.status, 'Select a destination to continue.');
 });
 
 test('stage 5 always says why publishing is blocked, also after a first post', () => {

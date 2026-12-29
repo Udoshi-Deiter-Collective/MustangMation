@@ -963,7 +963,20 @@
   }
 }
 
+@media (prefers-contrast: more) {
+  .vc :is(.vc-btn,.vc-icon,.vc-choice,.vc-group,.vc-panel,.vc-tile,.vc-toggle > span,.vc-search-trigger),
+  .verio-production :is(.btn-outline,.ember-card,.studio-destinations label),
+  .btn-outline:not(:disabled, [aria-disabled="true"]),
+  .btn-icon:not(:disabled, [aria-disabled="true"]),
+  .ember-card,
+  .ember-card-interactive,
+  .studio-option:not(:has(:checked)) {
+    border-color: var(--v-muted, var(--color-outline));
+  }
+}
+
 @media (forced-colors: active) {
+  .vc :is(button,a,input,select,textarea,summary):focus-visible,
   :focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
@@ -980,7 +993,19 @@
   .btn {
     border: 1px solid CanvasText;
   }
-  nav button[aria-current="page"], button[aria-pressed="true"], .studio-option:has(:checked) {
-    border: 2px solid Highlight;
+  /* Shadows are dropped here, so selection needs its own mark. An inset outline
+     keeps the box the same size when a control toggles. */
+  nav button[aria-current="page"],
+  button[aria-pressed="true"],
+  [role="tab"][aria-selected="true"],
+  .ember-segmented-btn-active,
+  .studio-option:has(:checked), .studio-destinations label:has(:checked), .vc-toggle:has(:checked) > span {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  /* Selected and focused: widen the ring outwards so focus still reads. */
+  :is(.vc, .verio-production, .ember-modal, body) :is(nav button[aria-current="page"], button[aria-pressed="true"],
+    [role="tab"][aria-selected="true"], .ember-segmented-btn-active):focus-visible {
+    outline-width: 4px;
   }
 }

@@ -7,6 +7,8 @@ import type { PublicationScheduleSlot } from '../types/calendar';
 import type { ContentPillar, ProductionRun, TopicItem, TopicStatus } from '../types/pipeline';
 import type { CommitTopicImportResponse } from '../types/topicImport';
 import { useFocusTrap } from '../utils/useFocusTrap';
+import { toErrorNotice } from '../utils/apiError';
+import { MAX_TITLE_LENGTH, MAX_PEARL_LENGTH } from '../utils/taxonomy';
 import { pushToast } from '../utils/toast';
 import { DataTable } from './aicanvas/andromeda/components/DataTable';
 import { ImportTopicsModal } from './ImportTopicsModal';
@@ -18,7 +20,7 @@ interface Stage1TopicListProps {
   activeTopicId: number;
   onSelectTopic: (topicId: number, goToStage2?: boolean) => void;
   onPromoteTopic: (topicId: number) => void;
-  onAddTopic: (input: { pillarId: number; title: string; learningPearl: string }) => void;
+  onAddTopic: (input: { pillarId: number; title: string; learningPearl: string }) => Promise<string | null>;
   onPullNextQueued: () => void;
   onOpenTaxonomyAdmin?: () => void;
   parserProvider?: TextProviderId;
@@ -69,6 +71,7 @@ export function Stage1TopicList({
   const [newPillarId, setNewPillarId] = useState<number>(selectablePillars[0]?.id ?? 1);
   const [newTitle, setNewTitle] = useState('');
   const [newPearl, setNewPearl] = useState('');
+  const [adding, setAdding] = useState(false);
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
@@ -92,6 +95,7 @@ export function Stage1TopicList({
   const addButtonRef = useRef<HTMLButtonElement>(null);
 
   const closeModal = () => {
+    if (adding) return;
     setShowAddModal(false);
     setFormError('');
     // Explicit restore: the opener can re-render after a successful add, so the trap's own restore may miss it.
@@ -183,17 +187,23 @@ export function Stage1TopicList({
   const hasActiveFilters =
     selectedPillarId !== 'all' || statusFilter !== 'all' || searchQuery.trim().length > 0;
 
-  const handleCreateTopic = (e: React.FormEvent) => {
+  const handleCreateTopic = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (adding) return;
     if (!newTitle.trim() || !newPearl.trim()) {
-      setFormError('Both a topic title and a learning pearl are required.');
+      setFormError('Give the brief a title and a main message.');
       return;
     }
-    onAddTopic({
-      pillarId: newPillarId,
-      title: newTitle.trim(),
-      learningPearl: newPearl.trim(),
-    });
+    setAdding(true);
+    try {
+      const error = await onAddTopic({ pillarId: newPillarId, title: newTitle.trim(), learningPearl: newPearl.trim() });
+      if (error) { setFormError(error); return; }
+    } catch (err) {
+      setFormError(toErrorNotice(err, 'Could not add this brief. Try again.').message);
+      return;
+    } finally {
+      setAdding(false);
+    }
     setNewTitle('');
     setNewPearl('');
     setFormError('');
@@ -213,7 +223,7 @@ export function Stage1TopicList({
             Topic Production Queue
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            {activePillars.length} active content {activePillars.length === 1 ? 'pillar' : 'pillars'} in your topic library. Select any topic to inspect or run the five-stage pipeline, or pull the highest-priority queued seed.
+            {activePillars.length} active content {activePillars.length === 1 ? 'pillar' : 'pillars'} in your topic library. Select a topic to open its script, storyboard, render and publishing options.
           </p>
         </div>
 
@@ -431,7 +441,7 @@ export function Stage1TopicList({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search topics or pearls..."
+              placeholder="Search titles or briefs…"
               aria-label="Search topics"
               className="field-input pl-9"
             />
@@ -486,9 +496,9 @@ export function Stage1TopicList({
         {activeTopics.length === 0 ? (
           <div className="py-12 px-6 text-center space-y-3">
             <p className="text-sm text-[var(--color-on-surface-variant)]">
-              All topics are currently archived. Add a new topic or restore archived topics in Admin → Pillars and Topics.
+              {topics.length ? 'All topics are archived. Add a new brief to start a video.' : 'Your queue is empty. Choose Add topic to write a brief, or Import topics to load a list.'}
             </p>
-            {onOpenTaxonomyAdmin && (
+            {topics.length > 0 && onOpenTaxonomyAdmin && (
               <button
                 type="button"
                 onClick={onOpenTaxonomyAdmin}
@@ -544,7 +554,7 @@ export function Stage1TopicList({
                 },
                 {
                   key: 'title',
-                  header: 'Topic & Learning Pearl',
+                  header: 'Topic & brief',
                   primary: true,
                   minWidth: 160,
                   color: 'var(--color-on-surface)',
@@ -803,6 +813,7 @@ export function Stage1TopicList({
                   type="text"
                   aria-required="true"
                   aria-invalid={Boolean(formError && !newTitle.trim())}
+                  maxLength={MAX_TITLE_LENGTH}
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="e.g. New collection launch"
@@ -812,16 +823,17 @@ export function Stage1TopicList({
 
               <div>
                 <label htmlFor="new-topic-pearl" className="field-label">
-                  Core learning pearl *
+                  Main message *
                 </label>
                 <textarea
                   id="new-topic-pearl"
                   rows={3}
                   aria-required="true"
                   aria-invalid={Boolean(formError && !newPearl.trim())}
+                  maxLength={MAX_PEARL_LENGTH}
                   value={newPearl}
                   onChange={(e) => setNewPearl(e.target.value)}
-                  placeholder="The single counterintuitive 'aha!' insight viewers will share with a friend."
+                  placeholder="What are you offering, who is it for, and what should they do next?"
                   className="field-textarea mt-1"
                 />
               </div>
@@ -841,8 +853,8 @@ export function Stage1TopicList({
                 >
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  Add to top of queue
+                <button type="submit" className="btn btn-primary" disabled={adding}>
+                  {adding ? 'Adding…' : 'Add to top of queue'}
                 </button>
               </div>
             </form>

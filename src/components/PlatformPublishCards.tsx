@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, CheckCircle2, Copy, ExternalLink, Loader2, Send, Settings2 } from 'lucide-react';
 import type { PublishPlatformId } from '../types/admin';
 import type { PublishReceipt, PublishingPackage } from '../types/pipeline';
+import { publishText } from '../utils/platformCopy';
 import { receiptNextStep } from '../utils/publishOutcome';
 import { latestReceipt } from '../utils/stageActions';
 import { pushToast } from '../utils/toast';
@@ -53,7 +54,7 @@ function platformCopy(pkg: PublishingPackage): PlatformCopy[] {
       id: 'youtube',
       fields: [{ label: 'Title', text: youtubeShorts.title }, { label: 'Description', text: youtubeShorts.description }],
       note: !youtubeShorts.relatedVideoLink ? '' : `Related video: ${youtubeShorts.relatedVideoLink}`,
-      clipboard: `${youtubeShorts.title}\n\n${youtubeShorts.description}`,
+      clipboard: youtubeShorts.title + '\n\n' + publishText(pkg, 'youtube'),
     },
     {
       id: 'instagram',
@@ -84,11 +85,19 @@ interface PlatformPublishCardsProps {
 /** One card per platform: whether it is connected, what will be posted, and what happened to the last upload. */
 export function PlatformPublishCards({ pkg, receipts, readiness, blockedReason, publishing, onPublish, onConnect }: PlatformPublishCardsProps) {
   const [copied, setCopied] = useState<PublishPlatformId | null>(null);
-  const copy = (id: PublishPlatformId, label: string, text: string) => {
-    void navigator.clipboard?.writeText(text);
-    setCopied(id);
-    pushToast(`Copied the ${label} text.`, 'success');
-    setTimeout(() => setCopied(null), 1500);
+  const reset = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(reset.current), []);
+  const copy = async (id: PublishPlatformId, label: string, text: string) => {
+    window.clearTimeout(reset.current);
+    setCopied(null);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(id);
+      pushToast('Copied the ' + label + ' text.', 'success');
+      reset.current = window.setTimeout(() => setCopied(null), 1500);
+    } catch {
+      pushToast('Clipboard access is unavailable. Select the post text and copy it manually.', 'error');
+    }
   };
 
   return (

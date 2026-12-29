@@ -12,6 +12,7 @@ import { catalog } from './catalog';
 import { useComposer } from './useComposer';
 import { Reviews } from './Reviews';
 import { Distribution, Guide } from './Distribution';
+import { productionEntries, SearchDialog, useSearchShortcut } from './Search';
 import './studio.css';
 
 const Editor = lazy(() => import('./Editor'));
@@ -32,45 +33,21 @@ const toHash = (page: Page, id?: string) => '#' + (id ? 'campaign/' + id : page)
 
 function Lookup({ close }: { close: () => void }) {
   const { library, open, go, create, production, signIn, composer } = useCreative();
-  const [search, setSearch] = useState('');
-  const [selected,setSelected] = useState(0);
-  const [error,setError] = useState('');
-  const ref = useRef<HTMLDivElement>(null);
-  const entries = [
+  return <SearchDialog close={close} items={[
     ...library.campaigns.map(d => ({ title:d.content.title || 'Untitled campaign', type:'Campaign', icon:FolderOpen, action:() => open(d) })),
     ...(Object.entries(pages) as [Page, typeof pages[Page]][]).map(([id,p]) => ({ title:p.name,type:'Go to',icon:p.icon,action:() => go(id) })),
-    { title:'Video production', type:'Open', icon:Clapperboard, action:() => production ? production.open('home') : signIn() },
+    ...(production ? productionEntries(production) : [{ title:'Video production', type:'Open', icon:Clapperboard, action:signIn }]),
     { title:'Upload a finished video', type:'Open', icon:Upload, action:() => production ? production.upload() : go('publish') },
     ...library.templates.map(doc=>({title:doc.content.title,type:'My template',icon:LayoutGrid,action:()=>create(templateContent(doc.content))})),
     ...catalog.map(item => ({ title:item.name, type:item.industry, icon:LayoutGrid, action:() => composer.launch({...item,kind:composer.selectKind(item,'all')}) })),
-  ].filter(item => (item.title + ' ' + item.type).toLowerCase().includes(search.trim().toLowerCase()));
-  useEffect(() => { ref.current?.children[selected]?.scrollIntoView({block:'nearest'}); },[selected]);
-  const pick = async (i: number) => {
-    try { if (entries[i]) { await entries[i].action(); close(); } } catch(e) { setError(messageOf(e)); }
-  };
-  return <Modal title="Search Verio" onClose={close}>
-    <div className="vc-stack">
-      <label className="vc-search"><Search size={17}/><input data-initial-focus type="search" value={search} placeholder="Campaigns, templates and tools" aria-label="Search Verio"
-        onChange={e => { setSearch(e.target.value); setSelected(0); }} onKeyDown={e => {
-          if (e.key === 'Escape') { e.preventDefault(); close(); return; }
-          if (e.key === 'Enter') { e.preventDefault(); void pick(selected); }
-          if (['ArrowUp','ArrowDown'].includes(e.key)) {
-            e.preventDefault();setSelected(n => Math.max(0,Math.min(entries.length-1,n + (e.key === 'ArrowUp' ? -1 : 1))));
-          }
-        }}/></label>
-      <ErrorLine text={error}/>
-      {!entries.length && <p>No results for “{search}”.</p>}
-      <div className="vc-options" ref={ref}>{entries.map(({title,icon:Icon,type},i) =>
-        <button type="button" key={i} className={selected === i ? 'is-selected' : ''} onClick={() => void pick(i)}><Icon size={17}/>{title}<small>{type}</small></button>)}</div>
-    </div>
-  </Modal>;
+  ]}/>;
 }
 
 function Shell({ children }: { children: ReactNode }) {
   const { page, go, production, reviews, refreshReviews, signIn, toast } = useCreative();
   const { switcher } = useStudioTheme();
   const [collapsed,setCollapsed] = useState(false);
-  const [search, setSearch] = useState(false);
+  const [search, setSearch] = useSearchShortcut();
   const [account, setAccount] = useState(false);
   const [video, setVideo] = useState(false);
   const user = production?.user;
@@ -81,15 +58,6 @@ function Shell({ children }: { children: ReactNode }) {
     window.scrollTo(0,0);
     document.title = pages[page].name + ' · Verio';
   },[page]);
-  useEffect(() => {
-    const keys = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
-        e.preventDefault(); setSearch(true);
-      }
-    };
-    window.addEventListener('keydown',keys);
-    return () => window.removeEventListener('keydown',keys);
-  },[]);
   const link = (id: Page) => {
     const { name, icon:Icon } = pages[id];
     return <button type="button" title={name} aria-label={name} key={id} className="vc-nav-item" aria-current={page === id ? 'page' : undefined}
