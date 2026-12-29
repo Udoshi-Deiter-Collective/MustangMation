@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { PublishPlatformId } from '../types/admin';
 import type { PublishingPackage } from '../types/pipeline';
 import {
   captionFor,
@@ -23,6 +24,7 @@ export function PublishCopyEditor({ pkg, onEdit, required = '', busy, simple }: 
   const same = POST_CHANNELS.every((id) => captionFor(pkg, id) === pkg.youtubeShorts.description);
   const [individual, setIndividual] = useState(!same);
   const [expanded, setExpanded] = useState(false);
+  const [sharing, setSharing] = useState<PublishPlatformId>();
   const errors = POST_CHANNELS.map((id) => postIssue(pkg, id, required)).filter(Boolean);
   const custom = !simple || individual || !same;
   const fields = (
@@ -48,11 +50,64 @@ export function PublishCopyEditor({ pkg, onEdit, required = '', busy, simple }: 
         />
       </label>
       {simple && (
-        <label className="flex gap-2 items-center text-sm">
-          <input type="checkbox" checked={custom} disabled={!same} onChange={(e) => setIndividual(e.target.checked)} />
-          Customize each channel
-          {!same && <span className="text-xs text-[var(--color-on-surface-variant)]">The descriptions differ.</span>}
-        </label>
+        <>
+          <label className="flex gap-2 items-center text-sm">
+            <input
+              type="checkbox"
+              checked={custom}
+              onChange={(e) => {
+                if (!same && !e.target.checked) setSharing('youtube');
+                else {
+                  setSharing(undefined);
+                  setIndividual(e.target.checked);
+                }
+              }}
+            />
+            Customize each channel
+          </label>
+          {!same && sharing && (
+            <div className="space-y-3 rounded-xl bg-[var(--color-surface-container)] p-4">
+              <label className="block text-sm font-medium">
+                Choose a description for all destinations
+                <select
+                  className="field-input mt-1"
+                  value={sharing}
+                  onChange={(e) => setSharing(e.target.value as PublishPlatformId)}
+                >
+                  {POST_CHANNELS.map((id) => (
+                    <option key={id} value={id}>
+                      {POST_LABELS[id]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p dir="auto" className="whitespace-pre-wrap break-words text-sm">
+                {captionFor(pkg, sharing)}
+              </p>
+              <p className="text-xs">
+                Applying this text replaces the four descriptions. The title, related video and pinned comment stay
+                separate.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={!captionFor(pkg, sharing).trim()}
+                  onClick={() => {
+                    onEdit(sharedCaption(pkg, captionFor(pkg, sharing)));
+                    setSharing(undefined);
+                    setIndividual(false);
+                  }}
+                >
+                  Use this description for all
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSharing(undefined)}>
+                  Keep separate
+                </button>
+              </div>
+            </div>
+          )}
+        </>
       )}
       {custom ? (
         <div className="grid grid-cols-2 gap-4">

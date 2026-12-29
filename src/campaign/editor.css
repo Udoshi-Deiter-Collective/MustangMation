@@ -141,3 +141,4 @@
 .vc-translation > .vc-stack { gap:10px; overflow-wrap:anywhere; }
 .vc-translation .vc-proof { height:156px; padding:6px; border:1px solid var(--v-line); background:var(--v-bg); border-radius:var(--v-radius); }
 .vc-translation p { white-space:pre-line; }
+.vc-variant-proof .vc-proof { height:190px; padding:9px; background:var(--v-bg); border-radius:var(--v-radius); }

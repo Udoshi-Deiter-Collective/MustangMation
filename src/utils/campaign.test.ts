@@ -4,7 +4,7 @@ import test from 'node:test';
 import { fileName, matchColumns, resultsFromFeed, variantsFromFeed, metricColumns, parseRows, rates, resultsFromCsv, variantsFromCsv, writeCsv } from '../campaign/batch';
 import { catalog, fromBrief, fromDirection, hookIdeas, industries, matchIndustry } from '../campaign/catalog';
 import {
-  applyVariant, assetUsesValid, atTime, campaignChecks, campaignCopy, campaignSchema, emptyCampaign,
+  variantDraft, verticalDraft, applyVariant, assetUsesValid, atTime, campaignChecks, campaignCopy, campaignSchema, emptyCampaign,
   FORMATS, formats, KINDS, projectAssets, timeline, urlAllowed, type Asset,
 } from '../campaign/model';
 import { compactFrames, sizeTarget } from '../campaign/display';
@@ -204,4 +204,20 @@ test('column mapping accepts client headers, enforces links and applies descript
   });
   assert.equal(performance.key,'123');
   assert.equal(rates(performance).roas,'5.00×');
+});
+
+test('a publication draft carries the selected market, product and offer but never an original approval or link to a prior master',()=>{
+  const source=ad();
+  source.notes='Private';source.stageTopic=99;source.title='X'.repeat(120);
+  const row={key:'A'.repeat(64),headline:'Arancia',body:'Fresco',cta:'Acquista',url:'https://example.test/it',locale:'it'};
+  source.variants=[row];
+  const next=campaignSchema.parse(variantDraft(source,row));
+  assert.equal(next.market,'it');
+  assert.ok(next.title.endsWith(row.key));
+  assert.ok(next.title.length<=120);
+  assert.equal(next.url,row.url);assert.equal(next.shots[0].headline,row.headline);assert.equal(next.cta,row.cta);
+  assert.deepEqual([next.stageTopic,next.results,next.notes,next.variants],[null,[],'',[]]);
+  const adapted=campaignSchema.parse(verticalDraft({...next,kind:'still',format:'square'}));
+  assert.equal(adapted.kind,'video');assert.equal(adapted.format,'story');assert.equal(adapted.stageTopic,null);
+  assert.equal(source.stageTopic,99);assert.equal(source.variants.length,1);
 });

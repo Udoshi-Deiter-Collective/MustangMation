@@ -4,7 +4,8 @@ import { type PublishPlatformId } from '../types/admin';
 import { PLATFORM_LABELS } from '../components/PublishDestinations';
 import { referenceBytes } from '../utils/scriptReferences';
 import { useCreative } from './studio';
-import { campaignChecks, campaignCopy } from './model';
+import { campaignChecks, campaignCopy, type Variant, variantDraft, verticalDraft } from './model';
+import { Thumbnail } from './Preview';
 import { useTask, Modal, ErrorLine, Note, Spinner, Toggle } from './common';
 import { type Controls } from './inspector';
 import { fetchFile } from './client';
@@ -178,10 +179,64 @@ export function ProductionDialog({ edit, close }: { edit: Controls['edit']; clos
   );
 }
 
+export function VariantHandoff({
+  controls,
+  row,
+  publishing,
+  close,
+}: {
+  controls: Controls;
+  row: Variant;
+  publishing: boolean;
+  close: () => void;
+}) {
+  const { edit, selectVariant } = controls;
+  const { create, toast } = useCreative();
+  const { run, busy, error } = useTask();
+  const draft = variantDraft(edit.c, row);
+  const resize = publishing && (draft.kind === 'still' || draft.format !== 'story');
+  const next = resize ? verticalDraft(draft) : draft;
+  const prepare = () =>
+    run(async () => {
+      await edit.save();
+      await create(next);
+      toast(
+        publishing
+          ? 'Check the framing and audio, then review this draft before publishing.'
+          : 'Variant saved. Open Script & storyboard to plan the production.',
+      );
+    });
+  return (
+    <Modal title={publishing ? 'Publish this variant' : 'Produce this variant'} locked={busy} onClose={close}>
+      <div className="vc-stack">
+        <div className="vc-variant-proof">
+          <Thumbnail campaign={next} />
+        </div>
+        <h3>{row.key}</h3>
+        <p className="vc-lines" dir="auto">
+          {campaignCopy(next)}
+        </p>
+        <p>
+          Open this version as a separate {resize ? '9:16 video ' : ''}draft with its own approval. The original stays
+          in Campaigns. Check the other scenes and audio before release.
+        </p>
+        <ErrorLine text={error} />
+        <button type="button" className="vc-btn vc-primary" disabled={busy} onClick={() => void prepare()}>
+          {busy ? <Spinner /> : <ArrowRight size={16} />}
+          {publishing ? 'Create publishing draft' : 'Create production draft'}
+        </button>
+        <button type="button" className="vc-btn" disabled={busy} onClick={() => selectVariant('')}>
+          Use original instead
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 export function PublishDialog({ controls, close }: { controls: Controls; close: () => void }) {
   const { edit, select, openExport } = controls;
   const { c, change } = edit;
-  const { client, library, production, signIn } = useCreative();
+  const { client, library, production, signIn, create, toast } = useCreative();
   const [destinations, setDestinations] = useState<PublishPlatformId[]>([]);
   const [progress, setProgress] = useState<{ n: number; label: string }>();
   const controller = useRef<AbortController | null>(null);
@@ -240,7 +295,7 @@ export function PublishDialog({ controls, close }: { controls: Controls; close: 
           </>
         ) : (
           <>
-            {current && (
+            {current && current.revision === edit.revision && edit.approved && (
               <Note>
                 Version {current.revision} already has a master.{' '}
                 <button
@@ -262,12 +317,29 @@ export function PublishDialog({ controls, close }: { controls: Controls; close: 
                 <button
                   type="button"
                   className="vc-btn vc-primary"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await edit.save();
+                      await create(verticalDraft(c));
+                      toast(
+                        'Your original is in Campaigns. Check the vertical crop and audio, then review this draft.',
+                      );
+                    })
+                  }
+                >
+                  {busy ? <Spinner /> : <Clapperboard size={16} />} Make a vertical copy
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="vc-btn"
                   onClick={() => {
                     change({ format: 'story', kind: c.kind === 'still' ? 'video' : c.kind });
                     close();
                   }}
                 >
-                  Adapt to vertical video
+                  Adapt this campaign in place
                 </button>
               </>
             ) : !hasSound ? (

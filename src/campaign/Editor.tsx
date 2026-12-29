@@ -15,7 +15,7 @@ import { copyCampaign } from './Library';
 import { SaveTemplate } from './TemplateLibrary';
 import { SaveGuest } from './Transfer';
 import { ExportDialog } from './ExportDialog';
-import { ProductionDialog, PublishDialog } from './Handoff';
+import { ProductionDialog, PublishDialog, VariantHandoff } from './Handoff';
 
 const tools: Record<Section,LucideIcon> = {
   Copy:Type, Design:Paintbrush, Media:ImageIcon, Motion:Clapperboard,
@@ -230,8 +230,10 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
     {dialog === 'preview' && <FullPreview c={current} close={close}/>}
     {dialog === 'history' && <HistoryList controls={controls} close={close}/>}
     {dialog === 'export' && <ExportDialog campaign={c} time={clock.time} variant={selected?.key ?? ''} close={close}/>}
-    {dialog === 'production' && production && <ProductionDialog edit={edit} close={close}/>}
-    {dialog === 'publish' && <PublishDialog controls={controls} close={close}/>}
+    {selected && (dialog === 'publish' || dialog === 'production') &&
+      <VariantHandoff controls={controls} row={selected} publishing={dialog === 'publish'} close={close}/>}
+    {!selected && dialog === 'production' && production && <ProductionDialog edit={edit} close={close}/>}
+    {!selected && dialog === 'publish' && <PublishDialog controls={controls} close={close}/>}
     {dialog === 'template' && <SaveTemplate campaign={c} close={close}/>}
     {dialog === 'more' && <Modal title="Campaign actions" onClose={close} compact>
       <div className="vc-stack">

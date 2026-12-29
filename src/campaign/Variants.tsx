@@ -12,7 +12,7 @@ import {
   WandSparkles,
 } from 'lucide-react';
 import { hookIdeas } from './catalog';
-import { applyVariant, type Campaign, type Result, type Variant } from './model';
+import { applyVariant, variantDraft, type Campaign, type Result, type Variant } from './model';
 import { type Controls, providerNotice } from './inspector';
 import { useCreative } from './studio';
 import {
@@ -32,7 +32,6 @@ import { ErrorLine, FileButton, IconButton, Modal, Note, Options, Spinner, TextF
 import { saveFile } from './export';
 import { Thumbnail } from './Preview';
 import { Localization } from './Localization';
-import { copyCampaign } from './Library';
 
 const keysOf = (c: Campaign) => ['Original', ...c.variants.map((row) => row.key)];
 function exportRows(c: Campaign, metrics: boolean) {
@@ -426,11 +425,7 @@ export function Variants(props: Controls) {
             onClick={() =>
               void run(async () => {
                 await edit.save();
-                await create({
-                  ...copyCampaign(applyVariant(c, selected)),
-                  variants: [],
-                  title: (c.title + ' · ' + selected.key).slice(0, 120),
-                });
+                await create(variantDraft(c,selected));
               })
             }
           >

@@ -88,5 +88,17 @@ test('an approved vertical campaign with real local narration reaches only the c
   await review.click();
   await expect(checkpoint.getByRole('checkbox')).not.toBeChecked();
   await page.keyboard.press('Escape');
+  const customize = page.getByRole('checkbox', { name: 'Customize each channel' });
+  await customize.click();
+  await button('Keep separate').click();
+  await expect(page.getByLabel('YouTube Shorts description', { exact: true })).toHaveValue(/Find a store/);
+  await customize.click();
+  await page.getByLabel('Choose a description for all destinations').selectOption('instagram');
+  await button('Use this description for all').click();
+  await expect(customize).not.toBeChecked();
+  await expect(page.getByLabel('Description for all destinations')).toHaveValue(
+    'A sunny afternoon.\nAt participating stores.',
+  );
+  await expect(page.getByLabel('YouTube title')).toHaveValue('Citrus splash');
   expect(calls).toEqual([]);
 });

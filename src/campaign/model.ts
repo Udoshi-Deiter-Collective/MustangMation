@@ -176,6 +176,20 @@ export function applyVariant(c: Campaign, v?: Variant): Campaign {
   }) };
 }
 
+/** Publishing and production bind approvals to a whole document. An individual
+ * variant gets a separate draft so the original can never be sent in its place. */
+export function variantDraft(c:Campaign, row:Variant):Campaign {
+  const label=row.key.trim();
+  return {...applyVariant(c,row),title:c.title.slice(0,117-label.length).trimEnd()+' · '+label,
+    ...(row.locale.trim() && {market:row.locale.trim()}),variants:[],results:[],stageTopic:null,notes:''};
+}
+
+export function verticalDraft(c:Campaign):Campaign {
+  const name=c.title.trim() || 'Campaign';
+  return {...c,format:'story',kind:c.kind==='still'?'video':c.kind,
+    title:name.slice(0,113).trimEnd()+' · 9:16',results:[],stageTopic:null,notes:''};
+}
+
 export function timeline(c: Campaign) {
   const shots = c.kind === 'still' ? c.shots.slice(0, 1) : c.shots;
   const total = shots.reduce((sum, s) => sum + s.weight, 0);
