@@ -38,15 +38,23 @@ Take Cedar on the trail.
 4. Request review from the second editor. Review the correct version and send it back with comments. Approve a revision and edit the original. The old approval must no longer authorize delivery. Consult version history and restore a previous revision.
 5. Export a review PDF and a ZIP for selected versions. Check names, dimensions, prices, URLs, alt text, file sizes and any .srt files. Verify that internal notes and results are absent from the PDF.
 
-## 4. Verify both video paths
+## 4. Verify production and finished uploads
 
 - **Use the campaign as designed.** Prepare a portrait version for publishing. Review the actual MP4, file checks, creative revision, copy, account, mode and visibility for each selected channel. Leave the final confirmation untouched.
 - **Make a narrated production.** Choose **Script & storyboard** and **Use my script and visuals**. Give each of six panels a line. Use **Check timing with local voice**. Create a draft, inspect each panel and approve the correct version. Choose **Slideshow** with a local voice where available. Check that new work starts with the corner emblem off. Review the actual output in **Master** and use **Preview** to check the same frames, safety guides and captions. Confirm the final panel contains the action and disclosure.
-- **Bring a finished file.** Choose **Upload & publish** with an isolated 1080 × 1920 test MP4. An unsuitable file must explain what failed. Verify a valid master has measurable file checks and a separate publishing review. A disabled or disconnected destination should say how to connect it.
+- **Bring a finished file.** In Campaigns, choose **Publish → Upload video**. In the Video studio sidebar, choose **Upload & publish**. Try both with an isolated 1080 × 1920 test MP4. An unsuitable file must explain what failed. Verify a valid master has measurable file checks and a separate publishing review. A disabled or disconnected destination should say how to connect it.
 
 Test retry, scheduled publishing, partial failure and duplicate prevention only with the local integration fixtures. Keep real channels disconnected throughout this exercise.
 
-## 5. Check access and recovery
+## 5. Round-trip through an editor
+
+Follow the [editing kit guide](OPENREEL.md) with three shots, a 30-second local recording and a corrected SRT. First leave titles off. Then export with the static PNGs. Check the sequence order, title transparency, track start time, last frame and exact cue timings. Inspect the ZIP for unrelated private fields. Keep the original design intact.
+
+- Reassemble in OpenReel, inspect a frame from every scene and listen to the export. Verify the subtitle position and the disclosure. Return the video through **Publish → Upload video**. Loading a manifest requires an explicit choice. A ZIP in the video picker must show a corrective message.
+- Review all 11 checks. Eight measurements may pass on a flattened file. First proof figure, safe zones and brand fonts must be marked unassessed. A rejected master cannot advance. Replace it on the same production. Verify each channel draft without posting.
+- The ordinary Playwright tests use an offline FFmpeg reassembly and a deterministic under-target file. To replay the repair exercise on an actual low-bitrate OpenReel export, place the 1080 × 1920, 30-second file with clean continuous narration and video below 5 Mbps in `build/openreel-validation/openreel-check.mp4`. Run `env -u RENDER_ENGINE VERIO_OPENREEL_PROOF=1 npx playwright test e2e/openreel-qa.spec.ts` in an isolated local test checkout. No upload to an external service is needed.
+
+## 6. Check access and recovery
 
 Run through Create, the editor and the production monitor using a keyboard. Use Control or Command with K, the arrow keys, Enter, Tab, Shift with Tab, Space and Escape. Check focus after closing dialogs. Test light, dark and forced colors. Repeat the editor at 1024 × 768 and 1440 × 900. Confirm play controls remain reachable, and try an interrupted save and a stale revision in separate tabs.
 

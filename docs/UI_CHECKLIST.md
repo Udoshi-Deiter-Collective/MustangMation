@@ -34,6 +34,8 @@ Each check identifies implemented interface states. The test map below identifie
 - [x] Review, creative checks, sizing issues, unresolved wording, notes, approval and variant-specific publishing
 - [x] Export, later frame and clean photo, stills, GIF size checks, HTML package, video, row and size selection, ZIP manifest, captions, proof PDF, cancellation and errors
 - [x] Preparation for production, chosen script, line-per-panel mapping, local timing read, final card, confirmation and separate draft. Preparation for publishing, portrait version, revision check, channel choice and file measurement
+- [x] Editing kit for one selected creative and placement. Check clean scene clips, transparent titles, manifest, canceled export, recovered focus and the size of the downloaded file.
+- [x] Upload video with optional editing manifest, explicit apply and removal, original file preservation, portrait finishing and separate measurement and visual review results.
 
 ## Production workspace
 - [x] Sidebar, stage disclosure, project transfer, campaign workspace link, search, breadcrumb, help, theme and user menu
@@ -84,8 +86,14 @@ The named specs live under [e2e](../e2e/). Each local browser run creates dispos
 | International and bulk | campaign-typography, campaign-localization, campaign-feed, campaign-export, campaign-proof |
 | Timing and playback | campaign-motion, campaign-captions, preview, preview-parity, storyboard-grid, video-generation |
 | Review and production | approvals, campaign-board, claims-check, sources, generate-video, jobs, topic-import |
+| External editing | openreel-roundtrip, openreel-audio, openreel-qa, preview-parity |
 | Delivery | campaign-studio, simple-button, publish-outcome, calendar-scheduling, telemetry, zz-restore-upload |
 | Administration | account-tokens, account-zernio, roles, sec04-assets, campaign-guides |
+
+- `e2e/campaign-navigation.spec.ts` checks the keyboard and pointer paths against a copied approval flag and a delayed response for a different production.
+- `e2e/openreel-roundtrip.spec.ts` and `e2e/openreel-qa.spec.ts` cover extraction, subtitles, reassembly, returned uploads, repair and fresh independent drafts.
+- `e2e/openreel-audio.spec.ts` checks separate voice, soundtrack and clip WAV files, looping and the lower music level during speech.
+- `e2e/preview-parity.spec.ts` checks film seeking, silent clean clips, narrated production kits and decoded master comparisons.
 
 ## Evidence still needed outside the local run
 

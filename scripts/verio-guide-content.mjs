@@ -378,6 +378,54 @@ const campaign = {
       ],
     },
     {
+      section: 'Delivery',
+      title: 'Take a cut into OpenReel',
+      image: '22-editing-kit',
+      lead: 'Export one creative at a time. Select Editing kit in Export or open the kit in the storyboard preview. Unzip the download.',
+      steps: [
+        [
+          'Place the picture',
+          'Use the size in README.txt at 30 fps. Select only the numbered clips. In OpenReel, choose Automate to Sequence, Sort order (name) and Sequentially at playhead. Keep transitions off.',
+        ],
+        [
+          'Layer the design',
+          'Clean clips keep the picture and product. For campaign layouts, select Include transparent titles. Place each PNG above the matching clip for the same duration. Use cuts.csv for copy and timing.',
+        ],
+        [
+          'Add the sound and subtitles',
+          'Go to the start. Use Media actions and Add to timeline for each WAV. Import captions.srt separately. Check the words against the recording. Set subtitle size and position in the editor.',
+        ],
+      ],
+      tip: [
+        'Watch the exported file',
+        'Some presets change the frame rate. Check project settings, then play the actual MP4. Keep captions clear of platform controls. Include every required line.',
+      ],
+    },
+    {
+      section: 'Delivery',
+      title: 'Bring the edit back',
+      image: '23-return-edit',
+      lead: 'Use Upload finished edit in the kit or Upload video under Publish. Your source design stays intact. Verio creates a new video.',
+      steps: [
+        [
+          'Choose the finished video',
+          'For social delivery, use a 1080 × 1920 MP4 at 30 fps with H.264 and AAC. Finish at 27–32 or 62–68 seconds. Check the disclosure in the picture.',
+        ],
+        [
+          'Restore the public copy',
+          'If you opened Publish, expand Bringing back an edit and select manifest.json from the kit. Review the title, description and required text before applying them.',
+        ],
+        [
+          'Run the checks',
+          'Choose Upload & check edit. Review all eleven rows. Eight are measurable on an upload. Check the proof, safe zones and fonts by watching the video. Choose channels and review each draft.',
+        ],
+      ],
+      tip: [
+        'If the file fails',
+        'For portrait MP4 or WebM with audio up to 192 MiB, Optimize volume and bitrate prepares a copy targeting 7 Mbps and −14 LUFS. Repair long pauses in the original edit.',
+      ],
+    },
+    {
       section: 'Distribution',
       title: 'Decide where it goes',
       image: '07-stage5-publisher-monitor',

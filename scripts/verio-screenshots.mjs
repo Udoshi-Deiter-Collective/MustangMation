@@ -21,6 +21,7 @@ execFileSync(
     'e2e/campaign-feed.spec.ts',
     'e2e/campaign-motion.spec.ts',
     'e2e/campaign-captions.spec.ts',
+    'e2e/openreel-roundtrip.spec.ts',
     '--grep-invert',
     'Verio PDF|translator requires|a cutout becomes',
     '--output',
@@ -57,6 +58,8 @@ const names = [
   '19-catalog',
   '20-motion',
   '21-caption-timing',
+  '22-editing-kit',
+  '23-return-edit',
 ];
 const ready = names.map((name) => {
   const file = name + '.png';

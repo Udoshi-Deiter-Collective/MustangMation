@@ -18,7 +18,7 @@ Open **Create** on a desktop browser. Start with the offer, a page you own, an e
 | --- | --- | --- |
 | Publish the layout you edited | **Publish** in the campaign | Prepare the selected 9:16 creative with its campaign audio and caption styling. Review the measured file and posts before authorizing delivery. |
 | Develop a separate narrated story | **Script & storyboard** | Turn the brief into a production, or supply your own script and artwork. This path has its own voice, storyboard approval, timing, captions and master. |
-| Use an externally edited video | **Publish** or **Upload & publish** | Choose the final MP4. Inspect the new file checks, review channel copy and confirm the upload settings. |
+| Use an externally edited video | **Publish → Upload video** in Campaigns or **Upload & publish** in Video studio | Choose the final MP4. Inspect the new file checks, review channel copy and confirm the upload settings. |
 | Prepare ad inventory for a buyer | **Export** | Supply the requested sizes, links, language and file types. The buyer handles traffic, spend, placement acceptance and reporting. |
 | Update a catalog | **Variants** | Map the input columns, inspect the changes, preview a row and choose the exact versions and placements for delivery. |
 
@@ -80,6 +80,12 @@ home,Slow mornings,Ground coffee,Explore,en-US,https://example.com/home,Coffee o
 | Editable .verio | Contains the design and original referenced media. Handle it as source material. Up to 256 MiB. Opening it makes a separate draft and omits prior approval, private notes and results. |
 
 The editor accepts up to 12 scenes and 100 variant rows per campaign. Video lengths run from 3 to 90 seconds. Each campaign media upload is limited to 64 MiB. Detailed script references have a separate limit of 16 files up to 20 MiB each.
+
+## Edit outside Verio
+
+For one video or animation, choose **Export → Editing kit**. Select the creative and placement. Choose **Include transparent titles** for a designed picture with matching PNG overlays. Leave it off for full-frame clean footage. The storyboard and producer monitors have a kit for the current 9:16 production. **Download draft** is a separate 540 × 960 review file.
+
+Follow the [OpenReel workflow](OPENREEL.md) to assemble the clips, WAV tracks, timed SRT and optional titles. Use **Upload finished edit** or **Publish → Upload video** for the completed portrait file. Review the manifest before applying its text. All eleven file checks run again. Check proof, safe zones and type visually. Confirm each destination and post separately from the upload.
 
 ## From review to a scheduled post
 
