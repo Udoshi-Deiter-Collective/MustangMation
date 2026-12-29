@@ -42,7 +42,12 @@ test.describe('sources and caption timings', () => {
     await page.getByLabel('URL', { exact: true }).fill(SOURCE_URL);
     await page.getByLabel('Publisher or page title').fill('Duplicate');
     await page.getByRole('button', { name: 'Save source' }).click();
-    await expect(page.getByText('That source is already listed.')).toBeVisible();
+    const duplicate = 'That source is already listed.';
+    const url = page.getByLabel('URL', { exact: true });
+    await expect(url).toHaveAttribute('aria-invalid', 'true');
+    await expect(url).toHaveAccessibleDescription(duplicate);
+    await expect(page.locator('p').filter({ hasText: duplicate })).toBeVisible();
+    await expect(page.getByTestId('live-assertive')).toHaveText(duplicate);
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(page.getByTestId('citation-row')).toHaveCount(1);
 
