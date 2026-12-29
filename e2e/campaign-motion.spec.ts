@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { expectNoSeriousViolations } from './support/axe';
 
@@ -77,6 +78,7 @@ test('keyframes, captions and measured voice ducking survive a browser video exp
     return n;
   });
   expect(highlighted).toBeGreaterThan(1);
+  const preview = await page.locator('.vc-canvas canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL());
   await expectNoSeriousViolations(page, info, { label: 'ducking and word captions' });
   await page.screenshot({ path: info.outputPath('caption-automation.png') });
   await button('Play preview').click();
@@ -88,7 +90,69 @@ test('keyframes, captions and measured voice ducking survive a browser video exp
   const download = await received;
   const path = info.outputPath(download.suggestedFilename());
   await download.saveAs(path);
+  const playback = await page.evaluate(
+    async ({ preview, movie, mime }) => {
+      const video = document.createElement('video');
+      video.muted = true;
+      const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(movie), (s) => s.charCodeAt(0))], { type: mime }));
+      const wait = (event: string) =>
+        new Promise<void>((resolve, reject) => {
+          video.addEventListener(event, () => resolve(), { once: true });
+          video.onerror = () => reject(new Error(video.error?.message || 'Export did not decode'));
+        });
+      try {
+        const ready = wait('loadeddata');
+        video.src = url;
+        await ready;
+        const positioned = wait('seeked');
+        video.currentTime = 1.105;
+        await positioned;
+        const canvas = document.createElement('canvas');
+        const width = (canvas.width = video.videoWidth),
+          height = (canvas.height = video.videoHeight);
+        const ctx = canvas.getContext('2d')!;
+        const img = new Image();
+        img.src = preview;
+        await img.decode();
+        const pixels = (image: CanvasImageSource) => {
+          ctx.drawImage(image, 0, 0, width, height);
+          return ctx.getImageData(0, 0, width, height).data;
+        };
+        const still = pixels(img),
+          encoded = pixels(video);
+        let delta = 0;
+        for (let i = 0; i < still.length; i++) delta += Math.abs(still[i] - encoded[i]);
+        const ended = wait('ended');
+        await video.play();
+        await ended;
+        return {
+          width,
+          height,
+          duration: video.duration,
+          frames: video.getVideoPlaybackQuality().totalVideoFrames,
+          difference: delta / (width * height * 3),
+        };
+      } finally {
+        video.pause();
+        URL.revokeObjectURL(url);
+      }
+    },
+    {
+      preview,
+      movie: (await readFile(path)).toString('base64'),
+      mime: path.endsWith('.webm') ? 'video/webm' : 'video/mp4',
+    },
+  );
+  expect(playback).toMatchObject({ width: 300, height: 250 });
+  expect(Math.abs(playback.duration - 3)).toBeLessThan(0.04);
+  expect(playback.frames).toBeGreaterThan(30);
+  expect(playback.difference).toBeLessThan(6);
+  await info.attach('Decoded motion preview comparison', {
+    contentType: 'application/json',
+    body: Buffer.from(JSON.stringify(playback)),
+  });
   const raw = execFileSync('ffmpeg', [
+    '-xerror',
     '-v',
     'error',
     '-i',
