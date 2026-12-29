@@ -33,7 +33,7 @@ import {
 import { ErrorLine, FileButton, IconButton, Modal, Note, Options, Spinner, TextField, Toggle, useTask } from './common';
 import { saveFile } from './export';
 import { Thumbnail } from './Preview';
-import { Localization } from './Localization';
+import { MarketEditor } from './MarketEditor';
 
 const keysOf = (c: Campaign) => ['Original', ...c.variants.map((row) => row.key)];
 function exportRows(c: Campaign, metrics: boolean, full = false) {
@@ -639,7 +639,7 @@ export function Variants(props: Controls) {
         Export variants <ChevronRight size={15} />
       </button>
       {modal === 'market' ? (
-        <Localization controls={props} close={close} />
+        <MarketEditor controls={props} close={close} />
       ) : modal === 'compare' ? (
         <Comparison controls={props} close={close} />
       ) : (
