@@ -63,8 +63,79 @@ Review on 29 December 2026. These are vendor descriptions and help pages. No pai
 - [x] Preserve quality gates and hand off finished short videos directly to multi-destination review. Preserve external uploads.
 - [x] Preserve scheduling, retry, receipts and channel analytics. Provide measurable, reusable variant results.
 - [x] Exercise keyboard, laptop and wide desktop layouts, auth boundaries, disconnected providers and failures.
-- [ ] Run build, typecheck, unit, render and browser tests. Record limits, support instructions and evidence.
+- [x] Run build, typecheck, unit, render and browser tests. Record limits, support instructions and evidence.
+- [x] Offer a local [editing kit and return path](OPENREEL.md) with frame-aligned clips, audio stems, an optional title layer, editable SRT, a cut list and a manifest limited to public-facing information. A returned file receives new QA without an inherited publishing decision.
 
 ## Success criteria and constraints
 
 Measure a first ad, an actual cross-format package and a verified multi-destination handoff on isolated data. Record manual steps and output characteristics. Paid generation, creator account approvals, social posting, spend and release are independent from local validation. A product comparison cannot establish superiority on untested vendor features. Live ad buying, audience bidding, enterprise DAM synchronization, jurisdiction-specific legal approval and performance model accuracy require their own integrations and evidence.
+
+## How to compare finished work
+
+Use the same approved assets, price, copy, music rights, required wording and review changes for each tool. Record the product tier, paid credits, attempts, manual edits and elapsed time from brief to approved output. Keep production time, approval time and time waiting on a platform separate. Where a tool needs a second editor or delivery service, include its cost and steps.
+
+| Brief | Compare | Inspect the delivered result |
+| --- | --- | --- |
+| Retail offer in three markets | Time to change one price and one destination, and regenerate only affected ads | Check the 36 files against the three source rows. Verify currency, crops, links, labels and alternative text. |
+| Six-second product spot | Time to keep the actual label legible across three shapes and replace the voice | Decode the first and last frames. Check the logo, product color, word highlighting, spoken offer and level of the music under speech. |
+| Narrated travel promotion | Effort to reuse a six-shot storyboard, then move one cut in another editor | Inspect both sides of the cut in the final file. Review sound, visible wording and the measured video report. |
+| Service promotion with required wording | Time for a second reviewer to request a change, verify the revision and approve | Confirm the prior approval cannot authorize the changed version. Compare the final ad and drafts with the approved terms. |
+| Short-form distribution | Effort to publish only to selected destinations and recover one failed delivery | In a separately authorized pilot, compare file identity, copy, visibility and receipts per destination. Exclude already successful posts from retries. |
+
+The end-to-end test is whether an editor can keep a source asset, copy, approval and delivered file in agreement through a late revision. A number of generated alternatives alone does not measure that outcome.
+
+## Desktop verification
+
+The [creator guide](CAMPAIGN_GUIDE.md), [screen inventory](UI_CHECKLIST.md) and [test guide](TESTING_GUIDE.md) cover the desktop web app. A mobile-sized output such as a 320 × 100 banner is an advertising placement. The editing experience targets desktop browsers from 1024 pixels wide.
+
+| Exercise | Observed result | Scope of the evidence |
+| --- | --- | --- |
+| First ad from a typed offer | Three fresh guest sessions produced editable coffee ads in 0.43–0.63 s and downloaded 1200 × 1200 PNGs in 1.70–2.04 s. | Local scripted Chromium, 1024 × 720, from pressing **Create ad** after entering the brief. Includes the scripted export clicks. Excludes page load, human decisions, network latency and paid generation. |
+| Coverage | 28 named industries plus Other, three media types and twelve placements give 1,044 combinations. | [Layout test](../src/utils/campaignLayouts.test.ts) draws the midpoint of every scene and checks the layout. New copy, photographs and claims still need review. |
+| Industry collection | In the offline editor, 11 still designs, 9 animations and 8 silent video projects were exported as editable drafts. Each produced a 1080 × 1350 PNG. | Opened each draft in a fresh tab and compared a second PNG byte for byte. Motion examples were played and captured at 1.5 seconds. All 28 matched. |
+| Readability | A check against the rendered background flagged 16 examples across six starter designs. We moved their copy and adjusted one additional portrait crop. The updated 116 placement previews passed. | [Starter test](../src/utils/campaignLayouts.test.ts) samples solid text pixels at 1.5 seconds on portrait, square, story and link ads. It flags samples where over 5% fall below 3∶1 contrast. It does not certify accessibility or inspect every frame. |
+| Catalog launch | Élan produced 36 PNGs, a manifest and a nine-page proof across the original, Paris and Roma rows. All three reopened from a single editable file. | Dimensions and filenames, individual destination links and alternative text were checked. The example URLs are placeholders. |
+| Editing kit | A three-second animation produced 90 silent picture frames and one matching transparent PNG at each of the twelve sizes, including 3840 × 2160. Each archive included a timed SRT. | Measured the decoded clips, checked the PNG alpha channel and inspected the recombined frames. Separately tested VP9/WebM at 300 × 250, 1080 × 1350 and 1080 × 1920 with browser AVC encoding disabled. |
+| Independent reproduction | With the standalone editor offline, a fresh export reproduced all 36 catalog PNGs and the CSV byte for byte. The three regenerated OpenReel clips matched all 900 decoded picture frames. | The H.264 containers differed. The title PNGs, narration WAV, subtitle text, cut list and manifest matched exactly. No external requests. |
+| External editor | Two 30-second OpenReel exports, one clean and one layered, returned through the upload dialog. Both failed bitrate and volume checks on the first upload. Both repaired copies passed all eight automated measurements. | [Recorded measurements and timing limits](OPENREEL.md). The three visual checks remain explicit. The external editor moved one matched picture and title cut by a frame. |
+| Preview accuracy | The 300 × 250 PNG matched the live canvas across the entire 140-pixel text column. A 9:16 title at the line-break boundary stayed on the same lines in the live preview and the decoded master. | [Campaign typography](../e2e/campaign-typography.spec.ts) and [master comparison](../e2e/support/previewParity.ts). At frame 600 the average difference per RGB channel was 2.78 out of 255. On the 270 × 480 comparison, 0.625% of pixels changed by over 48 levels on any channel. The existing limits are 5 and 2%. |
+| Inspect a cut | The returned file contained 900 pictures. Its audio tail did not create an extra frame in the inspector. The 1080 × 1920 PNG of frame 656 was identical with guides on and off. | Independently decoded the video with FFmpeg. The saved picture differed by 2.21 levels per RGB channel from frame 656, compared with 26.80 from frame 655, measured at 180 × 320. [Browser check](../e2e/support/masterReview.ts). |
+| Publishing handoff | A narrated 6-second spot selected YouTube and Instagram only. The returned 30-second edit retained its disclosure in drafts for YouTube, TikTok, Instagram and Facebook. | Local test accounts with simulated readiness or disconnected channels. No platform delivery, scheduling on a live account or advertising spend. |
+
+### Playback and export checks
+
+The packaged gallery contains a 28.7-second travel master with synthetic speech and music, a 6-second product spot with synthetic speech, and a 30-second external edit with synthetic narration. The latter two have no music. All 1,940 H.264 pictures and the AAC tracks decoded without errors. The compact GIF and HTML display examples are silent.
+
+The offline editor reopened the same editable still in desktop Chrome 159, Firefox 162 and WebKit 27.2 on Linux. Each produced a 1200 × 1200 PNG and played the narrated project with its waveform. A separate six-second video export in each browser produced 180 pictures at 1080 × 1920 and 48 kHz sound. These checks cover the engines and encoders on this host. A macOS Safari release and live platform uploads need their own tests.
+
+| Saved video | Chrome playback | Firefox playback | WebKit playback |
+| --- | --- | --- | --- |
+| Chrome WebM, VP9 and Opus | Complete | Complete | Complete |
+| Firefox WebM, VP9 and Opus | Complete | Complete | Complete |
+| WebKit MP4, H.264 and AAC | Complete | Complete | Complete |
+| Server MP4, H.264 and AAC | Complete | Complete | Complete |
+
+All twelve playbacks reached the end with sound enabled. FFmpeg reported an Opus packet header warning at end of input for WebM on this host. Both WebM files yielded all 180 video frames and 301 audio frames. Check downloaded files in the intended player.
+
+The initial WebKit export repeated audio timestamps and placed speech about 85 ms late. The [browser exporter](../src/campaign/exportAudio.ts) now supplies one codec frame per input buffer. When an AAC track starts late, it measures the offset with a local test signal and compensates for leading and trailing samples. Five timing markers, including one at 2.99 seconds in a three-second file, landed on their original samples after decoding both mono and stereo AAC. Chrome and Firefox retained identical decoded sound to their respective earlier exports. The [longer timing check](../e2e/check-export-audio.mjs) passed in Chromium 160, Chrome 159, Firefox 162 and WebKit 27.2. In each engine, all ten markers landed at the intended samples in both the 65-second mono and the 90-second stereo file. See the [desktop test procedure](TESTING_GUIDE.md#check-the-downloaded-recording).
+
+### Local build and delivery limits
+
+The release checks use an archive of application commit `f0568c6a830b`, isolated PostgreSQL 17 databases, local test accounts and `RENDER_ENGINE` unset. The [default compositor](../server/jobs/config.ts) shares its drawing code with the production preview. The legacy renderer is still packaged for rollback and comparison. Removing it is a separate release decision.
+
+| Verification on 29 December 2026 | Result |
+| --- | --- |
+| Type check and production build | Both passed. Compared the local web assets and standalone editor byte for byte with the archive build. |
+| Unit and integration checks in `npm test` | 1,680 passed, zero skipped. |
+| Render suite | 104 passed, zero skipped. Includes recovery after interruption, safe-zone compression, the two engine comparisons at 30 and 65 seconds, and the generated-film path. |
+| Chromium desktop suite | 123 passed in 18.6 minutes, including both keyboard journeys and all three preview parity tests. The automated accessibility scans reported no findings. There are no axe waivers. Human review remains separate. |
+| OpenReel upload replay | Verio blocked both original edits, clean and layered, for bitrate and loudness. Both optimized copies passed all eight measurements. Three visual checks stayed visible for review. The four platform drafts retained the supplied copy and required wording. |
+| Offline delivery | Extracted and verified 68 preview entries and 59 industry entries. Reopened all 28 packaged projects. Gallery and editor checks completed without external requests. |
+
+Vite warns about the signed-in app bundle at 1.71 MB before transfer compression, about 456 kB with gzip. The sign-in page loads that bundle on demand. The [testing guide](TESTING_GUIDE.md#reproduce-a-desktop-verification-run) covers the browser environment and the difference between the standard external-edit test and a real OpenReel file.
+
+### What remains to verify outside the local studio
+
+- Test the approved provider accounts, source permissions, budgets and real delivery receipts in a separately authorized pilot. Compare first usable output, revisions, delivery reliability and cost on the same briefs before claiming an advantage over other tools.
+- For advanced storyboard videos, preflight rejects unsupported writing systems before paid work. Chinese, Japanese and Korean need bundled fonts and caption breaking for text without spaces. Check translated campaigns in their own target browsers.
+- Keep paid media bidding, automated policy approval, enterprise asset synchronization and return-on-spend prediction separate from the measured production and publishing features above.

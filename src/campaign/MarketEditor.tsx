@@ -7,7 +7,7 @@ import { type Controls } from './inspector';
 import { Thumbnail } from './Preview';
 import { useCreative } from './studio';
 
-export function Localization({ controls, close }: { controls: Controls; close: () => void }) {
+export function MarketEditor({ controls, close }: { controls: Controls; close: () => void }) {
   const { edit, variant } = controls;
   const { client, create, capabilities, confirm, toast } = useCreative();
   const { run, busy, error, setError } = useTask();

@@ -4,6 +4,7 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { registerBrandFonts } from '../../server/brandFonts';
 import { catalog, fromDirection } from '../campaign/catalog';
 import {
+  FORMATS,
   campaignSchema,
   KINDS,
   cropFor,
@@ -34,6 +35,49 @@ test('every industry has its own working image and the complete story fits all p
           for (const error of errors) issues.push(`${item.name} ${kind} ${format} ${index + 1}  ${error}`);
         }
       }
+  }
+  assert.deepEqual(issues, []);
+});
+
+// Catch a starter headline landing on a bright sky, a face or a product mark.
+// This samples the built-in artwork at a single moment in each layout.
+test('starter lettering stays distinct from the picture on four common placements', async () => {
+  assert.deepEqual(registerBrandFonts().missing, []);
+  const channel = Array.from({ length: 256 }, (_, i) => {
+    const x = i / 255;
+    return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+  });
+  const issues: string[] = [];
+  const placements = (['feed', 'square', 'story', 'link'] as const).map((format) => {
+    const { w, h } = FORMATS[format];
+    const surface = createCanvas(Math.round(w / 3), Math.round(h / 3));
+    const ctx = surface.getContext('2d') as unknown as CanvasRenderingContext2D;
+    const pixels = () => ctx.getImageData(0, 0, surface.width, surface.height).data;
+    return { format, ctx, pixels };
+  });
+  for (const item of catalog) {
+    const image = await loadImage(new URL('../../public' + mediaUrl(item.image), import.meta.url).pathname);
+    const layers: Layers = new Map([[item.image, image as unknown as Visual]]);
+    for (const { format, ctx, pixels } of placements) {
+      const c = fromDirection(item, item.kind, format);
+      paint(ctx, c, layers, 1.5, { layer: 'picture' });
+      const photo = pixels();
+      // Mark only the copy in the transparent layer, leaving the button alone.
+      const mask = { ...c, brand: { ...c.brand, ink: '#ff00ff' } };
+      paint(ctx, mask, layers, 1.5, { layer: 'titles' });
+      const titles = pixels();
+      let solid = 0;
+      let low = 0;
+      for (let i = 0; i < titles.length; i += 4) {
+        if (titles[i] !== 255 || titles[i + 1] !== 0 || titles[i + 2] !== 255 || titles[i + 3] < 240) continue;
+        const value = 0.2126 * channel[photo[i]] + 0.7152 * channel[photo[i + 1]] + 0.0722 * channel[photo[i + 2]];
+        const contrast = c.brand.ink === '#ffffff' ? 1.05 / (value + 0.05) : (value + 0.05) / 0.05;
+        solid++;
+        if (contrast < 3) low++;
+      }
+      // A small highlight can cross a letter. Flag a washed-out region.
+      if (!solid || low > 0.05 * solid) issues.push(`${item.name} · ${format} · ${low}/${solid} low contrast pixels`);
+    }
   }
   assert.deepEqual(issues, []);
 });

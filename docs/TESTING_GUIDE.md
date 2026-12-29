@@ -30,6 +30,27 @@ Ready for dawn?
 Take Cedar on the trail.
 ```
 
+### Check the downloaded recording
+
+Export the same narrated six-second 1080 × 1920 ad from a guest tab in each target desktop browser. Include recognizable speech near the beginning and near the last cut. Keep the files separate. Check the actual files with sound on, including in a second browser. Verify the first syllable, an edit in the middle and the final syllable against the picture.
+
+Inspect the files with FFprobe. Replace `ad.mp4` with the downloaded name, including the actual extension.
+
+```sh
+ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames,sample_rate -of json ad.mp4
+ffprobe -v error -select_streams a:0 -show_entries packet=pts_time,duration_time -of csv=p=0 ad.mp4
+```
+
+Expect 180 picture frames, 48 kHz audio and strictly increasing audio timestamps. The first audio packet may start slightly before zero to account for codec delay. Repeated timestamps can make a player stall even when all samples decode. [The export test](../e2e/campaign-motion.spec.ts) checks packet spacing, decoded length, narration and the mix. [Audio timing tests](../src/utils/exportAudio.test.ts) cover calibration, the last partial block, independent channels and cancellation.
+
+For a repeatable [codec timing check](../e2e/check-export-audio.mjs), run `node e2e/check-export-audio.mjs` from the project root. It uses the installed Playwright Chromium, FFprobe and FFmpeg. To check other installed engines, name them explicitly.
+
+```sh
+node e2e/check-export-audio.mjs chrome firefox webkit
+```
+
+The check runs the browser encoder offline with a small diagnostic canvas, a 65-second mono track and a 90-second stereo track. Each carries ten timing markers, the last ten milliseconds before the end. It decodes the exported bytes, checks packet spacing and reports the largest timing error in samples at 48 kHz. The limit is 1 ms. Use the separate full-resolution exercise above for visual quality and actual speech.
+
 ## 3. Review and adapt
 
 1. Sign in, save a private brand kit and apply it. Save the ad as a template without audio. Confirm the new draft contains no voice, transcript or captions.
@@ -54,9 +75,16 @@ Follow the [editing kit guide](OPENREEL.md) with three shots, a 30-second local 
 - Review all 11 checks. Eight measurements may pass on a flattened file. First proof figure, safe zones and brand fonts must be marked unassessed. A rejected master cannot advance. Replace it on the same production. Verify each channel draft without posting.
 - The ordinary Playwright tests use an offline FFmpeg reassembly and a deterministic under-target file. To replay the repair exercise on an actual low-bitrate OpenReel export, place the 1080 × 1920, 30-second file with clean continuous narration and video below 5 Mbps in `build/openreel-validation/openreel-check.mp4`. Run `env -u RENDER_ENGINE VERIO_OPENREEL_PROOF=1 npx playwright test e2e/openreel-qa.spec.ts` in an isolated local test checkout. No upload to an external service is needed.
 - For the layered trial, put the raw OpenReel MP4 in that same location and the original editing kit’s `manifest.json` beside it. Set `VERIO_OPENREEL_PROOF=layered` for the same test. Use a non-sensitive sample and a fresh local workspace. The test checks the original file stays intact and each of the four drafts keeps its wording after replacement. It saves the optimized copy, both measurements and screenshots in the Playwright output directory.
+- **Inspect frames** in Video Producer opens the stored file at the paused playback time. On the 30 fps, 30-second example, verify **Opening** at 0, **Before 5 s** at 149 and **Last frame** at 899. Compare 655 and 656, turn guides on and save a PNG. The return test compares the PNG to the unmarked canvas and an independent FFmpeg decode. Escape must restore focus and leave the eleven check statuses intact.
 
 ## 6. Check access and recovery
 
 Run through Create, the editor and the production monitor using a keyboard. Use Control or Command with K, the arrow keys, Enter, Tab, Shift with Tab, Space and Escape. Check focus after closing dialogs. Test light, dark and forced colors. Repeat the editor at 1024 × 768 and 1440 × 900. Confirm play controls remain reachable, and try an interrupted save and a stale revision in separate tabs.
 
 Report the page, project or test topic, revision, role, browser, window size, steps, expected result, observed result and any reference code. For media, include the timestamp, whether voice or other sound was present and the output dimensions. Redact personal details and credentials. The [coverage inventory](UI_CHECKLIST.md) maps the automated checks to the screens.
+
+## Reproduce a desktop verification run
+
+Follow the [repository checks](../README.md#checks) with a disposable PostgreSQL instance and no external test URL. Leave `RENDER_ENGINE` unset and run the suites one at a time. After a successful production build, use `E2E_SKIP_BUILD=1 VERIO_RENDER_BOARD=1 npm run test:e2e` in that same checkout. This exercises the complete storyboard on the default compositor. Rebuild if you change the application.
+
+On Linux, choose a short temporary directory on a volume where test programs can run. A long `TMPDIR` can make child processes collide on the local `tsx` socket and report `EADDRINUSE` on a `.pipe` path. A volume mounted with `noexec` prevents the OpenArt and FFprobe test doubles from starting. A short private directory on an executable volume resolves both cases without changing application permissions or test thresholds.

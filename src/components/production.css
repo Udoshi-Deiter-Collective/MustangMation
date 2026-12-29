@@ -91,3 +91,102 @@
   .studio-publish-review :is([data-testid="platform-cards"], .studio-destinations) { grid-template-columns: 1fr; }
   .studio-publish-review .studio-destinations > label { padding: 10px; }
 }
+
+
+/* A finished file needs its playback and inspection controls above the
+   persistent publish bar, including on 720px-tall laptop displays. */
+.verio-production :is(.studio-assembly[data-stored], .studio-upload-review) { gap: 18px; }
+:is(.studio-assembly[data-stored], .studio-upload-review) > :first-child { padding-bottom: 12px; align-items: center; }
+.studio-assembly[data-stored] > :first-child p { display: none; }
+.studio-picture:has(.studio-master-fit) { height: clamp(412px, calc(100dvh - 250px), 740px); gap: 9px; }
+.studio-master-fit {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+.studio-master-fit .studio-frame { width: min(100cqw, 100cqh * 9 / 16); }
+.studio-upload-review video { max-height: clamp(260px, calc(100dvh - 437px), 540px); }
+.studio-upload-grid > section { position: sticky; top: 84px; padding: 16px; gap: 10px; }
+.studio-upload-grid > * { min-width: 0; }
+@media (max-width: 1279px) {
+  .verio-production .studio-upload-grid {
+    grid-template-columns: clamp(285px, 28vw, 340px) minmax(0,1fr);
+    gap: 16px;
+  }
+  .studio-upload-grid .ember-card { padding: 14px; }
+}
+@media (max-height: 830px) {
+  .studio-upload-review > :first-child p { display: none; }
+  .studio-upload-review > :first-child h1 { font-size: 24px; line-height: 1.2; }
+  .studio-upload-review video { max-height: max(250px, calc(100dvh - 406px)); }
+}
+
+.studio-qa { container: file-report / inline-size; }
+.studio-qa-label { display: none; }
+@container file-report (width < 556px) {
+  .studio-qa-totals > div { flex-direction: column; gap: 6px; text-align: center; }
+  .studio-qa-totals { gap: 6px; padding: 10px 4px; }
+  .studio-qa thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .studio-qa :is(table, tbody) { display: block; }
+  .studio-qa tbody tr[data-check-id] {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 6px 12px;
+    padding: 10px;
+    align-items: start;
+  }
+  .studio-qa tr[data-check-id] > * { min-width: 0; padding: 0; overflow-wrap: anywhere; }
+  .studio-qa tr[data-check-id] > :last-child { grid-column: 2; grid-row: 1; justify-self: end; }
+  .studio-qa-label { display: block; margin-bottom: 2px; color: var(--v-muted); font-size: 12px; font-weight: 600; }
+}
+
+/* Keep controls reachable even beside the narrow storyboard monitor. */
+.studio-file-tools { flex-wrap: wrap; container-type: inline-size; }
+.studio-file-tools > code { min-width: 0; flex: 1; }
+@container (width < 412px) {
+  .studio-file-tools > code { flex-basis: 100%; }
+}
+.vm-inspection {
+  --vm-height: clamp(310px, calc(90dvh - 108px), 668px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(330px, .93fr);
+  gap: 28px;
+  align-items: center;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 400;
+}
+.vm-viewer {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  height: var(--vm-height);
+  background: var(--verio-ink);
+  color: white;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.vm-viewer > div { position: relative; }
+.vm-viewer :is(canvas, svg) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vm-viewer svg { pointer-events: none; }
+.vm-viewer [stroke-dasharray] { stroke: var(--v-accent-hover); }
+.vm-viewer svg g { filter: drop-shadow(0 2px 3px black); }
+.vm-viewer span { position: absolute; }
+.vm-controls { display: grid; gap: clamp(14px, 2.7vh, 28px); min-width: 0; }
+.vm-controls .ember-overline { margin-bottom: 4px; }
+.vm-controls h3 { font-size: 20px; }
+.vm-row, .vm-shortcuts, .vm-controls label { display: flex; align-items: center; gap: 10px; }
+.vm-row, .vm-shortcuts { justify-content: space-between; }
+.vm-controls label { font-weight: 600; color: var(--v-on); }
+.vm-controls input[type=number] { width: 90px; }
+.vm-controls :is(input, output) { font-variant-numeric: tabular-nums; }
+.vm-controls output { color: var(--v-on); font-weight: 600; font-size: 18px; }
+.vc .vm-controls input.vm-timeline[type=range] { display: block; margin: 16px 0; }
+.vm-shortcuts { margin-top: 12px; font-size: 13px; }
+.vm-controls .vc-note > * + * { margin-top: 7px; }
+.vm-controls .vc-note input { width: 16px; height: 16px; flex: none; }
+.vm-controls [role=alert] { margin-top: 8px; color: var(--v-alert); }

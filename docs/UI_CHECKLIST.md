@@ -48,6 +48,7 @@ Each check identifies implemented interface states. The test map below identifie
 - [x] Writer, format, tuning, script and style references, link and file preview dialogs, upload errors, compile progress, hook comparison, visual style picker, research, citation editor and lookup, manifest
 - [x] Animator, prerequisite and compile states, brand swatches, scene labels, style summary, preview, storyboard, claims, critic diff, approval, scene generation, earlier clips and whole-video controls
 - [x] Producer, illustrated, presenter and drawn picture choices, model, image upload, price confirmation, blocked state and job controls
+- [x] Stored file inspection for uploaded and rendered masters, presentation timestamps, first and last frame, opening proof, arrow keys, adjacent frames, safe area, caption band, unmarked PNG, return focus and unchanged QA
 - [x] One monitor for Master, Preview and Storyboard tools where available. Frame stepping, PNG snapshot, overlays, guides, voice, stale narration, corrected word timing, caption editing, opt-in emblem, assembly, external upload, versions, restore alert and file QA
 - [x] Actual video, download, destination cards, captions, visibility, claims, checkpoint, unlisted verification, per-channel schedule, consent, receipts, failures, partial retries and feedback
 

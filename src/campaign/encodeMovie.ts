@@ -1,3 +1,4 @@
+import { aacTiming, writeAudio } from './exportAudio';
 import { FPS } from '../utils/narrationTimeline';
 
 interface EncodeOptions {
@@ -34,8 +35,8 @@ export async function encodeMovie({ canvas, audio, frames, draw, signal, progres
     bitrate: 192000,
   };
   const avc = await canEncodeVideo('avc', videoConfig);
-  const aac = audio && avc && (await canEncodeAudio('aac', soundConfig));
-  const mp4 = avc && (!audio || aac || finishing);
+  const aac = audio && avc && (await canEncodeAudio('aac', soundConfig)) ? await aacTiming(soundConfig) : null;
+  const mp4 = avc && (!audio || aac !== null || finishing);
   if (!mp4 && !(await canEncodeVideo('vp9', videoConfig)))
     throw new Error(
       'This browser cannot encode the selected size. Try a smaller placement or a current Chrome browser on HTTPS.',
@@ -54,12 +55,15 @@ export async function encodeMovie({ canvas, audio, frames, draw, signal, progres
     latencyMode: 'quality',
   });
   output.addVideoTrack(visual, { frameRate: FPS });
-  const sound = audio ? new AudioBufferSource({ codec: aac ? 'aac' : 'opus', bitrate: soundConfig.bitrate }) : null;
+  const codec = aac ? 'aac' : 'opus';
+  const sound = audio
+    ? new AudioBufferSource({ codec, bitrate: soundConfig.bitrate }, { startTimestamp: aac?.startTimestamp ?? 0 })
+    : null;
   if (sound) output.addAudioTrack(sound);
   try {
     await output.start();
     if (sound && audio) {
-      await sound.add(audio);
+      await writeAudio(sound, audio, codec, aac?.flushSamples ?? 0, signal);
       sound.close();
     }
     for (let frame = 0; frame < frames; frame++) {

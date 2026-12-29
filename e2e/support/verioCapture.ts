@@ -18,6 +18,14 @@ export function guideCamera(page: Page, info: TestInfo) {
       await page.mouse.move(2, 2);
       await page.evaluate(async () => {
         await document.fonts.ready;
+        const stages = document.querySelector<HTMLElement>('.studio-rail nav');
+        if (stages) {
+          // Keep the selected stage in view without clipping the first link.
+          stages.scrollTop = 0;
+          const active = stages.querySelector<HTMLElement>('[aria-current=page]');
+          if (active && active.getBoundingClientRect().bottom > stages.getBoundingClientRect().bottom)
+            active.scrollIntoView({block:'nearest', behavior:'instant'});
+        }
         await Promise.all(
           Array.from(document.images)
             .filter((img) => img.loading !== 'lazy' || img.getBoundingClientRect().top < innerHeight)

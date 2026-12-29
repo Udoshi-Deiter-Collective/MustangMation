@@ -46,12 +46,16 @@ function CheckRow({ check }: { check: QaCheck }) {
         )}
       </th>
       <td className="py-3 px-4 align-top text-sm tabular-nums min-w-[96px] text-[var(--color-on-surface)]">
+        <span className="studio-qa-label" aria-hidden="true">Measured</span>
         {measured}
         {check.secondary && (
           <span className="block text-xs text-[var(--color-on-surface-variant)]">{check.secondary}</span>
         )}
       </td>
-      <td className="py-3 px-4 align-top text-sm tabular-nums text-[var(--color-on-surface-variant)]">{check.requirement}</td>
+      <td className="py-3 px-4 align-top text-sm tabular-nums text-[var(--color-on-surface-variant)]">
+        <span className="studio-qa-label" aria-hidden="true">Target</span>
+        {check.requirement}
+      </td>
       <td className="py-3 px-4 align-top"><ResultBadge check={check} /></td>
     </tr>
   );
@@ -109,7 +113,7 @@ export function FileQaReport({ topicId, report, versionLabel, onRequalified }: F
   const advice = summary.manual.length ? editAdvice(report.qaChecks) : [];
 
   return (
-    <section className="ember-card p-6 space-y-4">
+    <section className="studio-qa ember-card p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">File QA</h2>
@@ -131,7 +135,7 @@ export function FileQaReport({ topicId, report, versionLabel, onRequalified }: F
         <p>{summary.manual.map(check=>check.label).join(' · ')}</p>
         <p className="text-xs text-[var(--color-on-surface-variant)]">Verio can’t verify these details from this file. Watch the full edit and check captions and required wording before publishing.</p>
       </div>}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-3">
+      <div className="studio-qa-totals grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-3">
         <div className="flex items-center gap-3">
           <Gauge
             value={overallPct}

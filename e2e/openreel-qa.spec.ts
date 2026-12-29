@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { inspectReturnedFrames } from './support/masterReview';
 import { signIn } from './support/studio';
 import { voiceAndCues } from './support/openreel';
 import { parseEditReturn, publicEdit } from '../src/utils/editReturn';
@@ -141,6 +142,10 @@ test('a low-bitrate edit stays blocked until an optimized copy passes File QA', 
   const dl = await page.request.get((await link.getAttribute('href'))!);
   expect(dl.ok()).toBeTruthy();
   await writeFile(info.outputPath('optimized.mp4'), await dl.body());
+
+  await inspectReturnedFrames(page, info, info.outputPath('optimized.mp4'));
+  expect(uploads).toHaveLength(2);
+  expect(encode).toEqual(['']);
 
   // Switching from a rejected master to its repaired copy must keep the
   // public text and disclosure without connecting or choosing any channel.

@@ -162,6 +162,20 @@ test('keyframes, captions and measured voice ducking survive a browser video exp
     contentType: 'application/json',
     body: Buffer.from(JSON.stringify(playback)),
   });
+  // Decoding all samples can hide an encoder that assigns many packets
+  // the same time, leaving browsers unable to play or seek the sound.
+  const { packets } = JSON.parse(
+    execFileSync(
+      'ffprobe',
+      ['-v', 'fatal', '-select_streams', 'a:0', '-show_entries', 'packet=pts_time', '-of', 'json', path],
+      { encoding: 'utf8' },
+    ),
+  ) as { packets: Array<{ pts_time: string }> };
+  const pts = packets.map((p) => Number(p.pts_time));
+  expect(pts.length).toBeGreaterThan(100);
+  expect(pts[0]).toBeLessThanOrEqual(0);
+  expect(pts.at(-1)).toBeGreaterThan(2.96);
+  expect(pts.slice(1).every((t, i) => t > pts[i] && t - pts[i] < 1 / 30)).toBe(true);
   const raw = execFileSync('ffmpeg', [
     '-xerror',
     '-v',
@@ -178,6 +192,7 @@ test('keyframes, captions and measured voice ducking survive a browser video exp
     '-',
   ]);
   const samples = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
+  expect(Math.abs(samples.length / (16000 * 2) - 3)).toBeLessThan(1 / 30);
   const rms = (channel: number, start: number, end: number) => {
     let sum = 0,
       count = 0;

@@ -46,6 +46,8 @@ test('the single desktop workspace remains navigable on compact laptops with red
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.setViewportSize({width:1200,height:760});
   await page.goto('/');
+  // The shared shell must not animate layout when a monitor resizes.
+  await expect(page.locator('#root')).toHaveCSS('transition-duration','0s');
   const nav = page.getByRole('navigation',{name:'Creative tools'});
   await expect(nav).toBeVisible();
   await nav.getByRole('button',{name:'Templates'}).click();

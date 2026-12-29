@@ -92,6 +92,40 @@ test('only explicit medium and placement directions set the canvas controls and 
   assert.deepEqual([c.product, c.duration, c.format], ['Cedar coffee', 12, 'square']);
 });
 
+test('a medium can end the request without becoming the campaign name or public copy', () => {
+  const brief = 'A square still for Cedar coffee. “Ready for dawn?” Take 15% off through June 7. Shop now.';
+  const creative = ad(brief);
+  assert.equal(creative.title, 'Cedar coffee');
+  assert.equal(creative.industry, 'Food & beverage');
+  assert.equal(creative.shots[0].headline, 'Ready for dawn?');
+  assert.equal(creative.shots[0].body, 'Take 15% off through June 7.');
+  assert.equal(creative.cta, 'Shop now');
+  assert.doesNotMatch(campaignCopy(creative), /square still/i);
+  const examples = [
+    ['A square still for', 'still', 'square'],
+    ['Landscape photos for', 'still', 'wide'],
+    ['An image for', 'still', undefined],
+    ['A warm 15-second video ad for', 'video', undefined],
+    ['I need a 4:5 animation for', 'animation', 'feed'],
+    ['12-second vertical videos for', 'video', 'story'],
+    ['300 × 250 GIFs for', 'animation', 'rectangle'],
+  ] as const;
+  for (const [prefix, kind, format] of examples) {
+    const text = prefix + ' Cedar coffee for hikers.';
+    const intent = creativeIntent(text);
+    assert.deepEqual(
+      [readBrief(text).product, readBrief(text).audience, intent.kind, intent.format],
+      ['Cedar coffee', 'hikers', kind, format],
+      text,
+    );
+  }
+  for (const name of ['Square One video', 'Still water', 'Vintage photo', 'The perfect photo']) {
+    const text = name + ' for travelers';
+    assert.equal(readBrief(text).product, name);
+    assert.equal(creativeIntent(text).kind, undefined);
+  }
+});
+
 test('a chosen design never substitutes its sector, brand, facts or photo for supplied ones', async () => {
   const { catalog } = await import('../campaign/catalog');
   const look = catalog.find((item) => item.name === 'Electric reveal')!;
