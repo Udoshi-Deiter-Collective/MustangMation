@@ -52,6 +52,7 @@
     "mediabunny": "1.66.8",
     "node-xlsx": "^0.25.0",
     "papaparse": "5.5.3",
+    "pdf-lib": "1.17.1",
     "pdfjs-dist": "^6.5.438",
     "pino": "^10.4.0",
     "postgres": "^4.3.0",

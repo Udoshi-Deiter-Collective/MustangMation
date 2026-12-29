@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, FileArchive, FolderOpen, X } from 'lucide-react';
+import { Download, FileArchive, FileText, FolderOpen, X } from 'lucide-react';
 import { ErrorLine, Modal, Note, Options, Toggle } from './common';
 import { applyVariant, type Campaign, FORMATS, formats, type Format, urlAllowed } from './model';
 import { outputs, exportSet, saveFile, type Output } from './export';
@@ -26,11 +26,13 @@ const tips: Record<Output, string> = {
 
 export function ExportDialog({
   campaign: c,
+  edition,
   close,
   time,
   variant,
 }: {
   campaign: Campaign;
+  edition: string;
   close: () => void;
   time: number;
   variant: string;
@@ -72,14 +74,14 @@ export function ExportDialog({
         : output === 'gif' && (c.duration > 30 || sizes.includes('uhd'))
           ? 'Choose up to 30 seconds and remove Ultra HD for a GIF.'
           : '';
-  const download = async (editable = false) => {
+  const download = async (kind: 'export' | 'editable' | 'proof' = 'export') => {
     if (controller.current) return;
     const task = new AbortController();
     controller.current = task;
     setError('');
     setProgress({ n: 0, label: 'Preparing' });
     try {
-      if (editable) {
+      if (kind === 'editable') {
         const file = await packageCampaign(c, library.assets, client, task.signal);
         if (!task.signal.aborted) {
           saveFile(file, file.name);
@@ -87,21 +89,20 @@ export function ExportDialog({
         }
         return;
       }
-      const result = await exportSet(
-        {
-          campaign: c,
-          time,
-          assets: library.assets,
-          client,
-          output,
-          compact,
-          signal: task.signal,
-          report: (n, label) => setProgress({ n, label }),
-        },
-        sizes,
-        rows,
-        include,
-      );
+      const options = {
+        campaign: c,
+        time,
+        assets: library.assets,
+        client,
+        output,
+        compact,
+        signal: task.signal,
+        report: (n: number, label: string) => setProgress({ n, label }),
+      };
+      const result =
+        kind === 'proof'
+          ? await (await import('./proof')).reviewPDF(options, sizes, rows, edition)
+          : await exportSet(options, sizes, rows, include);
       if (!task.signal.aborted) {
         saveFile(result.file, result.name);
         setDone(result);
@@ -340,7 +341,17 @@ export function ExportDialog({
               </>
             )}
             <div className="vc-row">
-              <button className="vc-link" type="button" onClick={() => void download(true)}>
+              <button className="vc-link" type="button" disabled={!count} onClick={() => void download('proof')}>
+                <FileText size={15} />
+                Download review PDF
+              </button>
+              <small>
+                Selected {moving && c.kind !== 'still' ? 'scenes' : 'frames'}, placements, campaign name and copy. No
+                source files.
+              </small>
+            </div>
+            <div className="vc-row">
+              <button className="vc-link" type="button" onClick={() => void download('editable')}>
                 <FolderOpen size={15} />
                 Download editable file
               </button>

@@ -229,7 +229,7 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
     </div>
     {dialog === 'preview' && <FullPreview c={current} close={close}/>}
     {dialog === 'history' && <HistoryList controls={controls} close={close}/>}
-    {dialog === 'export' && <ExportDialog campaign={c} time={clock.time} variant={selected?.key ?? ''} close={close}/>}
+    {dialog === 'export' && <ExportDialog campaign={c} edition={edit.state==='saved' ? 'Version '+edit.revision : 'Working draft'} time={clock.time} variant={selected?.key ?? ''} close={close}/>}
     {selected && (dialog === 'publish' || dialog === 'production') &&
       <VariantHandoff controls={controls} row={selected} publishing={dialog === 'publish'} close={close}/>}
     {!selected && dialog === 'production' && production && <ProductionDialog edit={edit} close={close}/>}
