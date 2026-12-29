@@ -188,5 +188,5 @@ export function AssetPreview({ asset, controls }: { asset: Asset; controls?: boo
 }
 
 export const dateLabel = (date: string) => new Intl.DateTimeFormat(undefined, {month:'short',day:'numeric', hour:'numeric',minute:'2-digit'}).format(new Date(date));
-export const assetSize = (asset: Asset) => asset.bytes > 1024 ** 2 ? (asset.bytes / (1024 ** 2)).toFixed(1) + ' MB' : Math.ceil(asset.bytes / 1024) + ' KB';
+export const assetSize = (asset: Pick<Asset,'bytes'>) => asset.bytes > 1024 ** 2 ? (asset.bytes / (1024 ** 2)).toFixed(1) + ' MB' : Math.ceil(asset.bytes / 1024) + ' KB';
 export const timeLabel = (time: number) => Math.floor(time/60) + ':' + (time % 60).toFixed(1).padStart(4, '0');

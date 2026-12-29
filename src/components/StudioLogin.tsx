@@ -24,6 +24,8 @@ import { pushToast } from '../utils/toast';
 import { SIGN_IN_TITLE } from '../utils/stageFocus';
 import type { LinkPurpose, SessionResponse, SessionUser } from '../types/auth';
 
+import { DraftTransfer } from '../campaign/studio';
+
 const Overview = lazy(() => import('../overview/Overview'));
 const App = lazy(() => import('../App'));
 
@@ -59,6 +61,16 @@ function readLinkRoute(): { purpose: LinkPurpose; token: string } | null {
 }
 
 export function StudioLogin() {
+  const [draft,setDraft]=useState<File>();
+  const transfer={
+    file:draft,
+    clear:()=>setDraft(undefined),
+    continueWith:(file:File)=>{
+      setDraft(file);
+      history.replaceState(null,'','/studio#campaigns');
+      setShowOverview(false);
+    },
+  };
   const [showOverview, setShowOverview] = useState(() =>
     window.location.pathname === '/' && !parseSsoResult(window.location.search)
   );
@@ -147,6 +159,7 @@ export function StudioLogin() {
         return;
       }
       if (current.user) setEmail(current.user.email);
+      setDraft(undefined);
       const next: SessionResponse = { ...current, authenticated: false, user: null, endedReason: reason };
       sessionRef.current = next;
       setSession(next);
@@ -208,6 +221,7 @@ export function StudioLogin() {
 
   async function handleSignOut() {
     await signOut();
+    setDraft(undefined);
     setShowOverview(false);
     const next: SessionResponse = { ...(sessionRef.current ?? SIGNED_OUT), authenticated: false, user: null, endedReason: null };
     sessionRef.current = next;
@@ -220,7 +234,9 @@ export function StudioLogin() {
         <SessionUserProvider user={session.user}>
           {/* Keyed by user: another identity always gets a fresh sync engine bound to its own storage namespace. */}
           <Suspense fallback={<p role="status" className="p-6">Opening studio…</p>}>
-            <App key={session.user.id} onSignOut={handleSignOut} focusHeadingOnMount={enteredBySignIn} />
+            <DraftTransfer.Provider value={transfer}>
+              <App key={session.user.id} onSignOut={handleSignOut} focusHeadingOnMount={enteredBySignIn} />
+            </DraftTransfer.Provider>
           </Suspense>
         </SessionUserProvider>
         <ToastRegion />
@@ -241,7 +257,7 @@ export function StudioLogin() {
     const loading = <p role="status" className="p-6">Loading Verio…</p>;
     return session ? (
       <Suspense fallback={loading}>
-        <Overview />
+        <DraftTransfer.Provider value={transfer}><Overview /></DraftTransfer.Provider>
       </Suspense>
     ) : loading;
   }
@@ -270,6 +286,10 @@ export function StudioLogin() {
             </p>
           </div>
 
+          {draft && <div className="vc-note mt-4">
+            Your campaign is ready to import after sign-in. A refresh or single sign-on will clear this copy.{' '}
+            <button type="button" className="vc-link" onClick={()=>void import('../campaign/export').then(({saveFile})=>saveFile(draft,draft.name))}>Download editable file</button>
+          </div>}
           {banner && (
             <div role="status" className={`ember-alert ${banner.tone === 'error' ? 'ember-alert-error' : 'ember-alert-warning'} mt-5`}>
               <AlertTriangle className="size-4 shrink-0 mt-0.5" />

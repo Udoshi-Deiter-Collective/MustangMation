@@ -1,3 +1,4 @@
+import { detectMediaType } from '../../src/campaign/mediaType';
 import express, { type Express, type Request, type Response, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { requireUserPrincipal } from '../auth/context';
@@ -19,16 +20,7 @@ const id = (req: Request) => read(z.uuid(), req.params.id);
 const revision = (req: Request) => read(z.number().int().positive(), req.body?.revision);
 
 export function detectAsset(data: Buffer, mime: string) {
-  const magic = (start: number, value: string) => data.toString('latin1', start, start + value.length) === value;
-  if (magic(0, '\xff\xd8\xff')) return 'image/jpeg';
-  if (magic(0, '\x89PNG\r\n\x1a\n')) return 'image/png';
-  if (magic(0, 'RIFF') && magic(8, 'WEBP')) return 'image/webp';
-  if (magic(0, 'RIFF') && magic(8, 'WAVE')) return 'audio/wav';
-  if (magic(0, 'ID3') || (data[0] === 255 && (data[1] & 0xe0) === 0xe0)) return 'audio/mpeg';
-  if (magic(4, 'ftyp')) return mime.startsWith('audio/') ? 'audio/mp4' : 'video/mp4';
-  if (magic(0, '\x1a\x45\xdf\xa3')) return mime.startsWith('audio/') ? 'audio/webm' : 'video/webm';
-  if (magic(0, 'OggS')) return 'audio/ogg';
-  return issue(415, 'Choose JPEG, PNG, WebP, MP4, WebM, WAV, MP3, Ogg or M4A media.');
+  return detectMediaType(data, mime) ?? issue(415, 'Choose JPEG, PNG, WebP, MP4, WebM, WAV, MP3, Ogg or M4A media.');
 }
 
 async function sendAsset(sql: Sql, res: Response, owner: string, assetId: string) {

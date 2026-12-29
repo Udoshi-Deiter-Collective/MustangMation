@@ -147,7 +147,7 @@ export function Sidebar({
               </span>
               <span
                 className={`block text-xs leading-4 truncate ${
-                  activeStage === 'home' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                  activeStage === 'home' ? 'text-current' : 'text-[var(--color-on-surface-variant)]'
                 }`}
               >
                 Overview &amp; to-dos
@@ -243,7 +243,7 @@ export function Sidebar({
                       </div>
                       <p
                         className={`text-xs leading-4 truncate ${
-                          isActive ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                          isActive ? 'text-current' : 'text-[var(--color-on-surface-variant)]'
                         }`}
                       >
                         {item.subtitle}
@@ -290,7 +290,7 @@ export function Sidebar({
               </div>
               <span
                 className={`block text-xs leading-4 truncate ${
-                  activeStage === 'calendar' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                  activeStage === 'calendar' ? 'text-current' : 'text-[var(--color-on-surface-variant)]'
                 }`}
               >
                 Plan, sync &amp; timeliness
@@ -323,7 +323,7 @@ export function Sidebar({
               </div>
               <span
                 className={`block text-xs leading-4 truncate ${
-                  activeStage === 'catalogue' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                  activeStage === 'catalogue' ? 'text-current' : 'text-[var(--color-on-surface-variant)]'
                 }`}
               >
                 Videos, masters &amp; publishing
@@ -349,7 +349,7 @@ export function Sidebar({
               </span>
               <span
                 className={`block text-xs leading-4 truncate ${
-                  activeStage === 'analytics' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                  activeStage === 'analytics' ? 'text-current' : 'text-[var(--color-on-surface-variant)]'
                 }`}
               >
                 Retention, charts &amp; monetization
@@ -381,7 +381,7 @@ export function Sidebar({
               </span>
               <span
                 className={`block text-xs leading-4 truncate ${
-                  activeStage === 'playbook' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                  activeStage === 'playbook' ? 'text-current' : 'text-[var(--color-on-surface-variant)]'
                 }`}
               >
                 Prompts, ban list & A/B tests

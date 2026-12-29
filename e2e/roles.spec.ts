@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openAdminFromMenu, openStage, selectTopic013, signIn } from './support/studio';
+import { openAdminFromMenu, openStage, signIn } from './support/studio';
 
 const STUDIO = { 'X-Studio-Request': '1' };
 
@@ -32,9 +32,17 @@ test.describe('roles', () => {
 
   test('an editor keeps the production publishing controls (D-13)', async ({ page }) => {
     await signIn(page, 'editor');
-    await selectTopic013(page);
+    // The editor owns a clean library. Set up its first package without borrowing the admin fixture.
+    await openStage(page, 'The List');
+    await expect(page.getByRole('cell', {name:'013', exact:true})).toHaveCount(0);
+    await page.getByRole('row').filter({has:page.getByRole('cell',{name:'001',exact:true})}).first().click();
     await openStage(page, 'Publisher & Monitor');
-    await expect(page.getByTestId('platform-card-youtube')).toBeVisible();
+    const next = page.getByTestId('stage5-next-action');
+    await expect(next).toBeVisible();
+    if ((await next.innerText()).includes('Set up captions')) await next.click();
+    for (const service of ['youtube','instagram','tiktok','facebook']) {
+      await expect(page.getByTestId('platform-card-' + service)).toBeVisible();
+    }
     await expect(page.getByTestId('stage5-next-action')).toBeEnabled();
   });
 

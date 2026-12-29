@@ -5,6 +5,14 @@ import type { PipelineStage } from '../types/pipeline';
 import type { CampaignClient, Review } from './client';
 import type { Asset, BrandKit, Campaign, Capabilities, Library, Project, Kit } from './model';
 
+// The handoff never persists credentials or drafts in browser storage. It lives
+// for one sign-in and is cleared before switching to another account.
+export const DraftTransfer = createContext<{
+  file?:File;
+  continueWith:(file:File)=>void;
+  clear:()=>void;
+} | null>(null);
+
 export type Page = 'create' | 'campaigns' | 'templates' | 'brands' | 'media' | 'reviews' | 'publish' | 'help';
 export interface Production {
   user: SessionUser;

@@ -6,6 +6,7 @@ import { audioAccept, visualAccept, fetchFile } from './client';
 import { useCreative } from './studio';
 import { fromBrief } from './catalog';
 import { Thumbnail } from './Preview';
+import { OpenCampaignFile } from './Transfer';
 import { saveFile } from './export';
 
 export const copyCampaign = (c: Campaign): Campaign => ({ ...c, title:(c.title.slice(0,110) || 'Untitled') + ' copy', results:[], stageTopic:null });
@@ -20,7 +21,7 @@ export function ProjectGrid({ projects }: { projects: Project[] }) {
       const Icon = KindIcon[c.kind];
       const name = c.title || 'Untitled campaign';
       return <article className="vc-project" key={doc.id}>
-        <button type="button" className="vc-tile" aria-label={'Open ' + name} onClick={() => open(doc)}>
+        <button type="button" className="vc-tile" title={'Open ' + name} onClick={() => open(doc)}>
           <span className="vc-tile-art" style={{backgroundColor:c.brand.base}}><Thumbnail campaign={c}/>
             <span className="vc-kind">{doc.approved ? <><Check size={13}/>Approved</> : <><Icon size={13}/>{kindName[c.kind]}</>}</span>
           </span>
@@ -45,8 +46,8 @@ export function Campaigns() {
       group === 'Approved' && d.approved || group === kindName[d.content.kind]));
   const create = <button type="button" className="vc-btn vc-primary" onClick={() => go('create')}><Plus size={16}/> New campaign</button>;
   return <section className="vc-page">
-    <div className="vc-row"><h1>Campaigns</h1>{!!library.campaigns.length && create}</div>
-    {!client.signedIn && <p>Drafts are temporary in this tab. Download your work before leaving or refreshing.</p>}
+    <div className="vc-row"><h1>Campaigns</h1><div className="vc-inline"><OpenCampaignFile/>{!!library.campaigns.length && create}</div></div>
+    {!client.signedIn && <p>Drafts live in this tab. Choose Save to account or download a .verio file from Export before leaving.</p>}
     {!library.campaigns.length ? <Empty icon={FolderOpen} title="Your first campaign starts here" body="Use a brief, upload your own media or start from an editable template.">
       <div className="vc-inline">{create}<button type="button" className="vc-btn" onClick={() => go('templates')}><LayoutTemplate size={16}/> Templates</button></div>
     </Empty> : <>

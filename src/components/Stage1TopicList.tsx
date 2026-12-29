@@ -335,7 +335,7 @@ export function Stage1TopicList({
                   <span>All</span>
                   <span
                     className={`ember-data text-[11px] tabular-nums ${
-                      isAll ? 'opacity-90' : 'text-[var(--color-on-surface-variant)]'
+                      isAll ? 'text-current' : 'text-[var(--color-on-surface-variant)]'
                     }`}
                   >
                     {coverageTotals.published}/{coverageTotals.total}
@@ -392,7 +392,7 @@ export function Stage1TopicList({
                   </span>
                   <span
                     className={`ember-data text-[11px] tabular-nums shrink-0 ${
-                      isSelected ? 'opacity-90' : 'text-[var(--color-on-surface-variant)]'
+                      isSelected ? 'text-current' : 'text-[var(--color-on-surface-variant)]'
                     }`}
                   >
                     {published}/{total}

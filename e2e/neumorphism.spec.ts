@@ -66,12 +66,13 @@ for (const theme of ['light', 'dark'] as const) {
     await openStage(page, 'Studio Home');
     await expect(page.getByTestId('studio-home')).toBeVisible();
     const tasks = page.locator('#home-task-list li');
-    if (await tasks.count() > 3) {
-      await page.getByRole('button', { name: /Show all .* tasks/ }).click();
-      await expect(tasks.last()).toBeVisible();
-      await page.getByRole('button', { name: 'Show fewer tasks' }).click();
-      await expect(tasks.last()).toBeHidden();
+    // The compact drawer was mobile-only. All pending work stays visible on desktop.
+    const count = await tasks.count();
+    for (let index = 0; index < count; index += 1) {
+      await expect(tasks.nth(index)).toBeVisible();
+      await expect(tasks.nth(index).getByRole('button')).toBeEnabled();
     }
+    if (!count) await expect(page.getByText('All caught up', { exact: true })).toBeVisible();
     if (process.env.STUDIO_CAPTURE_UI) {
       await page.setViewportSize({ width: 1440, height: 900 });
       await openAdminFromMenu(page);

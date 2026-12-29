@@ -5,6 +5,7 @@ import { emptyLibrary, type Library, type Project, type Asset, type Campaign, ca
 import { type Creative, type Page, type Production, Studio, useCreative } from './studio';
 import { ErrorLine, IconButton, Modal, Spinner, useStudioTheme, Verio } from './common';
 import { Create, Templates } from './Create';
+import { GuestImport } from './Transfer';
 import { Brands } from './Brand';
 import { Campaigns, MediaLibrary } from './Library';
 import { catalog, fromDirection } from './catalog';
@@ -263,6 +264,7 @@ export default function CampaignStudio({ production }: { production?: Production
             {id && <ErrorLine text="This campaign is unavailable in your workspace."/>}{views[page]}
           </>}
         </Shell>}
+      {status==='ready' && <GuestImport/>}
       {notice && <div role={notice.error ? 'alert' : 'status'} className={'vc-toast' + (notice.error ? ' vc-problem' : '')}>
         {!notice.error && <Check size={17}/>} {notice.message}<IconButton icon={X} label="Dismiss message" onClick={() => setNotice(undefined)}/>
       </div>}

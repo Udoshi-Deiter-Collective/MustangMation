@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, FileArchive, X } from 'lucide-react';
+import { Download, FileArchive, FolderOpen, X } from 'lucide-react';
 import { ErrorLine, Modal, Note, Options, Toggle } from './common';
 import { applyVariant, type Campaign, FORMATS, formats, type Format, urlAllowed } from './model';
 import { outputs, exportSet, saveFile, type Output } from './export';
+import { packageCampaign } from './portable';
 import { messageOf } from './client';
 import { useCreative } from './studio';
 import { Thumbnail } from './Preview';
@@ -42,12 +43,17 @@ export function ExportDialog({ campaign:c, close, time, variant }: { campaign:Ca
   const available = (key: Output) => c.kind !== 'still' || !['movie','gif'].includes(key);
   const blocked = output === 'html' && !urlAllowed(c.url) ? 'Enter a destination URL in Copy to create a clickable ad.' :
     output === 'gif' && (c.duration > 30 || sizes.includes('uhd')) ? 'Choose up to 30 seconds and remove Ultra HD for a GIF.' : '';
-  const download = async () => {
+  const download = async (editable=false) => {
     if (controller.current) return;
     const task = new AbortController();
     controller.current = task;
     setError('');setProgress({n:0,label:'Preparing'});
     try {
+      if (editable) {
+        const file=await packageCampaign(c,library.assets,client,task.signal);
+        if (!task.signal.aborted) { saveFile(file,file.name); setDone({file,name:file.name}); }
+        return;
+      }
       const result = await exportSet({ campaign:c, time, assets:library.assets, client, output, signal:task.signal,
         report:(n,label) => setProgress({n,label}),
       },sizes,rows,include);
@@ -106,7 +112,11 @@ export function ExportDialog({ campaign:c, close, time, variant }: { campaign:Ca
         {proof && <div className="vc-compare">{sizes.map(format => <div key={format}>
           <Thumbnail campaign={{ ...applyVariant(c,current),format }}/><small>{FORMATS[format].name} · {FORMATS[format].ratio}</small>
         </div>)}</div>}
-        <ErrorLine text={blocked || error}/>
+        <div className="vc-row">
+          <button className="vc-link" type="button" onClick={()=>void download(true)}><FolderOpen size={15}/>Download editable file</button>
+          <small>.verio · Includes the design and media, without internal notes or results.</small>
+        </div>
+        <ErrorLine text={error || blocked}/>
         <div className="vc-row">
           <span>{count} {count === 1 ? 'creative' : 'creatives'} · {count>1 || include ? 'ZIP' : outputs[output]}</span>
           <button type="button" className="vc-btn vc-primary" disabled={!count || !!blocked} onClick={() => void download()}>

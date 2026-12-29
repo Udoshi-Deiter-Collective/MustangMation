@@ -12,6 +12,7 @@ import { MediaPanel } from './MediaPanel';
 import { AudioPanel } from './AudioPanel';
 import { Variants } from './Variants';
 import { copyCampaign } from './Library';
+import { SaveGuest } from './Transfer';
 import { ExportDialog } from './ExportDialog';
 import { ProductionDialog, PublishDialog } from './Handoff';
 
@@ -172,6 +173,7 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
       </div>
       <div className="vc-right">
         <IconButton icon={MoreHorizontal} label="Campaign actions" onClick={() => show('more')}/>
+        {!production && <SaveGuest campaign={c}/>}
         {production && <button type="button" className="vc-btn vc-send" onClick={() => show('publish')}><Send size={15}/> Publish</button>}
         <button type="button" className="vc-btn vc-primary" onClick={controls.openExport}><Download size={16}/> Export</button>
       </div>
