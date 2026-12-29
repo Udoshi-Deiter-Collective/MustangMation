@@ -22,8 +22,9 @@ export function productionBrief(c: Campaign) {
     'Action · ' + c.cta,
     brand.avoid && 'Avoid · ' + brand.avoid,
     c.url && 'Destination · ' + c.url,
-    'Brief · ' + c.brief,
+    'Current wording takes priority over the original request. Scene copy',
     sceneCopy,
+    'Original request · ' + c.brief,
   ].filter(Boolean).join('\n');
   const notes = [
     'Creative direction for the advertiser. Preserve supplied product details and spellings.',

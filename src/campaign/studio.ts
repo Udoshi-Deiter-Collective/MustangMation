@@ -30,6 +30,7 @@ export interface Production {
   publish: (campaign: Project, file: File, platforms: PublishPlatformId[], signal:AbortSignal) => Promise<void>;
 }
 export interface Creative {
+  composer:import('./useComposer').Composer;
   client: CampaignClient;
   production?: Production;
   page: Page;

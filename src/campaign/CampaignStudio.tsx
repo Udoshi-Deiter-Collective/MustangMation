@@ -8,7 +8,8 @@ import { Create, Templates } from './Create';
 import { GuestImport } from './Transfer';
 import { Brands } from './Brand';
 import { Campaigns, MediaLibrary } from './Library';
-import { catalog, fromDirection } from './catalog';
+import { catalog } from './catalog';
+import { useComposer } from './useComposer';
 import { Reviews } from './Reviews';
 import { Distribution, Guide } from './Distribution';
 import './studio.css';
@@ -30,7 +31,7 @@ const routes = () => {
 const toHash = (page: Page, id?: string) => '#' + (id ? 'campaign/' + id : page);
 
 function Lookup({ close }: { close: () => void }) {
-  const { library, open, go, create, production, signIn } = useCreative();
+  const { library, open, go, create, production, signIn, composer } = useCreative();
   const [search, setSearch] = useState('');
   const [selected,setSelected] = useState(0);
   const [error,setError] = useState('');
@@ -41,7 +42,7 @@ function Lookup({ close }: { close: () => void }) {
     { title:'Video production', type:'Open', icon:Clapperboard, action:() => production ? production.open('home') : signIn() },
     { title:'Upload a finished video', type:'Open', icon:Upload, action:() => production ? production.upload() : go('publish') },
     ...library.templates.map(doc=>({title:doc.content.title,type:'My template',icon:LayoutGrid,action:()=>create(templateContent(doc.content))})),
-    ...catalog.map(item => ({ title:item.name, type:item.industry, icon:LayoutGrid, action:() => create(fromDirection(item)) })),
+    ...catalog.map(item => ({ title:item.name, type:item.industry, icon:LayoutGrid, action:() => composer.launch({...item,kind:composer.selectKind(item,'all')}) })),
   ].filter(item => (item.title + ' ' + item.type).toLowerCase().includes(search.trim().toLowerCase()));
   useEffect(() => { ref.current?.children[selected]?.scrollIntoView({block:'nearest'}); },[selected]);
   const pick = async (i: number) => {
@@ -216,6 +217,7 @@ export default function CampaignStudio({ production }: { production?: Production
     const doc = await client.save(crypto.randomUUID(),valid.data,0);
     saved(doc); open(doc);
   };
+  const composer=useComposer(library,create);
   const saveTemplate = async (campaign:Campaign) => {
     const content = templateContent(campaignSchema.parse(campaign));
     if (!content.title) throw new Error('Give the template a name.');
@@ -235,6 +237,7 @@ export default function CampaignStudio({ production }: { production?: Production
       body:template?'Existing campaigns and media will stay in your library.':campaign ? 'The design, its reviews and saved versions will be removed. Media, video productions and published posts stay intact.' :
         'Existing campaigns will keep their brand settings.'})) return;
     await client.remove(doc);
+    if(doc.id===composer.draft.kitId)composer.patch({kitId:''});
     setLibrary(prev => ({...prev, campaigns:prev.campaigns.filter(d => d.id !== doc.id),templates:prev.templates.filter(d=>d.id!==doc.id),brands:prev.brands.filter(d => d.id !== doc.id)}));
     setReviews(prev => prev.filter(r => r.documentId !== doc.id));
     toast(template?'Template deleted.':campaign ? 'Campaign deleted.' : 'Brand kit deleted.');
@@ -251,11 +254,12 @@ export default function CampaignStudio({ production }: { production?: Production
   const removeAsset = async (asset: Asset) => {
     if (!await confirm({title:'Delete media?',body:asset.name + ' will be removed from this library.',yes:'Delete',danger:true})) return;
     await client.removeAsset(asset.id);
+    if(composer.draft.media.includes(asset.id))composer.patch({media:composer.draft.media.filter(id=>id!==asset.id)});
     setLibrary(prev => ({ ...prev, assets:prev.assets.filter(a => a.id !== asset.id) }));
     toast('Media deleted.');
   };
   const signIn = async () => {
-    if ((library.campaigns.length || library.templates.length || library.brands.length || library.assets.length) && !await confirm({ title:'Leave the guest workspace?',
+    if ((composer.hasContent || library.campaigns.length || library.templates.length || library.brands.length || library.assets.length) && !await confirm({ title:'Leave the guest workspace?',
       body:'Signing in clears temporary work in this tab. Download any designs you want to keep before leaving.',yes:'Continue to sign in'})) return;
     location.assign('/studio');
   };
@@ -263,7 +267,7 @@ export default function CampaignStudio({ production }: { production?: Production
   const views: Record<Page,ReactNode> = {create:<Create/>, campaigns:<Campaigns/>, media:<MediaLibrary/>, brands:<Brands/>, templates:<Templates/>,
     reviews:<Reviews/>,publish:<Distribution/>, help:<Guide/>};
   const loading = <div className="vc-loading"><Spinner label="Opening Verio…"/></div>;
-  return <Studio.Provider value={{ client, production, page, library, reviews, capabilities, go, open, create, saved, saveTemplate, saveKit, remove,
+  return <Studio.Provider value={{ client, production, page, composer, library, reviews, capabilities, go, open, create, saved, saveTemplate, saveKit, remove,
     addAsset, upload, removeAsset, refreshReviews, toast, signIn, confirm }}>
     <div className={'vc' + (dark ? ' vc-dark' : ' vc-light')}>
       {project && status === 'ready' ? <Suspense fallback={loading}><Editor key={project.id} project={project} flush={flush}/></Suspense> :

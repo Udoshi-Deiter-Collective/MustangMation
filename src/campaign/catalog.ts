@@ -1,5 +1,6 @@
+import { creativeIntent, readBrief, shortCopy } from './brief';
 import {
-  defaultKit, emptyCampaign, goalsCTA, GOALS, newShot, readableInk, type BrandKit,
+  defaultKit, emptyCampaign, goalsCTA, GOALS, newShot, readableInk, urlAllowed, type BrandKit,
   type Campaign, type Format, type Illustration, type Kind, type Variant,
 } from './model';
 
@@ -89,7 +90,7 @@ export const catalog: Direction[] = [
     'Plan the next project.', 'Talk to a builder about your renovation.', 'Get an estimate', 'Property owners', 'Leads',
     'Confirm service area, licensing, permit scope and quote terms.', '#ffa144', '#25231c', 'still', 'Split'),
   direction('Manufacturing & industrial', 'factory manufacturing industrial equipment machinery supply parts engineering machinery', 'Product specification', 'Axis Works', 'factory',
-    'Built to spec.', 'Talk through materials, tolerances and lead times.', 'Request a spec sheet', 'Operations and purchasing teams', 'Leads',
+    'Built to spec.', 'Check specs, finish and lead time.', 'Request a spec sheet', 'Operations and purchasing teams', 'Leads',
     'Verify tolerances, certifications and safe equipment use in all media.', '#ff863d', '#12212e', 'animation', 'Split', 'Mono'),
   direction('Energy & utilities', 'energy solar energy power wind renewable green utilities climate', 'Energy consultation', 'Sunline', 'solar',
     'Put daylight to work.', 'Explore a rooftop solar assessment.', 'Check availability', 'Property managers', 'Leads',
@@ -117,7 +118,7 @@ export const catalog: Direction[] = [
     'Review veterinary health claims and confirm service availability.', '#ea8462', '#ffecce', 'still', 'Center', 'Classic'),
   direction('Other', '', 'New campaign', 'Your brand', 'horizon',
     'A fresh perspective.', 'Introduce your next release.', 'Learn more', 'Potential customers', 'Awareness',
-    'Verify rights, pricing, claims and the destination before publishing.', '#ff784f', '#181923', 'still', 'Cover'),
+    'Verify rights, pricing, claims and the destination before publishing.', '#f1f2ee', '#131416', 'still', 'Cover'),
 ];
 
 export const industries = catalog.map(item => item.industry).sort((a, b) => a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b));
@@ -137,11 +138,16 @@ export function matchIndustry(brief: string): Direction {
 
 export function storyFor(c: Campaign) {
   const start = c.shots[0];
-  const subject = c.product || c.brand.name || c.title;
+  const subject = shortCopy(c.product || c.brand.name || c.title,120) || c.brand.name || start.headline;
+  // Keep an offer and its qualifications together, even when a scene is resized.
+  const feature = start.body.trim();
+  const final = feature && feature.length<=120
+    ? {headline:feature,body:''}
+    : {headline:start.headline,body:feature};
   return [
     { ...start, weight: 4 },
-    { ...start, headline: (subject || start.body).slice(0, 120), body: '', motion: 'Reveal' as const, weight: 4, zoom: Math.min(3, start.zoom * 1.15) },
-    { ...start, headline: (start.body || start.headline).slice(0, 120), body: start.body.slice(120).trim(), motion: 'Type' as const, weight: 3 },
+    { ...start, headline: subject || start.headline, body: '', motion: 'Reveal' as const, weight: 4, zoom: Math.min(3, start.zoom * 1.15) },
+    { ...start, ...final, motion: 'Type' as const, weight: 3 },
   ];
 }
 
@@ -162,26 +168,38 @@ export function fromDirection(item: Direction, kind: Kind = item.kind, format?: 
 export function fromBrief(input: {
   brief: string; kind: Kind; format: Format; media?: string[]; kit?: BrandKit;
   industry?: string; goal?: Campaign['goal']; product?: string; audience?: string; url?: string;
+  advertiser?:string; headline?:string; offer?:string; action?:string; look?:Direction;
 }): Campaign {
   const brief = input.brief.trim().slice(0, 4000);
-  const dir = input.industry ? byIndustry(input.industry) : matchIndustry(brief);
-  const draft = fromDirection(dir, input.kind, input.format);
-  const lines = brief.split(/\n+|(?<=[.!?])\s+/).filter(Boolean);
-  const quoted = brief.match(/[“"]([^"”]+)["”]/)?.[1];
-  const first = (lines[0] || '').replace(/^(?:(?:create|make|design|write|generate)\s+)?(?:(?:a|an|the)\s+)?(?:\d+[- ]?(?:s|sec|second)\s+)?(?:(?:video|still|animated|image|social|instagram|tiktok|facebook|product|launch)\s+)*(?:advertisement|ad|promotion|campaign|spot)\s+(?:for|promoting|about)\s+/i, '').trim();
-  const parts = first.split(/\s+(?:for|with|featuring|targeting)\s+|\s*[,:|–—]\s*/i);
-  const subject = (input.product?.trim() || parts[0] || input.kit?.name || 'New release').slice(0, 100);
-  const name = subject.charAt(0).toUpperCase() + subject.slice(1);
-  const brand = input.kit ?? { ...draft.brand, name: name.split(/\s+/).slice(0, 3).join(' ').slice(0, 55) };
-  const goal = input.goal ?? dir.goal;
-  const headline = (quoted || (first.length < 48 && parts.length === 1 ? name : dir.headline)).slice(0, 120);
-  const body = [name === headline ? '' : name, ...lines.slice(1)].filter(Boolean).join(' ').slice(0, 200);
-  const shot = newShot(headline, body, input.media?.[0] || (['citrus', 'atelier', 'plain'].includes(dir.image) ? 'abstract' : dir.image));
+  const parsed = readBrief(brief);
+  if(parsed.error)throw new Error(parsed.error);
+  const product = input.product?.trim() || parsed.product || input.kit?.name || input.advertiser?.trim() || parsed.advertiser || parsed.headline || '';
+  const name = shortCopy(product,130) || (input.url && urlAllowed(input.url)?new URL(input.url).hostname.replace(/^www\./,'').slice(0,110):'New campaign');
+  const match = input.industry ? byIndustry(input.industry) : matchIndustry([product,brief,input.offer].filter(Boolean).join(' '));
+  const dir = !input.industry&&match.industry==='Other'&&input.look ? input.look:match;
+  const draft = fromDirection(input.look??dir, input.kind, input.format);
+  const intent=creativeIntent(brief);
+  if(input.kind!=='still'&&intent.duration)draft.duration=intent.duration;
+  const advertiser = input.advertiser?.trim() || parsed.advertiser || name.split(/\s+/).slice(0,3).join(' ');
+  const brand = input.kit ? {...input.kit} : { ...draft.brand, name:advertiser.slice(0,55) };
+  if(parsed.disclosure && !brand.locked)brand.disclosure=parsed.disclosure;
+  if(parsed.disclosure && brand.locked && brand.disclosure!==parsed.disclosure)
+    throw new Error('The required wording conflicts with your locked kit. Choose a matching kit or update the brief.');
+  const goal = input.goal ?? parsed.goal ?? dir.goal;
+  const headline = input.headline?.trim() || parsed.headline || shortCopy(name,120) || brand.name;
+  const offer = input.offer?.trim() || parsed.offer;
+  if(offer.length>280 && /[\p{Sc}\p{N}%]/u.test(offer))
+    throw new Error('Enter a shorter offer in Brief details so the price and conditions stay together.');
+  const body = shortCopy(offer,280) || (name!==headline ? name : '');
+  const cta = input.action?.trim() || parsed.action || (input.goal||parsed.goal ? goalsCTA[GOALS.indexOf(goal)] : dir.cta.includes(dir.brand)?goalsCTA[GOALS.indexOf(goal)]:dir.cta);
+  const image=input.look?.image??(['citrus','atelier','plain'].includes(dir.image)?'abstract':dir.image);
+  const shot = newShot(headline, body, input.media?.[0] || image);
   const result: Campaign = {
-    ...draft, brief, title: name, product: name, brand, audience: input.audience || first.match(/(?:for|targeting)\s+([^.,;]+)/i)?.[1]?.slice(0, 180) || dir.audience,
-    goal, url: input.url || '', cta: input.goal ? goalsCTA[GOALS.indexOf(goal)] : dir.cta,
-    alt: [name, body !== name && body].filter(Boolean).join(' — ').slice(0, 400),
-    shots: [shot], narration: [headline, body].filter(Boolean).join(' '),
+    ...draft, brief, industry:dir.industry, title:shortCopy(name,120)||brand.name, product:name, brand,
+    audience: (input.audience?.trim()||parsed.audience||dir.audience).slice(0,200),
+    goal,url:input.url?.trim() || parsed.url, cta,
+    alt:[name,body!==name&&body].filter(Boolean).join(' — ').slice(0,400),
+    shots:[shot], narration:[...new Set([headline,body,cta].filter(Boolean))].map(line=>/[.!?]$/.test(line)?line:line+'.').join(' '),
   };
   if (input.kind === 'video') result.shots = storyFor(result);
   if (input.kind === 'animation') result.shots[0].motion = 'Type';

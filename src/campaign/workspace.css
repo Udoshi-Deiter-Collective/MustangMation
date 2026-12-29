@@ -111,3 +111,7 @@
   .vc-tools { gap:5px; }
   .vc-tools .vc-choice { max-width:128px; }
 }
+
+.vc-brief-status { color:#d4d5db; font-size:12px; padding:0 6px 8px; }
+.vc-brief-status button { display:flex; align-items:center; gap:4px; font-weight:600; padding:4px; }
+.vc-brief-status button:hover { color:var(--v-link); }
