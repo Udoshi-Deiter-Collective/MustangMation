@@ -943,7 +943,7 @@ export function AdminPanel({
                     </div>
                     <p
                       className={`text-xs leading-5 mt-1 hidden lg:block ${
-                        active ? 'text-[var(--color-on-primary-container)]/85' : 'text-[var(--color-on-surface-variant)]'
+                        active ? 'text-[var(--color-on-primary-container)]' : 'text-[var(--color-on-surface-variant)]'
                       }`}
                     >
                       {item.subtitle}

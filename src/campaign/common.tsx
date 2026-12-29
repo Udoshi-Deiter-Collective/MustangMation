@@ -10,8 +10,8 @@ import { studioUserHeaders } from '../utils/studioRequest';
 
 export function Verio() {
   return <span className="verio-logo">
-    <img src="/brand/logo.svg" className="verio-on-light" alt="Verio" width="124" height="30"/>
-    <img src="/brand/logo-white.svg" className="verio-on-dark" alt="Verio" width="124" height="30"/>
+    <img src="/brand/logo.svg" className="verio-on-light" alt="Verio" width="93" height="30"/>
+    <img src="/brand/logo-white.svg" className="verio-on-dark" alt="Verio" width="93" height="30"/>
     <img src="/brand/mark.svg" className="verio-mark" alt="Verio" width="30" height="30"/>
   </span>;
 }

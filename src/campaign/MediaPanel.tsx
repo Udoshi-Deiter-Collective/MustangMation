@@ -185,7 +185,7 @@ export function MediaPanel({ edit, index, clock,clipDuration }: Controls) {
     <div className="vc-picks">
       {ART.map(id => <button type="button" key={id} aria-label={'Use ' + artLabel[id]} title={artLabel[id]} aria-pressed={id === s.media} onClick={() => pick(id)}>
         {mediaUrl(id) ? <img src={mediaUrl(id)} alt="" loading="lazy"/> : <span style={{color:c.brand.ink,background:id === 'plain' ? c.brand.base :
-          'radial-gradient(ellipse at top right, ' + c.brand.accent + ', ' + c.brand.base + ')'}}>{id}</span>}
+          'radial-gradient(ellipse at top right, ' + c.brand.accent + ', ' + c.brand.base + ')'}}>{id === 'plain' ? 'Solid' : 'Abstract'}</span>}
       </button>)}
     </div>
     {cutout && asset && <Cutout asset={asset} apply={media => shot(index,{media,...defaultCrop(),crops:undefined,fit:'contain'})} close={() => setCutout(false)}/>}
