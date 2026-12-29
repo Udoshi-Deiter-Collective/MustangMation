@@ -1,14 +1,23 @@
-# Verio — Engineering Handoff for Codex / Claude Code
+# Verio engineering handoff
 
-> **Purpose**: This document is a complete technical handoff for an AI coding assistant (Codex, Claude Code, Cursor, etc.) taking over **Verio** locally to complete Phase 2 (real multi-platform OAuth publishing, 48-hour analytics ingestion, fully headless MP4 rendering, database/queue scaling, and outbound MCP client tooling) inside a locally Dockerized environment.
+## Desktop advertising studio
 
----
+Start with the [creator guide](docs/CAMPAIGN_GUIDE.md), [release checklist and evidence](docs/CAMPAIGN_PLAN.md), [data model](APPLICATION_ARCHITECTURE.md) and [test guide](docs/TESTING_GUIDE.md). The app runs on desktop web. The editor can still create vertical and other mobile placements.
 
-> The local prototype now includes headless mastering via Stage 4, REST, and MCP, with file QA and local narration for the seeded run. See the [development checklist](DEVELOPMENT_CHECKLIST.md) for the current runbook and verification status. See the [beta readiness review](BETA_READINESS.md) and [backend and data model](APPLICATION_ARCHITECTURE.md) for the current sign-in and provider architecture. The sections below preserve the original handoff and Phase 2 design notes.
+| Task | Entry points | What to preserve |
+| --- | --- | --- |
+| Make a first ad | [Campaign studio](src/campaign/CampaignStudio.tsx) and [campaign client](src/campaign/client.ts) | Guests can create, export and reopen a [portable draft](src/campaign/portable.ts). Unsaved guest media lasts for the current tab. New accounts start with an empty campaign library, one untitled production brief and no runs. Existing libraries remain intact. |
+| Save or review work | [Campaign routes](server/campaign/routes.ts) and [repository](server/campaign/repository.ts) | An invited reviewer sees one revision. Saving a change clears the approval and finished file binding. A template starts a new campaign. |
+| Adapt an ad or prepare a video | [Campaign painter](src/campaign/paint.ts), [exports](src/campaign/export.ts) and [production handoff](src/campaign/bridge.ts) | Keep all twelve placements available. The direct master path uses an approved vertical video or animation. The storyboard path starts a separate production with its own approval. |
+| Preview and render a storyboard | [Preview player](src/video/PreviewPlayer.tsx), [shared compositor](src/video/compositor/index.ts) and [server encoder](server/masterEncoder.ts) | Leave `RENDER_ENGINE` unset for the default compositor. The player and the server share the 9:16 layout and frame drawing code. Preserve the narration clock, script preflight, optional emblem, disclosures and measured file checks. See the [render contract](docs/RENDER_CONTRACT.md). |
+| Edit externally or inspect a cut | [OpenReel workflow](docs/OPENREEL.md), [upload](src/components/UploadVideoModal.tsx) and [frame inspector](src/components/MasterFrameReview.tsx) | Returning an edit creates a fresh production. Review its actual decoded pictures, sound and File QA. The read-only MCP tools `inspect_frames` and `list_overlays` support inspection by agents. Start the stdio server with `--compact` to expose the catalog through `search_studio_tools` and `run_studio_tool`. |
+| Publish and track results | [Publish checks](server/provenance/publishGate.ts) and [platform adapters](server/publishers/) | Keep per-channel copy, account selection, consent, schedule, retry and receipts for YouTube Shorts, TikTok, Instagram Reels and Facebook Reels. Local tests simulate delivery. |
 
-## 1. System Overview & Current Architecture
+## 1. Earlier prototype and integration notes
 
-**Verio** automates a 5-stage short-form educational video production pipeline (for TikTok, YouTube Shorts, Instagram Reels, and Facebook Reels):
+Sections 1–4 preserve the original topic workflow, file inventory and implementation proposals. Use the paths above for current behavior and the [API and storage overview](APPLICATION_ARCHITECTURE.md) for current persistence. The later operating notes cover existing installations, including the optional legacy renderer.
+
+The original prototype automated a five-stage short-form educational video production pipeline (for TikTok, YouTube Shorts, Instagram Reels, and Facebook Reels):
 
 1. **Stage 1 — The List**: 144 pre-loaded topics across 12 content pillars, priority queue, 12×12 visual matrix, and Stage 1 → Stage 2 JSON seed handoff.
 2. **Stage 2 — AI Script Writer**: Gemini Interactions API (`gemini-4-hydrogen`) generating fact-checked stats, learning pearls, payoff-first hooks (3 single-variable variants A/B/C), send triggers, and timed beats for either **62–68s Cross-Post Master** or **30s Rapid Four-Beat** format.
@@ -82,7 +91,7 @@
 
 ---
 
-## 3. Existing API & MCP Contracts (Already Working)
+## 3. Production API and MCP reference
 
 ### REST API Endpoints (`server.ts`)
 | Method & Path | Purpose |
@@ -138,7 +147,7 @@ Mutating requests accept an `Idempotency-Key` header (8-128 characters); a repla
 - **Job view:** `JobView` includes `cancelledBy` (display label; `userId` is known only when the canceller is the starter).
 
 ### MCP Tools (`server/mcpServer.ts`)
-1. `list_topics` — Query/filter the 144-topic queue.
+1. `list_topics` — Query the current workspace queue.
 2. `pull_next_topic` — Fetch highest-priority queued Stage 1 → Stage 2 JSON seed.
 3. `generate_script` — Run Stage 2 and persist to disk.
 4. `generate_storyboard` — Run Stage 3A and persist to disk.
@@ -171,12 +180,12 @@ The mutating tools (`generate_script`, `generate_storyboard`, `run_critic_gate`,
 
 ---
 
-## 4. Phase 2 — Remaining Implementation Blueprint (For Codex / Claude)
+## 4. Phase 2 implementation history
 
-Execute the tasks below in order. Each task is designed to slot cleanly into the existing architecture without breaking Phase 1 tests or UI flows.
+The implementation proposals below record the original scope. Check the status beside each heading before planning follow-up work.
 
 ### Task P2.1 — Fully Headless Server-Side 2.5D MP4 Renderer (Decouple from Browser) — **Shipped** (headless renderer, `POST /api/media/render-headless`, MCP `render_master_mp4`)
-**Current limitation**: Stage 4 currently captures 2.5D frames in the browser via `<canvas>` + `MediaRecorder` and uploads WebM to `/api/media/transcode` for FFmpeg MP4 mastering. MCP callers cannot render a full 65s MP4 without an open browser tab.
+The prototype recorded WebM in the browser. Stage 4 now submits a durable server job for the master. The browser can still export a local draft. MCP callers can submit a full render with no browser tab open.
 
 **What to build**:
 1. Create `server/headlessRenderer.ts` using either **Remotion** (`@remotion/renderer`) OR **Playwright + `canvasRenderer.ts` frame stepping** + FFmpeg stdin pipe (`image2pipe` PNG frames at exact 30fps):
@@ -194,7 +203,7 @@ Execute the tasks below in order. Each task is designed to slot cleanly into the
 ---
 
 ### Task P2.2 — Real Multi-Platform Publishing Connectors (OAuth + Upload APIs) — **Built, not live-verified** (adapters in `server/publishers/`, `POST /api/publish/:platform` and `/api/publish/all`, commit 29c2bb0; see .planning/ROADMAP.md Phase 7)
-**Current limitation**: Stage 5 generates platform-optimized metadata and tracks publish status manually, without calling external platform APIs.
+Stage 5 supports manual tracking and connected publishing. Validate each configured account and visibility setting before a live pilot.
 
 **What to build**:
 Create `server/publishers/` with a shared interface:
@@ -308,22 +317,22 @@ Zernio (zernio.com) can publish to all four platforms; the direct adapters above
 
 ---
 
-## 5. Non-Negotiable Domain Rules (Do Not Break)
+## 5. Short-form production rules
 
-These hard specs come directly from the user's attached Playbook & Checklist PDFs and are enforced by `src/utils/qaValidator.ts` and `server/mediaEngine.ts`:
+The following playbook describes the original editorial formats. Current format checks live in [the media engine](server/mediaEngine.ts), [File QA](server/fileQa.ts) and [the storyboard validator](src/utils/qaValidator.ts). Campaigns use the advertiser’s brand kit, permitted product names, CTA and required wording. Their still and display exports have their own sizes and durations. The [Tangerine identity](docs/BRAND.md) belongs to the app. New video projects leave the Verio mark off.
 
 1. **Length**: Cross-post masters MUST be **62.0–68.0s** (never `60.0s` — TikTok Creator Rewards pays only on videos strictly over `1:00`). Rapid template is `27.0–32.0s`.
 2. **Master File Specs**: `1080×1920`, `9:16` full frame, `30 fps`, `H.264 + AAC`, `≥ 5.0 Mbps`, no letterbox/black bars, no watermarks or other-app logos (own Verio logo is allowed).
 3. **Safe Zones**: All key visuals/text inside `x 90–990`, `y 270–1250`. Burned captions centered at `y 950–1250`, `≤ 2` lines, `5–7` words/line.
 - **Ending** (all formats): a video has a start and an end. No loop or wrap-around: the last words and last shot never lead back into the opening.
 4. **Audio**: Never silent (`> 0.5s` silence fails QA). Zero licensed/claimable tracks (a YouTube Short >60s with any copyright claim earns `$0`). Speech starts `≤ 0.33s` (frame 1). First proof number/result appears `< 5.0s`.
-5. **Negative Prompts**: Never allow `"hey guys"`, `"welcome back"`, `"follow for more"`, `"link in bio"`, silent intros, end cards, or trademarked consumer brand names in scripts/storyboards.
-6. **Brand Visual Bible**: Deep Charcoal `#0E1117`, Mint Green `#00F5A0` (progress), Electric Coral `#FF4D6D` (warnings), Pure White `#FFFFFF` (kinetic type).
+5. **Original editorial prompts** excluded `"hey guys"`, `"welcome back"`, `"follow for more"`, `"link in bio"`, silent intros, end cards, or trademarked consumer brand names in scripts/storyboards.
+6. **Original editorial palette** used Deep Charcoal `#0E1117`, Mint Green `#00F5A0` (progress), Electric Coral `#FF4D6D` (warnings), Pure White `#FFFFFF` (kinetic type).
 7. **YouTube copyright check**: uploads go up unlisted by default. After the upload, check YouTube Studio for copyright claims, then make the video public there. Stage 5 reminds you and has a tick box to note it; it never blocks publishing. Track the **Feb 1, 2027** 10M Shorts views / 90-day revenue threshold.
 8. **Stale narration**: a master render is refused (`409 NARRATION_STALE`) when any scene's narration changed after the voiceover was made. There is no override: regenerate the voiceover first.
 9. **Versioned filenames**: every render and voiceover is a new numbered file, never overwritten: `VID_<code>_master_v<N>.mp4`, `VID_<code>_voiceover_v<N>.wav`; a master that fails file QA is kept as `..._master_v<N>_failed.mp4`. Scene clips are `VID_<code>_scene_<n>_<taskId>.mp4`; whole videos are `VID_<code>_video_v<N>.mp4`. Files adopted from before Phase 4 keep their names and become version 1.
-10. **Measured file QA (Phase 5)**: a master passes only when six format checks and five measured checks pass (any fail or not-measured check fails it): loudness -14 LUFS ±1 (masters are normalised with two-pass linear loudnorm; a near-silent mix cannot reach target and is a real finding), first speech `≤ 0.33 s`, silence `≤ 0.5 s`, first proof `< 5.0 s`, safe zones (`x 90-990`, `y 270-1250`) and the caption band (`y 950-1250`, `≤ 2` lines, `≤ 7` words per line; the 5-word minimum is reported, not gated). Studio renders record text boxes every third frame for the layout checks; uploads and browser transcodes report layout as Not assessed.
-11. **Publish gates**: two only. The storyboard is approved before a render, and publishing needs a current master that passes its measured file checks (`MASTER_NOT_CURRENT`, `MASTER_QA_NOT_MEASURED`). The Phase 5 claims sign-off was removed on 2026-12-24. The claims check on Stages 3 and 5 (Review, Skip claims) is optional and never a gate. It appears only when the critic or the caption writer flagged wording, and a decision holds until flagged text changes or a new warning appears.
+10. **Measured file QA.** File QA reports six format and five content checks. A failure or missing required measurement blocks the master. See [how the file source affects each check](APPLICATION_ARCHITECTURE.md#measured-file-qa). The main targets include loudness -14 LUFS ±1 (masters are normalised with two-pass linear loudnorm; a near-silent mix cannot reach target and is a real finding), first speech `≤ 0.33 s`, silence `≤ 0.5 s`, first proof `< 5.0 s`, safe zones (`x 90-990`, `y 270-1250`) and the caption band (`y 950-1250`, `≤ 2` lines, `≤ 7` words per line; the 5-word minimum is reported, not gated). For a flattened upload, review the first proof, safe zones and fonts manually.
+11. **Publish gates.** Approve the storyboard before rendering. Delivery requires a current master that passes its applicable file checks (`MASTER_NOT_CURRENT`, `MASTER_QA_NOT_MEASURED`). Linked campaign masters require the same approved revision at delivery. Check the required wording and destination limits in each selected channel’s copy. The Phase 5 claims sign-off was removed on 2026-12-24. The claims check on Stages 3 and 5 (Review, Skip claims) is optional and never a gate. It appears only when the critic or the caption writer flagged wording, and a decision holds until flagged text changes or a new warning appears.
 12. **Auto-publish confirmation**: turning auto-publish on for a slot, or changing where such a slot posts, needs `confirmAutoPublish: true` (`409 AUTO_PUBLISH_NOT_CONFIRMED`). Moving the time does not.
 13. **Published status**: a receipt with status `published` marks its topic published on the server. Unlisted, private and draft uploads do not. "Mark published" is for videos posted elsewhere.
 
@@ -611,11 +620,13 @@ Flags: `--migrate`, `--allow-non-main` (default refuses a commit that is not an 
 
 **Rule: never build, `npm ci`, or restart production from the dev checkout.** After the cutover the dev checkout is for development only; every production change goes through `scripts/deploy.sh`.
 
-### Video rendering in production (Remotion)
+### Legacy renderer operations
+
+These notes apply when the legacy Remotion rollback is selected. The default [job configuration](server/jobs/config.ts) uses the shared compositor.
 
 - **Disk:** each release directory grows by about 290 MB for Chrome Headless Shell (`node_modules/.remotion`) and the video bundle (`build/video-bundle`), and by about 200 MB more for the Remotion packages. With `DEPLOY_KEEP=5` plus `current` and `previous`, plan for several GB. Releases built before this change have neither and stay valid rollback targets.
 - **Read-only:** the bundle and Chrome are built once per release (and once per Docker image) and are read-only inside it. They are never rebuilt per render.
-- **Outbound call:** each successful render sends one usage event to `https://www.remotion.pro` (see README, Video rendering). Rendering works without network access.
+- **Outbound call:** each successful legacy render sends one usage event to `https://www.remotion.pro` (see README, Video rendering). Rendering works without network access.
 - **Local exposure:** while a render runs, Remotion's own local server and its `/proxy` endpoint are reachable by other local processes. This is accepted for a single-tenant host. Never pass a fixed `port` to the renderer.
 - **Chrome updates:** the browser version follows the pinned Remotion version, so schedule Remotion patch updates. All `remotion` and `@remotion/*` packages move together, and the CI cache key in `.github/workflows/ci.yml` names the version.
 

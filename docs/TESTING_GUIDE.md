@@ -49,7 +49,7 @@ For a repeatable [codec timing check](../e2e/check-export-audio.mjs), run `node 
 node e2e/check-export-audio.mjs chrome firefox webkit
 ```
 
-The check runs the browser encoder offline with a small diagnostic canvas, a 65-second mono track and a 90-second stereo track. Each carries ten timing markers, the last ten milliseconds before the end. It measures the downloaded bytes, rejects duplicated or missing timestamps and reports the largest timing error in samples at 48 kHz. The limit is 1 ms. Use the separate full-resolution exercise above for visual quality and actual speech.
+The check runs the browser encoder offline with a small diagnostic canvas, a 65-second mono track and a 90-second stereo track. Each carries ten timing markers, the last ten milliseconds before the end. It decodes the exported bytes, checks packet spacing and reports the largest timing error in samples at 48 kHz. The limit is 1 ms. Use the separate full-resolution exercise above for visual quality and actual speech.
 
 ## 3. Review and adapt
 
