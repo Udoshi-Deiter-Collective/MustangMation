@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Eraser, ImagePlus, RotateCcw, Sparkles } from 'lucide-react';
-import { ART, mediaUrl, type Asset } from './model';
+import { ART, artLabel, mediaUrl, type Asset } from './model';
 import { providerNotice, type Controls } from './inspector';
 import { useCreative } from './studio';
 import { visualAccept, messageOf } from './client';
@@ -163,7 +163,7 @@ export function MediaPanel({ edit, index, clock }: Controls) {
     <Toggle label="Black and white across scenes" checked={c.monochrome} onChange={monochrome => change({monochrome})}/>
     <hr/><h3>Studio images</h3>
     <div className="vc-picks">
-      {ART.map(id => <button type="button" key={id} aria-label={'Use ' + id} title={id} aria-pressed={id === s.media} onClick={() => pick(id)}>
+      {ART.map(id => <button type="button" key={id} aria-label={'Use ' + artLabel[id]} title={artLabel[id]} aria-pressed={id === s.media} onClick={() => pick(id)}>
         {mediaUrl(id) ? <img src={mediaUrl(id)} alt="" loading="lazy"/> : <span style={{color:c.brand.ink,background:id === 'plain' ? c.brand.base :
           'radial-gradient(ellipse at top right, ' + c.brand.accent + ', ' + c.brand.base + ')'}}>{id}</span>}
       </button>)}

@@ -24,8 +24,19 @@ export const MOTIONS = ['Glide', 'Reveal', 'Pulse', 'Type', 'None'] as const;
 export const FACES = ['Modern', 'Classic', 'Display', 'Mono'] as const;
 export const GOALS = ['Awareness', 'Traffic', 'Sales', 'Leads', 'Bookings', 'Downloads', 'Recruitment', 'Donations'] as const;
 export const goalsCTA = ['Learn more', 'Explore', 'Shop now', 'Get a quote', 'Book now', 'Get the app', 'Apply now', 'Donate now'];
-export const ART = ['citrus', 'pace', 'silk', 'atelier', 'drive', 'coast', 'horizon', 'house', 'audio', 'lunch', 'team', 'care', 'abstract', 'plain'] as const;
+export const ART = ['citrus', 'pace', 'silk', 'atelier', 'drive', 'coast', 'horizon', 'house', 'audio', 'lunch', 'team', 'care', 'platform', 'couture', 'finance', 'insurance', 'courses', 'cinema', 'lounge', 'workshop', 'factory', 'solar', 'harvest', 'cargo', 'fiber', 'gather', 'civic', 'talent', 'vet', 'abstract', 'plain'] as const;
 export type Illustration = typeof ART[number];
+
+export const artLabel: Record<Illustration, string> = {
+  citrus: 'Blood orange soda', pace: 'Running shoe', silk: 'Summer jacket', atelier: 'Rose perfume',
+  drive: 'Electric car', coast: 'Mediterranean coast', horizon: 'Dunes at dusk', house: 'Courtyard home',
+  audio: 'Wireless headphones', lunch: 'Burger and fries', team: 'Business meeting', care: 'Clinic visit',
+  platform: 'Glass check mark', couture: 'Violet handbag', finance: 'Payment cards', insurance: 'Umbrella over a house',
+  courses: 'Evening class', cinema: 'Outdoor cinema', lounge: 'Lounge chair', workshop: 'Woodworking',
+  factory: 'Machined gear', solar: 'Rooftop solar', harvest: 'Wheat field', cargo: 'Freight crossing a bridge',
+  fiber: 'Optical fiber', gather: 'Community dinner', civic: 'Public plaza', talent: 'Office portrait',
+  vet: 'Corgi', abstract: 'Abstract gradient', plain: 'Solid color',
+};
 
 const color = z.string().regex(/^#[a-f0-9]{6}$/i);
 export const assetKey = z.union([z.enum(ART), z.uuid()]);
