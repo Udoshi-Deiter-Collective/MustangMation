@@ -203,13 +203,15 @@ export async function exportSet(opts: RenderOpts, sizes: Format[], rows: (Varian
   const zip = count > 1 || includeCopy ? new (await import('jszip')).default() : null;
   let n = 0, bytes = 0, oversized = 0;
   const manifest: (string | number)[][] = [];
-  for (const [i, row] of rows.entries()) {
+  // The same creative must keep its filename when only a subset is downloaded.
+  const positions = new Map(c.variants.map((row,i)=>[row.key,i+2]));
+  for (const row of rows) {
     const version = applyVariant(c, row);
     const key = row?.key ?? 'Original';
     for (const format of sizes) {
       signal.throwIfAborted();
       const { w, h } = FORMATS[format];
-      const base = [fileName(c.title), String(i+1).padStart(3,'0'), fileName(key), w + 'x' + h].join('-');
+      const base = [fileName(c.title), String(positions.get(key) ?? 1).padStart(3,'0'), fileName(key), w + 'x' + h].join('-');
       const update: Progress = (amount, label) => report((n + amount) / count, `${label} · ${n + 1} of ${count}`);
       update(0, 'Preparing');
       const file = await renderOne({ ...opts, campaign: { ...version, format }, report:update });
@@ -222,7 +224,7 @@ export async function exportSet(opts: RenderOpts, sizes: Format[], rows: (Varian
       if (!zip) return { file, name, oversized };
       zip.file(name, file);
       if (output === 'movie' && c.narration && includeCopy) zip.file(base + '.srt', subtitleFile(version));
-      manifest.push([key, row?.locale ?? '', name, w, h, file.size, version.shots[0].headline, version.shots[0].body,
+      manifest.push([key, row?.locale || c.market || '', name, w, h, file.size, version.shots[0].headline, version.shots[0].body,
         version.cta, version.url, version.brand.disclosure, version.alt, campaignCopy(version),target || '',target ? (file.size > target ? 'over' : 'within') : '']);
       n++;
     }

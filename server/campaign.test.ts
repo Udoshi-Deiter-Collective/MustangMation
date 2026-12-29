@@ -228,6 +228,20 @@ test('generation uses the chosen reference and ratio, requires opt-in, checks wr
     industry:'Food',tone:'Clear',goal:'Sales',avoid:'Banned',locale:'French',headline:'Fresh',body:'Juice',cta:'Buy',duration:6}};
   assert.deepEqual((await generate(sql,owner,copy,fake)).copy,draft);
   assert.ok(JSON.stringify(calls[1]).includes('French'));
+  const english = { scenes:[{number:1,headline:'Zest',body:'$3 for 2'},{number:2,headline:'Summer',body:''}],
+    cta:'Try it',alt:'Orange soda',narration:'Discover Zest.' };
+  const french = { scenes:[{number:1,headline:'Zest',body:'$3 pour 2'},{number:2,headline:'Été',body:''}],
+    cta:'Essayez',alt:'Soda à l’orange',narration:'Découvrez Zest.' };
+  const inputCopy = {market:'French',brand:'Zest',product:'Zest',copy:english};
+  const translate = {task:'translate',confirmed:true,input:inputCopy};
+  await assert.rejects(generate(sql,owner,{...translate,confirmed:false},fake),status(400));
+  await assert.rejects(generate(sql,owner,{...translate,input:{...inputCopy,notes:'internal'}},fake),status(400));
+  assert.equal(calls.length,2);
+  answer=JSON.stringify(french);
+  assert.deepEqual((await generate(sql,owner,translate,fake)).translation,french);
+  assert.deepEqual(JSON.parse((calls[2] as {input:string}).input),inputCopy);
+  answer=JSON.stringify(french).replace('$3','$5');
+  await assert.rejects(generate(sql,owner,translate,fake),status(502));
   answer='invalid';
   await assert.rejects(generate(sql,owner,copy,fake),status(502));
   const voice=await generate(sql,owner,{task:'voice',confirmed:false,local:true,voice:'Kore',text:'Zest'},fake);

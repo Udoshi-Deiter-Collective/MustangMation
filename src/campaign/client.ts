@@ -1,3 +1,4 @@
+import { translationInput, type LocalCopy } from './localization';
 import { studioRequest, studioUserHeaders, notifySessionEvents, newIdempotencyKey } from '../utils/studioRequest';
 import {
   emptyLibrary, mediaUrl, type Asset, type BrandKit, type Campaign, type Capabilities, type DocumentRecord,
@@ -156,7 +157,12 @@ export class CampaignClient {
   async generateVoice(text: string, local: boolean, voice: string) {
     return (await this.generate<{asset: Asset}>({ task: 'voice', text, local, voice, confirmed: !local })).asset;
   }
-  async generateCopy(c: Campaign, locale = '') {
+  async translate(c:Campaign, market:string) {
+    return (await this.generate<{translation:LocalCopy}>({
+      task:'translate',confirmed:true,input:translationInput(c,market),
+    })).translation;
+  }
+  async generateCopy(c: Campaign, locale = c.market || '') {
     const { product, industry, audience, brief, duration, goal, cta } = c;
     const { headline, body } = c.shots[0];
     const { name, tone, avoid } = c.brand;

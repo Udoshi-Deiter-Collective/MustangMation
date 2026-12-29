@@ -137,11 +137,13 @@ test('display animation has finite playback and its HTML5 companion preserves th
   await expect(page.getByText(/over the 150 KB target/)).toBeVisible();
   await button(page, 'Export another format').click();
   await page.getByText('Compact display GIF · 150 KB limit').click();
-  const compact = await download(page,info,'Animated GIF');
+  const compact = await download(page, info, 'Animated GIF');
   expect((await readFile(compact)).length).toBeLessThanOrEqual(150_000);
-  const optimized=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',compact],{encoding:'utf8'})).streams[0];
-  expect(optimized).toMatchObject({codec_name:'gif',width:300,height:250,nb_frames:'3'});
-  expect(Number(optimized.duration)).toBeCloseTo(6,2);
+  const optimized = JSON.parse(
+    execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', compact], { encoding: 'utf8' }),
+  ).streams[0];
+  expect(optimized).toMatchObject({ codec_name: 'gif', width: 300, height: 250, nb_frames: '3' });
+  expect(Number(optimized.duration)).toBeCloseTo(6, 2);
   await button(page, 'Export another format').click();
   await page.getByLabel('File format').selectOption('html');
   const html = await download(page, info, 'HTML5 ad');
@@ -173,101 +175,195 @@ test('display animation has finite playback and its HTML5 companion preserves th
   await display.close();
 });
 
-test('a catalog with custom headings can drive its own clickable ad without a global URL',async({page},info)=>{
+test('a catalog with custom headings can drive its own clickable ad without a global URL', async ({ page }, info) => {
   await page.goto('/');
   await page.getByTitle('Use Fragrance launch template').click();
-  await button(page,'Variants').click();
-  await button(page,'Import catalog CSV').click();
+  await button(page, 'Variants').click();
+  await button(page, 'Import catalog CSV').click();
   await page.locator('input[type=file][aria-label="Choose CSV"]').setInputFiles({
-    name:'client-feed.csv',mimeType:'text/csv',
-    buffer:Buffer.from('Item Code,Tag Line,Client Page,Image Description\nrose-1,The rose collection,https://example.test/rose,Perfume on silk'),
+    name: 'client-feed.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      'Item Code,Tag Line,Client Page,Image Description\nrose-1,The rose collection,https://example.test/rose,Perfume on silk',
+    ),
   });
   await expect(page.getByText('Choose a column for headline.')).toBeVisible();
   await page.getByLabel('Column for key').selectOption('item code');
   await page.getByLabel('Column for headline').selectOption('tag line');
   await page.getByLabel('Column for url').selectOption('client page');
-  await button(page,'Import 1 row').click();
+  await button(page, 'Import 1 row').click();
   await expect(page.getByLabel('Variant destination URL')).toHaveValue('https://example.test/rose');
-  await button(page,'Export variants').click();
+  await button(page, 'Export variants').click();
   await page.getByLabel('File format').selectOption('html');
-  const all=page.getByText('Include original and all 1 variant');
+  const all = page.getByText('Include original and all 1 variant');
   await all.click();
-  await expect(button(page,'Download ZIP')).toBeDisabled();
+  await expect(button(page, 'Download ZIP')).toBeDisabled();
   await all.click();
-  const out=await download(page,info,'HTML5 ad');
-  const zip=await JSZip.loadAsync(await readFile(out));
-  const markup=await zip.file('index.html')!.async('text');
+  const out = await download(page, info, 'HTML5 ad');
+  const zip = await JSZip.loadAsync(await readFile(out));
+  const markup = await zip.file('index.html')!.async('text');
   expect(markup).toContain('href="https://example.test/rose"');
   expect(markup).toContain('aria-label="Perfume on silk"');
 });
 
-test('reframing a vertical ad leaves the square layout untouched and the image can be relinked',async({page})=>{
+test('export only the chosen rows, preserving order, file numbers and individual links', async ({ page }, info) => {
   await page.goto('/');
   await page.getByTitle('Use Fragrance launch template').click();
-  await button(page,'Media').click();
-  const select=page.getByLabel('Canvas size');
-  const zoom=page.getByRole('slider',{name:'Zoom'});
+  await button(page, 'Variants').click();
+  await loadCsv(
+    page,
+    'Import catalog CSV',
+    'key,headline,url\nA,One,https://example.test/1\nB,Two,\nC,Three,https://example.test/3',
+    3,
+  );
+  await button(page, 'Export variants').click();
+  await page.getByLabel('File format').selectOption('html');
+  await button(page, 'Choose specific creatives').click();
+  await button(page, 'Variants only').click();
+  await expect(button(page, 'Download ZIP')).toBeDisabled();
+  await button(page, 'Clear').click();
+  await expect(page.getByText('Choose at least one creative.')).toBeVisible();
+  const choices = page.getByRole('group', { name: 'Selected creatives' });
+  for (const key of ['C', 'A']) await choices.getByText(key, { exact: true }).click();
+  await expect(page.getByText('2 creatives · ZIP')).toBeVisible();
+  await button(page, 'Preview selected sizes').click();
+  await page.getByLabel('Preview creative').selectOption('C');
+  await expect(page.getByLabel('Preview creative').locator('option')).toHaveText(['A', 'C']);
+  const out = await download(page, info, 'ZIP');
+  const zip = await JSZip.loadAsync(await readFile(out));
+  const rows = parseRows(await zip.file('manifest.csv')!.async('string'));
+  expect(rows.map((row) => row.key)).toEqual(['A', 'C']);
+  expect(rows[0].filename).toContain('-002-');
+  expect(rows[1].filename).toContain('-004-');
+  for (const row of rows) {
+    const creative = await JSZip.loadAsync(await zip.file(row.filename)!.async('nodebuffer'));
+    expect(await creative.file('index.html')!.async('string')).toContain(row.url);
+  }
+});
+
+test('reframing a vertical ad leaves the square layout untouched and the image can be relinked', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTitle('Use Fragrance launch template').click();
+  await button(page, 'Media').click();
+  const select = page.getByLabel('Canvas size');
+  const zoom = page.getByRole('slider', { name: 'Zoom' });
   await select.selectOption('story');
   await page.getByText('Adjust only Story').click();
   await zoom.press('End');
   await expect(zoom).toHaveValue('3');
   await select.selectOption('square');
   await expect(zoom).toHaveValue('1');
-  await button(page,'Fit entire image').click();
+  await button(page, 'Fit entire image').click();
   await select.selectOption('story');
   await expect(zoom).toHaveValue('3');
-  await expect(button(page,'Fill')).toHaveAttribute('aria-pressed','true');
+  await expect(button(page, 'Fill')).toHaveAttribute('aria-pressed', 'true');
   await page.getByText('Adjust only Story').click();
   await expect(zoom).toHaveValue('1');
-  await expect(button(page,'Fit entire image')).toHaveAttribute('aria-pressed','true');
+  await expect(button(page, 'Fit entire image')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('trimmed footage loops its own spoken track and image together on export',async({page},info)=>{
+test('trimmed footage loops its own spoken track and image together on export', async ({ page }, info) => {
   test.setTimeout(95000);
-  const clip=info.outputPath('spoken.webm');
-  execFileSync('ffmpeg',['-loglevel','error','-f','lavfi','-i','testsrc2=s=320x240:r=30:d=2',
-    '-f','lavfi','-i','flite=text=See the summer collection today:voice=slt,apad=whole_dur=2',
-    '-c:v','libvpx-vp9','-threads','2','-deadline','realtime','-c:a','libopus','-ar','48000','-t','2',clip]);
+  const clip = info.outputPath('spoken.webm');
+  execFileSync('ffmpeg', [
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=s=320x240:r=30:d=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'flite=text=See the summer collection today:voice=slt,apad=whole_dur=2',
+    '-c:v',
+    'libvpx-vp9',
+    '-threads',
+    '2',
+    '-deadline',
+    'realtime',
+    '-c:a',
+    'libopus',
+    '-ar',
+    '48000',
+    '-t',
+    '2',
+    clip,
+  ]);
   await page.goto('/');
   await page.getByTitle('Use Fragrance launch template').click();
   await page.getByLabel('Canvas size').selectOption('rectangle');
   await page.getByLabel('Creative type').selectOption('video');
-  await button(page,'Motion').click();
+  await button(page, 'Motion').click();
   await page.getByLabel('Full duration').press('Home');
   await page.getByLabel('Entrance and movement').selectOption('None');
-  await button(page,'Media').click();
+  await button(page, 'Media').click();
   await page.locator('input[type=file][aria-label="Upload visual"]').setInputFiles(clip);
-  const start=page.getByRole('slider',{name:'Clip start'});
-  const end=page.getByRole('slider',{name:'Clip end'});
-  await expect(end).toBeVisible({timeout:16000});
-  const setRange = (input:typeof start,n:number)=>input.evaluate((el,value)=>{
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(el,String(value));
-    el.dispatchEvent(new Event('input',{bubbles:true}));
-  },n);
-  await setRange(start,.3);await setRange(end,1.3);
+  const start = page.getByRole('slider', { name: 'Clip start' });
+  const end = page.getByRole('slider', { name: 'Clip end' });
+  await expect(end).toBeVisible({ timeout: 16000 });
+  const setRange = (input: typeof start, n: number) =>
+    input.evaluate((el, value) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, String(value));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, n);
+  await setRange(start, 0.3);
+  await setRange(end, 1.3);
   await expect(start).toHaveValue('0.3');
   await expect(end).toHaveValue('1.3');
   await page.getByText('Use original clip audio').click();
-  await button(page,'Play preview').click();
-  await expect(button(page,'Pause preview')).toBeVisible();
-  await button(page,'Pause preview').click();
-  await button(page,'Export').click();
+  await button(page, 'Play preview').click();
+  await expect(button(page, 'Pause preview')).toBeVisible();
+  await button(page, 'Pause preview').click();
+  await button(page, 'Export').click();
   await expect(page.getByRole('dialog')).toContainText('Clip audio');
-  const path=await download(page,info,'Video');
-  const streams=JSON.parse(execFileSync('ffprobe',['-v','error','-count_frames','-show_streams','-of','json',path],{encoding:'utf8'})).streams;
-  const video=streams.find((row:{codec_type:string})=>row.codec_type==='video');
-  expect([video.width,video.height,video.nb_read_frames]).toEqual([300,250,'90']);
-  const audio=execFileSync('ffmpeg',['-v','error','-i',path,'-vn','-ac','1','-ar','16000','-f','s16le','-']);
-  const samples=new Int16Array(audio.buffer,audio.byteOffset,audio.byteLength/2);
+  const path = await download(page, info, 'Video');
+  const streams = JSON.parse(
+    execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_streams', '-of', 'json', path], {
+      encoding: 'utf8',
+    }),
+  ).streams;
+  const video = streams.find((row: { codec_type: string }) => row.codec_type === 'video');
+  expect([video.width, video.height, video.nb_read_frames]).toEqual([300, 250, '90']);
+  const audio = execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-i',
+    path,
+    '-vn',
+    '-ac',
+    '1',
+    '-ar',
+    '16000',
+    '-f',
+    's16le',
+    '-',
+  ]);
+  const samples = new Int16Array(audio.buffer, audio.byteOffset, audio.byteLength / 2);
   expect(samples.length).toBeGreaterThanOrEqual(47900);
-  function difference(values:ArrayLike<number>,a:number,b:number,length:number){
-    let delta=0;
-    for(let i=0;i<length;i++)delta+=Math.abs(values[i+a]-values[i+b]);
-    return delta/length;
+  function difference(values: ArrayLike<number>, a: number, b: number, length: number) {
+    let delta = 0;
+    for (let i = 0; i < length; i++) delta += Math.abs(values[i + a] - values[i + b]);
+    return delta / length;
   }
   // The 1-second trim should repeat twice. Compare each stream against an
   // off-cycle window too so silence and frozen frames cannot make this pass.
-  expect(difference(samples,2000,18000,12000)).toBeLessThan(difference(samples,2000,10000,12000)*.65);
-  const pixels=execFileSync('ffmpeg',['-v','error','-i',path,'-an','-vf','scale=60:50','-pix_fmt','gray','-f','rawvideo','-']);
-  expect(difference(pixels,3000*10,3000*40,3000*10)).toBeLessThan(difference(pixels,3000*10,3000*25,3000*10)*.7);
+  expect(difference(samples, 2000, 18000, 12000)).toBeLessThan(difference(samples, 2000, 10000, 12000) * 0.65);
+  const pixels = execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-i',
+    path,
+    '-an',
+    '-vf',
+    'scale=60:50',
+    '-pix_fmt',
+    'gray',
+    '-f',
+    'rawvideo',
+    '-',
+  ]);
+  expect(difference(pixels, 3000 * 10, 3000 * 40, 3000 * 10)).toBeLessThan(
+    difference(pixels, 3000 * 10, 3000 * 25, 3000 * 10) * 0.7,
+  );
 });

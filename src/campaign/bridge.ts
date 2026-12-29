@@ -15,6 +15,7 @@ export function productionBrief(c: Campaign) {
     REQUIRED_LINE + JSON.stringify(brand.disclosure),
     'Brand and product · ' + [brand.name,c.product].filter(Boolean).join(' / '),
     'Audience · ' + c.audience,
+    c.market && 'Language and market · ' + c.market,
     'Industry · ' + c.industry,
     'Goal · ' + c.goal,
     'Voice · ' + brand.tone,

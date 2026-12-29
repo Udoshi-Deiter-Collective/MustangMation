@@ -40,6 +40,7 @@ export function CopyPanel({ edit, index, select, clock, openProduction }: Contro
         <Options label="Industry" options={industries} value={c.industry} onChange={industry => change({industry})}/>
         <Options label="Objective" options={GOALS} value={c.goal} onChange={goal => change({goal})}/>
         <TextField label="Audience" value={c.audience} onChange={audience => change({audience},'audience')} max={200}/>
+        <TextField label="Language and market" value={c.market ?? ''} onChange={market => change({market},'market')} max={60}/>
         <TextField label="Brief" value={c.brief} lines={5} onChange={brief => change({brief},'brief')} max={4000}/>
         <TextField label="Alt text" lines={3} value={c.alt} onChange={alt => change({alt},'alt')} max={400}/>
         <small>Use the brief to direct generation. The headline and supporting text control the canvas.</small>

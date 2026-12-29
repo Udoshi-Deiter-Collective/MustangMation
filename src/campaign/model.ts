@@ -102,7 +102,7 @@ export const resultSchema = z.object({
 export type Result = z.infer<typeof resultSchema>;
 export const campaignSchema = z.object({
   title: z.string().max(120), kind: z.enum(KINDS), format: z.enum(formats),
-  industry: z.string().max(100), brief: z.string().max(4000), product: z.string().max(130),
+  market: z.string().max(60).optional(), industry: z.string().max(100), brief: z.string().max(4000), product: z.string().max(130),
   audience: z.string().max(200), goal: z.enum(GOALS), url: z.string().max(2048),
   brand: kitSchema, layout: z.enum(LAYOUTS), cta: z.string().max(38),
   shots: z.array(shotSchema).min(1).max(12), duration: z.number().int().min(3).max(90),

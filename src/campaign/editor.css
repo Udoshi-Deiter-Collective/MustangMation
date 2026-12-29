@@ -133,3 +133,11 @@
 
 .vc-handoff-action { display:grid; position:sticky; bottom:0; margin:0 0 -12px; padding:12px 0; background:var(--v-panel); border-top:1px solid var(--v-line); }
 .vc-stack:has(>.vc-handoff-action) :is(button, input, textarea, select) {scroll-margin-block:75px}
+
+.vc-selection { gap:9px; }
+.vc-export-choices { display:grid; gap:12px; max-height:136px; overflow:auto; overflow-wrap:anywhere; padding:10px; background:var(--v-bg); border-radius:var(--v-radius); border:1px solid var(--v-line); }
+.vc-market-target { display:flex; align-items:flex-end; gap:12px; }
+.vc-market-target .vc-field {flex:1}
+.vc-translation > .vc-stack { gap:10px; overflow-wrap:anywhere; }
+.vc-translation .vc-proof { height:156px; padding:6px; border:1px solid var(--v-line); background:var(--v-bg); border-radius:var(--v-radius); }
+.vc-translation p { white-space:pre-line; }

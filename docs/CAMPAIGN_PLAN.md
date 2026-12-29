@@ -4,7 +4,7 @@
 
 A creator should be able to bring a product shot or a short brief, see an editable ad, adapt it for multiple placements, and take a usable file away in one sitting. Moving from that file to scheduled, confirmed distribution is a first-class path. Existing users retain detailed video creation, the full editor, uploads, account settings, history, analytics, calendar, provider controls and multi-platform receipts.
 
-**Baseline** • The working branch starts from the shipped commit `94bc5ed`. New creative work opens in an empty campaign library. Keep saved account data, connectors, provider settings, migrations, queue, renderer and delivery safeguards. Remove old animation examples from the normal user experience and new account provisioning. Do not migrate or erase production data during development. The separate naming change belongs to Claude.
+**Baseline** • The working branch starts from the shipped commit `94bc5ed`. New creative work opens in an empty campaign library. Keep saved account data, connectors, provider settings, migrations, queue, renderer and delivery safeguards. Remove old animation examples from the normal user experience and new account provisioning. Do not migrate or erase production data during development. Claude supplied the Verio naming changes and the folded Tangerine V identity. This branch integrates both. The client is desktop web only. Vertical video and mobile-sized ad placements remain available.
 
 ## What the market offers
 
@@ -28,6 +28,11 @@ Review on 29 December 2026. These are vendor descriptions and help pages. No pai
 | [AdCreative.ai](https://www.adcreative.ai/ai-ad-generator) | Ad copy, product staging, competitor research and pre-spend scoring | Report only measurable checks and user-supplied results. Never imply an untrained prediction is real. |
 | [Marpipe](https://www.marpipe.com/blog/best-practices-for-testing-ad-creative) | Separate variables for structured testing | Compare variations with stable IDs and keep the other elements fixed when testing a hook. |
 | [Motion](https://help.motionapp.com/en/articles/8757784-understand-video-drop-off) | Connect drop-off data to story decisions | Keep performance telemetry, provide a way to compare variants and use real results for iteration. |
+| [Google Ads Asset Studio](https://support.google.com/google-ads/answer/17263263?hl=en) | Prompt and page inputs, brand references, per-scene adjustments, deployment to ad groups | Let the user choose the words and photography, review the storyboard and approve before delivery. Google Ads campaign submission is a separate integration. |
+| [TikTok Symphony](https://ads.tiktok.com/resources/help/article/how-to-translate-and-dub-videos-with-symphony-creative-studio?lang=en) | Review the source and translated scripts, then preview a dub | Side-by-side copy, transcript and alt text for a new market. Keep disclosures unchanged, mute old speech, record another take. Automated lip sync is an open gap. |
+| [Pippit](https://www.pippit.ai/tools/one-click-video-solution) | Product links and uploaded media to social videos, product linking in publishing | Carry the destination with the product across sizes, ZIP manifests and post previews. Shopping platform tags require a connector. |
+| [Amazon Ads](https://advertising.amazon.com/generative-ai-ad-solutions) | Product-led visual and video generation | Offer an original asset, a separate generated take and a clean photography export. Preserve labelled product packaging by reusing the uploaded original. |
+| [Buffer](https://support.buffer.com/en-us/articles/managing-and-approving-draft-posts-57li7M8tDA) | Drafts, requests for review and permissions by channel | Make approvals revision-specific. Ask for channel consent against the reviewed version and keep a record of each posting outcome. |
 
 ## Distribution evidence
 
@@ -42,22 +47,22 @@ Review on 29 December 2026. These are vendor descriptions and help pages. No pai
 ### Foundation and discovery
 - [x] Inventory the shipped production path, identify the actual checkout, coordinate rename and isolate the branch.
 - [x] Research design, automation, generative media, approvals, testing and distribution using primary sources.
-- [ ] Create a clean campaign workspace. Retain every advanced production, account, admin and publishing capability.
-- [ ] Use original, reusable template artwork. Isolate examples from user projects and measured results.
+- [x] Create a clean campaign workspace. Retain every advanced production, account, admin and publishing capability.
+- [x] Use original, reusable template artwork. Isolate examples from user projects and measured results.
 
 ### Create and adapt
-- [ ] Accept a brief, a product link, uploaded assets and editable starting designs. Separate still, animation and video.
-- [ ] Provide industry-specific starting points, editable messaging, goal, audience, action and review prompts.
-- [ ] Offer branded layout, typography, palette, media placement, saved kits, logo and exact disclosure controls.
-- [ ] Build real playback with editable scenes, footage, audio and motion. Keep the detailed provider-driven workflow.
-- [ ] Generate and compare alternatives, adapt across placements and support localized catalog rows.
-- [ ] Persist per account with visible save, conflict and error recovery. Include revision, duplicate and delete actions.
+- [x] Accept a brief, a product link, uploaded assets and editable starting designs. Separate still, animation and video.
+- [x] Provide industry-specific starting points, editable messaging, goal, audience, action and review prompts.
+- [x] Offer branded layout, typography, palette, media placement, saved kits, logo and exact disclosure controls.
+- [x] Build real playback with editable scenes, footage, audio and motion. Keep the detailed provider-driven workflow.
+- [x] Generate and compare alternatives, adapt across placements and support localized catalog rows.
+- [x] Persist per account with visible save, conflict and error recovery. Include revision, duplicate and delete actions.
 
 ### Deliver and improve
-- [ ] Export stills, animated display and video with measured dimensions, duration and readable copy. Verify decoded files.
-- [ ] Preserve quality gates and hand off finished short videos directly to multi-destination review. Preserve external uploads.
-- [ ] Preserve scheduling, retry, receipts and channel analytics. Provide measurable, reusable variant results.
-- [ ] Exercise keyboard, laptop and wide desktop layouts, auth boundaries, disconnected providers and failures.
+- [x] Export stills, animated display and video with measured dimensions, duration and readable copy. Verify decoded files.
+- [x] Preserve quality gates and hand off finished short videos directly to multi-destination review. Preserve external uploads.
+- [x] Preserve scheduling, retry, receipts and channel analytics. Provide measurable, reusable variant results.
+- [x] Exercise keyboard, laptop and wide desktop layouts, auth boundaries, disconnected providers and failures.
 - [ ] Run build, typecheck, unit, render and browser tests. Record limits, support instructions and evidence.
 
 ## Success criteria and constraints
