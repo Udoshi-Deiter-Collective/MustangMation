@@ -151,7 +151,7 @@ export const MCP_TOOLS = [
   {
     name: 'run_critic_gate',
     description:
-      'Run Stage 3B (Verification & Refinement Critic Gate) on a topic storyboard to eliminate brand trademarks, enforce safe zones, and refine pacing.',
+      'Run Stage 3B (Verification & Refinement Critic Gate) on a topic storyboard to check brand usage, enforce safe zones, and refine pacing.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -679,7 +679,7 @@ async function handleMcpRequest(
             graphicLabelMaxLength: GRAPHIC_LABEL_MAX_LENGTH,
             criticGateChecklist: [
               'Pacing & Clutter: stacked top/bottom comparisons instead of cramped side-by-side mobile layouts; kineticText <= 10 words.',
-              'Global Neutrality: zero trademarked consumer brands; use evergreen generic UI labels.',
+              'Keep advertiser-supplied product and brand names in commercials. Use generic UI labels for educational content.',
               'Safe Zone: captions and visual graphics fit inside x 90–990, y 270–1250.',
               'Negative Prompt Ban List: zero occurrences of any term in banList.',
               'Retention Rules: frame-1 speech (<= 0.33s), concrete proof < 5.0s, a clear ending with no loop back to the opening, exact format duration & shot count.',

@@ -140,6 +140,10 @@ test('a brief, brand direction and original image reach the script writer before
   await expect(page.getByRole('dialog')).toContainText('Attach 1 uploaded visual');
   await button(page,'Create production brief').click();
   await expect(page).toHaveURL(/\/production/);
+  await expect(page.getByRole('heading',{name:'Turn your brief into a video script'})).toBeVisible();
+  await expect(button(page,'30s spot')).toHaveAttribute('aria-pressed','true');
+  await page.getByText('View campaign brief').click();
+  await expect(page.getByText(/Audience ·/).first()).toBeVisible();
   await expect(page.getByLabel('Script tuning notes')).toHaveValue(/Book a beach cottage for two/);
   await expect(page.getByLabel('Script tuning notes')).toHaveValue(/Brand and product · Sunrise/);
   await expect(page.getByText('coast.webp',{exact:true}).first()).toBeVisible();

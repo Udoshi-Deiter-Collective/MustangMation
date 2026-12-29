@@ -5,20 +5,20 @@ import type { PublishPlatformId } from '../types/admin';
 import { campaignCopy, type Campaign, type Project } from './model';
 import type { PipelineWorkspaceState } from '../types/pipeline';
 import type { Production } from './studio';
-import { AD_BRIEF_PREFIX } from './direction';
+import { AD_BRIEF_PREFIX, REQUIRED_LINE } from './direction';
 
 export function productionBrief(c: Campaign) {
   const { brand } = c;
   const sceneCopy = c.shots.map((s,i) => `${i+1}. ${s.headline} ${s.body}`).join('\n');
   const facts = [
-    AD_BRIEF_PREFIX + c.title,
+    AD_BRIEF_PREFIX + c.title.replace(/[\r\n]+/g,' '),
+    REQUIRED_LINE + JSON.stringify(brand.disclosure),
     'Brand and product · ' + [brand.name,c.product].filter(Boolean).join(' / '),
     'Audience · ' + c.audience,
     'Industry · ' + c.industry,
     'Goal · ' + c.goal,
     'Voice · ' + brand.tone,
     'Action · ' + c.cta,
-    brand.disclosure && 'Required wording · ' + brand.disclosure,
     brand.avoid && 'Avoid · ' + brand.avoid,
     c.url && 'Destination · ' + c.url,
     'Brief · ' + c.brief,
