@@ -148,3 +148,7 @@
 .vc-row-proof { max-width:100%; padding:8px; }
 .vc-row-proof .vc-compare { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .vc-row-proof .vc-compare .vc-proof { height:145px; }
+
+.vc-keys { display:grid; grid-template-columns:repeat(auto-fit,minmax(70px,1fr)); gap:6px; }
+.vc .vc-keys button { padding:6px; min-width:0; font-size:12px; gap:5px; font-variant-numeric:tabular-nums; }
+.vc .vc-keys button[aria-pressed="true"] { background:var(--v-tint); color:var(--v-link); border-color:var(--v-link); }

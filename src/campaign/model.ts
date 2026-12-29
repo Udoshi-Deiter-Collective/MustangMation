@@ -1,3 +1,4 @@
+import { CAPTION_STYLES, EASINGS, ENTRANCES } from './motion';
 import { sequenceVersion } from './sequence';
 import { z } from 'zod';
 
@@ -73,7 +74,21 @@ const productLayerSchema=productPoseSchema.extend({
 export type ProductLayer=z.infer<typeof productLayerSchema>;
 export type ProductPose=z.infer<typeof productPoseSchema>;
 
+const keySchema = z.object({
+  at:z.number().int().min(0).max(100), opacity:z.number().min(0).max(1),
+  scale:z.number().min(.5).max(1), y:z.number().min(-1).max(1),
+}).strict();
+export type TextKey=z.infer<typeof keySchema>;
+const textMotionSchema = z.discriminatedUnion('mode',[
+  z.object({ mode:z.enum(ENTRANCES), easing:z.enum(EASINGS), duration:z.number().min(.1).max(3) }).strict(),
+  z.object({ mode:z.literal('Keyframes'), easing:z.enum(EASINGS), frames:z.array(keySchema).min(2).max(12)
+    .refine(keys=>keys[0]?.at===0 && keys.at(-1)?.at===100 && keys.every((k,i)=>!i || k.at>keys[i-1].at),
+      'Use ordered keyframes from 0% to 100%.') }).strict(),
+]);
+export type TextMotion=z.infer<typeof textMotionSchema>;
+
 export const shotSchema = cropSchema.extend({
+  textMotion: textMotionSchema.optional(),
   productLayer:productLayerSchema.optional(),
   headline: z.string().max(120), body: z.string().max(280), media: assetKey,
   crops: z.partialRecord(z.enum(formats),cropSchema).optional(),
@@ -133,6 +148,7 @@ export const campaignSchema = z.object({
   audience: z.string().max(200), goal: z.enum(GOALS), url: z.string().max(2048),
   brand: kitSchema, layout: z.enum(LAYOUTS), cta: z.string().max(38),
   shots: z.array(shotSchema).min(1).max(12), duration: z.number().int().min(3).max(90),
+  captionStyle:z.enum(CAPTION_STYLES).optional(),
   duckingDb:z.number().int().min(1).max(36).optional(),
   voice: audio, soundtrack: audio, narration: z.string().max(2000), captions: z.boolean(),
   variants: z.array(variantSchema).max(100), results: z.array(resultSchema).max(101),

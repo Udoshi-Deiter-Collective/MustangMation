@@ -1,3 +1,4 @@
+import { PresetPanel } from './PresetPanel';
 import { useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, ArrowRight, Check, Clapperboard, Copy, History, ImagePlus, LockKeyhole, RefreshCw, Save, Scan, ShieldCheck, Sparkles, WandSparkles } from 'lucide-react';
 import { campaignChecks, campaignCopy, type Campaign, GOALS, LAYOUTS, MOTIONS, type BrandKit, timeline } from './model';
@@ -109,6 +110,7 @@ export function MotionPanel({ edit, index, clock, select }: Controls) {
     <hr/>
     <h3>Scene {index+1} · {span.start.toFixed(1)}–{span.end.toFixed(1)}s</h3>
     <Options label="Entrance and movement" value={s.motion} options={MOTIONS} onChange={motion => shot(index,{motion})}/>
+    <PresetPanel index={index} edit={edit} clock={clock}/>
     {c.shots.length > 1 && <>
       <Slider label="Share of timeline" min={1} max={12} step={1} value={s.weight} display={span.length.toFixed(1) + ' sec'}
         onChange={weight => {
@@ -116,13 +118,13 @@ export function MotionPanel({ edit, index, clock, select }: Controls) {
           clock.seek(timeline({...c,shots})[index].start + .001);
           change({shots},'weight' + index);
         }}/>
-      <button type="button" className="vc-btn" onClick={() => change({shots:c.shots.map(item => ({...item,motion:s.motion}))})}>Apply motion to all</button>
+      <button type="button" className="vc-btn" onClick={() => change({shots:c.shots.map(item => ({...item,motion:s.motion,textMotion:s.textMotion}))})}>Apply motion to all</button>
     </>}
     <button type="button" className="vc-btn" onClick={async () => {
       if (c.shots.length > 1 && !await confirm({ title:'Rebuild the storyboard?',body:'Replace the current sequence with three scenes based on your first scene.',yes:'Rebuild' })) return;
       change({shots:storyFor(c)});clock.seek(0);
     }}><WandSparkles size={16}/> Draft three scenes</button>
-    <Note>Glide slowly zooms into a full-bleed image. Reveal wipes on the image, Pulse adds a ring and Type reveals your headline. Choose None for a static scene.</Note>
+    <Note>Glide slowly zooms into a full-bleed image. Reveal wipes on the image, Pulse adds a ring and Type reveals your headline. Choose None to stop background movement. Text motion can run independently.</Note>
     <button className="vc-link vc-panel-link" type="button" onClick={() => select('Audio')}>Add a voice or soundtrack <ArrowRight size={15}/></button>
   </div>;
 }

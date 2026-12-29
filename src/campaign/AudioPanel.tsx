@@ -1,3 +1,4 @@
+import { CAPTION_STYLES } from './motion';
 import { useEffect, useRef, useState } from 'react';
 import { Download, Mic, Square, Upload, Volume2, X } from 'lucide-react';
 import { ErrorLine, FileButton, IconButton, Note, Options, Slider, Spinner, TextField, Toggle, useTask } from './common';
@@ -165,7 +166,10 @@ export function AudioPanel(props: Controls) {
     </>}
     <Recorder {...props}/>
     <Toggle label="Burn in timed captions" checked={c.captions} onChange={captions => change({captions})}/>
-    {c.captions && <small>Captions use estimated timing across the video. Verify against the final audio.</small>}
+    {c.captions && <>
+      <Options label="Caption style" value={c.captionStyle??'Plain'} options={CAPTION_STYLES} onChange={captionStyle=>change({captionStyle})}/>
+      <small>Captions use estimated timing across the video. Verify against the final audio.</small>
+    </>}
     {c.narration && <button type="button" className="vc-link" onClick={() => saveFile(new Blob([subtitleFile(c)],{type:'text/plain'}),fileName(c.title)+'.srt')}>
       <Download size={15}/>Download SRT</button>}
     <hr/><Track {...props} channel="voice"/>

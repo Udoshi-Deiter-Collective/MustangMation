@@ -1,3 +1,4 @@
+import { activeCaption, textPose } from './motion';
 import {drawProduct,photoArea} from './product';
 import {allowsInternalBreaks, breakRun, splitCaptions, textDirection, type CaptionCue} from './typography';
 import { atTime, cropFor, FORMATS, readableInk, type Campaign, type Shot } from './model';
@@ -180,9 +181,90 @@ export const framing = (w: number, h: number) => h / w >= 1.7 && w >= 720
   ? { x: w * .09, y: h * .146, w: w * .82, h: h * .50 }
   : { x: w * .065, y: h * .065, w: w * .87, h: h * .87 };
 
-function drawBanner(ctx: Context, c: Campaign, layers: Layers, shot: Shot, w: number, h: number, p: number, enter: number, productTime:number) {
+type MotionTime = { motion:NonNullable<Shot['textMotion']>; elapsed:number; length:number };
+type TextBox = ReturnType<typeof fit>;
+
+/** Transform the fitted copy in its own space. A key can never move the brand,
+ * call to action, product or required disclosure. */
+function motionCopy(ctx:Context, timing:MotionTime, blocks:{block:TextBox;top:number}[], x:number, width:number, color:string, align:Align){
+  const {motion,elapsed,length}=timing;
+  const count=blocks.reduce((n,b)=>n+b.block.lines.length,0);
+  const pivot=x+width*pos(align);
+  const top=blocks[0].top;
+  const last=blocks[blocks.length-1];
+  const height=last.top+last.block.height-top;
+  const middle=top+height/2;
+  const pose=textPose(motion,elapsed,length);
+  const cascade=motion.mode==='Cascade';
+  ctx.save();
+  if(!cascade){
+    // Reserve room for translation inside the safe area, including rotated or tall scripts.
+    const maxDistance=height*(1-pose.scale)/2 + Math.min(8,height*.035);
+    ctx.globalAlpha*=pose.opacity;
+    ctx.translate(pivot,middle+pose.y*maxDistance);
+    ctx.scale(pose.scale,pose.scale);
+    ctx.translate(-pivot,-middle);
+  }
+  let line=0;
+  for(const item of blocks){
+    const b=item.block;
+    if(!cascade){
+      drawText(ctx,b,x,item.top,width,color,align,pose.reveal);
+      continue;
+    }
+    for(const [i,text] of b.lines.entries()){
+      const unit=textPose(motion,elapsed,length,line++,count);
+      ctx.save();
+      ctx.globalAlpha*=unit.opacity;
+      drawText(ctx,{...b,lines:[text],height:b.lineHeight},x,item.top+i*b.lineHeight+unit.y*b.size*.23,width,color,align);
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+function drawCaption(ctx:Context, block:TextBox, box:Rect, style:Campaign['captionStyle'], fraction:number){
+  const top=box.y+(box.h-block.height)*.5;
+  drawText(ctx,block,box.x,top,box.w,'#fff','center');
+  const mode=style??'Plain';
+  const active=activeCaption(block.lines,fraction,mode);
+  if(!active) return;
+  ctx.save();
+  setFont(ctx,block.size,block.font,block.weight,block.spacing);
+  ctx.direction=block.direction;
+  ctx.textAlign='center';
+  ctx.fillStyle='#ffe271';
+  const mid=box.x+box.w*.5;
+  for(let i=0;i<=active.line;i++){
+    if(mode==='Highlight word' && i!==active.line) continue;
+    const line=block.lines[i];
+    const y=top+(i+.5)*block.lineHeight;
+    if(i<active.line){ctx.fillText(line,mid,y,box.w);continue;}
+    const width=ctx.measureText(line).width;
+    const start=ctx.measureText(line.slice(0,active.from)).width;
+    const end=ctx.measureText(line.slice(0,active.to)).width;
+    const a=mode==='Karaoke'?0:start, b=start+(end-start)*active.fraction;
+    const left=block.direction==='rtl' ? mid+width/2-b : mid-width/2+a;
+    // Clip another draw of the entire line, preserving text shaping and measured spacing.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left,y-block.lineHeight*.62,b-a,block.lineHeight*1.24);
+    ctx.clip();
+    ctx.fillText(line,mid,y,box.w);
+    if(mode==='Highlight word') ctx.fillRect(left,y+block.lineHeight*.43,b-a,Math.max(1,block.size*.06));
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawBanner(ctx: Context, c: Campaign, layers: Layers, shot: Shot, w: number, fullHeight: number, p: number, enter: number, productTime:number, time:number, timing?:MotionTime) {
   const errors: string[] = [];
-  const long = w / h > 5;
+  const long = w / fullHeight > 5;
+  // Draw the caption below the copy and action, keeping the product area
+  // at exactly the same coordinates as in the editor's drag controls.
+  const captionH = c.captions && c.kind !== 'still' && c.narration.trim()
+    ? Math.round(fullHeight * .26) : 0;
+  const h = fullHeight - captionH;
   const areaBox=photoArea(c,shot);
   const rtl=textDirection(shot.headline+' '+shot.body)==='rtl';
   const align=c.align==='auto'?(rtl?'right':'left'):c.align;
@@ -195,7 +277,8 @@ function drawBanner(ctx: Context, c: Campaign, layers: Layers, shot: Shot, w: nu
   const { accent, ink, face } = c.brand;
   if (!brand(ctx, c, layers, { x, y: .05 * h, w:area, h:.23 * h }, align)) errors.push('Shorten the display name.');
   const head = fit(ctx, shot.headline, area, h * .39, h * .3 * c.textScale, 10, faces[face], 700, -.025);
-  drawText(ctx, head, x, h * .30, area, ink, align, enter);
+  if (timing) motionCopy(ctx,timing,[{block:head,top:h*.30}],x,area,ink,align);
+  else drawText(ctx, head, x, h * .30, area, ink, align, enter);
   if (head.overflow) errors.push('Shorten the banner headline.');
   const line = c.brand.disclosure || shot.body;
   const small = fit(ctx, line, area, h * .24, h * .137, 8, sans, 500);
@@ -203,6 +286,19 @@ function drawBanner(ctx: Context, c: Campaign, layers: Layers, shot: Shot, w: nu
   if (small.overflow) errors.push('Shorten the banner copy or choose a larger placement.');
   if (!action(ctx, c.cta, {x:rtl?h*.14:w - actionWidth, y:h * .335, w:actionWidth - h * .14, h:h * .33}, accent, rtl?'right':'left', h * .15))
     errors.push('Shorten the call to action.');
+  if (captionH) {
+    const cue = captionsFor(c).find(cue => time >= cue.start && time < cue.end);
+    if (cue) {
+      const left = rtl ? 0 : areaBox.w;
+      const inset = Math.ceil(captionH * .29);
+      const width = w - areaBox.w - 2 * inset;
+      const text = fit(ctx,cue.text,width,captionH*.9,captionH*.63,9,sans,700,0,1.1);
+      ctx.fillStyle='#09090c';
+      ctx.fillRect(left,h,w-areaBox.w,captionH);
+      drawCaption(ctx,text,{x:left+inset,y:h,w:width,h:captionH},c.captionStyle,(time-cue.start)/(cue.end-cue.start));
+      if(text.overflow) errors.push('Shorten the captions or use a larger display size.');
+    }
+  }
   return errors;
 }
 
@@ -215,6 +311,8 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
   // position. Hold suppresses the text entrance and full-screen wipe only.
   const productTime=c.kind==='still'?0:progress;
   const p = shot.motion==='None'?0:productTime;
+  const timing = shot.textMotion && c.kind !== 'still' && (!opts.hold || shot.textMotion.mode==='Keyframes')
+    ? {motion:shot.textMotion, length, elapsed:Math.max(0,time-start)} : undefined;
   const enter = animate ? smooth((time - start + .08) / Math.min(.7, .38 * length)) : 1;
   const { base, accent, ink, face, disclosure } = c.brand;
   const errors: string[] = [];
@@ -242,7 +340,7 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
     return errors;
   }
   if (w / h > 3) {
-    const messages = drawBanner(ctx, c, layers, shot, w, h, p, enter,productTime);
+    const messages = drawBanner(ctx, c, layers, shot, w, h, p, enter,productTime,time,timing);
     ctx.restore();
     return messages;
   }
@@ -326,14 +424,18 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
   if (body.overflow || headline.overflow) errors.push('Copy exceeds the frame. Shorten it, reduce text size or change layout.');
   const block = headline.height + body.height + space;
   const startY = top + (available - block) * (column || c.layout === 'Center' ? .51 : 1);
-  ctx.save();
-  if (animate) {
-    ctx.translate(0, unit * .04 * (1 - enter));
-    ctx.globalAlpha = shot.motion === 'Type' ? 1 : .27 + .73 * enter;
+  if(timing) {
+    motionCopy(ctx,timing,[{block:headline,top:startY},{block:body,top:startY+headline.height+space}],x,width,ink,align);
+  } else {
+    ctx.save();
+    if (animate) {
+      ctx.translate(0, unit * .04 * (1 - enter));
+      ctx.globalAlpha = shot.motion === 'Type' ? 1 : .27 + .73 * enter;
+    }
+    drawText(ctx, headline, x, startY, width, ink, align, shot.motion === 'Type' ? enter : 1);
+    drawText(ctx, body, x, startY + headline.height + space, width, ink, align);
+    ctx.restore();
   }
-  drawText(ctx, headline, x, startY, width, ink, align, shot.motion === 'Type' ? enter : 1);
-  drawText(ctx, body, x, startY + headline.height + space, width, ink, align);
-  ctx.restore();
   if (!action(ctx, c.cta, { x, y: ctaY, w: width, h: ctaH }, accent, align, poster ? .009 * u : .05 * u))
     errors.push('Shorten the call to action.');
   if (showCaption) {
@@ -341,7 +443,7 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
     if (caption) {
       const text = fit(ctx, caption.text, width - gap, captionH * .90, .033 * u, .023 * u, sans, 700, 0, 1.1);
       rounded(ctx, { x, y:captionY, w:width, h:captionH }, gap * .32, '#050506eb');
-      drawText(ctx, text, x + gap * .5, captionY + (captionH - text.height) * .5, width - gap, '#ffffff', 'center');
+      drawCaption(ctx,text,{x:x+gap*.5,y:captionY,w:width-gap,h:captionH},c.captionStyle,(time-caption.start)/(caption.end-caption.start));
       if (text.overflow) errors.push('The subtitles need more room.');
     }
   }
