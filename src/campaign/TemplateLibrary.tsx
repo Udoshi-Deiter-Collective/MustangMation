@@ -22,6 +22,7 @@ export function SaveTemplate({ campaign, close }: { campaign: Campaign; close: (
               soundtrack: null,
               narration: '',
               captions: false,
+              captionTrack: undefined,
               shots: campaign.shots.map((shot) => ({ ...shot, clipVolume: undefined })),
             }
           : {}),

@@ -42,7 +42,7 @@ function HistoryList({ controls,close }: {controls: Controls;close:() => void}) 
       {list?.length === 0 && <Note>Previous versions appear here after you edit a saved design.</Note>}
       <div className="vc-compare">{list?.map(doc => <button type="button" key={doc.revision} onClick={async () => {
         if (!await confirm({ title:'Restore version ' + doc.revision + '?',body:'Replace the editor contents with this previous version. Your current version will stay in history.',yes:'Restore' })) return;
-        edit.change(doc.content);clock.seek(0);controls.select('Copy');close();
+        edit.restore(doc.content);clock.seek(0);controls.select('Copy');close();
       }}><Thumbnail campaign={doc.content}/><b>Version {doc.revision}</b><small>{dateLabel(doc.updated)} · Restore</small></button>)}</div>
     </div>
   </Modal>;

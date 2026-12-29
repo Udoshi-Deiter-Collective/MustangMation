@@ -86,6 +86,7 @@ export function localDraft(
     cta: copy.cta,
     alt: copy.alt,
     narration: copy.narration,
+    captionTrack: undefined,
     url: options.url.trim(),
     brand: { ...source.brand, disclosure: source.brand.locked ? source.brand.disclosure : options.disclosure },
     shots: source.shots.map((shot, i) => ({

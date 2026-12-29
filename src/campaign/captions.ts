@@ -1,0 +1,122 @@
+import { splitCaptions, type CaptionCue } from './typography';
+import type { Campaign } from './model';
+
+export const MAX_CUES = 200;
+const MAX_TEXT = 2_000;
+const ticks = (sec: number) => Math.round(sec * 1000);
+export const roundSeconds = (sec: number) => ticks(sec) / 1000;
+export const captionTranscript = (cues: readonly CaptionCue[]) =>
+  cues.map((c) => c.text.trim().replace(/\s+/g, ' ')).join(' ');
+
+/** Single plain-text track. Reject malformed timing instead of clamping or
+ * discarding a cue that might contain an offer or required wording. */
+export function captionIssue(cues: readonly CaptionCue[], duration: number) {
+  if (!cues.length) return 'Add a caption or import an SRT file.';
+  if (cues.length > MAX_CUES) return `Use at most ${MAX_CUES} captions.`;
+  let previous = 0;
+  for (const [i, { text, start, end }] of cues.entries()) {
+    const which = `Caption ${i + 1}`;
+    if (!text.trim()) return which + ' needs text.';
+    if (/[\u0000-\u0008\u000b-\u001f\u007f\ufffd]|\n\s*\n|-->/u.test(text))
+      return which + ' needs plain text without blank lines or timing arrows.';
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > duration)
+      return which + ` must stay within the ${duration} second video.`;
+    if (ticks(end) - ticks(start) < 34) return which + ' must last at least one video frame (0.034 s).';
+    if (start < previous) return which + ' overlaps the previous caption or is out of order.';
+    previous = end;
+  }
+  return captionTranscript(cues).length > MAX_TEXT ? 'Shorten the transcript to 2,000 characters.' : '';
+}
+
+const time = /^(\d{1,2}):([0-5]\d):([0-5]\d)[,.](\d{3})$/;
+function seconds(value: string, index: number) {
+  const m = value.match(time);
+  if (!m) throw new Error(`Caption ${index} needs a time such as 00:00:02,500.`);
+  return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000;
+}
+
+export function parseSrt(source: string, duration: number): CaptionCue[] {
+  const body = source
+    .replace(/^\uFEFF/u, '')
+    .replace(/\r\n?/g, '\n')
+    .trim();
+  if (!body) throw new Error('The SRT file is empty.');
+  const blocks = body.split(/\n[ \t]*\n+/);
+  if (blocks.length > MAX_CUES) throw new Error(`Use at most ${MAX_CUES} captions.`);
+  const cues = blocks.map((block, i) => {
+    const rows = block.trim().split('\n');
+    if (/^\d+$/.test(rows[0].trim())) rows.shift();
+    const stamps = rows
+      .shift()
+      ?.trim()
+      .split(/\s*-->\s*/);
+    if (stamps?.length !== 2) throw new Error(`Caption ${i + 1} needs a start and end separated by -->.`);
+    const text = rows
+      .map((line) => line.trim())
+      .join('\n')
+      .trim();
+    if (/<\/?[a-z][^>]*>|\{\\[^}]*\}/i.test(text))
+      throw new Error(`Caption ${i + 1} contains styling. Export a plain-text SRT file.`);
+    return { start: seconds(stamps[0], i + 1), end: seconds(stamps[1], i + 1), text };
+  });
+  const problem = captionIssue(cues, duration);
+  if (problem) throw new Error(problem);
+  return cues;
+}
+
+export function formatSrt(cues: readonly CaptionCue[]) {
+  const stamp = (t: number) => new Date(ticks(t)).toISOString().slice(11, 23).replace('.', ',');
+  return cues.map((cue, i) => `${i + 1}\n${stamp(cue.start)} --> ${stamp(cue.end)}\n${cue.text}\n`).join('\n');
+}
+
+type Timed = Pick<Campaign, 'captionTrack' | 'narration' | 'duration'>;
+const cache = new WeakMap<
+  Timed,
+  { text: string; duration: number; track: Timed['captionTrack']; cues: CaptionCue[] }
+>();
+/** Keep the original millisecond timestamps through repeated length edits.
+ * A different transcript must never reuse wording from a previous language. */
+export function captionsFor(c: Timed) {
+  const track = c.captionTrack;
+  const last = cache.get(c);
+  if (last && last.text === c.narration && last.duration === c.duration && last.track === track) return last.cues;
+  const cues =
+    track && c.narration === captionTranscript(track.cues)
+      ? track.cues.map(({ start, end, text }) => ({
+          text,
+          start: roundSeconds((start * c.duration) / track.duration),
+          end: roundSeconds((end * c.duration) / track.duration),
+        }))
+      : splitCaptions(c.narration, c.duration);
+  cache.set(c, { text: c.narration, duration: c.duration, track, cues });
+  return cues;
+}
+
+export function captionChanges(cues: CaptionCue[], duration: number) {
+  return { narration: captionTranscript(cues), captionTrack: { cues, duration } };
+}
+
+export function editFields(current: Campaign, patch: Partial<Campaign>): Campaign {
+  const next = { ...current, ...patch };
+  if (!('captionTrack' in patch) && current.narration !== next.narration) delete next.captionTrack;
+  return next;
+}
+
+export function splitCue(cue: CaptionCue, playhead: number): CaptionCue[] {
+  const half = cue.start + (cue.end - cue.start) * 0.5;
+  const cut = roundSeconds(playhead >= cue.start + 0.034 && playhead <= cue.end - 0.034 ? playhead : half);
+  const desired = ((cut - cue.start) / (cue.end - cue.start)) * cue.text.length;
+  const units = [...new Intl.Segmenter('und', { granularity: 'word' }).segment(cue.text)].filter(
+    (part) => part.isWordLike,
+  );
+  const boundaries =
+    units.length > 1 ? units : [...new Intl.Segmenter('und', { granularity: 'grapheme' }).segment(cue.text)];
+  const points = boundaries.slice(1).map((p) => p.index);
+  const at = points.length
+    ? points.reduce((best, n) => (Math.abs(n - desired) < Math.abs(best - desired) ? n : best))
+    : cue.text.length;
+  return [
+    { ...cue, text: cue.text.slice(0, at).trim(), end: cut },
+    { ...cue, text: cue.text.slice(at).trim(), start: cut },
+  ];
+}

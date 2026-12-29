@@ -1,6 +1,8 @@
+import { captionsFor } from './captions';
+export { captionsFor } from './captions';
 import { activeCaption, textPose } from './motion';
 import {drawProduct,photoArea} from './product';
-import {allowsInternalBreaks, breakRun, splitCaptions, textDirection, type CaptionCue} from './typography';
+import {allowsInternalBreaks, breakRun, textDirection} from './typography';
 import { atTime, cropFor, FORMATS, readableInk, type Campaign, type Shot } from './model';
 
 type Context = CanvasRenderingContext2D;
@@ -166,15 +168,6 @@ function action(ctx: Context, label: string, box: Rect, accent: string, align: A
   rounded(ctx, { ...box, x, w: width }, radius, accent);
   drawText(ctx, font, x, box.y + (box.h - font.height) / 2, width, readableInk(accent), 'center');
   return !font.overflow;
-}
-
-const cueCache = new WeakMap<Campaign, {text:string;duration:number;cues:CaptionCue[]}>();
-export function captionsFor(c:Campaign) {
-  const last=cueCache.get(c);
-  if(last && last.text===c.narration && last.duration===c.duration)return last.cues;
-  const cues=splitCaptions(c.narration,c.duration);
-  cueCache.set(c,{text:c.narration,duration:c.duration,cues});
-  return cues;
 }
 
 export const framing = (w: number, h: number) => h / w >= 1.7 && w >= 720

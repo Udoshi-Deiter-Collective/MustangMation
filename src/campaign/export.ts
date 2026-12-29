@@ -5,7 +5,8 @@ import { compactFrames, isDisplay, rasterTarget, sizeTarget } from './display';
 import { fileName, writeCsv } from './batch';
 import { finishVideo, type CampaignClient } from './client';
 import { SceneMedia } from './media';
-import { paint, captionsFor } from './paint';
+import { paint } from './paint';
+import { captionsFor, formatSrt } from './captions';
 
 export const outputs = { jpg: 'JPEG', png: 'PNG', webp: 'WebP', photo: 'Clean photo', movie: 'Video', gif: 'Animated GIF', html: 'HTML5 ad' };
 export type Output = keyof typeof outputs;
@@ -47,8 +48,7 @@ async function picture(canvas: HTMLCanvasElement, output: Output) {
 }
 
 export function subtitleFile(c: Campaign) {
-  const stamp = (t: number) => new Date(Math.round(t * 1000)).toISOString().slice(11,23).replace('.',',');
-  return captionsFor(c).map((cue, i) => `${i+1}\n${stamp(cue.start)} --> ${stamp(cue.end)}\n${cue.text}\n`).join('\n');
+  return formatSrt(captionsFor(c));
 }
 
 type Draw = (time: number, hold?: boolean) => Promise<void>;

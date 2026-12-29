@@ -1,0 +1,97 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  captionChanges,
+  captionIssue,
+  captionsFor,
+  editFields,
+  formatSrt,
+  parseSrt,
+  splitCue,
+} from '../campaign/captions';
+import { applyVariant, campaignSchema, emptyCampaign, type Campaign } from '../campaign/model';
+import { localDraft, sourceCopy } from '../campaign/localization';
+
+const srt =
+  '\uFEFF1\r\n00:00:00,111 --> 00:00:02,000\r\nThe view\r\nfrom here.\r\n\r\n2\r\n00:00:02.500 --> 00:00:05.100\r\nもう一度。\r\n';
+const cues = [
+  { start: 0.111, end: 2, text: 'The view\nfrom here.' },
+  { start: 2.5, end: 5.1, text: 'もう一度。' },
+];
+function subject(): Campaign {
+  return { ...emptyCampaign(), kind: 'video', duration: 6, captions: true, ...captionChanges(cues, 6) };
+}
+
+test('SRT preserves silence, explicit line breaks, millisecond positions, right-to-left and unspaced text', () => {
+  assert.deepEqual(parseSrt(srt, 6), cues);
+  assert.deepEqual(parseSrt(formatSrt(cues), 6), cues);
+  assert.deepEqual(parseSrt('00:00:00,050 --> 00:00:03,000\nمرحبا بك', 3), [{ start: 0.05, end: 3, text: 'مرحبا بك' }]);
+  const c = subject();
+  assert.equal(c.narration, 'The view from here. もう一度。');
+  assert.deepEqual(captionsFor(c), cues);
+  c.duration = 9;
+  assert.deepEqual(captionsFor(c), [
+    { start: 0.167, end: 3, text: cues[0].text },
+    { start: 3.75, end: 7.65, text: cues[1].text },
+  ]);
+  c.duration = 6;
+  assert.deepEqual(captionsFor(c), cues);
+});
+
+test('invalid or incomplete captions never silently replace, clip or reorder a transcript', () => {
+  for (const bad of [
+    '',
+    'WEBVTT',
+    srt.replace('02.500', '01.500'),
+    srt.replace('02.500', '02.50'),
+    srt.replace('05.100', '09.000'),
+    srt.replace('The', '<b>The</b>'),
+    srt.replace('もう一度。', ''),
+    srt.replace('00,111', '02,000'),
+    srt.replace('The', 'x'.repeat(2001)),
+    srt.replace('もう一度。', '\ufffd'),
+  ])
+    assert.throws(() => parseSrt(bad, 6));
+  const c = subject();
+  assert.equal(campaignSchema.safeParse(c).success, true);
+  assert.equal(campaignSchema.safeParse({ ...c, narration: 'Mismatched text' }).success, false);
+  assert.equal(
+    campaignSchema.safeParse({ ...c, captionTrack: { duration: 6, cues: [cues[1], cues[0]] } }).success,
+    false,
+  );
+  for (const start of [-1, NaN, 2, Infinity]) assert.ok(captionIssue([{ text: 'One', start, end: 2 }], 6));
+  assert.ok(captionIssue([{ text: 'One', start: 1.999, end: 2 }], 6));
+});
+
+test('updates and translations never leak the previous transcript or stale timings into burn-in or file output', () => {
+  const c = subject();
+  assert.deepEqual(editFields(c, { title: 'Version 2' }).captionTrack, c.captionTrack);
+  assert.deepEqual(editFields(c, { narration: 'Our news' }).captionTrack, undefined);
+  assert.deepEqual(captionsFor({ ...c, narration: 'Our news' }), [{ text: 'Our news', start: 0, end: 6 }]);
+  const translated = localDraft(
+    c,
+    'France',
+    { ...sourceCopy(c), narration: 'Bienvenue.' },
+    { url: '', disclosure: '', keepSoundtrack: true },
+  );
+  const row = { headline: 'Bonjour', body: 'Nouveau', cta: 'Découvrir', locale: 'fr', key: 'French' };
+  const version = applyVariant(c, { ...row, sequence: { narration: 'Bienvenue.' } });
+  for (const copy of [version, translated]) {
+    assert.equal(copy.captionTrack, undefined);
+    assert.deepEqual(captionsFor(copy), [{ text: 'Bienvenue.', start: 0, end: 6 }]);
+  }
+  assert.deepEqual(applyVariant(c, row).captionTrack, c.captionTrack);
+});
+
+test('splitting snaps to the playhead and keeps words and grapheme clusters intact', () => {
+  assert.deepEqual(splitCue({ text: 'From here to there.', start: 0, end: 4 }, 2), [
+    { text: 'From here', start: 0, end: 2 },
+    { text: 'to there.', start: 2, end: 4 },
+  ]);
+  const halves = splitCue({ text: '🌈🏳️‍🌈', start: 1, end: 5 }, 5);
+  assert.deepEqual(
+    halves.map((c) => c.text),
+    ['🌈', '🏳️‍🌈'],
+  );
+  assert.equal(halves[1].start, 3);
+});

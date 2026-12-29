@@ -52,6 +52,7 @@ export function sequenceVersion(c: Campaign, row: Variant, data: VariantSequence
     cta: row.cta,
     url: row.url?.trim() || c.url,
     voice: null,
+    captionTrack: undefined,
     narration,
     alt: row.alt?.trim() || [product, row.body].filter(Boolean).join(' — ').slice(0, 400),
     ...(row.locale.trim() && { market: row.locale.trim() }),

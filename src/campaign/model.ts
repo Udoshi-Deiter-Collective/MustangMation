@@ -1,3 +1,4 @@
+import { captionIssue, captionsFor, captionTranscript, MAX_CUES } from './captions';
 import { CAPTION_STYLES, EASINGS, ENTRANCES } from './motion';
 import { sequenceVersion } from './sequence';
 import { z } from 'zod';
@@ -149,6 +150,10 @@ export const campaignSchema = z.object({
   brand: kitSchema, layout: z.enum(LAYOUTS), cta: z.string().max(38),
   shots: z.array(shotSchema).min(1).max(12), duration: z.number().int().min(3).max(90),
   captionStyle:z.enum(CAPTION_STYLES).optional(),
+  captionTrack:z.object({
+    duration:z.number().int().min(3).max(90),
+    cues:z.array(z.object({start:z.number(),end:z.number(),text:z.string().trim().max(2000)}).strict()).min(1).max(MAX_CUES),
+  }).strict().optional(),
   duckingDb:z.number().int().min(1).max(36).optional(),
   voice: audio, soundtrack: audio, narration: z.string().max(2000), captions: z.boolean(),
   variants: z.array(variantSchema).max(100), results: z.array(resultSchema).max(101),
@@ -158,7 +163,13 @@ export const campaignSchema = z.object({
   align: z.enum(['auto', 'left', 'center', 'right']),
   monochrome: z.boolean(),
 }).strict().refine(d => new Set(d.variants.map(row => row.key.toLowerCase())).size === d.variants.length
-  && !d.variants.some(v => v.key.toLowerCase() === 'original'), 'Variant names must be unique.');
+  && !d.variants.some(v => v.key.toLowerCase() === 'original'), 'Variant names must be unique.')
+  .superRefine(({captionTrack,narration},ctx)=>{
+    if(!captionTrack)return;
+    const message=captionIssue(captionTrack.cues,captionTrack.duration)||
+      (captionTranscript(captionTrack.cues)!==narration?'Update captions to match the current transcript.':'');
+    if(message)ctx.addIssue({code:'custom',path:['captionTrack'],message});
+  });
 export type Campaign = z.infer<typeof campaignSchema>;
 export interface DocumentRecord<T> {
   id: string;
@@ -287,6 +298,10 @@ function checkCreative(c: Campaign) {
   for (const word of avoid) if (words.includes(word)) issues.push('Replace restricted wording “' + word + '”.');
   if (c.voice && c.soundtrack?.id === c.voice.id) issues.push('Use separate files for voice and soundtrack.');
   if (c.captions && !c.narration.trim() && c.kind !== 'still') issues.push('Enter a transcript for captions.');
+  if(c.captionTrack && c.kind!=='still') {
+    const problem=captionIssue(captionsFor(c),c.duration);
+    if(problem)issues.push(problem);
+  }
   return issues;
 }
 

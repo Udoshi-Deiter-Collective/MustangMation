@@ -1,6 +1,7 @@
+import { CaptionEditor } from './CaptionEditor';
 import { CAPTION_STYLES } from './motion';
 import { useEffect, useRef, useState } from 'react';
-import { Download, Mic, Square, Upload, Volume2, X } from 'lucide-react';
+import { Captions, Download, Mic, Square, Upload, Volume2, X } from 'lucide-react';
 import { ErrorLine, FileButton, IconButton, Note, Options, Slider, Spinner, TextField, Toggle, useTask } from './common';
 import { useCreative } from './studio';
 import { type Controls, freshTrack, providerNotice } from './inspector';
@@ -135,6 +136,7 @@ export function AudioPanel(props: Controls) {
   const { edit,clock } = props;
   const { c,change } = edit;
   const { client, capabilities, addAsset, confirm, toast } = useCreative();
+  const [timing,setTiming] = useState(false);
   const [voice,setVoice] = useState(capabilities.localVoice ? 'Local' : 'Kore');
   const {busy,run,error} = useTask();
   const speak = () => run(async () => {
@@ -151,7 +153,7 @@ export function AudioPanel(props: Controls) {
   return <div className="vc-stack" onFocus={clock.pause}>
     <h2>Audio & captions</h2>
     <TextField label="Narration or transcript" lines={5} value={c.narration} onChange={narration => change({narration},'narration')} max={2000}/>
-    <small>About {Math.round(c.duration*2.3)} words for {c.duration}s. Changing the transcript leaves your audio intact.</small>
+    <small>About {Math.round(c.duration*2.3)} words for {c.duration}s. {c.captionTrack?'Changing the transcript resets custom timing.':'Changing the transcript leaves your audio intact.'}</small>
     <button type="button" className="vc-link" onClick={() => change({
       narration:[...new Set(c.shots.flatMap(s => [s.headline,s.body]).filter(Boolean)),c.cta].join(' ').slice(0,2000),
     })}>Use scene copy</button>
@@ -168,8 +170,13 @@ export function AudioPanel(props: Controls) {
     <Toggle label="Burn in timed captions" checked={c.captions} onChange={captions => change({captions})}/>
     {c.captions && <>
       <Options label="Caption style" value={c.captionStyle??'Plain'} options={CAPTION_STYLES} onChange={captionStyle=>change({captionStyle})}/>
-      <small>Captions use estimated timing across the video. Verify against the final audio.</small>
+      {!c.captionTrack && <small>Captions use estimated timing across the video. Verify against the final audio.</small>}
     </>}
+    <button type="button" className="vc-btn" onClick={()=>{clock.pause();setTiming(true);}}>
+      <Captions size={16}/>Edit timing or import SRT
+    </button>
+    {timing && <CaptionEditor edit={edit} close={()=>setTiming(false)}/>}
+    {c.captionTrack && <small>{c.captionTrack.cues.length} custom captions · Timing scales with video length. Check sync after changing audio.</small>}
     {c.narration && <button type="button" className="vc-link" onClick={() => saveFile(new Blob([subtitleFile(c)],{type:'text/plain'}),fileName(c.title)+'.srt')}>
       <Download size={15}/>Download SRT</button>}
     <hr/><Track {...props} channel="voice"/>
