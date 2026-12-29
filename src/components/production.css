@@ -48,11 +48,6 @@
 }
 .studio-picture .studio-frame > :is(video, canvas) { width: 100%; height: 100%; }
 .studio-production-monitor > .studio-picture { position: sticky; top: 84px; }
-/* The transport uses the rail's full width, even on a short laptop display. */
-.studio-monitor .studio-preview-frame {
-  justify-self: center;
-  width: min(100%, clamp(154px, calc((100dvh - 496px) * 9 / 16), 300px));
-}
 @media (max-height: 940px) {
   .verio-production .studio-assembly { gap: 18px; }
   .studio-assembly > :first-child { padding-bottom: 12px; }

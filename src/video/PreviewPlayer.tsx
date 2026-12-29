@@ -9,6 +9,9 @@ import type { MasterInput, ResolvedLayout } from './props';
 type Props = { input: MasterInput; narrationSpeed: number; narrationLeadSec: number; label: string };
 type Prepared = Awaited<ReturnType<typeof preparePreview>>;
 const FRAME: CSSProperties = {
+  // Keep the controls full width as the picture shrinks for short desktops.
+  justifySelf: 'center',
+  width: 'min(100%, clamp(154px, calc((100dvh - 496px) * 9 / 16), 300px))',
   aspectRatio: '9 / 16',
   overflow: 'hidden',
   borderRadius: 'var(--radius-xl)',
@@ -177,20 +180,25 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry }
         </p>
       )}
       {problem && (
-        <div role="alert" className="ember-alert ember-alert-error">
+        <div
+          role="alert"
+          style={{
+            ...NOTE,
+            color: 'var(--color-error)',
+            padding: 12,
+            border: '1px solid currentColor',
+            borderRadius: 'var(--radius-lg)',
+          }}
+        >
           <div>
             <p>{problem}</p>
-            <button type="button" className="btn btn-outline btn-sm mt-2" onClick={retry}>
+            <button type="button" style={{ ...BUTTON, marginTop: 8 }} onClick={retry}>
               Try again
             </button>
           </div>
         </div>
       )}
-      <div
-        className="studio-preview-frame"
-        style={{ ...FRAME, display: problem ? 'none' : 'grid' }}
-        aria-busy={!ready || seeking}
-      >
+      <div style={{ ...FRAME, display: problem ? 'none' : 'grid' }} aria-busy={!ready || seeking}>
         <canvas
           ref={canvas}
           width={FRAME_SIZE.width}
@@ -249,15 +257,26 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry }
               <span>Caption band</span>
             </div>
           )}
-          <p dir="auto" data-testid="preview-caption" className="sr-only">
+          <p
+            dir="auto"
+            data-testid="preview-caption"
+            style={{
+              position: 'absolute',
+              width: 1,
+              height: 1,
+              overflow: 'hidden',
+              clipPath: 'inset(50%)',
+              whiteSpace: 'nowrap',
+            }}
+          >
             {caption}
           </p>
           <details>
-            <summary className="text-sm font-medium cursor-pointer">
+            <summary style={{ fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
               Inspect frame {frame}
               {window && ' · Scene ' + window.sceneNumber}
             </summary>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
+            <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <button
                 type="button"
                 style={icon}
@@ -286,11 +305,11 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry }
                 Save frame
               </button>
             </div>
-            <p className="mt-2 text-xs">
+            <p style={{ marginTop: 8, fontSize: 12 }}>
               1080 × 1920 · {FPS} fps ·{' '}
               {input.picture ? 'Film' : ready.media.panels.size ? 'Illustrations' : 'Graphics'}
             </p>
-            <ul className="mt-2 text-xs space-y-1">
+            <ul style={{ marginTop: 8, fontSize: 12, display: 'grid', gap: 4 }}>
               {caption && (
                 <li>
                   <b>Caption</b> · <bdi>{caption}</bdi>
