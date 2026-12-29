@@ -327,7 +327,7 @@ export function Stage3Animator({
           )}
 
           <div className="grid gap-6 items-start lg:grid-cols-[minmax(0,364px)_minmax(0,1fr)]">
-            <div className="lg:sticky lg:top-4">
+            <div className="lg:sticky lg:top-[80px] max-h-[calc(100dvh-164px)] overflow-y-auto">
               <VideoPreviewPanel key={topic.id} topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} />
             </div>
 

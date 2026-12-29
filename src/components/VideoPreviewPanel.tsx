@@ -13,6 +13,9 @@ const PreviewPlayer = lazy(() => import('../video/PreviewPlayer').then((m) => ({
 
 interface VideoPreviewPanelProps {
   topicCode: string;
+  /** Still observe the saved timings while the operator is checking a master or overlay. */
+  active?: boolean;
+  embedded?: boolean;
   run: Pick<ProductionRun, 'format' | 'stage3' | 'stage4'>;
   title: string;
   /** Changes whenever the server may have new timings: a saved edit, or a finished voiceover or video. */
@@ -32,7 +35,7 @@ function Notice({ tone, children }: { tone: 'info' | 'warning'; children: string
 }
 
 /** Plays the composition the finished video is made from, with the real voiceover once there is one. */
-export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimeline }: VideoPreviewPanelProps) {
+export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimeline, active = true, embedded = false }: VideoPreviewPanelProps) {
   const hasCorrectedWords = Boolean(run.stage4?.captionTimings?.edited);
   const [response, setResponse] = useState<TimelineResponse | null>(null);
   const [error, setError] = useState<ErrorNotice | null>(null);
@@ -88,19 +91,20 @@ export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimelin
   const mode = preview?.mode ?? null;
   const previousMode = useRef(mode);
   useEffect(() => {
-    if (mode === 'narration' && previousMode.current !== null && previousMode.current !== 'narration') {
+    if (active && mode === 'narration' && previousMode.current !== null && previousMode.current !== 'narration') {
       announce('The preview now plays the voiceover.');
     }
     previousMode.current = mode;
-  }, [mode]);
+  }, [mode, active]);
 
-  if (!scenes?.length) return null;
+  if (!active || !scenes?.length) return null;
   const outOfSync = useFilm && response?.picture?.sync?.inSync === false ? response.picture.sync.reason : null;
   return (
-    <section data-testid="video-preview" aria-labelledby="video-preview-heading" className="ember-card p-6 space-y-4">
-      <div>
-        <h2 id="video-preview-heading" className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">Preview</h2>
-        <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">Free. Nothing is generated or charged when you play this.</p>
+    <section data-testid="video-preview" aria-labelledby="video-preview-heading"
+      className={embedded ? 'w-full space-y-2' : 'ember-card p-4 space-y-3'}>
+      <div className={embedded ? 'sr-only' : 'flex flex-wrap items-center justify-between gap-2'}>
+        <h2 id="video-preview-heading" className="text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">Preview</h2>
+        <p className="text-xs text-[var(--color-on-surface-variant)]">Free playback</p>
       </div>
 
       {error && (
@@ -139,7 +143,7 @@ export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimelin
               <PreviewPlayer input={preview.input} narrationSpeed={preview.narrationSpeed} narrationLeadSec={preview.narrationLeadSec} label="Video preview" />
             </Suspense>
           </div>
-          <p data-testid="preview-length" className="text-sm text-center text-[var(--color-on-surface)]">
+          <p data-testid="preview-length" className="text-xs text-center text-[var(--color-on-surface-variant)]">
             Length: <span className="ember-data">{preview.input.timeline.durationSec.toFixed(1)} s</span>{' '}
             {preview.mode === 'narration' ? '(from the voiceover)' : '(planned)'}
           </p>

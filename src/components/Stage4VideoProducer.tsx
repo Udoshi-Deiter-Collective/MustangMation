@@ -214,8 +214,10 @@ export function Stage4VideoProducer({
     () => (plannedScenes && narration ? timedScenes(plannedScenes, narration) : plannedScenes ?? []),
     [plannedScenes, narration],
   );
-  const lettering = !isExternalRun(run) && plannedScenes?.length
-    ? findUndrawableText({ title:topic.title, scenes:plannedScenes }) : null;
+  const isExternalMaster = isExternalRun(run);
+  const lettering = useMemo(() => !isExternalMaster && plannedScenes?.length
+    ? findUndrawableText({ title:topic.title, scenes:plannedScenes }) : null,
+    [isExternalMaster, plannedScenes, topic.title]);
   const flushBeforeGeneration = async () => {
     if (lettering) throw new Error(lettering.message);
     await onFlushBeforePaying();
@@ -368,8 +370,17 @@ export function Stage4VideoProducer({
     return null;
   }, [stage4.masterRender, masterVersions, savedArtifacts]);
 
-  const [monitorPreference, setMonitorPreference] = useState<'master' | 'canvas' | null>(null);
-  const monitorMode: 'master' | 'canvas' = activeMasterVideo ? (illustratedBoard ? 'master' : monitorPreference ?? 'master') : 'canvas';
+  type MonitorMode = 'master' | 'preview' | 'canvas';
+  const [monitorPreference, setMonitorPreference] = useState<{ key: string; mode: MonitorMode }>();
+  const monitorKey = topic.topicCode + '/' + (activeMasterVideo?.downloadUrl ?? 'draft');
+  const hasPreview = Boolean(run && !isExternalMaster && !lostUpload);
+  const sources: { mode: MonitorMode; label: string }[] = [];
+  if (activeMasterVideo) sources.push({ mode:'master', label:activeMasterVideo.isExternal ? 'Uploaded master' : 'Master' });
+  if (hasPreview) sources.push({ mode:'preview', label:'Preview' });
+  if (!illustratedBoard && hasPreview) sources.push({ mode:'canvas', label:'Storyboard tools' });
+  // Each new master opens on its actual file, even if another view was open before it finished.
+  const monitorMode = monitorPreference?.key === monitorKey && sources.some(s => s.mode === monitorPreference.mode)
+    ? monitorPreference.mode : sources[0]?.mode ?? 'canvas';
   // The server already stored the new report on the run (only if the run still records this same file), so pull it
   // rather than writing back a stage4 captured before the await: that copy would revert a render, caption timings or
   // settings that landed while QA re-ran.
@@ -758,7 +769,6 @@ export function Stage4VideoProducer({
     }
   };
 
-  const isExternalMaster = isExternalRun(run);
   const usesUploadedAudio = isExternalMaster || lostUpload !== null;
   const voiceoverSkipped = stage4.voiceoverSkipped === true;
   const setVoiceoverSkipped = (skipped: boolean) => onUpdateStage4({ ...stage4, voiceoverSkipped: skipped });
@@ -980,7 +990,7 @@ export function Stage4VideoProducer({
   }
 
   return (
-    <div className={STAGE_PAGE}>
+    <div className={`${STAGE_PAGE} studio-assembly`}>
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
@@ -992,7 +1002,7 @@ export function Stage4VideoProducer({
             9:16 Master Assembly
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Check the picture, voice and captions. Render a master to review the file before publishing.
+            Check the picture, voice and captions before rendering.
           </p>
         </div>
 
@@ -1007,46 +1017,32 @@ export function Stage4VideoProducer({
 
       {/* Main Two-Column Workstation */}
       <div className="studio-production-monitor">
-        {/* Left: 9:16 Video Monitor (actual master video when present, with toggle to Storyboard canvas) */}
-        {illustratedBoard && !activeMasterVideo && run ? (
-          <div className="studio-picture"><VideoPreviewPanel topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} onTimeline={setTiming} /></div>
-        ) : <section
+        <section
           aria-label="9:16 vertical video preview monitor"
-          className="studio-picture ember-card p-6 flex flex-col items-center gap-4"
+          className="studio-picture ember-card p-4 flex flex-col items-center gap-3 max-h-[calc(100dvh-166px)] overflow-y-auto"
         >
-          {activeMasterVideo && !illustratedBoard && (
-            <div
-              role="group"
-              aria-label="Preview monitor source"
-              className="ember-segmented w-full justify-center"
-            >
-              <button
-                type="button"
-                aria-pressed={monitorMode === 'master'}
-                onClick={() => {
-                  setIsPlaying(false);
-                  audioEngineRef.current?.stop();
-                  setMonitorPreference('master');
-                }}
-                className={`ember-segmented-btn flex-1 ${
-                  monitorMode === 'master' ? 'ember-segmented-btn-active' : ''
-                }`}
-              >
-                {activeMasterVideo.isExternal ? 'Uploaded master' : 'Rendered master'}
-              </button>
-              <button
-                type="button"
-                aria-pressed={monitorMode === 'canvas'}
-                onClick={() => setMonitorPreference('canvas')}
-                className={`ember-segmented-btn flex-1 ${
-                  monitorMode === 'canvas' ? 'ember-segmented-btn-active' : ''
-                }`}
-              >
-                Storyboard canvas
-              </button>
+          {sources.length > 1 && (
+            <div role="group" aria-label="Preview monitor source" className="ember-segmented w-full justify-center flex-wrap">
+              {sources.map(({mode,label}) => (
+                <button
+                  type="button"
+                  key={mode}
+                  aria-pressed={monitorMode === mode}
+                  onClick={() => {
+                    if (mode === monitorMode) return;
+                    setIsPlaying(false);
+                    audioEngineRef.current?.stop();
+                    setMonitorPreference({key:monitorKey, mode});
+                  }}
+                  className={`ember-segmented-btn flex-1 ${monitorMode === mode ? 'ember-segmented-btn-active' : ''}`}
+                >{label}</button>
+              ))}
             </div>
           )}
-
+          {run && hasPreview && (
+            <VideoPreviewPanel key={topic.id} topicCode={topic.topicCode} run={run} title={topic.title}
+              refreshKey={provenance} onTimeline={setTiming} embedded active={monitorMode === 'preview'} />
+          )}
           {monitorMode === 'master' && activeMasterVideo ? (
             <>
               <div className="w-full flex items-center justify-between gap-2 text-xs">
@@ -1086,8 +1082,9 @@ export function Stage4VideoProducer({
                 </a>
               </div>
             </>
-          ) : (
+          ) : monitorMode === 'canvas' ? (
             <>
+              <p className="text-xs text-[var(--color-on-surface-variant)]">Check platform overlays and the audio bed on the storyboard. Preview shows the artwork and captions used for the master.</p>
               {/* Platform Overlay Template Switcher */}
               <ExpandingTabs
                 items={OVERLAY_OPTIONS}
@@ -1167,8 +1164,8 @@ export function Stage4VideoProducer({
                 </div>
               </div>
             </>
-          )}
-        </section>}
+          ) : null}
+        </section>
 
         {/* Right: 4A Audio/Voice + Automated QA Gate + 4C Manifest */}
         <div className="studio-production-settings space-y-5">
@@ -1461,10 +1458,6 @@ export function Stage4VideoProducer({
               />
             )}
           </section>
-
-          {run && !usesUploadedAudio && (!illustratedBoard || activeMasterVideo) && (
-            <VideoPreviewPanel topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} onTimeline={setTiming} />
-          )}
 
           {/* Automated QA Gate */}
           {run?.videoStyle?.id === 'campaign-artwork' && (

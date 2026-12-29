@@ -10,6 +10,14 @@ const cells = w * h;
 /** Compare decoded file pixels with the real player's pixels. The quarter-size
  * comparison smooths codec noise and differences in font antialiasing. */
 export async function compareMaster(page: Page, info: TestInfo, file: string, seconds: number[]) {
+  const source = page.getByRole('group', { name: 'Preview monitor source' });
+  const producer = await page.getByTestId('stage4-next-bar').isVisible();
+  if (producer) {
+    await expect(source.getByRole('button', { name: 'Master', exact: true })).toHaveAttribute('aria-pressed', 'true', {
+      timeout: 30000,
+    });
+    await source.getByRole('button', { name: 'Preview', exact: true }).click();
+  }
   const group = page.getByRole('group', { name: 'Video preview' });
   const canvas = group.getByTestId('preview-canvas');
   const slider = group.getByLabel('Preview position');
@@ -86,5 +94,9 @@ export async function compareMaster(page: Page, info: TestInfo, file: string, se
     expect(row.contrast, 'master looks blank at ' + row.time).toBeGreaterThan(80);
     expect(row.mean, 'average channel difference at ' + row.time).toBeLessThan(5);
     expect(row.changed, 'fraction of pixels materially different at ' + row.time).toBeLessThan(0.02);
+  }
+  if (producer) {
+    await source.getByRole('button', { name: 'Master', exact: true }).click();
+    await expect(page.locator('video[aria-label^="Master video preview"]')).toBeVisible();
   }
 }

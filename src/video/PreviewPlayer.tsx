@@ -9,7 +9,6 @@ import type { MasterInput, ResolvedLayout } from './props';
 type Props = { input: MasterInput; narrationSpeed: number; narrationLeadSec: number; label: string };
 type Prepared = Awaited<ReturnType<typeof preparePreview>>;
 const FRAME: CSSProperties = {
-  width: '100%',
   aspectRatio: '9 / 16',
   overflow: 'hidden',
   borderRadius: 'var(--radius-xl)',
@@ -187,7 +186,11 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry }
           </div>
         </div>
       )}
-      <div style={{ ...FRAME, display: problem ? 'none' : 'grid' }} aria-busy={!ready || seeking}>
+      <div
+        className="studio-preview-frame"
+        style={{ ...FRAME, display: problem ? 'none' : 'grid' }}
+        aria-busy={!ready || seeking}
+      >
         <canvas
           ref={canvas}
           width={FRAME_SIZE.width}
@@ -246,7 +249,7 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry }
               <span>Caption band</span>
             </div>
           )}
-          <p dir="auto" data-testid="preview-caption" style={{ ...NOTE, minHeight: 40, textAlign: 'center' }}>
+          <p dir="auto" data-testid="preview-caption" className="sr-only">
             {caption}
           </p>
           <details>
@@ -288,6 +291,11 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry }
               {input.picture ? 'Film' : ready.media.panels.size ? 'Illustrations' : 'Graphics'}
             </p>
             <ul className="mt-2 text-xs space-y-1">
+              {caption && (
+                <li>
+                  <b>Caption</b> · <bdi>{caption}</bdi>
+                </li>
+              )}
               {overlays.map((o, i) => (
                 <li key={i}>
                   <b>{'kind' in o ? String(o.kind) : 'figure'}</b> · <bdi>{o.text}</bdi>
