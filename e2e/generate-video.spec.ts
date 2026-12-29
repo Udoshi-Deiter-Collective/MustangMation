@@ -43,6 +43,8 @@ test('a configured Presenter explains the upload and requires a portrait before 
   await ensureStoryboardApproved(page);
   await openStage(page, 'Video Producer');
   const panel = page.getByTestId('generate-video');
+  // The specs share one workspace: a saved Presenter choice would make later specs' renders refuse for want of a film.
+  await page.route('**/api/workspace/batch', (route) => route.abort());
   await panel.getByRole('radio', { name: /Presenter/ }).check();
   await expect(panel.getByText(/uploaded to fal.ai/)).toBeVisible();
   await expect(panel.getByLabel(/Presenter picture/)).toBeVisible();
