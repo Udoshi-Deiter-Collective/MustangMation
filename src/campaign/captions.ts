@@ -28,6 +28,31 @@ export function captionIssue(cues: readonly CaptionCue[], duration: number) {
   return captionTranscript(cues).length > MAX_TEXT ? 'Shorten the transcript to 2,000 characters.' : '';
 }
 
+/** SubRip readers can strip styling and interpret embedded cue markers.
+ * Keep saved designs readable, but flag unsafe sidecar text before export. */
+export function srtIssue(cues: readonly CaptionCue[]) {
+  let previous = 0;
+  for (const [index, cue] of cues.entries()) {
+    const which = 'Caption ' + (index + 1);
+    const start = ticks(cue.start),
+      end = ticks(cue.end);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < previous || end <= start)
+      return which + ' needs a non-overlapping time range of at least one millisecond for SRT.';
+    if (!cue.text.trim() || /[\u0000-\u0008\u000b-\u001f\u007f\ufffd]|\n\s*\n|-->/u.test(cue.text))
+      return which + ' needs plain text without blank lines or timing arrows.';
+    if (/<\/?[a-z][^>]*>|\{\\[^}]*\}/i.test(cue.text)) return which + ' contains styling. Use plain text for SRT.';
+    previous = end;
+  }
+  return '';
+}
+
+export function canSplitCue(cue: CaptionCue) {
+  if (ticks(cue.end) - ticks(cue.start) < 68) return false;
+  const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' }).segment(cue.text.trim());
+  const iterator = graphemes[Symbol.iterator]();
+  return !iterator.next().done && !iterator.next().done;
+}
+
 const time = /^(\d{1,2}):([0-5]\d):([0-5]\d)[,.](\d{3})$/;
 function seconds(value: string, index: number) {
   const m = value.match(time);
@@ -55,16 +80,16 @@ export function parseSrt(source: string, duration: number): CaptionCue[] {
       .map((line) => line.trim())
       .join('\n')
       .trim();
-    if (/<\/?[a-z][^>]*>|\{\\[^}]*\}/i.test(text))
-      throw new Error(`Caption ${i + 1} contains styling. Export a plain-text SRT file.`);
     return { start: seconds(stamps[0], i + 1), end: seconds(stamps[1], i + 1), text };
   });
-  const problem = captionIssue(cues, duration);
+  const problem = captionIssue(cues, duration) || srtIssue(cues);
   if (problem) throw new Error(problem);
   return cues;
 }
 
 export function formatSrt(cues: readonly CaptionCue[]) {
+  const problem = srtIssue(cues);
+  if (problem) throw new Error(problem);
   const stamp = (t: number) => new Date(ticks(t)).toISOString().slice(11, 23).replace('.', ',');
   return cues.map((cue, i) => `${i + 1}\n${stamp(cue.start)} --> ${stamp(cue.end)}\n${cue.text}\n`).join('\n');
 }
@@ -103,6 +128,8 @@ export function editFields(current: Campaign, patch: Partial<Campaign>): Campaig
 }
 
 export function splitCue(cue: CaptionCue, playhead: number): CaptionCue[] {
+  if (!canSplitCue(cue)) return [cue];
+  cue = { ...cue, text: cue.text.trim() };
   const half = cue.start + (cue.end - cue.start) * 0.5;
   const cut = roundSeconds(playhead >= cue.start + 0.034 && playhead <= cue.end - 0.034 ? playhead : half);
   const desired = ((cut - cue.start) / (cue.end - cue.start)) * cue.text.length;

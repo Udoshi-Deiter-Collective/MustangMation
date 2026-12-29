@@ -172,3 +172,17 @@
 @media (forced-colors:active) {
   .vc-cues button[aria-pressed=true] { outline:1px solid Highlight; outline-offset:-3px; }
 }
+
+.vc-edit-kit h3 + p,.vc-edit-kit .vc-note p { margin-top:8px; }
+.vc-kit-files { list-style:none; display:grid; gap:10px; margin:0; padding:0; }
+.vc-kit-files li { display:flex; align-items:center; gap:9px; font-size:13px; color:var(--v-body); }
+.vc-kit-files svg { color:var(--v-link); flex-shrink:0; }
+.vc-kit-cuts { list-style:none; padding:0 10px; margin:0; border:1px solid var(--v-line); border-radius:10px; max-height:clamp(156px,30vh,290px); overflow:auto; }
+.vc-kit-cuts li { display:grid; grid-template-columns:76px minmax(0,1fr); gap:12px; align-items:center; padding-block:8px; }
+.vc-kit-cuts li + li {border-top:1px solid var(--v-line);}
+.vc-kit-cuts .vc-proof { height:58px; background:var(--v-sidebar); border-radius:5px; overflow:hidden; }
+.vc-kit-cuts bdi { display:block; font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.vc-kit-cuts small { font-variant-numeric:tabular-nums; }
+.vc-kit-layer { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; cursor: pointer; }
+.vc-kit-layer input { margin-top: 2px; width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--v-link); }
+.vc-kit-layer small { display: block; margin-top: 3px; color: var(--v-muted); }

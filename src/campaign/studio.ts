@@ -20,6 +20,7 @@ export interface Production {
   syncNotice?: string | null;
   open: (stage: PipelineStage, topic?: number) => void;
   upload: () => void;
+  uploadEdit: (info:import('../utils/editReturn').EditReturn) => void;
   channels?: () => void;
   account: () => void;
   admin?: () => void;

@@ -7,7 +7,7 @@ import { frameCount, preparePreview, PreviewPlayback } from '../utils/previewPla
 import { FRAME_SIZE, measureLayout, renderFrame } from './compositor';
 import type { MasterInput, ResolvedLayout } from './props';
 
-type Props = { input: MasterInput; narrationSpeed: number; narrationLeadSec: number; label: string };
+type Props = { captionTiming?:string; requiredWording?:string; input: MasterInput; narrationSpeed: number; narrationLeadSec: number; label: string };
 type Prepared = Awaited<ReturnType<typeof preparePreview>>;
 const FRAME: CSSProperties = {
   // Keep the controls full width as the picture shrinks for short desktops.
@@ -61,7 +61,7 @@ export function PreviewPlayer(props: Props) {
   return <CanvasPreview key={key} {...props} retry={() => setAttempt((n) => n + 1)} />;
 }
 
-function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry }: Props & { retry: () => void }) {
+function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, captionTiming, requiredWording }: Props & { retry: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const film = useRef<HTMLVideoElement>(null);
@@ -331,6 +331,7 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry }
                 input,
                 layout,
                 media: ready.media,
+                captionTiming, requiredWording,
                 narrationSpeed,
                 narrationLeadSec,
               }}

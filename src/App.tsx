@@ -1,3 +1,5 @@
+import type { EditReturn } from './utils/editReturn';
+import { qaEvidence } from './utils/fileQaView';
 import { draftPosts } from './utils/platformCopy';
 import { productionProgress, productionQueue } from './campaign/productionQueue';
 import { advertisingBrief } from './campaign/direction';
@@ -319,6 +321,11 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     : isAdmin ? () => openAdmin('publishing') : undefined;
   const [destinations,setDestinations] = useState<PublishPlatformId[]>([]);
   const [simpleUpload, setSimpleUpload] = useState(false);
+  const [returnEdit, setReturnEdit] = useState<EditReturn>();
+  const [registeringUpload, setRegisteringUpload] = useState<number>();
+  useEffect(()=>{
+    if(registeringUpload !== undefined && syncState.status==='ready') setRegisteringUpload(undefined);
+  }, [registeringUpload, syncState.status]);
   const [simpleTopic, setSimpleTopic] = useState<number | null>(null);
   const [stage4UploadOpen, setStage4UploadOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<TopicItem | null>(null);
@@ -391,7 +398,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     (job) => job.topicId === activeTopic.id && job.state !== 'queued' && job.state !== 'running',
   ).length;
   const topicProvenance = useTopicProvenance(
-    activeRun ? activeTopic.id : null,
+    activeRun && activeTopic.id !== registeringUpload ? activeTopic.id : null,
     `${activeRun?.updatedAt ?? ''}|${syncState.lastSyncedAt ?? ''}|${finishedJobCount}`,
   );
   const [storyboardApproving, setStoryboardApproving] = useState(false);
@@ -1288,7 +1295,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         (result.initTelemetry
           ? buildManualStage5(
               targetTopic?.title ?? 'Uploaded video',
-              brief ? existingRun?.stage2?.payoffStatement ?? '' : targetTopic?.learningPearl ?? '',
+              result.editedCopy ?? (brief ? existingRun?.stage2?.payoffStatement ?? '' : targetTopic?.learningPearl ?? ''),
               brief,
             )
           : undefined);
@@ -1315,14 +1322,16 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       };
     });
 
+    if(result.newTopic){
+      // A reserved ID has no provenance until the workspace saves its topic.
+      setRegisteringUpload(result.topicId);
+      void sync.flush();
+    }
     const passed = result.masterRender.report.passedAllHardChecks;
-    const passedCount = result.masterRender.report.qaChecks.filter((c) => c.passed).length;
-    const totalCount = result.masterRender.report.qaChecks.length;
+    const {label} = qaEvidence(result.masterRender.report.qaChecks);
     pushToast(
-      passed
-        ? `Uploaded #${result.topicCode} — passed ${passedCount}/${totalCount} FFprobe QA checks.`
-        : `Uploaded #${result.topicCode} — ${passedCount}/${totalCount} FFprobe checks passed. Open Stage 4 to review.`,
-      'success',
+      'Uploaded #' + result.topicCode + ' · ' + label + (passed ? '' : '. Open File QA to review.'),
+      passed ? 'success' : 'default',
     );
   };
 
@@ -1422,6 +1431,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     account:() => openAccount(),
     signOut:onSignOut,
     upload:() => setSimpleUpload(true),
+    uploadEdit:info => {setReturnEdit(info); setSimpleUpload(true);},
     open:(stage,topic) => {
       if (topic && !workspace.topics.some(item => item.id === topic && !item.archived)) {
         // A new topic may have just been created in this same event.
@@ -2001,6 +2011,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
       <UploadVideoModal
         simple={simpleUpload}
+        returnEdit={returnEdit}
         readiness={settings?.platformReadiness}
         open={simpleUpload || stage4UploadOpen}
         topics={workspace.topics}
@@ -2011,12 +2022,14 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           handleExternalUploadComplete(result);
           if (simpleUpload) {
             if (!advanced) switchWorkspace(true);
-            handleSelectStage(5);
-            setDestinations(result.destinations ?? []);
-            setSimpleTopic(result.topicId);
+            // A returned edit gets the full file report before any channels are selected.
+            const reviewFile = result.editedCopy !== undefined;
+            handleSelectStage(reviewFile ? 4 : 5);
+            setDestinations(reviewFile ? [] : result.destinations ?? []);
+            setSimpleTopic(reviewFile ? null : result.topicId);
           }
         }}
-        onClose={() => { setStage4UploadOpen(false); setSimpleUpload(false); }}
+        onClose={() => { setStage4UploadOpen(false); setSimpleUpload(false); setReturnEdit(undefined); }}
       />
 
       <DeleteTopicDialog

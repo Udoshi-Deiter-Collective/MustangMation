@@ -7,6 +7,7 @@ import { useCreative } from './studio';
 import { type Controls, freshTrack, providerNotice } from './inspector';
 import { type Asset } from './model';
 import { audioAccept } from './client';
+import { captionsFor, captionIssue, srtIssue } from './captions';
 import { saveFile, subtitleFile } from './export';
 import { fileName } from './batch';
 import { fetchFile } from './client';
@@ -139,6 +140,8 @@ export function AudioPanel(props: Controls) {
   const [timing,setTiming] = useState(false);
   const [voice,setVoice] = useState(capabilities.localVoice ? 'Local' : 'Kore');
   const {busy,run,error} = useTask();
+  const cues=captionsFor(c);
+  const srtProblem=c.narration.trim()?((c.captionTrack && captionIssue(cues,c.duration))||srtIssue(cues)):'';
   const speak = () => run(async () => {
     const local = voice === 'Local';
     if (!local && !await confirm({ title:'Generate narration?',body:providerNotice,yes:'Generate voice' })) return;
@@ -177,7 +180,8 @@ export function AudioPanel(props: Controls) {
     </button>
     {timing && <CaptionEditor edit={edit} close={()=>setTiming(false)}/>}
     {c.captionTrack && <small>{c.captionTrack.cues.length} custom captions · Timing scales with video length. Check sync after changing audio.</small>}
-    {c.narration && <button type="button" className="vc-link" onClick={() => saveFile(new Blob([subtitleFile(c)],{type:'text/plain'}),fileName(c.title)+'.srt')}>
+    <ErrorLine text={srtProblem}/>
+    {c.narration.trim() && <button type="button" disabled={!!srtProblem} className="vc-link" onClick={() => saveFile(new Blob([subtitleFile(c)],{type:'text/plain'}),fileName(c.title)+'.srt')}>
       <Download size={15}/>Download SRT</button>}
     <hr/><Track {...props} channel="voice"/>
     {c.voice && <>

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  canSplitCue,
   captionChanges,
   captionIssue,
   captionsFor,
@@ -94,4 +95,17 @@ test('splitting snaps to the playhead and keeps words and grapheme clusters inta
     ['🌈', '🏳️‍🌈'],
   );
   assert.equal(halves[1].start, 3);
+});
+
+test('a short or indivisible cue never creates an empty caption and invalid sidecars are rejected before encoding', () => {
+  const original = { text: '🏳️‍🌈', start: 0, end: 0.1 };
+  assert.equal(canSplitCue(original), false);
+  assert.deepEqual(splitCue(original, 0.05), [original]);
+  assert.equal(canSplitCue({ ...original, text: 'ab', end: 0.067 }), false);
+  assert.equal(canSplitCue({ ...original, text: 'ab', end: 0.068 }), true);
+  for (const text of ['  ', 'a\n\nb', '<b>Invisible tags</b>', 'a --> b', '{\\an7}Position']) {
+    assert.throws(() => formatSrt([{ ...original, text }]), /Caption 1/);
+  }
+  assert.throws(() => formatSrt([{ ...original, end: 0.0001 }]), /millisecond/);
+  assert.throws(() => formatSrt([original, original]), /Caption 2/);
 });

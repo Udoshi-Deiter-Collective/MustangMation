@@ -18,6 +18,7 @@ import { StoryboardApprovalSummary } from './StoryboardApproval';
 import { CriticDiffReview, type AppliedCriticReceipt, type PendingCriticProposal } from './CriticDiffReview';
 import type { ClaimsDecision, TopicProvenance } from '../types/provenance';
 import { CHARACTERS_MAX } from '../types/visualStyle';
+import { advertisingBrief, requiredLine } from '../campaign/direction';
 import { VideoPreviewPanel } from './VideoPreviewPanel';
 import { runVideoStyle } from '../utils/productionRun';
 
@@ -328,7 +329,7 @@ export function Stage3Animator({
 
           <div className="grid gap-6 items-start lg:grid-cols-[minmax(0,364px)_minmax(0,1fr)]">
             <div className="lg:sticky lg:top-[80px] max-h-[calc(100dvh-164px)] overflow-y-auto">
-              <VideoPreviewPanel key={topic.id} topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} />
+              <VideoPreviewPanel key={topic.id} requiredWording={requiredLine(advertisingBrief(topic))} topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} />
             </div>
 
             <section aria-labelledby="storyboard-panels-heading" className="min-w-0 space-y-4">

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Captions, Plus, Scissors, Trash2, Upload } from 'lucide-react';
 import {
+  canSplitCue,
   captionChanges,
   captionIssue,
   captionTranscript,
@@ -9,6 +10,7 @@ import {
   parseSrt,
   roundSeconds,
   splitCue,
+  srtIssue,
 } from './captions';
 import { ErrorLine, FileButton, IconButton, Modal, TextField, Toggle, useTask } from './common';
 import type { Edit } from './editorState';
@@ -69,7 +71,7 @@ export function CaptionEditor({ edit, close }: Props) {
   const [index, setIndex] = useState(0);
   const [modified, setModified] = useState(false);
   const clock = usePlayback(c);
-  const issue = useMemo(() => captionIssue(rows, c.duration), [rows, c.duration]);
+  const issue = useMemo(() => captionIssue(rows, c.duration) || srtIssue(rows), [rows, c.duration]);
   const selected = rows[index];
   const preview = useMemo(
     () => ({ ...c, ...(issue ? {} : captionChanges(rows, c.duration)), captions: !issue }),
@@ -200,7 +202,7 @@ export function CaptionEditor({ edit, close }: Props) {
                 <button
                   type="button"
                   className="vc-link"
-                  disabled={!!issue || selected.end - selected.start < 0.068 || rows.length >= MAX_CUES}
+                  disabled={!!issue || !canSplitCue(selected) || rows.length >= MAX_CUES}
                   onClick={split}
                 >
                   <Scissors size={14} />

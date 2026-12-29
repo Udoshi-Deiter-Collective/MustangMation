@@ -3,7 +3,7 @@ import { CircleCheck, CircleX, Loader2, Minus } from 'lucide-react';
 import type { MediaProbeReport, QaCheck, RequalifyResult } from '../types/media';
 import { requalifyMaster } from '../utils/mediaQaApi';
 import { pushErrorToast } from '../utils/toast';
-import { checkFailed, checkResult, groupChecks, needsRequalify, qaAnnouncement, qaSummary, resultLabel } from '../utils/fileQaView';
+import { checkFailed, checkResult, editAdvice, groupChecks, needsRequalify, qaAnnouncement, qaEvidence, qaSummary, resultLabel } from '../utils/fileQaView';
 import { Gauge } from './aicanvas/andromeda/components/Gauge';
 
 interface FileQaReportProps {
@@ -33,7 +33,8 @@ function CheckRow({ check }: { check: QaCheck }) {
     <tr
       data-testid="file-check"
       data-check-id={check.id}
-      data-passed={String(!failed)}
+      data-status={result}
+      data-passed={result === 'not_assessed' ? undefined : String(result === 'pass')}
       className={`max-md:flex max-md:flex-col max-md:gap-1 border-t border-[var(--color-outline-variant)] ${
         failed ? 'border-l-2 border-l-[var(--color-error)]' : ''
       }`}
@@ -99,41 +100,51 @@ export function FileQaReport({ topicId, report, versionLabel, onRequalified }: F
   }
 
   const { measured, format } = groupChecks(report);
-  const summary = qaSummary(report);
+  const { allPassed } = qaSummary(report);
+  const summary = qaEvidence(report.qaChecks);
   const requalify = needsRequalify(report);
-  const measuredPassed = measured.filter((c) => !checkFailed(c)).length;
-  const formatPassed = format.filter((c) => !checkFailed(c)).length;
-  const overallPct = summary.total > 0 ? Math.round((summary.passed / summary.total) * 100) : 0;
-  const measuredPct = measured.length > 0 ? Math.round((measuredPassed / measured.length) * 100) : 100;
-  const formatPct = format.length > 0 ? Math.round((formatPassed / format.length) * 100) : 100;
+  const { passed:measuredPassed, total:measuredTotal, percent:measuredPct } = qaEvidence(measured);
+  const { passed:formatPassed, total:formatTotal, percent:formatPct } = qaEvidence(format);
+  const overallPct = summary.percent;
+  const advice = summary.manual.length ? editAdvice(report.qaChecks) : [];
 
   return (
     <section className="ember-card p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">File QA</h2>
-          <p className="text-sm text-[var(--color-on-surface-variant)]">Measured on the rendered file, not on the storyboard.</p>
+          <p className="text-sm text-[var(--color-on-surface-variant)]">{report.qaChecks.length} checks on the finished video.</p>
         </div>
-        <span className={`ember-badge ${summary.allPassed ? 'ember-badge-success' : 'ember-badge-error'}`}>
-          {summary.passed} of {summary.total} checks passed
+        <span className={`ember-badge ${allPassed ? 'ember-badge-success' : 'ember-badge-error'}`}>
+          {summary.label}
         </span>
       </div>
 
-      {/* Radial File QA summary gauges (AI Canvas Andromeda Legacy bridged to Emberline) */}
+      {advice.length > 0 && (
+        <div data-testid="qa-edit-advice" className="rounded-xl border border-[var(--color-outline-variant)] p-3 text-sm">
+          <strong>How to fix this edit</strong>
+          <ul className="list-disc pl-5 mt-1 space-y-1">{advice.map(text=><li key={text}>{text}</li>)}</ul>
+        </div>
+      )}
+      {summary.manual.length>0 && <div data-testid="qa-manual-review" className="rounded-xl border border-[var(--color-outline-variant)] p-3 text-sm space-y-1">
+        <strong>Check these in the video</strong>
+        <p>{summary.manual.map(check=>check.label).join(' · ')}</p>
+        <p className="text-xs text-[var(--color-on-surface-variant)]">Verio can’t verify these details from this file. Watch the full edit and check captions and required wording before publishing.</p>
+      </div>}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-3">
         <div className="flex items-center gap-3">
           <Gauge
             value={overallPct}
             max={100}
             size="sm"
-            variant={summary.allPassed ? 'accent' : 'fault'}
-            style={summary.allPassed ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
+            variant={allPassed ? 'accent' : 'fault'}
+            style={allPassed ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
             unit="%"
             label="ALL"
-            ariaLabel={`Overall file QA ${summary.passed} of ${summary.total} checks passed (${overallPct}%)`}
+            ariaLabel={`Assessed file checks ${summary.passed} of ${summary.total} checks passed (${overallPct}%)`}
           />
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-[var(--color-on-surface)]">Overall QA</p>
+            <p className="text-xs font-semibold text-[var(--color-on-surface)]">Assessed</p>
             <p className="text-xs ember-data text-[var(--color-on-surface-variant)]">
               {summary.passed}/{summary.total} passed
             </p>
@@ -145,16 +156,16 @@ export function FileQaReport({ topicId, report, versionLabel, onRequalified }: F
             value={measuredPct}
             max={100}
             size="sm"
-            variant={measuredPassed === measured.length ? 'accent' : 'warning'}
-            style={measuredPassed === measured.length ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
+            variant={measuredPassed === measuredTotal ? 'accent' : 'warning'}
+            style={measuredPassed === measuredTotal ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
             unit="%"
             label="MEAS"
-            ariaLabel={`Measured QA ${measuredPassed} of ${measured.length} checks passed (${measuredPct}%)`}
+            ariaLabel={`Measured QA ${measuredPassed} of ${measuredTotal} checks passed (${measuredPct}%)`}
           />
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-[var(--color-on-surface)]">Measured</p>
+            <p className="text-xs font-semibold text-[var(--color-on-surface)]">Measurements</p>
             <p className="text-xs ember-data text-[var(--color-on-surface-variant)]">
-              {measuredPassed}/{measured.length} audio & zones
+              {measuredPassed}/{measuredTotal} passed
             </p>
           </div>
         </div>
@@ -164,23 +175,23 @@ export function FileQaReport({ topicId, report, versionLabel, onRequalified }: F
             value={formatPct}
             max={100}
             size="sm"
-            variant={formatPassed === format.length ? 'accent' : 'fault'}
-            style={formatPassed === format.length ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
+            variant={formatPassed === formatTotal ? 'accent' : 'fault'}
+            style={formatPassed === formatTotal ? ({ '--andromeda-accent-300': 'var(--color-success)' } as React.CSSProperties) : undefined}
             unit="%"
             label="FMT"
-            ariaLabel={`Format QA ${formatPassed} of ${format.length} checks passed (${formatPct}%)`}
+            ariaLabel={`Format QA ${formatPassed} of ${formatTotal} checks passed (${formatPct}%)`}
           />
           <div className="min-w-0">
             <p className="text-xs font-semibold text-[var(--color-on-surface)]">Format</p>
             <p className="text-xs ember-data text-[var(--color-on-surface-variant)]">
-              {formatPassed}/{format.length} container specs
+              {formatPassed}/{formatTotal} container specs
             </p>
           </div>
         </div>
       </div>
 
       {/* Open while something failed; a clean result needs no reading. */}
-      <details open={!summary.allPassed}>
+      <details open={!allPassed}>
         <summary className="cursor-pointer text-sm font-semibold text-[var(--color-primary-strong)]">Show every file check</summary>
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="File QA results table">
           <table className="w-full text-left border-collapse">

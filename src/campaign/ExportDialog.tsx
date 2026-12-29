@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Download, FileArchive, FileText, FolderOpen, X } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Clapperboard, Download, FileArchive, FileText, FolderOpen, X } from 'lucide-react';
 import { ErrorLine, Modal, Note, Options, Toggle, Slider } from './common';
 import { applyVariant, atTime, type Campaign, FORMATS, formats, type Format, urlAllowed } from './model';
 import { outputs, exportSet, saveFile, type Output } from './export';
@@ -8,6 +8,8 @@ import { packageCampaign } from './portable';
 import { messageOf } from './client';
 import { useCreative } from './studio';
 import { Thumbnail } from './Preview';
+
+const EditBundle = lazy(() => import('./EditBundle').then((m) => ({ default: m.EditBundle })));
 
 const bundles: [string, Format[]][] = [
   ['Social', ['square', 'feed', 'story', 'wide', 'link', 'pin']],
@@ -63,6 +65,7 @@ export function ExportDialog({
   const [error, setError] = useState('');
   const [progress, setProgress] = useState<{ n: number; label: string }>();
   const [done, setDone] = useState<{ name: string; file: Blob; oversized?: number }>();
+  const [edit, setEdit] = useState(false);
   const [proof, setProof] = useState(false);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
@@ -130,6 +133,24 @@ export function ExportDialog({
       controller.current = null;
     }
   };
+  if (edit)
+    return (
+      <Suspense
+        fallback={
+          <Modal title="Opening editing kit" onClose={close}>
+            <p role="status">Loading export options…</p>
+          </Modal>
+        }
+      >
+        <EditBundle
+          campaign={c}
+          initialSize={sizes.includes(c.format) ? c.format : (sizes[0] ?? c.format)}
+          initialKey={current?.key ?? ''}
+          back={() => setEdit(false)}
+          close={close}
+        />
+      </Suspense>
+    );
   return (
     <Modal
       title={progress ? 'Exporting' : done ? 'Export ready' : 'Export creative'}
@@ -179,14 +200,21 @@ export function ExportDialog({
             <div className="vc-stack">
               <Options
                 label="File format"
-                value={output}
+                value={output as Output | 'kit'}
                 onChange={(value) => {
+                  if (value === 'kit') {
+                    setEdit(true);
+                    return;
+                  }
                   setOutput(value);
                   setError('');
                 }}
-                options={(Object.keys(outputs) as Output[])
-                  .filter(available)
-                  .map((key) => ({ id: key, name: key === 'movie' && client.signedIn ? 'MP4 video' : outputs[key] }))}
+                options={[
+                  ...(Object.keys(outputs) as Output[])
+                    .filter(available)
+                    .map((key) => ({ id: key, name: key === 'movie' && client.signedIn ? 'MP4 video' : outputs[key] })),
+                  ...(c.kind === 'still' ? [] : [{ id: 'kit' as const, name: 'Editing kit · OpenReel' }]),
+                ]}
               />
               <p>{tips[output]}</p>
               {output === 'gif' && sizes.some(isDisplay) && (
@@ -398,6 +426,15 @@ export function ExportDialog({
               </button>
               <small>.verio · Includes the design and media, without internal notes or results.</small>
             </div>
+            {c.kind !== 'still' && (
+              <div className="vc-row">
+                <button type="button" className="vc-link" onClick={() => setEdit(true)}>
+                  <Clapperboard size={15} />
+                  Editing kit
+                </button>
+                <small>Clips, audio and subtitles for OpenReel or another video editor.</small>
+              </div>
+            )}
             <ErrorLine text={error || blocked} />
             <div className="vc-row">
               <span>

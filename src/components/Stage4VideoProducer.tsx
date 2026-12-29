@@ -81,6 +81,7 @@ import type { VisualStyles } from '../hooks/useVisualStyles';
 import type { PictureKind } from '../types/pipeline';
 import { requalifyMaster } from '../utils/mediaQaApi';
 import { RestoreUploadAlert } from './RestoreUploadAlert';
+import { advertisingBrief, requiredLine } from '../campaign/direction';
 import { VideoPreviewPanel } from './VideoPreviewPanel';
 import { WordTimingEditor } from './WordTimingEditor';
 import { timedScenes, type TimingSource } from '../utils/narrationTimeline';
@@ -888,15 +889,15 @@ export function Stage4VideoProducer({
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
             <div>
               <p className="ember-overline text-[var(--color-primary-strong)]">
-                Stage 4 · External Master &amp; Binary QA Gate
+                Stage 4 · Review uploaded video
               </p>
               <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
                 <span className="ember-data mr-2">#{topic.topicCode}</span>
                 {topic.title}
               </h1>
               <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-                Uploaded outside the studio pipeline
-                {extMaster.externalSourceTool ? ` (${extMaster.externalSourceTool})` : ''}. It can be published once the file checks below pass.
+                Finished edit
+                {extMaster.externalSourceTool ? ` (${extMaster.externalSourceTool})` : ''}. Review the file checks and watch the edit before choosing destinations.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1040,7 +1041,7 @@ export function Stage4VideoProducer({
             </div>
           )}
           {run && hasPreview && (
-            <VideoPreviewPanel key={topic.id} topicCode={topic.topicCode} run={run} title={topic.title}
+            <VideoPreviewPanel key={topic.id} requiredWording={requiredLine(advertisingBrief(topic))} topicCode={topic.topicCode} run={run} title={topic.title}
               refreshKey={provenance} onTimeline={setTiming} embedded active={monitorMode === 'preview'} />
           )}
           {monitorMode === 'master' && activeMasterVideo ? (

@@ -1,3 +1,4 @@
+import type { Stem } from '../utils/openreelBundle';
 import { applyEnvelope, levelAt, voiceEnvelope, voiceLevels, type GainPoint, type VoiceLevels } from './mix';
 import { clipAudio, clipRange, clipTime } from './clip';
 import { mediaUrl, timeline, atTime, type Asset, type Campaign } from './model';
@@ -151,9 +152,12 @@ export class SceneMedia {
     }
   }
 
-  async mix(c: Campaign) {
-    const clips =timeline(c).filter(item=>item.shot.clipVolume);
-    if (!this.tracks.size && !clips.length) return undefined;
+  /** A stem runs through the same trim, gain, ducking and fade path as the final mix.
+   * Background stems keep the speech envelope even when voice is routed separately. */
+  async mix(c: Campaign, stem?: Stem) {
+    const clips =!stem || stem==='clip-audio' ? timeline(c).filter(item=>item.shot.clipVolume) : [];
+    const tracks = [!stem || stem==='narration' ? c.voice : null, !stem || stem==='soundtrack' ? c.soundtrack : null];
+    if (!tracks.some(Boolean) && !clips.length) return undefined;
     if (c.voice && c.soundtrack?.id === c.voice.id) throw new Error('Use separate files for voice and soundtrack.');
     const ctx = new OfflineAudioContext(2, 48000 * c.duration, 48000);
     const bed=ctx.createGain();
@@ -178,7 +182,7 @@ export class SceneMedia {
       player.start(start);
       player.stop(end);
     }
-    for (const track of [c.voice, c.soundtrack]) {
+    for (const track of tracks) {
       if (!track) continue;
       const node = this.recordings.get(track.id);
       if (!node) throw new Error('An audio track is missing.');

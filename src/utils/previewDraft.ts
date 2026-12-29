@@ -10,6 +10,8 @@ export interface DraftSource {
   input: MasterInput;
   layout: ResolvedLayout;
   media: FrameMedia;
+  captionTiming?: string;
+  requiredWording?: string;
   narrationSpeed: number;
   narrationLeadSec: number;
 }
@@ -28,7 +30,7 @@ function mediaRequest(path: string) {
   } as const;
 }
 
-async function narration(source: DraftSource, duration: number, signal: AbortSignal) {
+export async function narration(source: DraftSource, duration: number, signal: AbortSignal) {
   const path = source.input.assets.audio;
   if (!path) return;
   const response = await fetch(path, { ...mediaRequest(path), signal });
@@ -53,7 +55,7 @@ async function narration(source: DraftSource, duration: number, signal: AbortSig
   return buffer;
 }
 
-async function filmFrames(source: DraftSource, frames: number, width: number, height: number, signal: AbortSignal) {
+export async function filmFrames(source: DraftSource, frames: number, width: number, height: number, signal: AbortSignal) {
   const { input } = source;
   const path = input.assets.picture,
     picture = input.picture;

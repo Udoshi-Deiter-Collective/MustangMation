@@ -250,7 +250,11 @@ function drawCaption(ctx:Context, block:TextBox, box:Rect, style:Campaign['capti
   ctx.restore();
 }
 
-function drawBanner(ctx: Context, c: Campaign, layers: Layers, shot: Shot, w: number, fullHeight: number, p: number, enter: number, productTime:number, time:number, timing?:MotionTime) {
+// A separate title card has the same coordinates as the designed picture.
+// Keep the space planned for subtitles free, even when the SRT is external.
+type EditLayer = 'picture' | 'titles';
+
+function drawBanner(ctx: Context, c: Campaign, layers: Layers, shot: Shot, w: number, fullHeight: number, p: number, enter: number, productTime:number, time:number, timing?:MotionTime, layer?:EditLayer) {
   const errors: string[] = [];
   const long = w / fullHeight > 5;
   // Draw the caption below the copy and action, keeping the product area
@@ -261,8 +265,11 @@ function drawBanner(ctx: Context, c: Campaign, layers: Layers, shot: Shot, w: nu
   const areaBox=photoArea(c,shot);
   const rtl=textDirection(shot.headline+' '+shot.body)==='rtl';
   const align=c.align==='auto'?(rtl?'right':'left'):c.align;
-  photo(ctx, areaBox, shot, layers, c, p);
-  drawProduct(ctx,c,shot,layers,productTime);
+  if (layer !== 'titles') {
+    photo(ctx, areaBox, shot, layers, c, p);
+    drawProduct(ctx,c,shot,layers,productTime);
+  }
+  if (layer === 'picture') return errors;
   const margin = areaBox.w + h * .14;
   const actionWidth = w * (long ? .235 : .30);
   const area = w - margin - actionWidth - h * .14;
@@ -279,7 +286,7 @@ function drawBanner(ctx: Context, c: Campaign, layers: Layers, shot: Shot, w: nu
   if (small.overflow) errors.push('Shorten the banner copy or choose a larger placement.');
   if (!action(ctx, c.cta, {x:rtl?h*.14:w - actionWidth, y:h * .335, w:actionWidth - h * .14, h:h * .33}, accent, rtl?'right':'left', h * .15))
     errors.push('Shorten the call to action.');
-  if (captionH) {
+  if (captionH && layer !== 'titles') {
     const cue = captionsFor(c).find(cue => time >= cue.start && time < cue.end);
     if (cue) {
       const left = rtl ? 0 : areaBox.w;
@@ -296,15 +303,16 @@ function drawBanner(ctx: Context, c: Campaign, layers: Layers, shot: Shot, w: nu
 }
 
 /** The same painter drives the editor, proof sheets, animation, video and still exports. */
-export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, opts: { guide?: boolean; clean?: boolean; endCard?: boolean; hold?: boolean } = {}) {
+export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, opts: { guide?: boolean; clean?: boolean; endCard?: boolean; hold?: boolean; layer?: EditLayer } = {}) {
   const { w, h } = FORMATS[c.format];
   const { shot, progress, start, length } = atTime(c, time);
-  const animate = !opts.hold && c.kind !== 'still' && shot.motion !== 'None';
+  const titles = opts.layer === 'titles';
+  const animate = !titles && !opts.hold && c.kind !== 'still' && shot.motion !== 'None';
   // A still from a moving ad keeps the exact crop, subject pose and clip
   // position. Hold suppresses the text entrance and full-screen wipe only.
   const productTime=c.kind==='still'?0:progress;
   const p = shot.motion==='None'?0:productTime;
-  const timing = shot.textMotion && c.kind !== 'still' && (!opts.hold || shot.textMotion.mode==='Keyframes')
+  const timing = !titles && shot.textMotion && c.kind !== 'still' && (!opts.hold || shot.textMotion.mode==='Keyframes')
     ? {motion:shot.textMotion, length, elapsed:Math.max(0,time-start)} : undefined;
   const enter = animate ? smooth((time - start + .08) / Math.min(.7, .38 * length)) : 1;
   const { base, accent, ink, face, disclosure } = c.brand;
@@ -312,8 +320,12 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
   ctx.save();
   ctx.setTransform(ctx.canvas.width / w, 0, 0, ctx.canvas.height / h, 0, 0);
   ctx.imageSmoothingQuality = 'high';
-  ctx.fillStyle = base;
-  ctx.fillRect(0,0,w,h);
+  if (titles) {
+    ctx.clearRect(0,0,w,h);
+  } else {
+    ctx.fillStyle = base;
+    ctx.fillRect(0,0,w,h);
+  }
   if (opts.clean) {
     photo(ctx, { x: 0, y: 0, w, h }, shot, layers, c, p);
     drawProduct(ctx,c,shot,layers,productTime);
@@ -333,7 +345,7 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
     return errors;
   }
   if (w / h > 3) {
-    const messages = drawBanner(ctx, c, layers, shot, w, h, p, enter,productTime,time,timing);
+    const messages = drawBanner(ctx, c, layers, shot, w, h, p, enter,productTime,time,timing,opts.layer);
     ctx.restore();
     return messages;
   }
@@ -350,8 +362,8 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
   let safe = framing(w, h);
   const gap = u * .025;
   const image=photoArea(c,shot);
-  photo(ctx, image, shot, layers, c, p);
-  if (!split) {
+  if (!titles) photo(ctx, image, shot, layers, c, p);
+  if (!titles && !split) {
     const side=horizontal && align!=='center';
     const fromRight=side && align==='right';
     const shade=ctx.createLinearGradient(fromRight?w:0,0,side&&!fromRight?w:0,side?0:h);
@@ -365,12 +377,12 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
     ctx.fillStyle = shade;
     ctx.fillRect(0,0,w,h);
   }
-  if (frame) {
+  if (!titles && frame) {
     ctx.strokeStyle = accent;
     ctx.lineWidth = u * .005;
     ctx.strokeRect(.032 * u, .032 * u, w - .064 * u, h - .064 * u);
   }
-  if (c.kind!=='still' && shot.motion === 'Pulse') {
+  if (!titles && c.kind!=='still' && shot.motion === 'Pulse') {
     const cycle = (p * 2) % 1;
     ctx.save();
     ctx.globalAlpha = .65 * (1 - cycle);
@@ -383,7 +395,11 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
   }
   // Tint, exposure, crop and monochrome affect the setting only. Preserve
   // the customer's original product pixels over it and keep text above both.
-  drawProduct(ctx,c,shot,layers,productTime);
+  if (!titles) drawProduct(ctx,c,shot,layers,productTime);
+  if (opts.layer === 'picture') {
+    ctx.restore();
+    return errors;
+  }
   if (column) safe.w = w * .5 - safe.x - .03 * u;
   else if (horizontal && align !== 'center') safe.w *= .72;
   if(column?rtl:horizontal&&align==='right')safe.x=w-safe.x-safe.w;
@@ -431,7 +447,7 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
   }
   if (!action(ctx, c.cta, { x, y: ctaY, w: width, h: ctaH }, accent, align, poster ? .009 * u : .05 * u))
     errors.push('Shorten the call to action.');
-  if (showCaption) {
+  if (showCaption && !titles) {
     const caption = captionsFor(c).find(cue => time >= cue.start && time < cue.end);
     if (caption) {
       const text = fit(ctx, caption.text, width - gap, captionH * .90, .033 * u, .023 * u, sans, 700, 0, 1.1);

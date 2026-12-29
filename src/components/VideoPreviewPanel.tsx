@@ -13,6 +13,7 @@ const PreviewPlayer = lazy(() => import('../video/PreviewPlayer').then((m) => ({
 
 interface VideoPreviewPanelProps {
   topicCode: string;
+  requiredWording?: string;
   /** Still observe the saved timings while the operator is checking a master or overlay. */
   active?: boolean;
   embedded?: boolean;
@@ -35,10 +36,11 @@ function Notice({ tone, children }: { tone: 'info' | 'warning'; children: string
 }
 
 /** Plays the composition the finished video is made from, with the real voiceover once there is one. */
-export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimeline, active = true, embedded = false }: VideoPreviewPanelProps) {
+export function VideoPreviewPanel({ topicCode, requiredWording, run, title, refreshKey, onTimeline, active = true, embedded = false }: VideoPreviewPanelProps) {
   const hasCorrectedWords = Boolean(run.stage4?.captionTimings?.edited);
   const [response, setResponse] = useState<TimelineResponse | null>(null);
   const [error, setError] = useState<ErrorNotice | null>(null);
+  const [corrected, setCorrected] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
   const [guides, setGuides] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -50,16 +52,19 @@ export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimelin
     fetchTimeline(topicCode, controller.signal)
       .then(async (next) => {
         if (controller.signal.aborted) return;
+        let usingCorrections = false;
         // Only the timing endpoint knows whether a correction still belongs to this take.
         // Never use an old basis or replace its authoritative scene cuts or tempo.
         if (hasCorrectedWords && next.timeline && next.voiceover) {
           const view = await fetchCaptionTimings(Number(topicCode), { signal: controller.signal });
           if (controller.signal.aborted) return;
           if (view.available && view.source === 'editor' && Math.abs(view.durationSec-next.timeline.durationSec) < .04) {
+            usingCorrections = true;
             next = { ...next, timeline: { ...next.timeline, words: view.words } };
           }
         }
         // Most refreshes change nothing; keeping the same object keeps the preview playing.
+        setCorrected(usingCorrections);
         setResponse((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
         setError(null);
         setUnsaved(false);
@@ -127,7 +132,7 @@ export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimelin
             : 'No voiceover yet. These are the storyboard\'s planned timings.'}
         </Notice>
       )}
-      {preview?.mode !== 'problem' && preview?.estimated && (
+      {preview?.mode !== 'problem' && preview?.estimated && !corrected && (
         <Notice tone="warning">Caption timings are estimated for this voice. They may be off by a second or more.</Notice>
       )}
       {preview?.input && outOfSync && <Notice tone="warning">{`${outOfSync} The preview shows the drawn graphics.`}</Notice>}
@@ -140,7 +145,8 @@ export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimelin
           </label>
           <div className="studio-monitor mx-auto w-full max-w-[316px]">
             <Suspense fallback={<p className="text-sm text-[var(--color-on-surface-variant)]">Loading preview…</p>}>
-              <PreviewPlayer input={preview.input} narrationSpeed={preview.narrationSpeed} narrationLeadSec={preview.narrationLeadSec} label="Video preview" />
+              <PreviewPlayer input={preview.input} narrationSpeed={preview.narrationSpeed} narrationLeadSec={preview.narrationLeadSec} label="Video preview"
+                requiredWording={requiredWording} captionTiming={preview.mode === 'planned' ? 'planned storyboard' : corrected ? 'edited cues' : response?.timingSource ?? 'voiceover'} />
             </Suspense>
           </div>
           <p data-testid="preview-length" className="text-xs text-center text-[var(--color-on-surface-variant)]">

@@ -60,6 +60,8 @@ export function Guide() {
         <li><b>Time the voice.</b> Open Audio to record or upload a take. Lower background sound during speech. Use Edit timing or import SRT to line up captions with the recording.</li>
         <li><b>Try alternatives.</b> In Variants, test one opening or adapt the full ad. Import a catalog, map columns and preview each row. Check product labels and links before exporting.</li>
         <li><b>Review the work.</b> Check the final art, licensing, captions and destination. Download a review PDF in Export, or ask a teammate with a Verio account to review this version.</li>
+        <li><b>Edit in OpenReel.</b> In Export, choose Editing kit for a video or animation. Unzip it and follow README.txt. Place numbered clips in order and WAVs at zero. Style the SRT in your editor.</li>
+        <li><b>Return a finished edit.</b> Open Publish and choose Upload video. Use the video and, optionally, manifest.json for its copy. Check the file and review the three items that need a visual check.</li>
         <li><b>Deliver.</b> Download media or prepare a vertical video for the Publisher. Choose one or more channels, review each post and confirm. Check the receipt for each channel. Draft and private uploads still need action.</li>
       </ol>
       <div className="vc-inline"><button className="vc-btn vc-primary" onClick={() => go('create')}>Create an ad</button>

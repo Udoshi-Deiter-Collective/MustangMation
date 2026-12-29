@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupChecks, needsRequalify, qaAnnouncement, qaSummary, resultLabel } from './fileQaView';
+import { editAdvice, groupChecks, needsRequalify, qaAnnouncement, qaEvidence, qaSummary, resultLabel } from './fileQaView';
 import type { QaCheck } from '../types/media';
 
 const mk = (id: string, status: QaCheck['status'], group?: QaCheck['group'], passed = status === 'pass' || status === 'not_assessed'): QaCheck => ({
@@ -36,4 +36,30 @@ test('resultLabel', () => {
   assert.equal(resultLabel(mk('a', 'not_measured')), 'Not measured');
   assert.equal(resultLabel(mk('a', 'fail')), 'Failed');
   assert.equal(resultLabel({ id: 'z', label: 'Z', passed: true, measured: '', requirement: '' }), 'Passed');
+});
+
+test('upload counts never describe unassessed details as measured passes',()=>{
+  const qaChecks=[mk('a','pass'),mk('opening','not_assessed'),mk('zones','not_assessed'),mk('audio','pass')];
+  const evidence=qaEvidence(qaChecks);
+  assert.equal(evidence.passed,2);
+  assert.equal(evidence.total,2);
+  assert.equal(evidence.percent,100);
+  assert.equal(evidence.manual.length,2);
+  assert.equal(evidence.label,'2 passed · 2 not assessed');
+  assert.match(qaAnnouncement({qaChecks}).status,/Check OPENING, ZONES manually/);
+  assert.equal(qaEvidence([...qaChecks,mk('rate','fail')]).percent,67);
+  assert.equal(qaEvidence([mk('x','not_assessed')]).percent,0);
+  assert.equal(qaEvidence([mk('x','not_measured')]).passed,0);
+});
+
+
+test('finishing advice is limited to measured failures and never promises to fix a missing or mistimed track', () => {
+  const bitrate=mk('bin-bitrate','fail');
+  assert.equal(qaEvidence([bitrate, mk('bin-proof','not_assessed')]).label, '0 passed · 1 needs attention · 1 not assessed');
+  assert.deepEqual(editAdvice([mk('bin-bitrate','pass'),mk('bin-loudness','not_measured')]), []);
+  assert.match(editAdvice([mk('bin-silence','fail')])[0],/pauses/);
+  assert.match(editAdvice([mk('bin-resolution','fail')])[0],/crop/);
+  const repairs=editAdvice([bitrate,mk('bin-silence','fail'),mk('bin-loudness','fail')]);
+  assert.equal(repairs.length,2);
+  assert.match(repairs[1],/Optimize volume and bitrate/);
 });

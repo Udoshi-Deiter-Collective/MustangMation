@@ -3,6 +3,9 @@ import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/sampleTopic';
 import { ensureStoryboardApproved, openStoryboardPanel, openStage, signIn } from './support/studio';
+import { kitDownload } from './support/openreel';
+import { parseSrt } from '../src/campaign/captions';
+import { join } from 'node:path';
 import { compareMaster } from './support/previewParity';
 
 async function downloadDraft(page: Page, info: TestInfo, narrated: boolean, seconds: number) {
@@ -189,6 +192,38 @@ test('seek a decoded film forward and back, step in frames and save the displaye
       ]);
       expect(time < 15 ? color[0] - color[2] : color[2] - color[0]).toBeGreaterThan(170);
     }
+    // Editing kits have no preview-only overlays, brand mark or mixed sound.
+    // The first and last cuts prove that the decoder advanced between encoders.
+    await panel.getByText('Editing kit · OpenReel').click();
+    const { manifest, root } = await kitDownload(page, panel, test.info());
+    expect(manifest.audio).toEqual([]);
+    expect(manifest.sequence).toMatchObject({ width: 1080, height: 1920, frames: 900 });
+    expect(manifest.clips.length).toBeGreaterThan(1);
+    for (const clip of [manifest.clips[0], manifest.clips.at(-1)!]) {
+      const pixels = execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-xerror',
+        '-i',
+        join(root, clip.file),
+        '-frames:v',
+        '1',
+        '-vf',
+        'scale=108:192',
+        '-pix_fmt',
+        'rgb24',
+        '-f',
+        'rawvideo',
+        '-',
+      ]);
+      for (let offset = 0; offset < pixels.length; offset += 3) {
+        const red = pixels[offset],
+          blue = pixels[offset + 2];
+        if ((clip.inFrame === 0 ? red - blue : blue - red) < 200)
+          throw new Error('Unexpected overlay or wrong frame in ' + clip.file);
+      }
+    }
+    await expect(panel.getByText(/Kit ready/)).toBeVisible();
     await inspect(24, true);
     await inspect(1, false);
   });
@@ -256,5 +291,31 @@ test('the desktop drawn preview matches a decoded 11-check master, including the
     await compareMaster(page, info, file, [0.5, 5.2, 20, 8.7, 25.9]);
     const draft = await downloadDraft(page, info, true, 27);
     await compareMaster(page, info, draft, [0.5, 5.2, 20, 8.7, 25.9], 'draft');
+    const panel = page.getByTestId('video-preview');
+    await panel.getByText('Editing kit · OpenReel').click();
+    const kit = await kitDownload(page, panel, info);
+    expect(kit.manifest.sequence).toMatchObject({ width: 1080, height: 1920, frames: 810 });
+    expect(kit.manifest.audio).toHaveLength(1);
+    expect(kit.manifest.audio[0].track).toBe('narration');
+    const cues = parseSrt(await kit.read('captions.srt'), 27);
+    expect(cues.length).toBeGreaterThan(2);
+    expect(kit.manifest.captions?.count).toBe(cues.length);
+    expect(kit.manifest.captions?.timing).not.toBe('planned storyboard');
+    const pcm = execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-xerror',
+      '-i',
+      join(kit.root, 'audio/narration.wav'),
+      '-ar',
+      '8000',
+      '-ac',
+      '1',
+      '-f',
+      's16le',
+      '-',
+    ]);
+    expect(pcm.byteLength).toBe(27 * 8000 * 2);
+    expect(new Int16Array(pcm.buffer, pcm.byteOffset, pcm.byteLength / 2).some((v) => Math.abs(v) > 800)).toBeTruthy();
   });
 });
