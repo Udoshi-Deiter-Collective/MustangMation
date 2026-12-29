@@ -78,7 +78,7 @@
   - Icons for these widgets are in `src/components/icons/`. App chrome stays on `lucide-react`.
   - Runtime deps: `framer-motion`, `recharts`, `clsx`, `tailwind-merge`, `class-variance-authority`.
   - `components.json` configures the shadcn CLI and the `@aicanvas` registry. Adding a component needs `AICANVAS_TOKEN` in your shell; neither the server nor the build reads it.
-- `public/assets/aistudio/` — Original reference attachments including `mustangmation_0fe0acca.png` (brand emblem), topic list PDF, prompt checklist PDF, and short-form retention playbook markdown.
+- `public/brand/` contains the Any Frame identity. `public/campaign/` contains original, replaceable template photography. `src/video/brand.ts` defines the optional emblem for every video renderer.
 
 ---
 

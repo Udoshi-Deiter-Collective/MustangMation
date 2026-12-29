@@ -1,3 +1,4 @@
+import { BRAND_LOGO_FILE } from '../src/video/brand';
 /**
  * The draw-and-encode step of a master, behind one interface (D-06).
  *
@@ -170,7 +171,7 @@ export const canvasEncoder: MasterEncoder = async (input) => {
   const recorder = recordTextBoxes(context);
   const layout: LayoutSample[] = [];
   const logo = input.includeBrandMark
-    ? await loadImage(fileURLToPath(new URL('../public/assets/aistudio/mustangmation_0fe0acca.png', import.meta.url)))
+    ? await loadImage(fileURLToPath(new URL('../public/' + BRAND_LOGO_FILE, import.meta.url)))
     : undefined;
   function* frames() {
     for (let frame = 0; frame < frameCount; frame++) {

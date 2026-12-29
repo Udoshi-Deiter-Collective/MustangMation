@@ -1,3 +1,4 @@
+import { BRAND_LOGO_FILE } from '../src/video/brand';
 /**
  * Caption word-timing editor and no-cost Re-run QA routes (QA-04, D-14, D-15, D-18).
  *
@@ -500,7 +501,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
     }
     const includeBrandMark = run.stage4?.audioDirection.includeBrandMark ?? true;
     const logo = includeBrandMark
-      ? await loadImage(fileURLToPath(new URL('../public/assets/aistudio/mustangmation_0fe0acca.png', import.meta.url)))
+      ? await loadImage(fileURLToPath(new URL('../public/' + BRAND_LOGO_FILE, import.meta.url)))
       : undefined;
     const canvas = createCanvas(FRAME_W, FRAME_H);
     const recorder = recordTextBoxes(canvas.getContext('2d') as unknown as CanvasRenderingContext2D);

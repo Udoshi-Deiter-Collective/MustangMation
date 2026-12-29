@@ -2,12 +2,12 @@
 .verio-production h1, .verio-production h2, .ember-modal h2, .studio-heading {
   font-family:var(--v-heading);
   text-wrap:balance;
-  letter-spacing:-.035em;
+  font-stretch:112%;
+  font-weight:750;
+  letter-spacing:-.025em;
 }
 .verio-production .studio-rail { background:var(--v-sidebar); }
 .verio-production .verio-wordmark { gap:10px; margin-left:5px; }
-.verio-production .verio-wordmark > div { border:0; background:none; }
-.verio-production .verio-wordmark > span { font-family:var(--v-font); font-size:26px; font-weight:700; letter-spacing:-.065em; line-height:1; }
 .verio-production .studio-rail nav > button:first-child {
   background:transparent; border-color:transparent; box-shadow:none;
   color:var(--v-body); font-weight:500; justify-content:flex-start;

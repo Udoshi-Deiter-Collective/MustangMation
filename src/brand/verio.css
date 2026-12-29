@@ -1,5 +1,5 @@
 /*
- * Verio identity: "Any Frame". Import after src/campaign/core.css; it re-values the --v-* variables that file defines.
+ * Verio identity: "Any Frame". Single source of UI colors and typography.
  * Light uses cobalt for the main action. Cobalt is too dark to stand out on ink, so dark uses blush instead.
  */
 @font-face {
@@ -67,3 +67,11 @@
 }
 
 .vc h1, .vc h2 { font-stretch: 112%; font-weight: 750; letter-spacing: -.025em; }
+
+.verio-logo { display: inline-flex; align-items: center; flex: none; }
+.verio-logo img { height: 30px; width: auto; max-width: none; }
+.verio-logo .verio-on-dark, .verio-logo .verio-mark,
+:root:is(.dark, [data-theme="dark"]) .verio-logo .verio-on-light { display: none; }
+:root:is(.dark, [data-theme="dark"]) .verio-logo .verio-on-dark { display: block; }
+.vc-collapsed .vc-nav .verio-logo img:not(.verio-mark) { display: none; }
+.vc-collapsed .vc-nav .verio-logo .verio-mark { display: block; }

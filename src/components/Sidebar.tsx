@@ -1,3 +1,4 @@
+import { Verio } from '../campaign/common';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
@@ -107,17 +108,7 @@ export function Sidebar({
           }}
           className="verio-wordmark flex items-center gap-3 min-w-0 text-left cursor-pointer group"
         >
-          <div className="w-8 h-8 rounded-[var(--radius-md)] overflow-hidden bg-[var(--color-surface-container)] border border-[var(--color-outline-variant)] shrink-0 flex items-center justify-center">
-            <img
-              src="/campaign/verio.svg"
-              alt=""
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-          </div>
-          <span className="font-semibold text-base leading-6 tracking-[-0.005em] text-[var(--color-on-surface)] group-hover:text-[var(--color-primary-strong)] transition-colors whitespace-nowrap truncate">
-            Verio
-          </span>
+          <Verio/>
         </button>
       </div>
 

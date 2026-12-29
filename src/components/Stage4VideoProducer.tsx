@@ -1,3 +1,4 @@
+import { BRAND_LOGO_FILE } from '../video/brand';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Play,
@@ -453,7 +454,7 @@ export function Stage4VideoProducer({
   // Load Verio logo for optional own-brand mark on canvas
   useEffect(() => {
     const img = new Image();
-    img.src = '/assets/aistudio/mustangmation_0fe0acca.png';
+    img.src = '/' + BRAND_LOGO_FILE;
     brandLogoRef.current = img;
     return () => {
       audioEngineRef.current?.stop();

@@ -97,7 +97,7 @@ export const mediaUrl = (key: string) => key === 'plain' || key === 'abstract' ?
   (ART as readonly string[]).includes(key) ? '/campaign/' + key + '.webp' : '/api/campaigns/assets/' + key;
 export const mediaType = (mime: string) => mime.split('/')[0] as 'image' | 'video' | 'audio';
 export const defaultKit = (): BrandKit => ({
-  name: '', accent: '#ff7043', base: '#131416', ink: '#ffffff', logo: null,
+  name: '', accent: '#f1f2ee', base: '#131416', ink: '#ffffff', logo: null,
   face: 'Modern', tone: 'Clear and conversational', disclosure: '', avoid: '', locked: false,
 });
 export const newShot = (headline = '', body = '', media = 'abstract'): Shot => ({

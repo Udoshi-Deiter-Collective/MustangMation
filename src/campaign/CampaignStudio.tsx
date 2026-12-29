@@ -49,8 +49,9 @@ function Lookup({ close }: { close: () => void }) {
   };
   return <Modal title="Search Verio" onClose={close}>
     <div className="vc-stack">
-      <label className="vc-search"><Search size={17}/><input autoFocus type="search" value={search} placeholder="Campaigns, templates and tools" aria-label="Search Verio"
+      <label className="vc-search"><Search size={17}/><input data-initial-focus type="search" value={search} placeholder="Campaigns, templates and tools" aria-label="Search Verio"
         onChange={e => { setSearch(e.target.value); setSelected(0); }} onKeyDown={e => {
+          if (e.key === 'Escape') { e.preventDefault(); close(); return; }
           if (e.key === 'Enter') { e.preventDefault(); void pick(selected); }
           if (['ArrowUp','ArrowDown'].includes(e.key)) {
             e.preventDefault();setSelected(n => Math.max(0,Math.min(entries.length-1,n + (e.key === 'ArrowUp' ? -1 : 1))));
@@ -111,8 +112,8 @@ function Shell({ children }: { children: ReactNode }) {
     </nav>
     <div className="vc-nav-bottom">
       {link('help')}
-      {production ? <button type="button" className="vc-user" aria-label={'Account: ' + (user?.displayName || user?.email)} onClick={() => { setAccount(true); }}>
-        <b>{initials}</b><span>{user?.displayName || user?.email}<small>{user?.role === 'admin' ? 'Administrator' : 'Editor'}</small></span><Settings2 size={17}/></button> :
+      {production ? <button type="button" className="vc-user" title={user?.displayName || user?.email} onClick={() => { setAccount(true); }}>
+        <i className="sr-only">Account: </i><b>{initials}</b><span>{user?.displayName || user?.email}<small>{user?.role === 'admin' ? 'Administrator' : 'Editor'}</small></span><Settings2 size={17}/></button> :
         <button type="button" className="vc-user" onClick={signIn} title="Sign in"><UserCircle2 size={24}/><span>Guest workspace<small>In this tab only</small></span><LogIn size={16}/></button>}
     </div>
   </div>;

@@ -206,9 +206,9 @@ export function OnboardingModal({
         <div className="px-5 pt-5 pb-4 sm:px-6 border-b border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] shrink-0">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-[var(--radius-md)] overflow-hidden border border-[var(--color-outline-variant)] bg-[var(--color-surface-container)] shrink-0">
+              <div className="w-10 h-10 shrink-0">
                 <img
-                  src="/campaign/verio.svg"
+                  src="/brand/mark.svg"
                   alt="Verio emblem"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"

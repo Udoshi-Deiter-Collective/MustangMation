@@ -1,27 +1,4 @@
 :root {
-  --v-bg: #f8f8f8;
-  --v-sidebar: #f1f1f1;
-  --v-panel: white;
-  --v-surface: #eaeaea;
-  --v-over: #e2e2e3;
-  --v-on: #16161b;
-  --v-body: #404046;
-  --v-muted: #64646c;
-  --v-dim: #62636c;
-  --v-line: #dedee2;
-  --v-strong: #c5c5cb;
-  --v-accent: #ff7748;
-  --v-link: #9f340e;
-  --v-tint: #ffe6db;
-  --v-alert: #a42028;
-  --v-warn: #fff0e6;
-  --v-good: #05674a;
-  --v-radius: 12px;
-  --v-font: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
-  --v-heading: 'Bricolage Grotesque', var(--v-font);
-  --v-action-ink: #231309;
-  --v-accent-hover: #ff9267;
-  --v-strong-border: #727279;
   --v-shadow: 0 1px 3px #05050809;
   --v-inset: inset 0 1px 2px #05050808;
   color-scheme: light;
@@ -38,27 +15,9 @@
   isolation: isolate;
 }
 :root.dark, :root[data-theme="dark"], .vc-hero {
-  --v-strong-border: #878790;
   --v-shadow: 0 2px 4px #0505081c;
   --v-inset: inset 0 1px 3px #05050824;
   color-scheme: dark;
-  --v-bg: #101012;
-  --v-sidebar: #161618;
-  --v-panel: #1b1b1f;
-  --v-surface: #232327;
-  --v-over: #2e2e33;
-  --v-on: #faf9f7;
-  --v-body: #d1d0d4;
-  --v-muted: #a3a3ac;
-  --v-dim: #96969f;
-  --v-line: #2c2c31;
-  --v-strong: #414147;
-  --v-accent: #ff794a;
-  --v-link: #ff895d;
-  --v-tint: #39261f;
-  --v-alert: #ff9c99;
-  --v-warn: #341f1e;
-  --v-good: #7eddb9;
 }
 .vc * { box-sizing: border-box; }
 .vc button, .vc input, .vc textarea, .vc select, .vc a { font-family: inherit; letter-spacing: inherit; font-size: inherit; }

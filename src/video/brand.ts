@@ -28,7 +28,7 @@ export const BRAND_FONT_FILES: readonly (BrandFace & { file: string })[] = [
   { ...FACES.figure, file: 'fonts/jetbrains-mono-latin-600-normal.woff2' },
 ];
 
-export const BRAND_LOGO_FILE = 'assets/aistudio/mustangmation_0fe0acca.png';
+export const BRAND_LOGO_FILE = 'brand/icon-512.png';
 
 /** CSS stack for a brand family; measuring and drawing must use the same one. */
 export function fontStack(family: string): string {

@@ -2,8 +2,6 @@
 .vc-nav { position:fixed; inset:0 auto 0 0; width:var(--v-nav); border-right:1px solid var(--v-line); background:var(--v-sidebar); z-index:10; }
 .vc-nav-content { display:flex; flex-direction:column; width:100%; height:100%; padding:0 15px; overflow-y:auto; scrollbar-width:thin; }
 .vc-logobar { display:flex; align-items:center; justify-content:space-between; min-height:82px; padding-left:12px; }
-.vc .vc-brand { display:flex; align-items:center; gap:9px; font-family:var(--v-font); font-size:28px; line-height:1; font-weight:700; letter-spacing:-.065em; color:var(--v-on); }
-.vc .vc-brand img { width:32px; height:32px; }
 .vc-nav-content nav { display:flex; flex-direction:column; gap:4px; padding:2px 0 12px; }
 .vc-nav-content nav p { padding:0 13px; margin:24px 0 8px; font-size:10.5px; text-transform:uppercase; font-weight:700; letter-spacing:.115em; color:var(--v-dim); }
 .vc-nav-content nav p:first-child { margin-top:9px; }
@@ -33,9 +31,9 @@
 .vc-content > .vc-loading { height:50vh; }
 .vc-hero { border-radius:20px; position:relative; min-height:clamp(328px,25vw,412px); padding:40px 32px 30px; display:grid; align-items:center; justify-items:center; overflow:hidden; color:#fff; background:#06152a url('/campaign/horizon.webp') center 48%/cover no-repeat; box-shadow:inset 0 0 0 1px #ffffff0d; }
 .vc-hero-inner { width:min(94%,736px); min-width:0; display:flex; flex-direction:column; align-items:center; }
-.vc .vc-hero h1 { text-align:center; font-weight:600; letter-spacing:-.043em; color:white; font-size:clamp(34px,3vw,52px); margin-bottom:25px; line-height:1.07; text-shadow:0 2px 20px #0005; }
-.vc-composer { background:linear-gradient(165deg,rgba(28,32,42,.95),rgba(17,20,27,.94)); backdrop-filter:blur(20px); border:1px solid #ffffff42; border-radius:18px; padding:17px 14px 14px; width:100%; min-width:0; box-shadow:0 14px 42px #0004, inset 0 1px 0 #ffffff08; transition:border-color .18s; }
-.vc-composer:focus-within { border-color:#ffab85; }
+.vc .vc-hero h1 { text-align:center; font-weight:750; letter-spacing:-.035em; color:white; font-size:clamp(34px,3vw,52px); margin-bottom:25px; line-height:1.07; text-shadow:0 2px 20px #0005; }
+.vc-composer { background:linear-gradient(165deg,rgba(24,30,69,.95),rgba(13,17,48,.96)); backdrop-filter:blur(20px); border:1px solid #ffffff42; border-radius:18px; padding:17px 14px 14px; width:100%; min-width:0; box-shadow:0 14px 42px #0004, inset 0 1px 0 #ffffff08; transition:border-color .18s; }
+.vc-composer:focus-within { border-color:var(--v-accent); }
 .vc .vc-composer textarea { resize:none; background:transparent; width:100%; padding:1px 7px; font:400 16px/1.55 var(--v-font); letter-spacing:-.012em; color:#fff; outline:none; display:block; min-height:58px; margin-bottom:10px; }
 .vc .vc-composer textarea::placeholder { color:#b8bbc6; }
 .vc-tools,.vc-hero-links,.vc-attachments,.vc-attached { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
@@ -102,7 +100,6 @@
 
 .vc-collapsed { --v-nav:74px; }
 .vc-collapsed .vc-nav :is(.vc-nav-item span,.vc-end,nav p,.vc-user span,.vc-user svg:last-child) { display:none; }
-.vc-collapsed .vc-nav .vc-brand { font-size:0; gap:0; }
 .vc-collapsed .vc-logobar, .vc-collapsed .vc-user { padding-left:0; padding-right:0; justify-content:center; }
 .vc-collapsed nav .vc-nav-item:is(:nth-of-type(7),:nth-of-type(10)) { margin-top:20px; }
 @media (min-width: 1660px) { .vc-shell:not(.vc-collapsed) { --v-nav:248px; } .vc-page .vc-grid { grid-template-columns:repeat(5,minmax(0,1fr)); } }

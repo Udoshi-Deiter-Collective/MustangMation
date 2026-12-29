@@ -1,12 +1,13 @@
 @import "tailwindcss";
 @import "./campaign/core.css";
+@import "./brand/verio.css";
 @import "./components/production.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* One desktop workspace across Create, video production, account and admin. */
 #root { min-width: 1024px; }
 
-/* Self-hosted brand and UI faces (public/fonts, OFL). */
+/* Keep the established creative and measured video faces separate from the Archivo interface. */
 @font-face {
   font-family: 'DM Sans';
   font-style: normal;
@@ -84,34 +85,6 @@
   font-display: swap;
   src: url('/fonts/jetbrains-mono-latin-700-normal.woff2') format('woff2');
 }
-@font-face {
-  font-family: 'Inter';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/fonts/inter-latin-400-normal.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Inter';
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url('/fonts/inter-latin-500-normal.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Inter';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url('/fonts/inter-latin-600-normal.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Inter';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('/fonts/inter-latin-700-normal.woff2') format('woff2');
-}
 
 @theme {
   --font-sans: var(--v-font);
@@ -128,12 +101,11 @@
   --color-primary-strong: var(--v-link);
   --color-primary-container: var(--v-tint);
   --color-on-primary-container: var(--v-link);
-  --color-inverse-primary: #FF8A50;
 
   /* ── Secondary & Tertiary ──────────────────────────── */
-  --color-secondary: #26211E;
-  --color-secondary-hover: #38322E;
-  --color-on-secondary: #F7F5F3;
+  --color-secondary: var(--verio-ink);
+  --color-secondary-hover: #20274c;
+  --color-on-secondary: white;
   --color-tertiary: #1D4ED8;
   --color-on-tertiary: #FFFFFF;
   --color-tertiary-container: #E0E8FF;
@@ -282,11 +254,10 @@
   --color-primary-strong: var(--v-link);
   --color-primary-container: var(--v-tint);
   --color-on-primary-container: var(--v-link);
-  --color-inverse-primary: #B83F0A;
 
-  --color-secondary: #F3F1EE;
-  --color-secondary-hover: #D9D4CF;
-  --color-on-secondary: #1A1816;
+  --color-secondary: var(--v-on);
+  --color-secondary-hover: var(--v-body);
+  --color-on-secondary: var(--verio-ink);
   --color-tertiary: #8AB4FF;
   --color-on-tertiary: #14213D;
   --color-tertiary-container: #14213D;

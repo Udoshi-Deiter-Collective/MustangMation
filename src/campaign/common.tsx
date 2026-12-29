@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import {
   Check, ChevronDown, CircleAlert, Film, Image as ImageIcon, LoaderCircle, Moon, Music2, Shapes, Sun, X, type LucideIcon,
 } from 'lucide-react';
@@ -9,7 +9,11 @@ import { messageOf } from './client';
 import { studioUserHeaders } from '../utils/studioRequest';
 
 export function Verio() {
-  return <span className="vc-brand"><img src="/campaign/verio.svg" alt="" width="32" height="32"/>Verio</span>;
+  return <span className="verio-logo">
+    <img src="/brand/logo.svg" className="verio-on-light" alt="Verio" width="124" height="30"/>
+    <img src="/brand/logo-white.svg" className="verio-on-dark" alt="Verio" width="124" height="30"/>
+    <img src="/brand/mark.svg" className="verio-mark" alt="Verio" width="30" height="30"/>
+  </span>;
 }
 
 export function IconButton({ icon: Icon, label, onClick, className = '', active, disabled, children }: {
@@ -32,9 +36,12 @@ export function Modal({ title, onClose, children, wide, locked, compact }: {
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => {
+  // Close while the dialog is still attached so the browser restores
+  // keyboard focus to the opener, including when another dialog is underneath.
+  useLayoutEffect(() => {
     const el = ref.current!;
     el.showModal();
+    el.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
     return () => el.close();
   }, []);
   return <dialog ref={ref} className={'vc-modal' + (wide ? ' vc-wide' : compact ? ' vc-compact' : '')}
@@ -96,7 +103,7 @@ export function TextField({ label, value, onChange, max = 120, lines, placeholde
   label: string; value: string; onChange: (s: string) => void; max?: number; lines?: number; placeholder?: string;
   disabled?: boolean; type?: 'text'|'email'|'url'|'search'; required?: boolean; autoFocus?: boolean;
 }) {
-  const props = { value, maxLength: max, placeholder, disabled, autoFocus, required, dir:'auto' };
+  const props = { value, maxLength: max, placeholder, disabled, 'data-initial-focus':autoFocus||undefined, required, dir:'auto' };
   return <label className="vc-field"><span>{label}{value.length > max * .8 && <small>{value.length}/{max}</small>}</span>
     {lines ? <textarea {...props} rows={lines} onChange={e => onChange(e.target.value)}/> :
       <input {...props} type={type} onChange={e => onChange(e.target.value)}/>}
