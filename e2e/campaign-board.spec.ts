@@ -1,10 +1,27 @@
 import { compareMaster } from './support/previewParity';
 import { writeFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { signIn, openStage } from './support/studio';
+import { checkMasterFit } from './support/masterReview';
 import { guideCamera } from './support/verioCapture';
 
 test.use({ actionTimeout: 20000 });
+
+// Warm the native video controls by actually playing the local master.
+// Wait for decoded playback so the lesson doesn't capture a buffering ring.
+async function watchOpening(video: Locator, seconds: number) {
+  await video.evaluate(async (player: HTMLVideoElement) => {
+    player.currentTime = 0;
+    await player.play();
+  });
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), {timeout:15000})
+    .toBeGreaterThan(0.9);
+  await video.evaluate((v: HTMLVideoElement, time) => {
+    v.pause();
+    v.currentTime = time;
+  }, seconds);
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 3)).toBe(true);
+}
 
 const script = [
   'Looking for a quiet weekend on the coast? Come away with Maré and leave the rush of the city behind.',
@@ -137,8 +154,8 @@ test('a local advertising storyboard keeps all six uploaded visuals, the script 
     await expect(page.getByTestId('generate-video').getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
     const master = page.locator('video[aria-label^="Master video preview"]').first();
     await expect(master).toBeInViewport();
-    await master.evaluate((player: HTMLVideoElement) => { player.currentTime = 1.5 });
-    await expect.poll(() => master.evaluate((player: HTMLVideoElement) => !player.seeking && player.readyState >= 2)).toBe(true);
+    await watchOpening(master, 1.5);
+    await checkMasterFit(page, info);
     await camera.take('06-stage4-video-producer');
     await button('Inspect frames').click();
     const inspect = page.getByRole('dialog', { name: 'Inspect master frames' });
@@ -164,8 +181,7 @@ test('a local advertising storyboard keeps all six uploaded visuals, the script 
     await expect(page.getByTestId('publish-blocker')).toHaveCount(0);
     if (camera.capture) {
       const preview = page.getByTestId('publish-preview').locator('video');
-      await preview.evaluate((player: HTMLVideoElement) => { player.currentTime = 2 });
-      await expect.poll(() => preview.evaluate((player: HTMLVideoElement) => !player.seeking && player.readyState >= 2)).toBe(true);
+      await watchOpening(preview, 2);
     }
     await camera.take('07-stage5-publisher-monitor');
     await button('Edit channel copy').click();

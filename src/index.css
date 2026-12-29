@@ -965,8 +965,11 @@ canvas {
   *,
   *::before,
   *::after {
-    transition-duration: 120ms !important;
-    animation-duration: 120ms !important;
+    /* A positive duration here also animates elements that never opted in,
+       including the size of the finished video during window resizes. */
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
   }
   .btn:active:not(:disabled, [aria-disabled="true"]) {
     transform: none !important;

@@ -887,7 +887,7 @@ export function Stage4VideoProducer({
     if (isExternalMaster && stage4.masterRender) {
       const extMaster = stage4.masterRender;
       return (
-        <div className={STAGE_PAGE}>
+        <div className={`${STAGE_PAGE} studio-upload-review`}>
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
             <div>
               <p className="ember-overline text-[var(--color-primary-strong)]">
@@ -911,7 +911,7 @@ export function Stage4VideoProducer({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          <div className="studio-upload-grid grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
             <section
               aria-label="Uploaded 9:16 master player"
               className="xl:col-span-5 ember-card p-6 flex flex-col items-center gap-4"
@@ -996,7 +996,7 @@ export function Stage4VideoProducer({
   }
 
   return (
-    <div className={`${STAGE_PAGE} studio-assembly`}>
+    <div className={`${STAGE_PAGE} studio-assembly`} data-stored={activeMasterVideo ? true : undefined}>
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
@@ -1062,17 +1062,19 @@ export function Stage4VideoProducer({
                 </span>
               </div>
 
-              <div className="studio-frame relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
-                <video
-                  key={activeMasterVideo.downloadUrl}
-                  ref={masterPlayer}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  src={activeMasterVideo.downloadUrl}
-                  aria-label={`Master video preview for ${topic.title}`}
-                  className="w-[270px] h-[480px] sm:w-[300px] sm:h-[533px] object-cover block"
-                />
+              <div className="studio-master-fit">
+                <div className="studio-frame relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
+                  <video
+                    key={activeMasterVideo.downloadUrl}
+                    ref={masterPlayer}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    src={activeMasterVideo.downloadUrl}
+                    aria-label={`Master video preview for ${topic.title}`}
+                    className="w-[270px] h-[480px] sm:w-[300px] sm:h-[533px] object-contain block"
+                  />
+                </div>
               </div>
 
               <div className="studio-file-tools w-full flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-outline-variant)] text-xs">
