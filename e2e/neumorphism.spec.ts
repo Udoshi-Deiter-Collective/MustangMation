@@ -112,10 +112,52 @@ test('forced colors keep keyboard focus and the current destination visible', as
   await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
   await signIn(page);
   await openStage(page, 'The List');
-  const current = page.locator('.studio-rail [aria-current=page]:visible');
-  await expect(current).toHaveCSS('border-top-width', '2px');
+  // System colors vary with the active high-contrast palette.
+  const highlight = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'forced-color-adjust: none; color: Highlight';
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  async function expectSelection(control: Locator) {
+    await expect(control).toBeVisible();
+    await expect(control).not.toBeFocused();
+    await expect(control).toHaveCSS('outline-style', 'solid');
+    await expect(control).toHaveCSS('outline-width', '2px');
+    await expect(control).toHaveCSS('outline-color', highlight);
+    await expect(control).toHaveCSS('outline-offset', '-2px');
+  }
   const search = page.getByRole('searchbox', { name: 'Search topics' });
-  await page.keyboard.press('Tab');
   await search.focus();
+  await page.keyboard.press('Tab');
+  const filters = page.getByRole('group', { name: 'Filter by topic status' });
+  const button = filters.getByRole('button', { name: 'All', exact: true });
+  await expect(button).toBeFocused();
+  await expect(button).toHaveCSS('outline-style', 'solid');
+  await expect(button).toHaveCSS('outline-width', '4px');
+  await page.keyboard.press('Shift+Tab');
+  await expect(search).toBeFocused();
   await expect(search).toHaveCSS('outline-style', 'solid');
+  await expectSelection(page.locator('.studio-rail [aria-current=page]:visible'));
+  await expectSelection(filters.locator('.ember-segmented-btn-active'));
+  await page.getByRole('button', { name: 'Open onboarding guide' }).click();
+  const guide = page.getByRole('group',{ name:'Onboarding guide sections' });
+  await guide.getByRole('button', {name:'Guides'}).focus();
+  await expectSelection(guide.locator('button[aria-pressed=true]'));
+  await page.keyboard.press('Escape');
+  await page.goto('/studio#create');
+  const group = page.getByRole('group', {name:'Template type'});
+  const all = group.getByRole('button', {name:'All',exact:true});
+  const stills = group.getByRole('button', {name:'Stills'});
+  await expectSelection(all);
+  const initial = await stills.boundingBox();
+  await stills.focus();
+  await page.keyboard.press('Space');
+  await expect(stills).toHaveCSS('outline-width','4px');
+  await expect(stills).toHaveAttribute('aria-pressed', 'true');
+  await expect(all).toHaveAttribute('aria-pressed', 'false');
+  // Selection must not change the control's border box.
+  expect((await stills.boundingBox())!.height).toBe(initial!.height);
 });
