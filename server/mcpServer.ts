@@ -32,6 +32,7 @@ import { runIdempotentTool } from './idempotency';
 import { markIdempotencySpent } from './idempotencySpend';
 import { stripView } from '../src/utils/workspaceDiff';
 import { probeMediaFile } from './mediaEngine';
+import { inspectFrames, inspectFramesArgs, listOverlays, listOverlaysArgs, MAX_INSPECTED_FRAMES } from './frameInspection';
 import {
   formatApiError,
   runStage2ScriptGeneration,
@@ -275,6 +276,36 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: 'inspect_frames',
+    description:
+      'Look at still frames of a topic\'s finished video. Returns JPEG images with the frame number and sampleTimeSec of each. Read-only. Pass sampleTimeSec to list_overlays to match the text on screen.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        topicId: { type: 'integer' },
+        source: { type: 'string', enum: ['master', 'video'], description: 'master (default) is the finished video; video is the generated AI picture before captions and voice.' },
+        times: { type: 'array', items: { type: 'number', minimum: 0 }, maxItems: MAX_INSPECTED_FRAMES, description: 'Seconds to look at. Use this or frames; with neither, four evenly spaced frames are returned.' },
+        frames: { type: 'array', items: { type: 'integer', minimum: 0 }, maxItems: MAX_INSPECTED_FRAMES, description: 'Zero-based frame numbers to look at.' },
+        maxSize: { type: 'integer', minimum: 128, maximum: 1920, description: 'Longest side of each image in pixels (default 640).' },
+        includeImage: { type: 'boolean', description: 'false returns the frame times and video size without images.' },
+      },
+      required: ['topicId'],
+    },
+  },
+  {
+    name: 'list_overlays',
+    description:
+      'List the captions, figures, labels and brand mark placed on a topic\'s rendered video, with position, timing and whether each is inside the safe zone. Read-only. Uploaded videos and older renders have no recorded positions.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        topicId: { type: 'integer' },
+        timeSec: { type: 'number', minimum: 0, description: 'Only what is on screen at this moment.' },
+      },
+      required: ['topicId'],
+    },
+  },
+  {
     name: 'generate_publish_package',
     description:
       'Run Stage 5A (AI Publisher) to generate platform-tailored metadata for TikTok, YouTube Shorts, Instagram Reels, and Facebook Reels.',
@@ -459,6 +490,35 @@ export const MCP_RESOURCES = [
   },
 ] as const;
 
+/** What a client started with --compact sees: two functions that reach the whole catalogue above. */
+export const MCP_COMPACT_TOOLS = [
+  {
+    name: 'search_studio_tools',
+    description: 'Find Verio studio tools. An exact tool name returns its full input schema; other words return matching names and descriptions; an empty query lists all.',
+    inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+  },
+  {
+    name: 'run_studio_tool',
+    description: 'Run a tool found with search_studio_tools. Some tools change saved work or spend provider credits; read the description first.',
+    inputSchema: {
+      type: 'object',
+      properties: { name: { type: 'string' }, arguments: { type: 'object', description: 'Arguments matching that tool\'s input schema.' } },
+      required: ['name'],
+    },
+  },
+] as const;
+
+function searchStudioTools(raw: unknown) {
+  const query = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  const exact = MCP_TOOLS.find((tool) => tool.name === query);
+  if (exact) return textResult({ tools: [exact] });
+  const words = query.split(/\s+/).filter(Boolean);
+  const tools = MCP_TOOLS
+    .filter((tool) => { const text = `${tool.name} ${tool.description}`.toLowerCase(); return words.every((word) => text.includes(word)); })
+    .map(({ name, description }) => ({ name, description }));
+  return textResult({ tools });
+}
+
 /** Test-only seam; empty in production and not reachable from MCP input. */
 export const mcpTestHooks: { beforeCommit?: (toolName: string) => Promise<void> | void } = {};
 
@@ -493,6 +553,11 @@ function textResult(payload: unknown, isError = false) {
   };
 }
 
+function invalidArguments(error: z.ZodError) {
+  const problems = error.issues.slice(0, 5).map((issue) => (issue.path.length ? `${issue.path.join('.')}: ${issue.message}` : issue.message));
+  return textResult({ error: 'Invalid arguments.', code: 'VALIDATION', problems }, true);
+}
+
 function isRequestObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -513,6 +578,8 @@ export const MCP_TOOL_ROLES = {
   synthesize_voiceover: 'editor',
   render_master_mp4: 'editor',
   run_qa_gate: 'editor',
+  inspect_frames: 'editor',
+  list_overlays: 'editor',
   generate_publish_package: 'editor',
   apply_telemetry_feedback: 'editor',
   save_script: 'editor',
@@ -547,6 +614,8 @@ export async function handleMcpJsonRpc(
     jobService?: JobService;
     /** True for mcp-stdio, which runs no job runtime: jobs it submits are executed by the web process. */
     noJobRuntime?: boolean;
+    /** Advertise MCP_COMPACT_TOOLS instead of the full catalogue. */
+    compact?: boolean;
   } = {},
 ): Promise<JsonRpcResponse | null> {
   if (options.identity?.kind === 'user' && isRequestObject(input) &&
@@ -563,7 +632,7 @@ export async function handleMcpJsonRpc(
 
 async function handleMcpRequest(
   input: unknown,
-  options: { dataDir?: string; identity?: Principal | null; jobService?: JobService; noJobRuntime?: boolean } = {},
+  options: { dataDir?: string; identity?: Principal | null; jobService?: JobService; noJobRuntime?: boolean; compact?: boolean } = {},
 ): Promise<JsonRpcResponse | null> {
   // Inputs come straight from JSON.parse (stdio) or the body parser, so `null`, arrays and
   // primitives must be rejected before any property access.
@@ -602,7 +671,7 @@ async function handleMcpRequest(
         return { jsonrpc: '2.0', id, result: {} };
 
       case 'tools/list':
-        return { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } };
+        return { jsonrpc: '2.0', id, result: { tools: options.compact ? MCP_COMPACT_TOOLS : MCP_TOOLS } };
 
       case 'resources/list':
         return { jsonrpc: '2.0', id, result: { resources: MCP_RESOURCES } };
@@ -745,13 +814,17 @@ async function handleMcpRequest(
       }
 
       case 'tools/call': {
-        const toolName = String(req.params?.name ?? '');
+        // Unwrapped first, so the role check, audit row and idempotency all see the tool that really runs.
+        const called = options.compact && req.params?.name === 'run_studio_tool'
+          ? isRequestObject(req.params.arguments) ? req.params.arguments : {}
+          : req.params;
+        const toolName = String(called?.name ?? '');
         const identity = options.identity ?? null;
         const required: RequiredRole = (MCP_TOOL_ROLES as Record<string, RequiredRole>)[toolName] ?? 'editor';
         const denied = mcpToolDenial(identity, required);
         if (denied || !identity) return { jsonrpc: '2.0', id, error: denied ?? { code: -32001, message: 'Unauthorized: sign in with a personal MCP token.' } };
         setContextPrincipal({ userId: identity.userId, displayName: identity.displayName, role: identity.role });
-        const args = (req.params?.arguments ?? {}) as Record<string, unknown>;
+        const args = (called?.arguments ?? {}) as Record<string, unknown>;
         setContextTool(toolName);
         const started = performance.now();
         // Tool arguments are editorial content and are never logged.
@@ -769,10 +842,12 @@ async function handleMcpRequest(
           const { idempotencyKey, ...toolArgs } = args;
           // isError results (missing topic, missing storyboard, ...) are not stored under the key: the agent fixes the
           // precondition and retries the same call.
-          const result = JOB_TOOLS.has(toolName)
+          const result = options.compact && toolName === 'search_studio_tools'
+            ? searchStudioTools(toolArgs.query)
+            : JOB_TOOLS.has(toolName)
             ? await executeJobTool(toolName, toolArgs, idempotencyKey, identity, options.jobService ?? jobServiceFor(getSql(), options.dataDir), options.noJobRuntime === true)
             : await runIdempotentTool('mcp.' + toolName, idempotencyKey, toolArgs, () =>
-              executeMcpTool(toolName, toolArgs, options?.dataDir, identity), { store: (value) => value.isError !== true });
+              executeMcpTool(toolName, toolArgs, options?.dataDir, identity), { store: (value) => value.isError !== true && !INSPECTION_TOOLS.has(toolName) });
           const failed = (result as { isError?: boolean }).isError === true;
           logToolCall(failed);
           await auditToolCall(identity, toolName, failed);
@@ -809,7 +884,7 @@ async function handleMcpRequest(
  */
 export async function handleMcpStdioLine(
   line: string,
-  options: { dataDir?: string; resolveIdentity?: () => Promise<Principal> } = {},
+  options: { dataDir?: string; resolveIdentity?: () => Promise<Principal>; compact?: boolean } = {},
 ): Promise<JsonRpcResponse | null> {
   const trimmed = line.trim();
   if (!trimmed) return null;
@@ -835,7 +910,7 @@ export async function handleMcpStdioLine(
       };
     }
     try {
-      return await handleMcpJsonRpc(parsed, { dataDir: options.dataDir, identity, noJobRuntime: true });
+      return await handleMcpJsonRpc(parsed, { dataDir: options.dataDir, identity, noJobRuntime: true, compact: options.compact });
     } catch (err) {
       const { error, correlationId } = formatApiError(err);
       return { jsonrpc: '2.0', id: requestId(parsed), error: { code: -32603, message: error, data: { correlationId } } };
@@ -854,6 +929,8 @@ async function auditToolCall(identity: Principal, toolName: string, failed: bool
   });
 }
 
+/** Read-only, and their images are too large to keep under an idempotency key. */
+const INSPECTION_TOOLS = new Set(['inspect_frames', 'list_overlays']);
 const JOB_TOOLS = new Set(['render_master_mp4', 'synthesize_voiceover', 'generate_scene_clip', 'generate_video', 'get_job', 'list_jobs', 'cancel_job']);
 const JOB_LABEL: Record<JobKind, string> = { render: 'render', tts: 'voiceover', scene_clip: 'scene clip', video: 'video' };
 const TOOL_KIND: Record<string, JobKind> = {
@@ -1169,6 +1246,24 @@ async function executeMcpTool(
         artifacts,
         binaryProbe,
       });
+    }
+
+    case 'inspect_frames': {
+      const parsed = inspectFramesArgs.safeParse(args);
+      if (!parsed.success) return invalidArguments(parsed.error);
+      const topic = workspace.topics.find((t) => t.id === parsed.data.topicId);
+      if (!topic) return textResult(`Topic ID ${parsed.data.topicId} not found.`, true);
+      const { summary, images } = await inspectFrames(getSql(), topic.topicCode, parsed.data, dataDir);
+      const text = textResult({ topicCode: topic.topicCode, ...summary });
+      return { ...text, content: [...text.content, ...images.map((data) => ({ type: 'image', data, mimeType: 'image/jpeg' }))] };
+    }
+
+    case 'list_overlays': {
+      const parsed = listOverlaysArgs.safeParse(args);
+      if (!parsed.success) return invalidArguments(parsed.error);
+      const topic = workspace.topics.find((t) => t.id === parsed.data.topicId);
+      if (!topic) return textResult(`Topic ID ${parsed.data.topicId} not found.`, true);
+      return textResult({ topicCode: topic.topicCode, ...(await listOverlays(getSql(), topic.topicCode, parsed.data.timeSec)) });
     }
 
     case 'generate_publish_package': {

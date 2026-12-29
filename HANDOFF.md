@@ -45,7 +45,7 @@
 - `server/storage.ts` — Atomic local disk JSON workspace persistence (`data/workspace.json`), render artifact directory management (`data/renders/topic_<code>/`), and strict path-confinement validators (`resolveConfinedPath`, `assertSafeTopicCode`, `assertSafeFilename`).
 - `server/pipelineService.ts` — Shared Gemini Interactions API business logic for Stages 2, 3A, 3B, 4 (TTS), 5A, and 5C. Consumed by both Express routes and MCP tools.
 - `server/mediaEngine.ts` — `ffmpeg` / `ffprobe` capability detection, WebM+WAV → 1080×1920 H.264/AAC ≥5 Mbps MP4 transcoding, and FFprobe + `silencedetect` binary QA evaluation.
-- `server/mcpServer.ts` — MCP JSON-RPC 2.0 router exposing 9 tools and 3 resources.
+- `server/mcpServer.ts` — MCP JSON-RPC 2.0 router exposing the studio's tools and resources.
 - `server/*.test.ts` — Unit tests (`node:test`) covering storage confinement, FFmpeg/FFprobe binary QA, and MCP protocol handlers.
 
 ### Frontend (`src/`)
@@ -153,6 +153,10 @@ Mutating requests accept an `Idempotency-Key` header (8-128 characters); a repla
 13. `get_job` — Read one job (`jobId`).
 14. `list_jobs` — Active and recent jobs, optionally for one `topicId`.
 15. `cancel_job` — Cancel a queued or running job (starter or admin only).
+16. `inspect_frames` — Return JPEG stills of the finished video, or of the generated AI video with `source: "video"`. Params `topicId`, `times` (seconds) or `frames` (zero-based), up to 8, `maxSize`, `includeImage`. Read-only; the file comes from the artifact record, never from the caller.
+17. `list_overlays` — List recorded captions, figures, labels and the brand mark with position, timing and safe-zone status. Params `topicId`, `timeSec`. Uploaded videos and canvas renders have no recorded positions (`LAYOUT_NOT_RECORDED`).
+
+**Compact mode:** start stdio with `npm run mcp -- --compact` to advertise two tools, `search_studio_tools` and `run_studio_tool`, for clients with a small tool limit. Role checks, audit rows and idempotency apply to the tool that is really run. A client that approves tools by name cannot tell them apart in this mode, so use the full list there.
 
 `save_storyboard` with an approved status now also records an approval (source `mcp`). Job tools submit inside the idempotency lock but wait outside it, so a retried `idempotencyKey` returns the same job; a refused submit (for example `NARRATION_STALE`) is not stored under the key, so the agent can fix the cause and retry.
 
