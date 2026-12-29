@@ -1,3 +1,4 @@
+import { compareMaster } from './support/previewParity';
 import { writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { signIn, openStage } from './support/studio';
@@ -130,6 +131,7 @@ test('a local advertising storyboard keeps all six uploaded visuals, the script 
     const file = await page.request.get((await download.getAttribute('href'))!);
     expect(file.ok()).toBe(true);
     await writeFile(info.outputPath('mare-weekend.mp4'), await file.body());
+    await compareMaster(page, info, info.outputPath('mare-weekend.mp4'), [0.7, 3.4, 16.4, 24.5, 9.6]);
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.getByTestId('proceed-to-publish-button')).toBeEnabled({ timeout: 15000 });
     await expect(page.getByTestId('generate-video').getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);

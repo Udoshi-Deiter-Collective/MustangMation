@@ -1,3 +1,4 @@
+import { findUndrawableText } from '../video/compositor';
 import {PICTURES} from './GenerateVideoPanel';
 import {artDirection} from '../utils/artDirection';
 import { convertStoryboard } from '../utils/convertStoryboard';
@@ -110,6 +111,7 @@ export function Stage3Animator({
   const storyboard = run?.stage3;
   const [count, setCount] = useState<number>();
   const [illustrating, setIllustrating] = useState(false);
+  const lettering = storyboard && findUndrawableText({ title:topic.title, scenes:storyboard.scenes });
   const sceneCount = storyboard?.scenes.length ?? 0;
   const currentFormat = sceneCount >= 6 && sceneCount <= 8;
   const conversion = storyboard && !currentFormat
@@ -343,7 +345,7 @@ export function Stage3Animator({
                 <p className="text-xs">{artDirection(runVideoStyle(run))}</p>
                 <button className="btn btn-outline btn-sm" onClick={onEditTheme}>Change theme in Script</button>
               </div>
-              <StoryboardGrid panelKeys={runProvenance?.visuals?.videoTakes.find(t=>t.selected && t.state==='current')?.panelKeys} key={topic.id} scenes={storyboard.scenes} topicCode={topic.topicCode}
+              <StoryboardGrid generationBlocked={lettering?.message} panelKeys={runProvenance?.visuals?.videoTakes.find(t=>t.selected && t.state==='current')?.panelKeys} key={topic.id} scenes={storyboard.scenes} topicCode={topic.topicCode}
                 direction={[artDirection(runVideoStyle(run)), topic.title, storyboard.characters].filter(Boolean).join(' • ')}
                 flags={storyboard.criticFlags}
                 onToggleFlag={handleToggleFlag}
@@ -404,11 +406,11 @@ export function Stage3Animator({
         testId="stage3-next-bar"
         back={{ label: 'Script', onClick: onBack }}
         tone={next.tone}
-        status={incomplete ? 'Finish the missing illustrations before approval.' : next.status}
+        status={lettering?.message ?? (incomplete ? 'Finish the missing illustrations before approval.' : next.status)}
       >
         <StageActionButton
           onClick={incomplete ? ()=>document.getElementById('illustrate-missing')?.click() : runNext}
-          disabled={next.disabled || Boolean(incomplete && !storyboard?.scenes.some(s=>!s.panel && !s.locked))}
+          disabled={next.disabled || Boolean(lettering && (incomplete || next.kind === 'approve' || next.kind === 'approve-continue')) || Boolean(incomplete && !storyboard?.scenes.some(s=>!s.panel && !s.locked))}
           aria-busy={next.kind === 'busy' || approving}
           className={next.quiet ? 'btn btn-outline' : 'btn btn-primary'}
         >

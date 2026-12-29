@@ -1,3 +1,4 @@
+import { findUndrawableText } from '../video/compositor';
 import { BRAND_LOGO_FILE } from '../video/brand';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -213,6 +214,12 @@ export function Stage4VideoProducer({
     () => (plannedScenes && narration ? timedScenes(plannedScenes, narration) : plannedScenes ?? []),
     [plannedScenes, narration],
   );
+  const lettering = !isExternalRun(run) && plannedScenes?.length
+    ? findUndrawableText({ title:topic.title, scenes:plannedScenes }) : null;
+  const flushBeforeGeneration = async () => {
+    if (lettering) throw new Error(lettering.message);
+    await onFlushBeforePaying();
+  };
   const illustratedBoard = scenes.some(scene=>scene.panel);
   const plannedDuration = Math.max((plannedScenes ?? []).reduce((max, s) => Math.max(max, s.endSec), 0), 1);
   const totalDuration = narration?.durationSec ?? plannedDuration;
@@ -280,7 +287,7 @@ export function Stage4VideoProducer({
     { mode: 'studio' as const, label: 'Use drawn graphics instead', choice: { visualSource: 'studio' as const, pictureKind: 'drawn' as const } },
   ].filter((picture) => picture.mode !== visuals?.mode);
   const renderBlockedReason =
-    renderBlocker(run, { storyboardState }) ?? visuals?.blockedReason ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
+    lettering?.message ?? renderBlocker(run, { storyboardState }) ?? visuals?.blockedReason ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
   const lostUpload = lostUploadedMaster(run, provenance);
   // `captionProvider` is the Admin route, not what timed the captions: a master made from a saved voiceover is captioned
   // from that take's own words. A master from before `timingSource` was recorded names none.
@@ -541,6 +548,7 @@ export function Stage4VideoProducer({
   // the server returns the job"). Errors reach the caller: New take shows them in its dialog; the others in the stage
   // error alert that submitVoiceoverJob sets.
   const requestVoiceover = async (opts?: { force?: boolean; then?: 'render' }): Promise<void> => {
+    if (lettering) throw new Error(lettering.message);
     setSubmittingTts(true);
     try {
       await onGenerateVoiceover(stage4.audioDirection.voiceName, opts);
@@ -682,6 +690,7 @@ export function Stage4VideoProducer({
   };
 
   const submitRender = async (force: boolean): Promise<JobSubmitResponse> => {
+    if (lettering) throw new Error(lettering.message);
     await onFlushWorkspace();
     const response = await submitJobApi({ kind: 'render', topicId: topic.id, force: force || undefined }, newIdempotencyKey());
     jobsStore.track(response.job);
@@ -689,7 +698,7 @@ export function Stage4VideoProducer({
   };
 
   const handleExportMasterVideo = async (serverMaster: boolean) => {
-    if (!scenes.length || isExportingVideo || submittingRender) return;
+    if (!scenes.length || isExportingVideo || submittingRender || lettering) return;
     setExportReference(undefined);
     if (!serverMaster && typeof MediaRecorder === 'undefined') {
       setExportSeverity('error');
@@ -815,12 +824,13 @@ export function Stage4VideoProducer({
     || (next.kind === 'regenerate-narration' && voiceoverBusy)
     || (next.kind === 'render' && (voiceoverBusy || !provenance || (needsTake && useCostReview && !showGenerate)));
   const canRenderAgain = (next.kind === 'continue' || next.kind === 'review-checks') && !isExternalMaster && scenes.length > 0 && !(needsTake && useCostReview);
+  const cannotStart = Boolean(lettering && (reviewGeneration || next.kind === 'render' || next.kind === 'regenerate-narration' || next.kind === 'approve'));
   const actionBar = (
     <StageActionBar
       testId="stage4-next-bar"
       back={{ label: 'Storyboard', onClick: onBack }}
       tone={next.tone}
-      status={next.status}
+      status={cannotStart ? lettering!.message : next.status}
       statusId="stage4-status"
     >
       {canRenderAgain && (
@@ -839,7 +849,7 @@ export function Stage4VideoProducer({
       <StageActionButton
         data-testid={next.kind === 'render' ? 'render-master-button' : next.kind === 'continue' ? 'proceed-to-publish-button' : 'stage4-next-action'}
         onClick={runNext}
-        disabled={next.disabled || nextBusy}
+        disabled={next.disabled || nextBusy || cannotStart}
         aria-busy={nextBusy}
         aria-describedby="stage4-status"
         className="btn btn-primary"
@@ -854,7 +864,7 @@ export function Stage4VideoProducer({
     <StageMenu
       items={[
         { label: 'Download manifest', icon: Download, onSelect: handleDownloadManifest },
-        ...(scenes.length > 0 && !illustratedBoard ? [{ label: 'Export WebM', icon: Film, onSelect: () => void handleExportMasterVideo(false), disabled: isExportingVideo }] : []),
+        ...(scenes.length > 0 && !illustratedBoard ? [{ label: 'Export WebM', icon: Film, onSelect: () => void handleExportMasterVideo(false), disabled: isExportingVideo || Boolean(lettering) }] : []),
         ...(onDeleteTopic ? [{ label: 'Delete topic', icon: Trash2, onSelect: () => onDeleteTopic(topic), disabled: isExportingVideo || rendering, destructive: true }] : []),
       ]}
     />
@@ -1162,15 +1172,19 @@ export function Stage4VideoProducer({
 
         {/* Right: 4A Audio/Voice + Automated QA Gate + 4C Manifest */}
         <div className="studio-production-settings space-y-5">
-          {showGenerate && (
+          {lettering && <div role="alert" className="ember-alert ember-alert-warning" data-testid="generation-text-warning">
+            <AlertTriangle className="size-4 shrink-0 mt-0.5" aria-hidden="true"/>
+            <div><p>{lettering.message}</p><button className="btn btn-outline btn-sm mt-2" type="button" onClick={onBack}>Edit storyboard</button></div>
+          </div>}
+          {showGenerate && !lettering && (
             <GenerateVideoPanel key={`generate-${topic.id}`} topicId={topic.id} topicCode={topic.topicCode} run={run} providers={videoProviders} approved={isApproved}
-              onPictureChoice={onPictureChoice} onFlush={onFlushBeforePaying} onRefreshWorkspace={() => onRefreshWorkspace?.()} />
+              onPictureChoice={onPictureChoice} onFlush={flushBeforeGeneration} onRefreshWorkspace={() => onRefreshWorkspace?.()} />
           )}
 
           {run && !isExternalMaster && (
             <FilmTakes topic={topic} run={run} providers={videoProviders} preferredProvider={preferredVideoProvider} provenance={provenance ?? null}
-              approved={isApproved} styles={styleLibrary} onVideoStyleChange={onVideoStyleChange} onOpenStage2Style={onOpenStage2Style}
-              onFlush={onFlushBeforePaying} onChanged={() => onRefreshProvenance?.()} />
+              approved={isApproved && !lettering} styles={styleLibrary} onVideoStyleChange={onVideoStyleChange} onOpenStage2Style={onOpenStage2Style}
+              onFlush={flushBeforeGeneration} onChanged={() => onRefreshProvenance?.()} />
           )}
 
           {!provenance && provenanceError !== null && !(provenanceError instanceof StudioApiError && provenanceError.status === 404) && (
@@ -1338,7 +1352,7 @@ export function Stage4VideoProducer({
                     type="button"
                     data-testid="voiceover-skip"
                     onClick={() => setVoiceoverSkipped(true)}
-                    disabled={voiceoverBusy}
+                    disabled={voiceoverBusy || Boolean(lettering)}
                     className="btn btn-outline"
                   >
                     <SkipForward className="size-4" />
@@ -1348,7 +1362,7 @@ export function Stage4VideoProducer({
                 {!voiceoverSkipped && <button
                   type="button"
                   onClick={() => void requestVoiceover().catch(() => {})}
-                  disabled={voiceoverBusy}
+                  disabled={voiceoverBusy || Boolean(lettering)}
                   aria-busy={voiceoverBusy}
                   className="btn btn-outline"
                 >

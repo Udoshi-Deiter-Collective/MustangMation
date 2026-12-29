@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import type { CaptionWord } from '../types/media';
 import type { StoryboardScene, VideoFormat } from '../types/pipeline';
+import { findUndrawableText } from '../video/compositor';
 import { masterInputFromStoryboard, type MasterInput } from '../video/props';
 import { StudioApiError } from './apiError';
 import { scriptTokens, type NarrationTimeline } from './narrationTimeline';
@@ -83,6 +84,8 @@ export function previewInput({ response, topicCode, useFilm, ...show }: {
   /** False when the editor chose the drawn graphics over the generated video. */
   useFilm: boolean;
 }): Preview {
+  const unsupported = findUndrawableText(show);
+  if (unsupported) return problem(unsupported.message);
   if (response.problem) return problem(response.problem);
   const { planned, picture } = response;
   const narrated = response.voiceover ? response.timeline : null;

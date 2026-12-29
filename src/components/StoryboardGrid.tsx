@@ -24,6 +24,7 @@ interface Props {
   topicCode: string;
   direction: string;
   panelKeys?:string[];
+  generationBlocked?: string;
   scenes: StoryboardScene[];
   /** The critic's notes; each is shown on the panel whose number it names. */
   flags: readonly CriticFlag[];
@@ -34,7 +35,7 @@ interface Props {
   onBusy: (busy: boolean) => void;
 }
 
-export function StoryboardGrid({ topicCode, panelKeys, direction, scenes, flags, fallback, onChange, onToggleFlag, onBusy }: Props) {
+export function StoryboardGrid({ topicCode, generationBlocked, panelKeys, direction, scenes, flags, fallback, onChange, onToggleFlag, onBusy }: Props) {
   const editor = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<number | null>(null);
   useEffect(() => {
@@ -69,6 +70,7 @@ export function StoryboardGrid({ topicCode, panelKeys, direction, scenes, flags,
   async function illustrate(indices: number[], file?: File) {
     setError('');
     setConfirm([]);
+    if (!file && generationBlocked) { setError(generationBlocked); return; }
     onBusy(true);
     let current = scenes;
     try {
@@ -120,12 +122,12 @@ export function StoryboardGrid({ topicCode, panelKeys, direction, scenes, flags,
           {scenes.filter((s) => s.panel).length} of {scenes.length} illustrations ready
         </span>
         {missing.length > 0 && (
-          <button className="btn btn-outline" id="illustrate-missing" onClick={() => setConfirm(missing)}>
+          <button className="btn btn-outline" id="illustrate-missing" disabled={!!generationBlocked} title={generationBlocked} onClick={() => setConfirm(missing)}>
             Illustrate missing panels
           </button>
         )}
         {unlocked.length > missing.length && (
-          <button className="btn btn-outline" onClick={() => setConfirm(unlocked)}>
+          <button className="btn btn-outline" disabled={!!generationBlocked} title={generationBlocked} onClick={() => setConfirm(unlocked)}>
             Redraw unlocked panels
           </button>
         )}
@@ -288,7 +290,7 @@ export function StoryboardGrid({ topicCode, panelKeys, direction, scenes, flags,
             <button className="btn btn-outline" disabled={i === scenes.length - 1} onClick={() => move(i, i + 1)}>
               Move later
             </button>
-            <button className="btn btn-secondary" disabled={scene.locked} onClick={() => setConfirm([i])}>
+            <button className="btn btn-secondary" disabled={scene.locked || !!generationBlocked} title={generationBlocked} onClick={() => setConfirm([i])}>
               {scene.panel ? 'Regenerate' : 'Illustrate'} panel
             </button>
             <label className="btn btn-outline">
@@ -317,7 +319,7 @@ export function StoryboardGrid({ topicCode, panelKeys, direction, scenes, flags,
         <div ref={node=>node?.scrollIntoView({block:"nearest"})} className="ember-alert ember-alert-warning flex-wrap">
           Generate {confirm.length} image(s) with Gemini? Provider charges apply. Direction and an existing illustration
           may be sent for continuity.
-          <button className="btn btn-primary" onClick={() => void illustrate(confirm)}>
+          <button className="btn btn-primary" disabled={!!generationBlocked} title={generationBlocked} onClick={() => void illustrate(confirm)}>
             Generate images
           </button>
           <button className="btn btn-outline" onClick={() => setConfirm([])}>
