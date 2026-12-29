@@ -221,3 +221,53 @@ test('reframing a vertical ad leaves the square layout untouched and the image c
   await expect(zoom).toHaveValue('1');
   await expect(button(page,'Fit entire image')).toHaveAttribute('aria-pressed','true');
 });
+
+test('trimmed footage loops its own spoken track and image together on export',async({page},info)=>{
+  test.setTimeout(95000);
+  const clip=info.outputPath('spoken.webm');
+  execFileSync('ffmpeg',['-loglevel','error','-f','lavfi','-i','testsrc2=s=320x240:r=30:d=2',
+    '-f','lavfi','-i','flite=text=See the summer collection today:voice=slt,apad=whole_dur=2',
+    '-c:v','libvpx-vp9','-threads','2','-deadline','realtime','-c:a','libopus','-ar','48000','-t','2',clip]);
+  await page.goto('/');
+  await page.getByTitle('Use Fragrance launch template').click();
+  await page.getByLabel('Canvas size').selectOption('rectangle');
+  await page.getByLabel('Creative type').selectOption('video');
+  await button(page,'Motion').click();
+  await page.getByLabel('Full duration').press('Home');
+  await page.getByLabel('Entrance and movement').selectOption('None');
+  await button(page,'Media').click();
+  await page.locator('input[type=file][aria-label="Upload visual"]').setInputFiles(clip);
+  const start=page.getByRole('slider',{name:'Clip start'});
+  const end=page.getByRole('slider',{name:'Clip end'});
+  await expect(end).toBeVisible({timeout:16000});
+  const setRange = (input:typeof start,n:number)=>input.evaluate((el,value)=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(el,String(value));
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+  },n);
+  await setRange(start,.3);await setRange(end,1.3);
+  await expect(start).toHaveValue('0.3');
+  await expect(end).toHaveValue('1.3');
+  await page.getByText('Use original clip audio').click();
+  await button(page,'Play preview').click();
+  await expect(button(page,'Pause preview')).toBeVisible();
+  await button(page,'Pause preview').click();
+  await button(page,'Export').click();
+  await expect(page.getByRole('dialog')).toContainText('Clip audio');
+  const path=await download(page,info,'Video');
+  const streams=JSON.parse(execFileSync('ffprobe',['-v','error','-count_frames','-show_streams','-of','json',path],{encoding:'utf8'})).streams;
+  const video=streams.find((row:{codec_type:string})=>row.codec_type==='video');
+  expect([video.width,video.height,video.nb_read_frames]).toEqual([300,250,'90']);
+  const audio=execFileSync('ffmpeg',['-v','error','-i',path,'-vn','-ac','1','-ar','16000','-f','s16le','-']);
+  const samples=new Int16Array(audio.buffer,audio.byteOffset,audio.byteLength/2);
+  expect(samples.length).toBeGreaterThanOrEqual(47900);
+  function difference(values:ArrayLike<number>,a:number,b:number,length:number){
+    let delta=0;
+    for(let i=0;i<length;i++)delta+=Math.abs(values[i+a]-values[i+b]);
+    return delta/length;
+  }
+  // The 1-second trim should repeat twice. Compare each stream against an
+  // off-cycle window too so silence and frozen frames cannot make this pass.
+  expect(difference(samples,2000,18000,12000)).toBeLessThan(difference(samples,2000,10000,12000)*.65);
+  const pixels=execFileSync('ffmpeg',['-v','error','-i',path,'-an','-vf','scale=60:50','-pix_fmt','gray','-f','rawvideo','-']);
+  expect(difference(pixels,3000*10,3000*40,3000*10)).toBeLessThan(difference(pixels,3000*10,3000*25,3000*10)*.7);
+});

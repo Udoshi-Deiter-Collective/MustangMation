@@ -1,4 +1,5 @@
-import { mediaUrl, atTime, type Asset, type Campaign } from './model';
+import { clipAudio, clipRange, clipTime } from './clip';
+import { mediaUrl, timeline, atTime, type Asset, type Campaign } from './model';
 import { fetchFile,type Source } from './client';
 import { loadFonts, type Layers } from './paint';
 
@@ -29,10 +30,11 @@ export class SceneMedia {
         const asset = assets.find(a => a.id === id);
         if (url.startsWith('/api/') && !asset) throw new Error('An asset is missing. Choose another file.');
         let src = url;
-        if (asset && (url.startsWith('/api/') || asset.mime.startsWith('audio/'))) {
+        const storeAudio=asset?.mime.startsWith('audio/') || (audio && asset?.mime.startsWith('video/') && c.shots.some(s=>s.media===id && s.clipVolume));
+        if (asset && (url.startsWith('/api/') || storeAudio)) {
           const blob = await fetchFile(asset,url,media.signal);
           media.signal.throwIfAborted();
-          if (asset.mime.startsWith('audio/')) media.recordings.set(id,blob);
+          if (storeAudio) media.recordings.set(id,blob);
           if (url.startsWith('/api/')) {
             src = URL.createObjectURL(blob);
             media.owned.add(src);
@@ -91,7 +93,7 @@ export class SceneMedia {
     const { shot, start } = atTime(c, time);
     const el = this.layers.get(shot.media);
     if (!(el instanceof HTMLVideoElement)) return;
-    const target = (shot.start + time - start) % el.duration;
+    const target = clipTime(shot,el.duration,time-start);
     if (Math.abs(el.currentTime - target) < .001 && !el.seeking) return;
     const wait = this.wait(el, 'seeked');
     el.currentTime = Math.min(target, Math.max(0, el.duration - .001));
@@ -103,7 +105,9 @@ export class SceneMedia {
     for (const [id, element] of this.layers) {
       if (!(element instanceof HTMLVideoElement)) continue;
       if (id !== shot.media) { element.pause(); continue; }
-      const target = (shot.start + time - start) % element.duration;
+      element.muted=!shot.clipVolume;
+      element.volume=shot.clipVolume ?? 0;
+      const target = clipTime(shot,element.duration,time-start);
       if (Math.abs(element.currentTime - target) > (playing ? .13 : .003)) element.currentTime = target;
       if (playing && element.paused) void element.play().catch(() => {});
       if (!playing) element.pause();
@@ -123,9 +127,29 @@ export class SceneMedia {
   }
 
   async mix(c: Campaign) {
-    if (!this.tracks.size) return undefined;
+    const clips =timeline(c).filter(item=>item.shot.clipVolume);
+    if (!this.tracks.size && !clips.length) return undefined;
     if (c.voice && c.soundtrack?.id === c.voice.id) throw new Error('Use separate files for voice and soundtrack.');
     const ctx = new OfflineAudioContext(2, 48000 * c.duration, 48000);
+    for (const {shot,index,start,end,length} of clips) {
+      const source=this.recordings.get(shot.media);
+      const layer=this.layers.get(shot.media);
+      if (!source || !(layer instanceof HTMLVideoElement)) throw new Error('Scene '+(index+1)+' needs a clip with audio.');
+      this.signal.throwIfAborted();
+      const player=ctx.createBufferSource();
+      const range=clipRange(shot,layer.duration);
+      player.buffer=await clipAudio(source,ctx,range,length,this.signal);
+      player.loop=length>range.length;
+      const gain=ctx.createGain();
+      const fade=Math.min(.012,length/4);
+      gain.gain.setValueAtTime(0,start);
+      gain.gain.linearRampToValueAtTime(shot.clipVolume!,start+fade);
+      gain.gain.setValueAtTime(shot.clipVolume!,end-fade);
+      gain.gain.linearRampToValueAtTime(0,end);
+      player.connect(gain).connect(ctx.destination);
+      player.start(start);
+      player.stop(end);
+    }
     for (const track of [c.voice, c.soundtrack]) {
       if (!track) continue;
       const node = this.recordings.get(track.id);

@@ -51,8 +51,9 @@ export function PlayerBar({ clock, duration }: { clock: Playback; duration: numb
   </div>;
 }
 
-export function Preview({ campaign: c, guide, clock, source, assets, resolution = 1080, quiet, thumbnail, onIssues }: {
+export function Preview({ campaign: c, guide, clock, source, assets, resolution = 1080, quiet, thumbnail, onIssues, onClipDurations }: {
   campaign: Campaign; guide?: boolean; clock?: Playback; source?: Source; assets?: Asset[];
+  onClipDurations?: (durations:Record<string,number>)=>void;
   resolution?: number; quiet?: boolean; thumbnail?: boolean; onIssues?: (issues: string[]) => void;
 }) {
   const { library, client } = useCreative();
@@ -78,6 +79,12 @@ export function Preview({ campaign: c, guide, clock, source, assets, resolution 
     return () => controller.abort();
     // Assets are immutable. Reload only when the referenced IDs, source or types change.
   }, [key, src, audio]);
+  useEffect(()=>{
+    if (!onClipDurations || !media) return;
+    const durations:Record<string,number>={};
+    for (const [id,layer] of media.layers) if(layer instanceof HTMLVideoElement) durations[id]=layer.duration;
+    onClipDurations(durations);
+  },[media,onClipDurations]);
   useLayoutEffect(() => {
     if (!media || !ref.current) return;
     const ctx = ref.current.getContext('2d');

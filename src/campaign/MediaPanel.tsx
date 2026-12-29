@@ -6,6 +6,7 @@ import { useCreative } from './studio';
 import { visualAccept, messageOf } from './client';
 import { AssetPreview, ErrorLine, FileButton, IconButton, Modal, Options, Slider, Spinner, TextField, Toggle, useTask } from './common';
 import { fetchFile } from './client';
+import { clipRange } from './clip';
 
 // Remove only background pixels connected to the outer edge. A light product
 // label surrounded by a different color stays intact.
@@ -90,7 +91,7 @@ function Cutout({ asset, apply, close }: { asset: Asset; apply: (media: string) 
   </Modal>;
 }
 
-export function MediaPanel({ edit, index, clock }: Controls) {
+export function MediaPanel({ edit, index, clock,clipDuration }: Controls) {
   const { c,shot,change } = edit;
   const s = c.shots[index];
   const { library,client,capabilities,upload,addAsset,confirm,signIn,toast } = useCreative();
@@ -100,13 +101,14 @@ export function MediaPanel({ edit, index, clock }: Controls) {
   const { busy, error, run } = useTask();
   const asset = library.assets.find(a => a.id === s.media);
   const visuals = library.assets.filter(a => !a.mime.startsWith('audio/'));
+  const clip=clipDuration ? clipRange(s,clipDuration) : null;
   const crop = cropFor(s,c.format);
   const frame = (patch:Partial<Crop>) => shot(index,cropPatch(s,c.format,patch));
   const local=!!s.crops?.[c.format];
   const independent=Object.keys(s.crops ?? {}) as Format[];
   const pick = (media: string) => {
     clock.pause();
-    if(media!==s.media) shot(index,{media,...defaultCrop(),crops:undefined,start:0,exposure:0});
+    if(media!==s.media) shot(index,{media,...defaultCrop(),crops:undefined,start:0,clipEnd:undefined,clipVolume:undefined,exposure:0});
   };
   const attach = (files: File[]) => run(async () => {
     if (files.some(f => !visualAccept.split(',').includes(f.type))) throw new Error('Choose photos or video clips.');
@@ -149,10 +151,19 @@ export function MediaPanel({ edit, index, clock }: Controls) {
           <AssetPreview asset={a}/></button>)}
       </div></>}
     {asset?.mime.startsWith('image/') && <button type="button" className="vc-btn" onClick={() => setCutout(true)}><Eraser size={16}/>Remove solid background</button>}
-    {asset?.mime.startsWith('video/') && <>
-      <Slider label="Clip start" value={s.start} min={0} max={Math.max(90,s.start)} step={.1} display={s.start.toFixed(1)+'s'}
+    {asset?.mime.startsWith('video/') && clip && clipDuration && <>
+      <div className="vc-row"><h3>Clip trim</h3><small>{clipDuration.toFixed(1)}s source</small></div>
+      <Slider label="Clip start" value={clip.start} min={0} max={Math.max(0,clip.end-.1)} step={.01} display={clip.start.toFixed(2)+'s'}
         onChange={start => shot(index,{start})}/>
-      <small>Clips loop to fill the scene. Add audio separately on the Audio tab.</small>
+      {c.kind !== 'still' && <>
+        <Slider label="Clip end" value={clip.end} min={Math.min(clip.duration,clip.start+.1)} max={clip.duration} step={.01}
+          display={clip.end.toFixed(2)+'s'} onChange={clipEnd=>shot(index,{clipEnd})}/>
+        <small>The selected {clip.length.toFixed(2)}s loops to fill the scene.</small>
+        <Toggle label="Use original clip audio" checked={!!s.clipVolume} onChange={yes=>shot(index,{clipVolume:yes ? 1 : 0})}/>
+        {!!s.clipVolume && <Slider label="Clip volume" min={.01} value={s.clipVolume} onChange={clipVolume=>shot(index,{clipVolume})}/>}
+        <small>Use audio you have permission to share. Clip audio mixes with voiceover and soundtrack in video exports.</small>
+      </>}
+      <button type="button" className="vc-link" onClick={()=>shot(index,{start:0,clipEnd:undefined})}>Reset clip trim</button>
     </>}
     <div className="vc-row"><h3>Framing</h3>
       <IconButton icon={RotateCcw} label="Reset framing" onClick={() => frame(defaultCrop())}/></div>

@@ -120,6 +120,7 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
   const [dialog,setDialog] = useState<Dialog>('');
   const [guide,setGuide] = useState(false);
   const [variant,setVariant] = useState('');
+  const [durations,setDurations] = useState<Record<string,number>>({});
   const [issues,setIssues] = useState<string[]>([]);
   const [hide,setHide] = useState(false);
   const { switcher } = useStudioTheme();
@@ -132,7 +133,7 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
   const close = () => setDialog('');
   const select = (section: Section) => { clock.pause();setHide(false);setPart(section); };
   const selectVariant = (key:string) => { clock.seek(0);setVariant(key); };
-  const controls: Controls = {edit,clock,index,select,variant:selected?.key ?? '',selectVariant,
+  const controls: Controls = {edit,clock,index,select,clipDuration:durations[c.shots[index].media],variant:selected?.key ?? '',selectVariant,
     showHistory:() => show('history'), openExport:() => show('export'),openProduction:() => show('production')};
   const Panel = panels[part];
   const back = () => run(async () => { clock.pause();await edit.save();go('campaigns'); });
@@ -218,7 +219,7 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
             edit.shot(index,cropPatch(c.shots[index],c.format,{x:axis(d.x,e.clientX-d.left),y:axis(d.y,e.clientY-d.top)}));
           }}
           onLostPointerCapture={() => {drag.current=null;}}>
-          <Preview campaign={current} clock={clock} guide={guide} quiet onIssues={setIssues}/>
+          <Preview campaign={current} clock={clock} guide={guide} quiet onIssues={setIssues} onClipDurations={setDurations}/>
           {move && <span className="vc-move-tip"><Move size={14}/>Drag to reposition</span>}
           {selected && <span className="vc-variant-label">{selected.key}</span>}
         </div>

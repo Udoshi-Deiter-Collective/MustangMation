@@ -6,6 +6,7 @@ export type Section = 'Copy' | 'Design' | 'Media' | 'Motion' | 'Audio' | 'Varian
 export interface Controls {
   edit: Edit;
   clock: Playback;
+  clipDuration?: number;
   index: number;
   select: (part: Section) => void;
   variant: string;

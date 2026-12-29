@@ -51,7 +51,7 @@ export function PublishDialog({ controls, close }: { controls:Controls; close:()
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(),[]);
   const {busy,error,run} = useTask();
-  const hasSound = (c.voice?.volume ?? 0) > 0 || (c.soundtrack?.volume ?? 0) > 0;
+  const hasSound = c.shots.some(s=>s.clipVolume) || (c.voice?.volume ?? 0) > 0 || (c.soundtrack?.volume ?? 0) > 0;
   const readiness = production?.settings?.platformReadiness;
   const current = production?.masters[edit.id];
   const selected = destinations.filter(id => readiness?.[id]);
@@ -92,7 +92,7 @@ export function PublishDialog({ controls, close }: { controls:Controls; close:()
             change({format:'story',kind:c.kind === 'still' ? 'video' : c.kind});close();
           }}>Adapt to vertical video</button>
         </> : !hasSound ? <>
-          <Note>Publishing requires an audio track. Add a voiceover or a soundtrack you have permission to use. Silent video is available through Export.</Note>
+          <Note>Publishing requires an audio track. Turn on original clip audio in Media, or add a voiceover or soundtrack you have permission to use. Silent video is available through Export.</Note>
           <button type="button" className="vc-btn" onClick={() => next('Audio')}><Volume2 size={16}/>Add audio</button>
         </> : !production ? <>
           <Note>Connect your channels and publish from an account. Download your guest work before leaving.</Note>

@@ -88,6 +88,7 @@ export function ExportDialog({ campaign:c, close, time, variant }: { campaign:Ca
           {output==='html' && sizes.some(isDisplay) && <small>Display ZIP size target · 600 KB per creative</small>}
           {output === 'movie' && <Note>
             {client.signedIn ? 'MP4 · H.264' : 'The browser chooses MP4 or WebM'} · {c.duration}s · {[
+              rows.some(row=>applyVariant(c,row).shots.some(s=>s.clipVolume)) ? 'Clip audio' : '',
               c.voice && c.voice.volume ? 'Voiceover' : '', c.soundtrack && c.soundtrack.volume ? 'Soundtrack' : '',
             ].filter(Boolean).join(' + ') || 'Silent'}
             {!client.signedIn && <p>Sign in for server MP4 finishing.</p>}

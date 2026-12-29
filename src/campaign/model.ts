@@ -64,6 +64,8 @@ export const shotSchema = cropSchema.extend({
   exposure: z.number().min(-0.6).max(0.6),
   motion: z.enum(MOTIONS), weight: z.number().int().min(1).max(12),
   start: z.number().min(0).max(3600),
+  clipEnd: z.number().positive().max(3600).optional(),
+  clipVolume: z.number().min(0).max(1).optional(),
 }).strict();
 export type Shot = z.infer<typeof shotSchema>;
 
@@ -161,6 +163,7 @@ export function assetUsesValid(content: Campaign | BrandKit, assets: Pick<Asset,
   if (logo && !mime(logo).startsWith('image/')) return false;
   if (!('shots' in content)) return true;
   if ([content.voice, content.soundtrack].some(a => a && !mime(a.id).startsWith('audio/'))) return false;
+  if (content.shots.some(s=>s.clipVolume && !mime(s.media).startsWith('video/'))) return false;
   const visuals = [...content.shots, ...content.variants];
   return visuals.every(v => !v.media || (ART as readonly string[]).includes(v.media) || /^(image|video)\//.test(mime(v.media)));
 }
@@ -169,6 +172,7 @@ export function applyVariant(c: Campaign, v?: Variant): Campaign {
   if (!v) return c;
   return { ...c, cta: v.cta, url: v.url?.trim() || c.url, alt: v.alt?.trim() || c.alt, shots: c.shots.map((s, i) => i !== 0 ? s : {
     ...s, headline: v.headline, body: v.body, media: v.media || s.media,
+    ...(v.media && v.media!==s.media ? {clipVolume:undefined,clipEnd:undefined,start:0} : {}),
   }) };
 }
 
