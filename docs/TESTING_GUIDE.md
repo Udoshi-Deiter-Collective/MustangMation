@@ -30,6 +30,19 @@ Ready for dawn?
 Take Cedar on the trail.
 ```
 
+### Check the downloaded recording
+
+Export the same narrated six-second 1080 × 1920 ad from a guest tab in each target desktop browser. Include recognizable speech near the beginning and near the last cut. Keep the files separate. Check the actual files with sound on, including in a second browser. Verify the first syllable, an edit in the middle and the final syllable against the picture.
+
+Inspect the files with FFprobe. Replace `ad.mp4` with the downloaded name, including the actual extension.
+
+```sh
+ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames,sample_rate -of json ad.mp4
+ffprobe -v error -select_streams a:0 -show_entries packet=pts_time,duration_time -of csv=p=0 ad.mp4
+```
+
+Expect 180 picture frames, 48 kHz audio and strictly increasing audio timestamps. The first audio packet may start slightly before zero to account for codec delay. Repeated timestamps can make a player stall even when all samples decode. [The export test](../e2e/campaign-motion.spec.ts) checks packet spacing, decoded length, narration and the mix. [Audio timing tests](../src/utils/exportAudio.test.ts) cover calibration, the last partial block, independent channels and cancellation.
+
 ## 3. Review and adapt
 
 1. Sign in, save a private brand kit and apply it. Save the ad as a template without audio. Confirm the new draft contains no voice, transcript or captions.
