@@ -55,15 +55,12 @@ export async function narration(source: DraftSource, duration: number, signal: A
   return buffer;
 }
 
-export async function filmFrames(source: DraftSource, frames: number, width: number, height: number, signal: AbortSignal) {
-  const { input } = source;
-  const path = input.assets.picture,
-    picture = input.picture;
-  if (!path || !picture) return;
-  const { Input, UrlSource, WEBM, MP4, CanvasSink } = await import('mediabunny');
+/** Same workspace-bound, abortable range reads for draft film and finished-file inspection. */
+export async function studioVideo(path: string, signal: AbortSignal) {
+  const { Input, UrlSource, WEBM, MP4, MATROSKA, QTFF } = await import('mediabunny');
   signal.throwIfAborted();
   const stream = new Input({
-    formats: [MP4, WEBM],
+    formats: [MP4, WEBM, MATROSKA, QTFF],
     source: new UrlSource(new URL(path, location.origin), {
       requestInit: mediaRequest(path),
       maxCacheSize: 16 * 1024 * 1024,
@@ -76,6 +73,22 @@ export async function filmFrames(source: DraftSource, frames: number, width: num
     signal.removeEventListener('abort', dispose);
     dispose();
   };
+  return { stream, close };
+}
+
+export async function filmFrames(
+  source: DraftSource,
+  frames: number,
+  width: number,
+  height: number,
+  signal: AbortSignal,
+) {
+  const { input } = source;
+  const path = input.assets.picture,
+    picture = input.picture;
+  if (!path || !picture) return;
+  const { CanvasSink } = await import('mediabunny');
+  const { stream, close } = await studioVideo(path, signal);
   try {
     const track = await stream.getPrimaryVideoTrack();
     if (!track || !(await track.canDecode()))

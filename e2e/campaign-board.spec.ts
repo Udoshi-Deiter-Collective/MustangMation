@@ -140,6 +140,13 @@ test('a local advertising storyboard keeps all six uploaded visuals, the script 
     await master.evaluate((player: HTMLVideoElement) => { player.currentTime = 1.5 });
     await expect.poll(() => master.evaluate((player: HTMLVideoElement) => !player.seeking && player.readyState >= 2)).toBe(true);
     await camera.take('06-stage4-video-producer');
+    await button('Inspect frames').click();
+    const inspect = page.getByRole('dialog', { name: 'Inspect master frames' });
+    await expect(inspect.getByLabel('Decoded master frame 45')).toBeVisible({ timeout: 15000 });
+    await inspect.getByLabel('Show safe zone and caption band').check();
+    await camera.take('24-review-frames');
+    await page.keyboard.press('Escape');
+    await expect(button('Inspect frames')).toBeFocused();
     await openStage(page, 'Video Catalogue');
     if (camera.capture) {
       const video = page.locator('video[aria-label^="Preview frame"]').first();

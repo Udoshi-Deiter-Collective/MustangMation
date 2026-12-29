@@ -69,6 +69,7 @@ import { newIdempotencyKey } from '../utils/studioRequest';
 import type { JobSubmitResponse } from '../types/jobs';
 import { evaluateQAGate } from '../utils/qaValidator';
 import { ensureBrandFonts } from '../utils/fonts';
+import { MasterFrameReview } from './MasterFrameReview';
 import { FileQaReport } from './FileQaReport';
 import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
 import { StageMenu } from './StageMenu';
@@ -373,6 +374,7 @@ export function Stage4VideoProducer({
 
   type MonitorMode = 'master' | 'preview' | 'canvas';
   const [monitorPreference, setMonitorPreference] = useState<{ key: string; mode: MonitorMode }>();
+  const masterPlayer = useRef<HTMLVideoElement>(null);
   const monitorKey = topic.topicCode + '/' + (activeMasterVideo?.downloadUrl ?? 'draft');
   const hasPreview = Boolean(run && !isExternalMaster && !lostUpload);
   const sources: { mode: MonitorMode; label: string }[] = [];
@@ -924,16 +926,19 @@ export function Stage4VideoProducer({
               </div>
               <div className="relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)] w-full flex justify-center">
                 <video
+                  ref={masterPlayer}
                   controls
                   playsInline
+                  aria-label="Uploaded master video"
                   src={extMaster.downloadUrl}
                   className="max-h-[540px] max-w-full block"
                 />
               </div>
-              <div className="w-full flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-outline-variant)] text-xs">
+              <div className="studio-file-tools w-full flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-outline-variant)] text-xs">
                 <code className="font-mono text-[var(--color-on-surface-variant)] truncate">
                   {extMaster.originalFilename ?? extMaster.filename}
                 </code>
+                <MasterFrameReview key={extMaster.downloadUrl} player={masterPlayer} url={extMaster.downloadUrl} />
                 <a href={extMaster.downloadUrl} download={extMaster.filename} className="btn btn-outline btn-sm shrink-0">
                   <Download className="size-3.5" />
                   Download
@@ -1060,6 +1065,7 @@ export function Stage4VideoProducer({
               <div className="studio-frame relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
                 <video
                   key={activeMasterVideo.downloadUrl}
+                  ref={masterPlayer}
                   controls
                   playsInline
                   preload="metadata"
@@ -1069,10 +1075,11 @@ export function Stage4VideoProducer({
                 />
               </div>
 
-              <div className="w-full flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-outline-variant)] text-xs">
+              <div className="studio-file-tools w-full flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-outline-variant)] text-xs">
                 <code className="font-mono text-[var(--color-on-surface-variant)] truncate">
                   {activeMasterVideo.displayName}
                 </code>
+                <MasterFrameReview key={activeMasterVideo.downloadUrl} player={masterPlayer} url={activeMasterVideo.downloadUrl} />
                 <a
                   href={activeMasterVideo.downloadUrl}
                   download={activeMasterVideo.filename}
