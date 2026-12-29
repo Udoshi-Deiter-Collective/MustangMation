@@ -200,7 +200,7 @@ test('the whole video is one purchase, made only after the cost is accepted', as
   await page.reload();
   await openStage(page, 'Video Producer');
   const source = page.getByTestId('visual-source');
-  await expect(source).toContainText('uses your generated video as its picture, and adds the voiceover');
+  await expect(source).toContainText('uses the generated video, with your voice and caption settings');
   await expect(source.getByRole('button')).toHaveText(['Use drawn graphics instead']);
   await source.screenshot({ path: test.info().outputPath('stage4-source.png') });
   await expect(page.getByText(blockedReason).first()).toBeVisible();
