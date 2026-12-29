@@ -27,7 +27,13 @@ const PRESENTER_IMAGE = { versionId: 1, filename: 'presenter.png', sha256: 'a'.r
 
 let db: TestDatabase;
 
-const seedRun = (): ProductionRun => structuredClone(createSeedWorkspace().runs[13]) as ProductionRun;
+const seedRun = (): ProductionRun => {
+  const run = structuredClone(createSeedWorkspace().runs[13]) as ProductionRun;
+  // These fixtures predate opt-in watermarks. Keep the historical hashes
+  // pinned to the choice that was actually saved, independent of new defaults.
+  run.stage4!.audioDirection.includeBrandMark = true;
+  return run;
+};
 const withStage4 = (over: Partial<NonNullable<ProductionRun['stage4']>>): ProductionRun => {
   const run = seedRun();
   return { ...run, stage4: { ...run.stage4!, ...over } };
