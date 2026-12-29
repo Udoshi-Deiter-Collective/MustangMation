@@ -10,6 +10,8 @@
     "build": "vite build && tsx scripts/build-video.ts",
     "build:video": "tsx scripts/build-video.ts",
     "preview": "vite preview",
+    "guides:screenshots": "node scripts/verio-screenshots.mjs",
+    "guides": "node --import tsx scripts/verio-guides.mjs",
     "user:create": "tsx scripts/user-admin.ts create",
     "user:reset": "tsx scripts/user-admin.ts reset",
     "user:list": "tsx scripts/user-admin.ts list",

@@ -1,0 +1,728 @@
+// Each object is a page. The builder checks fit, links, text extraction and image loading before writing.
+import { CREDENTIALS } from '../src/types/admin.ts';
+import { FORMATS } from '../src/campaign/model.ts';
+
+const setupNames = (category) =>
+  Object.values(CREDENTIALS)
+    .filter((item) => item.category === category)
+    .map(({ label, env }) => [label, env]);
+
+const campaign = {
+  label: 'Creator guide',
+  cover: 'coast',
+  title: 'Your first campaign',
+  subtitle: 'Turn a product shot, a service or a short brief into an ad you can review, adapt and deliver.',
+  chapters: [
+    {
+      section: 'Workspace',
+      title: 'Start with the offer',
+      image: '12-create',
+      lead: 'Open Verio in a desktop browser. Choose Create for a new idea, or open Templates to start from a layout.',
+      steps: [
+        [
+          'Pick your workspace',
+          'Sign in at /studio to save privately. Explore as guest keeps work in this tab. Download an editable file before reloading or closing it.',
+        ],
+        [
+          'Describe the ad',
+          'Name the product, audience, offer and next step. Put the headline in quotation marks. Try “Take the long way.” with a coastal weekend for two and a link to the booking page.',
+        ],
+        [
+          'Choose the output',
+          'Attach a photo or clip. Choose Still image, Video or Animation, then the shape. Create ad opens the layout for editing. A finished MP4 can go straight to Upload a finished video.',
+        ],
+      ],
+      tip: [
+        'Starting with a link',
+        'Use a product page you can reuse. Check the imported title, destination and photo. A private or script-only page may need a typed brief and a local image.',
+      ],
+    },
+    {
+      section: 'Design',
+      title: 'Make the layout yours',
+      image: '14-editor',
+      lead: 'Edit the selected scene on the left. The preview and timeline show the result. Switch scenes to check what changes and what stays consistent.',
+      steps: [
+        [
+          'Copy',
+          'Set the headline and supporting text for this scene. Check the brand, action and destination for the whole design. Replace every example before delivery.',
+        ],
+        [
+          'Design',
+          'Choose a layout and type style. Set colors, logo and exact disclosure. Use a saved brand kit for repeat work. A lock keeps those settings together while you edit.',
+        ],
+        [
+          'Media',
+          'Choose a photo or video, then move the focal point. Use Fit entire image to keep an entire product in view. Adjust only for one size when a square and a story need different crops.',
+        ],
+      ],
+      tip: [
+        'Check the smallest version',
+        'The safe area is a guide. A large logo, a long word or fine print may need a different layout. Inspect each size at its actual dimensions.',
+      ],
+    },
+    {
+      section: 'Motion & sound',
+      title: 'Play it before you export',
+      lead: 'A still uses the first scene. An animation or video plays the timeline. Keep the product visible long enough for someone to understand the offer.',
+      steps: [
+        [
+          'Arrange scenes',
+          'Select, duplicate, reorder or add scenes in the timeline. Set the overall length and each scene’s share of it in Motion. Inspect the first frame and the last action.',
+        ],
+        [
+          'Trim a video clip',
+          'In Media, set the clip start and end. A short selection repeats within its scene. Turn on the source audio only if you intend to use that recording.',
+        ],
+        [
+          'Add a voice',
+          'In Audio, record a take or upload one. A signed-in account can use the local voice when installed. Configured external voices can incur usage charges. Listen before you keep a take.',
+        ],
+        [
+          'Fit the narration',
+          'Fit video to voiceover adjusts timing. Recheck the last line and any pauses. Use a licensed soundtrack and lower it enough that every spoken word stays clear.',
+        ],
+        [
+          'Check captions',
+          'Provide the actual words in Narration or transcript. Inspect caption breaks during playback. Timings derived from copy are approximate. Adjust or replace the SRT before delivery if it drifts.',
+        ],
+      ],
+      tip: [
+        'Silent deliverables',
+        'A GIF or HTML ad has no sound. A silent movie is available through Export. Short-form publishing needs audio and a passing file report.',
+      ],
+    },
+    {
+      section: 'Adaptation',
+      title: 'One idea, several placements',
+      lead: 'Choose a shape in the editor or select several in Export. The layout adapts at each size. Verify the lettering, product edges and disclosure on every version.',
+      columns: ['Placement', 'Pixels', 'Starting use'],
+      rows: Object.values(FORMATS).map(({ name, w, h, use }) => [name, w + ' × ' + h, use]),
+      tip: [
+        'Choose the right file',
+        'Use PNG for sharp lettering, JPEG or WebP for lighter images, or a clean photo for separate assets. Check the destination’s current placement requirements before trafficking.',
+      ],
+    },
+    {
+      section: 'Variants',
+      title: 'Work from a spreadsheet',
+      lead: 'Use Variants for a controlled comparison or a product list. Keep a stable key for every version so its exported files and results match.',
+      steps: [
+        [
+          'Prepare your rows',
+          'Use a header row and one item per line. Import a CSV or tab-separated file with up to 100 variants. Map the columns and review the values before importing.',
+        ],
+        [
+          'Replace the right fields',
+          'A variant changes the opening scene, action and optional link or alt text. Keep the rest of the sequence consistent for a hook test. For another product or language, check the remaining scenes and recorded speech.',
+        ],
+        [
+          'Match each visual',
+          'Upload files to the media library first. Choose an exact, unique filename for each row. Preview the crops before exporting.',
+        ],
+      ],
+      columns: ['Column', 'Example for a fictional stay'],
+      rows: [
+        ['key', 'coast-july'],
+        ['headline', 'Take the long way.'],
+        ['body', 'A weekend of quiet coves and outdoor cinema.'],
+        ['cta', 'Plan your stay'],
+        ['locale', 'en-GB'],
+        ['media', 'coast.webp'],
+        ['url', 'https://example.com/stays'],
+        ['alt', 'A small boat in a turquoise cove.'],
+      ],
+      tip: [
+        'Start small',
+        'Check the first file. In Export use Choose specific creatives or Variants only to skip the original. Select a few rows or download every version.',
+      ],
+    },
+    {
+      section: 'Localization',
+      title: 'Adapt a campaign for a market',
+      image: '17-market',
+      lead: 'In Variants, preview the version you want to start from. Choose Adapt for a market. The new draft has its own approval and a link you can change.',
+      steps: [
+        [
+          'Compare both versions',
+          'Enter the language and market. Review each scene beside the original. Type the copy yourself or confirm one translation request if a text provider is available.',
+        ],
+        [
+          'Localize the details',
+          'Check narration, alt text, destination and required wording. Verify every offer and number. A locked kit protects the original disclosure. Apply an approved local kit in Design if needed.',
+        ],
+        [
+          'Make a new recording',
+          'Create the local campaign. It opens without the old voice, with muted clips. Record or upload the new voice in Audio. Play the captions, check the pace and review every size.',
+        ],
+      ],
+      tip: [
+        'Check the original files',
+        'Text, voices or prices inside photography and footage stay as supplied. Replace the media if those details differ for your market.',
+      ],
+    },
+    {
+      section: 'Review',
+      title: 'Get approval for the right version',
+      lead: 'Review the output and its source materials. File checks cannot establish that a claim is true or that a person agreed to appear in an ad.',
+      steps: [
+        [
+          'Verify what you can support',
+          'Check current prices, inventory, dates and offer conditions. Confirm permissions for every likeness, image, clip, voice and soundtrack. Route sensitive claims to the right reviewer.',
+        ],
+        [
+          'Ask a teammate',
+          'Open Review and enter the email of another Verio account. The request appears in their Reviews inbox. They can preview this revision and its attached media, then approve it or describe changes.',
+        ],
+        [
+          'Resolve feedback',
+          'Use Reviews to see the response. Editing ends access to the earlier version and calls for fresh sign-off. Check that your latest changes have saved. Revoke a request if you sent it to the wrong person.',
+        ],
+        [
+          'Sign off',
+          'Approve this version after the outstanding reviews are resolved. An edit or another review request clears approval. Prepare a fresh master before posting an updated version.',
+        ],
+        [
+          'Keep a working copy',
+          'The version history lets you return to recent edits. Save a private template for repeat designs. For a portable copy use Export and Download editable file. Opening it creates a separate draft.',
+        ],
+      ],
+      tip: [
+        'Share deliberately',
+        'An editable .verio file includes the creative and its source media. Approvals, results and internal notes stay with the original. Keep the file in a location appropriate for the client.',
+      ],
+    },
+    {
+      section: 'Production',
+      title: 'Plan a narrated spot',
+      image: '15-board-plan',
+      lead: 'For a 30 or 65 second vertical production, open Copy and choose Script & storyboard. Your campaign remains available.',
+      steps: [
+        [
+          'Write from brief',
+          'Transfer the campaign direction and optional references into the script writer. Review any proposed provider use. Check hooks, supporting facts, audience and spoken wording.',
+        ],
+        [
+          'Use my script and visuals',
+          'Choose six to eight panels. Put one spoken line per panel, or let Verio split the script. Check timing with local voice to hear a temporary read. Another narrator may speak at a different pace.',
+        ],
+        [
+          'Inspect the transfer',
+          'The storyboard uses vertical still frames, including a final action and disclosure. Clip audio stays in the campaign. Open the panels to review the actual imagery.',
+        ],
+      ],
+      tip: [
+        'Timing targets',
+        'The 30-second format accepts 27–32 seconds. The longer format accepts 62–68. The measured take determines the final length.',
+      ],
+    },
+    {
+      section: 'Production',
+      title: 'Check the master',
+      image: '05-stage3-animator',
+      lead: 'A storyboard draft requires review before rendering. Inspect every picture, line, cut and caption. Verify the opening visual and the final offer.',
+      steps: [
+        [
+          'Approve the board',
+          'Resolve feedback and approve only the reviewed version. Editing a panel, narration or production setting can require a new approval, take or render.',
+        ],
+        [
+          'Choose a picture source',
+          'Slideshow animates the pictures with camera moves. Animated Video and Presenter depend on configured services. Read the cost review before starting a paid task.',
+        ],
+        [
+          'Render and inspect',
+          'Use Video Producer to make the voiceover and render. Play the full MP4, check the last words, then read the file report. Fix failed checks. Review anything marked Not assessed by eye.',
+        ],
+      ],
+      tip: [
+        'Looking for a job?',
+        'Open Jobs in the production account menu. Check whether work is running or completed before starting another take. Video Catalogue collects playable masters.',
+      ],
+    },
+    {
+      section: 'Delivery',
+      title: 'Hand off the files',
+      lead: 'Export a single asset or deliver a group with a manifest. Opening a file and reviewing it at delivery size is the last step before handoff.',
+      columns: ['Output', 'What to check'],
+      rows: [
+        ['Still', 'Choose JPEG, PNG, WebP or the clean photo. For a video frame, set the playhead first.'],
+        [
+          'Movie',
+          'Signed-in finishing produces MP4. Guest output depends on browser support. Reopen the file and check duration, dimensions, picture and sound.',
+        ],
+        [
+          'GIF',
+          'A silent animation up to 30 seconds. Compact display GIF reduces frames and colors. Inspect detail and readability.',
+        ],
+        [
+          'HTML',
+          'Provide a destination URL for each creative. Open the packaged index file and check the click target, final frame and file weight.',
+        ],
+        [
+          'Batch ZIP',
+          'Open manifest.csv. Match the creative key, dimensions, copy and URL to each file. Separate large batches before reaching 400 MiB.',
+        ],
+        [
+          'Caption file',
+          'Package the video with copy and SRT when narration is present. Verify timing and spelling against the recorded voice.',
+        ],
+        [
+          'Editable file',
+          'Keep a .verio file when a guest session ends. A recipient can open a separate draft and change the source design.',
+        ],
+      ],
+      tip: [
+        'File weight',
+        'Small display images and GIFs use a 150 KB working target. HTML packages use 600 KB. A size check alone cannot certify acceptance by an ad network.',
+      ],
+    },
+    {
+      section: 'Distribution',
+      title: 'Decide where it goes',
+      image: '07-stage5-publisher-monitor',
+      lead: 'For direct social publishing, start with an approved vertical ad with audio, an existing master or a finished upload.',
+      steps: [
+        [
+          'Prepare the master',
+          'Choose Publish and select connected destinations. Preparation checks the file. It sends no posts. You can review the file before connecting a channel.',
+        ],
+        [
+          'Review the actual post',
+          'Check the title, text, disclosure, account and audience for each selection. Customize copy by channel. Verify the final confirmation before authorizing an upload or schedule.',
+        ],
+        [
+          'Check the receipt',
+          'An accepted upload may be unlisted, private or a draft. Use its next step to verify visibility. After partial failure, retry only the failed destinations.',
+        ],
+      ],
+      tip: [
+        'After delivery',
+        'Compare the receipts and 48-hour results in Publisher and Analytics. Use observed results in Variants to choose a starting point for your next test.',
+      ],
+    },
+    {
+      section: 'Reference',
+      title: 'Find your way back',
+      lead: 'Use the sidebar to return to Campaigns or Video studio. Campaigns hold the source design. The List and Video Catalogue hold production work.',
+      columns: ['Shortcut', 'Action'],
+      rows: [
+        ['Ctrl or ⌘ + K', 'Search the workspace and templates.'],
+        ['Ctrl or ⌘ + Enter', 'Create from the brief.'],
+        ['Ctrl or ⌘ + Z', 'Undo in the editor.'],
+        ['Ctrl or ⌘ + Shift + Z', 'Redo an edit.'],
+        ['Space', 'Play or pause outside a field.'],
+        ['Escape', 'Close a dialog when the operation permits.'],
+      ],
+      steps: [
+        [
+          'If a save conflicts',
+          'Keep a copy of your changes before reloading. Check the newest revision before approving.',
+        ],
+        [
+          'If a service is missing',
+          'Ask an administrator to check the selected route and connection. Local media and the editor remain available.',
+        ],
+        [
+          'If a send is uncertain',
+          'Check the channel and receipts before trying again. Keep the job or error reference for support.',
+        ],
+      ],
+      tip: [
+        'Get the other guides',
+        'Open Help & shortcuts in a signed-in account. The production header also opens Welcome to Verio. Choose Guides to download a copy.',
+      ],
+    },
+  ],
+};
+
+const admin = {
+  label: 'Administrator guide',
+  cover: 'drive',
+  title: 'Account and service setup',
+  subtitle:
+    'Give the right people access, decide which services each step can use and verify delivery before a release.',
+  chapters: [
+    {
+      section: 'Access',
+      title: 'Set up a workspace',
+      image: '11-admin',
+      lead: 'Sign in with an administrator account. Open the account menu and choose Admin. Overview & Routing shows the configured services and where work is sent.',
+      steps: [
+        [
+          'Invite a teammate',
+          'Open Users & access and choose Create invite. Check the person’s address and role. Give creators the editor role and reserve administrator access for people managing the installation.',
+        ],
+        [
+          'Check the account boundary',
+          'New accounts have their own campaign and production work. Use a review request to share one revision. Opening someone else’s invite is not a way to inspect their library.',
+        ],
+        [
+          'Verify the first session',
+          'Have the invited user check which account is active. Sign-in trouble can involve an expired invite, a disabled account or the configured identity provider. Keep the error reference.',
+        ],
+      ],
+      tip: [
+        'On a shared computer',
+        'Finish saves, export local guest work and sign out before switching users. Keep passwords, provider keys, invite URLs and tokens out of screenshots and support messages.',
+      ],
+    },
+    {
+      section: 'Production routing',
+      title: 'Choose what can run locally',
+      lead: 'A saved credential, a working connection and an authorized model are different checks. Configure the smallest set of services the team needs.',
+      columns: ['Control', 'What it affects'],
+      rows: [
+        [
+          'Topic & template parser',
+          'Interprets topic lists during an assisted import. The campaign CSV importer works separately.',
+        ],
+        ['Research & script', 'Drafts production scripts and campaign copy using the selected text route.'],
+        [
+          'Animation direction',
+          'Creates and critiques storyboards. Supplied pictures and a creator’s script can also build a local draft.',
+        ],
+        [
+          'Video generation',
+          'Sets the starting provider for generated footage. An editor can choose a compatible model during review.',
+        ],
+        [
+          'Voiceover',
+          'Choose the local studio voice or a configured cloud service. Inspect the saved route even on a new install.',
+        ],
+        [
+          'Captions',
+          'Choose studio timing or a supported transcription service. A timed voice take can supply its own measurements.',
+        ],
+        [
+          'Publishing copy',
+          'Drafts titles, captions and feedback. This is separate from channel authorization and upload.',
+        ],
+      ],
+      tip: [
+        'Save and test',
+        'Use Save providers in Overview & Routing. Test connection in the relevant service panel, then run an authorized small job. A successful probe does not test a full render or post.',
+      ],
+    },
+    {
+      section: 'Service inventory',
+      title: 'Connect AI and media tools',
+      lead: 'In AI & Media Services, select the provider, add an authorized credential or use the installation’s environment setting, then save. The table lists registered names only.',
+      columns: ['Service', 'Environment name'],
+      mono: [1],
+      rows: setupNames('ai-media'),
+      tip: [
+        'Model selection',
+        'A service may offer more than one model. Check the selected model and available features in the active installation before assigning it to a route. Local editing needs no cloud model.',
+      ],
+    },
+    {
+      section: 'Service inventory',
+      title: 'Connect publishing accounts',
+      lead: 'Publishing Platforms supports direct connections and the Zernio transport. Decide which account will post, how drafts are handled and who owns release approval.',
+      columns: ['Direct connection', 'Environment name'],
+      mono: [1],
+      rows: setupNames('publishing'),
+      steps: [
+        [
+          'Direct',
+          'Check the intended YouTube and TikTok identity. For Meta, verify the Instagram user ID and Facebook Page ID alongside the corresponding access. Save the publishing settings.',
+        ],
+        [
+          'Zernio',
+          'Each publisher connects their own profile in Account settings. Check the selected network account. Resolve ambiguous or missing account selections before scheduling.',
+        ],
+      ],
+      tip: [
+        'Release defaults',
+        'The direct configuration starts with YouTube unlisted and TikTok inbox draft unless changed. Review the current delivery mode in the confirmation screen. Other channels can publish publicly.',
+      ],
+    },
+    {
+      section: 'Scheduling',
+      title: 'Separate planning from posting',
+      image: '09-schedule-calendar',
+      lead: 'An entry on a calendar can be a reminder. Automatic publishing is a separate, explicitly confirmed choice.',
+      steps: [
+        [
+          'Set the time zone',
+          'Use Calendar & Scheduling for the studio time zone and preferred windows. Verify the date in the creator’s calendar, especially near a clock change.',
+        ],
+        [
+          'Choose a channel',
+          'Inspect the master, caption, account, mode and scheduled time. Set individual slots to stagger delivery. Check any remaining all-channel slot before confirming.',
+        ],
+        [
+          'Review at send time',
+          'If a run is blocked, check that its master is current, file checks still pass and the campaign is still approved. Correct the problem, then revisit the schedule and channel receipts.',
+        ],
+      ],
+      tip: [
+        'Calendar access',
+        'A calendar connection does not authorize a social account. A schedule time and an actual publication time are separate records.',
+      ],
+    },
+    {
+      section: 'Service inventory',
+      title: 'Calendar and automation',
+      lead: 'Use Calendar & Scheduling to review provider configuration. Studio & Automation is the home for installation-level automation and runtime settings.',
+      columns: ['Connection', 'Environment name'],
+      mono: [1],
+      rows: [...setupNames('calendar'), ...setupNames('studio')],
+      steps: [
+        [
+          'Calendar connections',
+          'Use the redirect information shown for this installation. Connect the intended Google or Outlook calendar. Check the selected destination before syncing scheduled work.',
+        ],
+        [
+          'Personal automation',
+          'For new MCP integrations, create a personal token in Account settings. Use a separate name per client. The installation-wide MCP entry is a legacy compatibility setting.',
+        ],
+        [
+          'Runtime checks',
+          'Confirm FFmpeg and FFprobe are available to the server process. The local voice uses the FFmpeg flite filter. The production renderer also needs its built video bundle and browser runtime.',
+        ],
+        [
+          'Credential changes',
+          'Saved values take precedence over environment defaults. Clearing a saved value can reveal an existing environment setting. Verify the effective route afterward.',
+        ],
+      ],
+      tip: [
+        'Scope of this list',
+        'These names come from the credential registry. Separate routing, model, account ID and hosting settings are documented with the installation. No secret values belong in this guide.',
+      ],
+    },
+    {
+      section: 'Release checks',
+      title: 'Prove the workflow in stages',
+      lead: 'Test the low-cost, reversible steps before a paid generation or a public upload. Record the account, project, version and outcome of each check.',
+      steps: [
+        [
+          'Create',
+          'Use a test product you may publish. Make a still and export at least two shapes. Confirm its destination, text, disclosure and image rights.',
+        ],
+        [
+          'Render',
+          'Create a short narrated vertical video. Listen through the ending. Review the master file checks and any visual checks that must be completed by a person.',
+        ],
+        [
+          'Review',
+          'Request review from a second account and inspect exactly what it can see. Approve the final revision. Prepare the master and verify a disconnected destination cannot be selected.',
+        ],
+        [
+          'Authorize separately',
+          'Test a real provider, post or scheduled release only with explicit authority. Confirm the actual account, audience, spend and wording. Never treat connection testing as release permission.',
+        ],
+        [
+          'Reconcile',
+          'Check the receipt and the destination itself. Log each channel independently. For a partial failure, retain successes and retry only the failed channels.',
+        ],
+      ],
+      tip: [
+        'If something fails',
+        'Keep the error reference and job ID. Check Jobs, delivery receipts, current configuration and account access before trying again. Escalate an uncertain paid or publishing result before repeating it.',
+      ],
+    },
+  ],
+};
+
+const mcp = {
+  label: 'MCP authoring guide',
+  cover: 'pace',
+  title: 'Author with MCP',
+  subtitle:
+    'Write and save a production draft from an authorized client. Keep generation, approval and release separate.',
+  chapters: [
+    {
+      section: 'Access',
+      title: 'Connect a named account',
+      lead: 'The Model Context Protocol (MCP) tools work with production topics. To reuse a campaign, first send it to video production from the editor.',
+      steps: [
+        [
+          'Create a personal token',
+          'In Account settings, open MCP tokens and choose Create token. Use a name that identifies the client. Store the value in that client’s private configuration. Never include it in a prompt or a working document.',
+        ],
+        [
+          'Choose a transport',
+          'The application accepts authenticated JSON-RPC requests at /api/mcp. For a local stdio client, run npm run mcp from the configured checkout with STUDIO_MCP_TOKEN in the process environment.',
+        ],
+        [
+          'Check the workspace',
+          'Start with tools/list and resources/list. Read the workspace summary. Confirm that the project, active account and topic belong to the intended client before making any change.',
+        ],
+        [
+          'Set an explicit scope',
+          'Tell the client whether it may write a draft, change a queue or start a job. Preserve the numeric topic ID and the chosen format in every write.',
+        ],
+      ],
+      tip: [
+        'What local authoring means',
+        'The save tools persist supplied content without calling a generation model. Your MCP client may use its own paid service. Provider jobs and automatic publishing have separate costs and permissions.',
+      ],
+    },
+    {
+      section: 'Discovery',
+      title: 'Read before writing',
+      lead: 'Use the identifiers returned by the running server. The historical URI scheme remains in place so existing integrations continue working.',
+      columns: ['Resource URI', 'What to inspect'],
+      mono: [0],
+      rows: [
+        ['mustangmation://workspace/summary', 'Library status, production context and active work.'],
+        ['mustangmation://topics/queue', 'Topic IDs, priorities and existing state.'],
+        ['mustangmation://playbook/authoring-guide', 'Current scene fields, graphic slots, timing and review checks.'],
+        ['mustangmation://playbook/system-prompt', 'Production instructions for the configured workflow.'],
+      ],
+      steps: [
+        [
+          'Find the project',
+          'Use list_topics with query, pillarId, status or limit. Check the title and topic ID against The List. Do not assume a particular sample topic exists.',
+        ],
+        [
+          'Choose an assignment',
+          'Use pull_next_topic only when working the priority queue. For a named campaign, use its existing topicId instead. Keep the target format consistent.',
+        ],
+        [
+          'Recheck before saving',
+          'Keep a local copy of the proposed change. If another editor has changed the run, refresh and reconcile before replacing their work.',
+        ],
+      ],
+      tip: [
+        'A safe first request',
+        'Ask the client to list tools, read the authoring guide and identify the topic. Ask for a proposed script only. Review it before allowing any save or generation.',
+      ],
+    },
+    {
+      section: 'Stage 2',
+      title: 'Save the advertiser’s words',
+      image: '04-stage2-script-writer',
+      lead: 'Use save_script with topicId, format and script. Choose rapid-30s or crosspost-65s. Use the actual offer, supported facts and required wording from the brief.',
+      steps: [
+        [
+          'Structure the script',
+          'Provide topicKeyword, payoffStatement, sendTriggerLine and hookVariants. Give the opening alternatives distinct IDs and choose the one that matches the first spoken beat.',
+        ],
+        [
+          'Document the sources',
+          'Supply researchStats, researchBullets and learningPearls. Use empty arrays where appropriate. Check original evidence for claims and inspect droppedCitations after a save.',
+        ],
+        [
+          'Time the beats',
+          'Send beats in order with start and end times, spoken words and short on-screen text. Compare the returned format and word count with the intended read.',
+        ],
+      ],
+      tip: [
+        'Review in the browser',
+        'Open the same production in AI Script Writer. Confirm product names, dates, pricing, restrictions and voice before saving pictures. A script change can invalidate downstream work.',
+      ],
+    },
+    {
+      section: 'Stage 3',
+      title: 'Keep approval visible',
+      image: '05-stage3-animator',
+      lead: 'Use save_storyboard with topicId, scenes and verificationStatus set to draft. A storyboard describes pictures, timing, narration and the action in each shot.',
+      steps: [
+        [
+          'Build the sequence',
+          'Use consecutive scene numbers and contiguous time windows. Set voiceover, kineticText, visualAction, template and other required fields from the installed schema. Use only panel references that belong to this topic.',
+        ],
+        [
+          'Review the draft',
+          'Verify the product, action, safe area and exact disclosure. Check each picture and the final frame. Resolve feedback and return to the browser if an illustration needs replacing.',
+        ],
+        [
+          'Record the decision',
+          'Prefer the browser approval control. An approved save through MCP records the decision under the named account. Use it only after explicit permission for that board.',
+        ],
+      ],
+      tip: [
+        'After an edit',
+        'Recheck the approval and narration. A previous master or voice take may no longer match the saved story. Keep the changed version as a draft until review is complete.',
+      ],
+    },
+    {
+      section: 'Stage 4',
+      title: 'Follow a job through playback',
+      image: '06-stage4-video-producer',
+      lead: 'Use Video Producer to review the configured sources. A render can invoke paid narration or transcription depending on the active settings.',
+      steps: [
+        [
+          'Choose narration',
+          'Check the route before calling synthesize_voiceover. Verify the approved script. Wait for the current take and compare its length with the format before commissioning footage.',
+        ],
+        [
+          'Render once',
+          'Use render_master_mp4 for the approved topic. Keep its job ID. If waitSeconds expires, use get_job or list_jobs before retrying. Reuse an idempotency key only for the same request.',
+        ],
+        [
+          'Inspect the file',
+          'Use run_qa_gate for production checks. Also read the measured file report, open the video, watch to the end and listen for cuts. Inspect any unassessed items manually.',
+        ],
+      ],
+      tip: [
+        'When a job stops',
+        'Check the saved state and error message. cancel_job can request cancellation where allowed. A provider may have accepted the work already. Verify cost and output before resubmitting.',
+      ],
+    },
+    {
+      section: 'Stage 5',
+      title: 'Prepare copy without posting',
+      lead: 'Use save_publish_package with topicId and package to draft the four destinations. The save tools do not send a social post.',
+      columns: ['Object', 'Fields'],
+      rows: [
+        ['tiktok', 'caption and pinnedComment. A pinned comment requires a separate action on the network.'],
+        ['youtubeShorts', 'title, description and relatedVideoLink. Verify every appended link.'],
+        ['instagramReels', 'caption and coverFrameSpec. Check the product in the cover crop.'],
+        ['facebookReels', 'caption and fastTrackSlotDay. Check the intended Page and actual delivery time separately.'],
+      ],
+      mono: [0],
+      steps: [
+        [
+          'Review the release',
+          'Keep the required wording in each post. A person selects destinations, verifies the master and confirms the release in Publisher. Check automatic schedules separately.',
+        ],
+        [
+          'Use observed results',
+          'Provide telemetry only when it is measured. Preserve missing values as unknown. Use save_feedback_actions to store recommendations and apply them only with permission to change future work.',
+        ],
+        [
+          'Keep a record',
+          'Return the topic ID, format, job IDs, file status and any unresolved checks. State which actions actually ran and which are drafts.',
+        ],
+      ],
+      tip: [
+        'If a message is uncertain',
+        'Check Jobs, Publisher and the destination account. Repeating a call with a fresh key can cause another generation or submission.',
+      ],
+    },
+    {
+      section: 'Tool reference',
+      title: 'Know what a call can do',
+      lead: 'Read tools/list on the connected server for the current schema. Keep the four save operations separate from provider-backed generation.',
+      columns: ['Tool', 'Effect'],
+      mono: [0],
+      rows: [
+        ['list_topics', 'Find topics in this workspace.'],
+        ['pull_next_topic', 'Get the next priority brief.'],
+        ['save_script', 'Write a supplied script.'],
+        ['save_storyboard', 'Write scenes and the specified review status.'],
+        ['save_publish_package', 'Save channel copy and optional telemetry.'],
+        ['save_feedback_actions', 'Save actions. Applying them changes the workspace.'],
+        ['generate_script', 'Use the configured script provider.'],
+        ['generate_storyboard', 'Generate a board from a script.'],
+        ['run_critic_gate', 'Run an assisted critique.'],
+        ['synthesize_voiceover', 'Queue a voice job on the configured route.'],
+        ['generate_video', 'Queue paid whole-video generation.'],
+        ['generate_scene_clip', 'Retired compatibility entry.'],
+        ['render_master_mp4', 'Queue a production master and file checks.'],
+        ['run_qa_gate', 'Check the production inputs.'],
+        ['generate_publish_package', 'Generate channel metadata.'],
+        ['apply_telemetry_feedback', 'Apply feedback or request analysis.'],
+        ['get_job', 'Check one job.'],
+        ['list_jobs', 'Inspect current and recent jobs.'],
+        ['cancel_job', 'Request cancellation when possible.'],
+      ],
+    },
+  ],
+};
+
+export const books = [campaign, admin, mcp];

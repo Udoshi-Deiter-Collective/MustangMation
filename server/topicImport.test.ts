@@ -174,7 +174,7 @@ test('extractDocumentForParsing handles .md, .xls/.xlsx, .doc (OLE2/RTF/HTML), a
   assert.match(htmlExtracted.textChunks[0], /\| Scams \| Quishing \| Check QR URLs before paying\. \|/);
 
   // Real text-based PDF extraction
-  const guidePdf = fs.readFileSync(path.resolve(process.cwd(), 'docs', 'Mustangmation_New_User_Onboarding_Guide.pdf'));
+  const guidePdf = fs.readFileSync(path.resolve(process.cwd(), 'docs', 'Verio_New_User_Onboarding_Guide.pdf'));
   const pdfExtracted = await extractDocumentForParsing(guidePdf, 'guide.pdf');
   assert.equal(pdfExtracted.kind, 'pdf-text');
   assert.ok((pdfExtracted.pageCount ?? 0) > 0);
