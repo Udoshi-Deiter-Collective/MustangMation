@@ -1,7 +1,7 @@
 /**
- * What the composition may be given. The page that draws it runs in a browser that fetches whatever it is told to
- * (D-13), so media are named by key, their addresses arrive separately from the server or the app, and no storyboard
- * text that looks like an address is accepted.
+ * What the compositor may be given. The preview loads media by address in the editor's browser, so media are named by
+ * key, their addresses arrive separately from the server or the app, and no storyboard text that looks like an address
+ * is accepted (D-13).
  */
 import { z } from 'zod';
 import { currentTemplateId, GRAPHIC_LABEL_MAX_LENGTH } from '../data/visualTemplates';
@@ -18,11 +18,10 @@ const ADDRESS = /^\s*(?:[a-z][a-z0-9+.-]*:\/\/|\/\/|data:(?:[a-z0-9.+-]+\/|[;,])
 const onScreenText = (max: number) => z.string().max(max)
   .refine((text) => !ADDRESS.test(text), 'On-screen text cannot be a web address. Edit the text and try again.');
 
-/** The render's own loopback asset server, or the app's download route. No dot segments, query or encoding. */
-const SERVER_ASSET = /^http:\/\/127\.0\.0\.1:\d{1,5}\/a\/[0-9a-f]{48}\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+/** The app's download route. No dot segments, query or encoding. */
 const APP_ASSET = /^\/api\/media\/download\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 const assetUrl = z.string().max(400)
-  .refine((url) => SERVER_ASSET.test(url) || APP_ASSET.test(url), 'This media address is not allowed.');
+  .refine((url) => APP_ASSET.test(url), 'This media address is not allowed.');
 
 const seconds = z.number().min(0).max(MAX_DURATION_SEC);
 const sceneNumber = z.number().int().min(0).max(1_000);
@@ -102,11 +101,8 @@ export const resolvedLayoutSchema = z.object({
 });
 
 export const masterInputSchema = inputObject.superRefine(assetsMatchMedia);
-/** The same props with the measured layout, which calculateMetadata or the preview adds. */
-export const masterPropsSchema = inputObject.extend({ layout: resolvedLayoutSchema.optional() }).superRefine(assetsMatchMedia);
 
 export type MasterInput = z.output<typeof masterInputSchema>;
-export type MasterProps = z.output<typeof masterPropsSchema>;
 export type ResolvedLayout = z.output<typeof resolvedLayoutSchema>;
 export type Box = z.output<typeof boxSchema>;
 export type Tone = z.output<typeof toneSchema>;

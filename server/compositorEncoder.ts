@@ -8,7 +8,7 @@ import { registerBrandFonts } from './brandFonts';
 import { filmPictureTrack } from './clipMedia';
 import { encodeFrames, renderError, type MasterEncoder, type PictureEncodeInput } from './masterEncoder';
 import { inputFrom, pictureFor, stereoMix } from './masterInput';
-import { layoutSamplesFrom } from './remotion/layoutSamples';
+import { layoutSamplesFrom } from './layoutSamples';
 
 /** The composition input names media by address. Nothing fetches these here: the pictures are handed over decoded. */
 const LOCAL_ADDRESS = '/api/media/download/render/';

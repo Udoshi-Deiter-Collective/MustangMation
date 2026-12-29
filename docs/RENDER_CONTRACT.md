@@ -1,6 +1,6 @@
-# Shared renderer contract (draft for sign-off)
+# Shared renderer contract
 
-Replaces Remotion for topic videos. One drawing function is used by the app's preview (browser) and the final render (Node), so they cannot drift apart. No renderer code is written until Codex and the lead sign this off.
+Replaced Remotion for topic videos in December 2026. One drawing function is used by the app's preview (browser) and the final render (Node), so they cannot drift apart. The comparisons with Remotion below were made before it was removed.
 
 ## Decision
 
@@ -67,7 +67,7 @@ export function renderFrame(ctx: Ctx, request: FrameRequest): void;
 
 Background; film or illustrations (cover fit, 9% push or pull, 0.25 s dissolve) or drawn cards and curve; scene words; comic transition and burst; figure cards, figures, labels and notes; opening title; caption page; brand mark when `includeBrandMark`; guides when `guides` (preview only).
 
-Motion to match: cards and text settle from 0.94 to full size over 9 frames. The curve is Remotion's `spring({ damping: 200 }, 9 frames)`: 0, 0.20996, 0.5079, 0.72391, 0.854, 0.92567, 0.96315, 0.98209, 0.99142, then 0.99594 and 1. The values are stored as a table and tested against Remotion while it is still installed.
+Motion to match: cards and text settle from 0.94 to full size over 9 frames. The curve is Remotion's `spring({ damping: 200 }, 9 frames)`: 0, 0.20996, 0.5079, 0.72391, 0.854, 0.92567, 0.96315, 0.98209, 0.99142, then 0.99594 and 1. The values are stored as a table.
 
 ## Who does what
 
@@ -78,7 +78,7 @@ Motion to match: cards and text settle from 0.94 to full size over 9 frames. The
 ## File QA and provenance
 
 - `ResolvedLayout` keeps its shape, so all 11 checks, `layoutSamplesFrom`, re-run QA and MCP `list_overlays` work unchanged. Font status still comes from `registerBrandFonts`.
-- The new engine is `RENDER_ENGINE=compositor` and masters record `engine: 'compositor'`. `remotion` stays a readable recorded value for ever; it stops being a selectable one at the end.
+- The new engine is `RENDER_ENGINE=compositor` and masters record `engine: 'compositor'`. `remotion` stays a readable recorded value for ever, but can no longer be selected.
 - Like Remotion, it needs a voiceover take with word timings.
 
 ## Outside this contract
@@ -109,8 +109,7 @@ Compared with Remotion on the same inputs, for illustrated, drawn-card, comic, w
   `RENDER_ENGINE=compositor` the server calls it before every paid step of a topic video: illustrations, voiceovers, films,
   animated panels and renders, including retries. Films already paid for are still collected. Uploads and campaigns are not checked. Topic videos will support
   these scripts in a later piece of work.
-- `src/video/layout.ts` now holds only the DOM measuring that the Remotion composition uses. The rules are in
-  `src/video/compositor/layout.ts`.
+- The layout rules are in `src/video/compositor/layout.ts`.
 - Right-to-left lines keep their punctuation on the correct side. Remotion put the closing question mark on the wrong one.
 - A canvas in the page must carry its own `letter-spacing: normal; word-spacing: normal; font-feature-settings: normal`.
   Chrome applies the page's inherited values to canvas text while `ctx.letterSpacing` still reports `0px`, and setting it

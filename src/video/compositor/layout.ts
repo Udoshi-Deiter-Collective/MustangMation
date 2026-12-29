@@ -56,7 +56,7 @@ export function plateAround(boxes: readonly Box[], pad: { x: number; y: number }
 }
 
 /** Lines of one page at one size, stacked up from the bottom of the band. */
-export function stackCaptions(lines: readonly { text: string; width: number }[], fontSize: number): CaptionLine[] {
+function stackCaptions(lines: readonly { text: string; width: number }[], fontSize: number): CaptionLine[] {
   const h = fontSize * CAPTION_LINE_HEIGHT;
   const top = CAPTION_BOX.y1 - CAPTION_PADDING.y - lines.length * h;
   return lines.map(({ text, width }, i) => ({

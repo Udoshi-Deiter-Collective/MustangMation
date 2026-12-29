@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fixtureScenes } from './remotion/compositionFixture';
+import { fixtureScenes } from './testSupport/compositionFixture';
 import { panelProblem } from './panelAssets';
 import { storyboardApprovalRevision } from './provenance/revisions';
 import { resolveArtifactFilePath } from './storage';

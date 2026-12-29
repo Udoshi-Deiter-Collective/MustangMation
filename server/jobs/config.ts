@@ -19,8 +19,6 @@ export interface JobConfig {
   retry: RetryPolicy; shutdownGraceMs: number; renderTimeoutMs: number; clipPollIntervalMs: number; clipPollTimeoutMs: number; videoPollTimeoutMs: number;
   /** What draws and encodes a master. */
   renderEngine: RenderEngine;
-  /** Browser tabs one Remotion render draws with. */
-  renderBrowserTabs: number;
   compatWaitMs: number; mcpWaitDefaultMs: number; mcpWaitMaxMs: number; workerEnabled: boolean;
   retention: { failedDays: number; supersededDays: number; jobDays: number; intervalHours: number };
 }
@@ -34,6 +32,7 @@ function clampedInt(raw: string | undefined, fallback: number, min: number, max:
 /** A typing mistake must not quietly choose a renderer, so an unknown value stops the start. */
 function renderEngineFrom(raw: string | undefined): RenderEngine {
   const value = raw?.trim() || 'compositor';
+  if (value === 'remotion') throw new Error('RENDER_ENGINE=remotion is no longer available. Remove the setting to use the compositor.');
   const engine = RENDER_ENGINES.find((name) => name === value);
   if (!engine) throw new Error(`RENDER_ENGINE must be one of: ${RENDER_ENGINES.join(', ')}.`);
   return engine;
@@ -65,7 +64,6 @@ export function jobConfig(env: NodeJS.ProcessEnv = process.env): JobConfig {
     shutdownGraceMs: clampedInt(env.JOB_SHUTDOWN_GRACE_SECONDS, 10, 0, 120) * 1000,
     renderTimeoutMs: clampedInt(env.RENDER_TIMEOUT_SECONDS, 600, 1, 3600) * 1000,
     renderEngine: renderEngineFrom(env.RENDER_ENGINE),
-    renderBrowserTabs: clampedInt(env.RENDER_BROWSER_TABS, 4, 1, 8),
     clipPollIntervalMs: clampedInt(env.JOB_CLIP_POLL_INTERVAL_SECONDS, 10, 1, 120) * 1000,
     clipPollTimeoutMs: clampedInt(env.JOB_CLIP_POLL_TIMEOUT_SECONDS, 1800, 60, 7200) * 1000,
     videoPollTimeoutMs: clampedInt(env.JOB_VIDEO_POLL_TIMEOUT_SECONDS, 3600, 60, 14_400) * 1000,

@@ -73,7 +73,7 @@ export type HeadlessRenderResult = MasterRenderResult & {
   captionWordsUsed?: CaptionWord[];
   /** Brand fonts as registered for this render; stored on the version so Re-run QA judges the file's fonts. */
   fontStatus?: FontStatus;
-  /** Where the encoder placed captions and figures, when it resolves them ahead of the render (Remotion only). */
+  /** Where the encoder placed captions and figures, when it resolves them ahead of the render (compositor only). */
   captionLayout?: unknown;
 };
 

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { estimatedWords, PAGER_FIXTURES } from '../../src/utils/captionPagerFixtures';
-import { CAPTION_BOX, refineCaptionSizes, resolveLayout, SAFE_ZONE, type MeasureFont } from '../../src/video/layout';
-import { masterInputFromStoryboard, resolvedLayoutSchema, type Box, type MasterInput, type ResolvedLayout } from '../../src/video/props';
-import { FIXTURE_TITLE, fixtureScenes, fixtureTimeline } from './compositionFixture';
+import { estimatedWords, PAGER_FIXTURES } from '../../utils/captionPagerFixtures';
+import { CAPTION_BOX, resolveLayout, SAFE_ZONE, type MeasureFont } from './layout';
+import { masterInputFromStoryboard, resolvedLayoutSchema, type Box, type MasterInput, type ResolvedLayout } from '../props';
+import { FIXTURE_TITLE, fixtureScenes, fixtureTimeline } from '../../../server/testSupport/compositionFixture';
 
 const FONTS = { 'DM Sans': true, 'Bricolage Grotesque': true, 'JetBrains Mono': true };
 const measure = (text: string, font: MeasureFont) => text.length * font.size * (font.family.includes('Mono') ? 0.6 : 0.54);
@@ -121,15 +121,6 @@ test('a lone word too wide for the band shrinks below 40 px instead of leaving i
   const line = captions.flatMap((page) => page.lines).find((candidate) => candidate.text.length === 80)!;
   assert.ok(line.fontSize < 40);
   assertInside(line.box, CAPTION_BOX, 'long word');
-});
-
-test('refining only shrinks, down to 40 px, and keeps the boxes in the band', () => {
-  const layout = resolveLayout(withScript(PAGER_FIXTURES[0]!.text), measure, FONTS);
-  assert.deepEqual(refineCaptionSizes(layout, () => 60), layout);
-  const refined = refineCaptionSizes(layout, () => 45.67);
-  assertRules(refined, 'refined');
-  assert.ok(refined.captions.every((page) => page.lines.every((line) => line.fontSize === 45)));
-  assert.ok(refineCaptionSizes(layout, () => 10).captions.every((page) => page.lines.every((line) => line.fontSize === 40)));
 });
 
 test('the layout is deterministic and leaves its input alone', () => {

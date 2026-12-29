@@ -1,6 +1,6 @@
 /**
  * The narration is the clock (D-01, D-17, D-19): scene windows, master length and word times derived from one
- * voiceover take's word timings. Pure, so the server, the Player and the Remotion bundle share it. It never writes
+ * voiceover take's word timings. Pure, so the server and the preview share it. It never writes
  * scene times back to the storyboard: those are what the approval covers.
  */
 import type { CaptionWord } from '../types/media';

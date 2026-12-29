@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCanvas } from '@napi-rs/canvas';
 import { registerBrandFonts } from '../../../server/brandFonts';
-import { FIXTURE_TITLE, fixtureScenes, fixtureTimeline } from '../../../server/remotion/compositionFixture';
+import { FIXTURE_TITLE, fixtureScenes, fixtureTimeline } from '../../../server/testSupport/compositionFixture';
 import type { StoryboardScene } from '../../types/pipeline';
 import { masterInputFromStoryboard, type MasterInput } from '../props';
 import { findUndrawableText, FRAME_SIZE, measureLayout, renderFrame, type Ctx, type FrameMedia, type Picture } from './index';

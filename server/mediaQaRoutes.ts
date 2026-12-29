@@ -18,7 +18,7 @@ import { buildStage4ForExternalUpload, buildStage4FromStoryboard, recordMasterRe
 import { renderVideoFrame } from '../src/utils/canvasRenderer';
 import type { ResolvedLayout } from '../src/video/props';
 import { isNarrationEngine } from './masterEncoder';
-import { layoutSamplesFrom } from './remotion/layoutSamples';
+import { layoutSamplesFrom } from './layoutSamples';
 import { getProductionSettings } from './adminSettings';
 import { principalToActor, recordAudit } from './auth/audit';
 import { getPrincipal } from './auth/context';

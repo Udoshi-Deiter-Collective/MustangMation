@@ -27,8 +27,8 @@ test('temporary files move under the data directory, for this user only', () => 
 
 test('only entries older than a day are removed', () => {
   const dir = path.join(base, 'tmp');
-  const old = path.join(dir, 'react-motion-render-old');
-  const recent = path.join(dir, 'react-motion-render-recent');
+  const old = path.join(dir, 'render-old');
+  const recent = path.join(dir, 'render-recent');
   for (const [entry, hours] of [[old, 25], [recent, 23]] as const) {
     mkdirSync(entry, { recursive: true });
     writeFileSync(path.join(entry, 'frame.bin'), 'x');

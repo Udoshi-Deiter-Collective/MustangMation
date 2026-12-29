@@ -31,7 +31,7 @@ import { createJobHandlers } from './server/jobs/handlers';
 import { recoverJobs } from './server/jobs/recovery';
 import { createJobRuntime, setCurrentJobRuntime } from './server/jobs/runtime';
 import { assertDataDirWritable } from './server/dataDirCheck';
-import { ensureRenderTempDir } from './server/remotion/tempDir';
+import { ensureRenderTempDir } from './server/tempDir';
 import { adoptLegacyArtifacts } from './server/provenance/adoption';
 
 const __filename = fileURLToPath(import.meta.url);

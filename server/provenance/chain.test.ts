@@ -28,7 +28,7 @@ import { createRenderHandler } from '../jobs/handlers/render';
 import { createJobRuntime } from '../jobs/runtime';
 import { createJobService } from '../jobs/service';
 import type { JobPrincipal } from '../jobs/types';
-import { canvasEncoder, setRemotionEncoderLoader } from '../masterEncoder';
+import { canvasEncoder, setCompositorEncoderForTests } from '../masterEncoder';
 import { pcmToWav } from '../providerClient';
 import { resolveArtifactFilePath } from '../storage';
 import { saveVoiceoverTake } from '../testSupport/voiceoverTake';
@@ -373,7 +373,7 @@ async function withRenderEngine(value: string | undefined, run: () => Promise<vo
   set(value);
   try { await run(); } finally { set(previous); }
 }
-const ENGINE_SETTINGS = [undefined, 'canvas', 'remotion', 'compositor'];
+const ENGINE_SETTINGS = [undefined, 'canvas', 'compositor'];
 
 test('a master of any engine is current and publishable whatever RENDER_ENGINE is now, until the take changes', async () => {
   for (const engine of ['canvas', 'remotion', 'compositor'] as const) {
@@ -381,7 +381,11 @@ test('a master of any engine is current and publishable whatever RENDER_ENGINE i
     try {
       await timeTake(f, await addVoiceover(f));
       const take = await activeVersion(f.db.sql, '013', 'voiceover');
-      const inputs = currentMasterInputs(await getRun(f), f.title, take, 'studio', undefined, null, null, engine);
+      const inputs = {
+        ...currentMasterInputs(await getRun(f), f.title, take, 'studio', undefined, null, null, engine === 'canvas' ? 'canvas' : 'compositor'),
+        // Nothing can render with Remotion any more, so its masters are written here as it recorded them.
+        ...(engine === 'remotion' ? { engine } : {}),
+      };
       assert.equal(inputs.engine, engine === 'canvas' ? undefined : engine);
       const master = await addMaster(f, masterInputRevision(inputs));
       await completeVersion(f.db.sql, master, {
@@ -413,24 +417,21 @@ test('a master of any engine is current and publishable whatever RENDER_ENGINE i
 test('the render job records its engine, and neither engine reuses the other\'s master', async () => {
   const f = await fixture();
   const principal: JobPrincipal = { userId: null, label: 'Test', role: 'editor', via: 'api' };
-  const serviceFor = (renderEngine: 'canvas' | 'remotion') => {
+  const serviceFor = (renderEngine: 'canvas' | 'compositor') => {
     const config = { ...jobConfig({}), pollIntervalMs: 50, renderEngine };
     const handlers = { render: createRenderHandler({ sql: f.db.sql, dataDir: f.dataDir, config }) };
     return { service: createJobService({ sql: f.db.sql, handlers, config }), runtime: createJobRuntime({ sql: f.db.sql, handlers, config, dataDir: f.dataDir }) };
   };
-  const remotion = serviceFor('remotion');
+  const compositor = serviceFor('compositor');
   const canvas = serviceFor('canvas');
   const request = { kind: 'render', topicId: 13 } as const;
   try {
     await initAdminSettings(f.db.sql, { refreshMs: 0 });
     await adoptLegacyArtifacts(f.db.sql, { dataDir: f.dataDir });
-    setRemotionEncoderLoader(null);
-    await assert.rejects(remotion.service.submit(request, principal), { statusCode: 503, message: /not available in this build/ });
-
-    // The canvas encoder stands in for the Remotion one: this is about what the job records, not about the picture.
+    // The canvas encoder stands in for the compositor's: this is about what the job records, not about the picture.
     let layout: unknown = { captions: [{ startSec: 0, endSec: 1 }] };
-    setRemotionEncoderLoader(async () => async (input) => ({ ...await canvasEncoder(input), captionLayout: layout }));
-    await assert.rejects(remotion.service.submit(request, principal), { statusCode: 400, message: /needs a voiceover take with word timings/ });
+    setCompositorEncoderForTests(async (input) => ({ ...await canvasEncoder(input), captionLayout: layout }));
+    await assert.rejects(compositor.service.submit(request, principal), { statusCode: 400, message: /needs a voiceover with word timings/ });
 
     const scenes = (await getRun(f)).stage3!.scenes;
     const takeId = await saveVoiceoverTake(f.db.sql, '013', scenes, { starts: scenes.map((s) => s.startSec), totalSec: 30 });
@@ -443,46 +444,42 @@ test('the render job records its engine, and neither engine reuses the other\'s 
     fs.writeFileSync(takePath, pcmToWav(tone, 48000));
 
     const render = async (): Promise<ArtifactVersionRecord> => {
-      const { job } = await remotion.service.submit({ ...request, force: true }, principal);
-      const done = await remotion.service.wait(job.id, 110_000, principal);
+      const { job } = await compositor.service.submit({ ...request, force: true }, principal);
+      const done = await compositor.service.wait(job.id, 110_000, principal);
       assert.equal(done.state, 'succeeded', JSON.stringify(done.error));
       assert.equal('captionLayout' in (done.result as { master: object }).master, false);
       return (await activeVersion(f.db.sql, '013', 'master'))!;
     };
-    remotion.runtime.start();
+    compositor.runtime.start();
     const first = await render();
-    assert.deepEqual([first.details.engine, first.details.clock, first.details.captionLayout], ['remotion', 'narration-1', layout]);
+    assert.deepEqual([first.details.engine, first.details.clock, first.details.captionLayout], ['compositor', 'narration-1', layout]);
     assert.equal((await prov(f)).masterCurrent, true);
     await publishable(f);
-    assert.equal((await remotion.service.submit(request, principal)).deduplicated, 'succeeded');
+    assert.equal((await compositor.service.submit(request, principal)).deduplicated, 'succeeded');
 
     layout = { captions: 'x'.repeat(200 * 1024) };
     const second = await render();
     assert.deepEqual([second.details.captionLayout, second.details.captionLayoutOmitted], [undefined, true]);
-    await remotion.runtime.stop(500);
+    await compositor.runtime.stop(500);
     assert.equal((await canvas.service.submit(request, principal)).deduplicated, null);
   } finally {
-    setRemotionEncoderLoader(null);
-    await remotion.runtime.stop(500);
+    setCompositorEncoderForTests(null);
+    await compositor.runtime.stop(500);
     resetAdminSettingsCacheForTests();
     await cleanup(f);
   }
 });
 
-test('a render queued behind a voiceover job is refused before that voiceover is bought when its engine cannot run', async () => {
+test('a render queued behind a voiceover job is accepted without a take, and its fingerprint depends on the engine', async () => {
   const f = await fixture();
   try {
     await initAdminSettings(f.db.sql, { refreshMs: 0 });
     await adoptLegacyArtifacts(f.db.sql, { dataDir: f.dataDir });
-    const prepare = (renderEngine: 'canvas' | 'remotion') => createRenderHandler({ sql: f.db.sql, dataDir: f.dataDir, config: { ...jobConfig({}), renderEngine } })
+    const prepare = (renderEngine: 'canvas' | 'compositor') => createRenderHandler({ sql: f.db.sql, dataDir: f.dataDir, config: { ...jobConfig({}), renderEngine } })
       .prepare({ kind: 'render', topicId: 13 }, { userId: null, label: 'Test', role: 'editor', via: 'api' }, { afterVoiceover: { fingerprint: 'e'.repeat(64) } });
-    setRemotionEncoderLoader(null);
-    await assert.rejects(prepare('remotion'), { statusCode: 503, message: /not available in this build/ });
-    setRemotionEncoderLoader(async () => canvasEncoder);
-    const [remotion, canvas] = [await prepare('remotion'), await prepare('canvas')];
-    assert.notEqual(jobFingerprint('render', '013', remotion.fingerprintInputs), jobFingerprint('render', '013', canvas.fingerprintInputs));
+    const [compositor, canvas] = [await prepare('compositor'), await prepare('canvas')];
+    assert.notEqual(jobFingerprint('render', '013', compositor.fingerprintInputs), jobFingerprint('render', '013', canvas.fingerprintInputs));
   } finally {
-    setRemotionEncoderLoader(null);
     resetAdminSettingsCacheForTests();
     await cleanup(f);
   }

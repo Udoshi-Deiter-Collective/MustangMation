@@ -351,16 +351,11 @@ The following playbook describes the original editorial formats. Current format 
 - **Link checker (SSRF)**: `server/linkCheck.ts` only fetches http(s) URLs, resolves DNS itself and pins the validated address, refuses private, loopback and link-local targets, re-validates every manual redirect, and bounds the number of URLs (first 20 distinct), time and response size. Citations are http(s) only and are rendered with `rel="noopener noreferrer"`.
 - **Gemini SDK**: Continue using `@google/genai` Interactions API (`ai.interactions.create`) with `store: false` and `apiVersion: 'v1beta'` for `gemini-3.8-flash-lite-tts`.
 
-### Render browser invariants (Remotion)
+### Render invariants
 
-The browser that renders video is treated as an untrusted fetcher.
-
-1. Composition props are Zod-validated and carry no URL taken from user or model data.
-2. Every asset is read from confined storage and served by a loopback listener that the server opens for one render and closes afterwards.
-3. `disableWebSecurity` is never set.
-4. No environment variable may be named `REMOTION_*`: Remotion passes such variables into the page. `server/remotion/sourceRules.test.ts` fails on one.
-5. The render worker never runs as root (`USER node` in Docker, `User=smudoshi` with `NoNewPrivileges=true` under systemd). Chrome runs without its own sandbox, so it only ever loads the studio's own bundle.
-6. Browser tabs and frame caches are capped, so one render cannot take most of the server's memory.
+1. Compositor input is Zod-validated and carries no URL taken from user or model data.
+2. The server draws only from confined storage. Rendering starts no browser and makes no network request.
+3. The render worker never runs as root (`USER node` in Docker, `User=smudoshi` with `NoNewPrivileges=true` under systemd).
 
 ---
 
@@ -620,15 +615,9 @@ Flags: `--migrate`, `--allow-non-main` (default refuses a commit that is not an 
 
 **Rule: never build, `npm ci`, or restart production from the dev checkout.** After the cutover the dev checkout is for development only; every production change goes through `scripts/deploy.sh`.
 
-### Legacy renderer operations
+### Upgrading past Remotion
 
-These notes apply when the legacy Remotion rollback is selected. The default [job configuration](server/jobs/config.ts) uses the shared compositor.
-
-- **Disk:** each release directory grows by about 290 MB for Chrome Headless Shell (`node_modules/.remotion`) and the video bundle (`build/video-bundle`), and by about 200 MB more for the Remotion packages. With `DEPLOY_KEEP=5` plus `current` and `previous`, plan for several GB. Releases built before this change have neither and stay valid rollback targets.
-- **Read-only:** the bundle and Chrome are built once per release (and once per Docker image) and are read-only inside it. They are never rebuilt per render.
-- **Outbound call:** each successful legacy render sends one usage event to `https://www.remotion.pro` (see README, Video rendering). Rendering works without network access.
-- **Local exposure:** while a render runs, Remotion's own local server and its `/proxy` endpoint are reachable by other local processes. This is accepted for a single-tenant host. Never pass a fixed `port` to the renderer.
-- **Chrome updates:** the browser version follows the pinned Remotion version, so schedule Remotion patch updates. All `remotion` and `@remotion/*` packages move together, and the CI cache key in `.github/workflows/ci.yml` names the version.
+Remotion was removed in December 2026. Just before deploying a release without it, check that no job is queued or running, back up `/etc/mustangmation/app.env` and delete its `RENDER_ENGINE=remotion` line: the new release refuses to start with that value. Delete the line rather than changing it to `compositor`, which releases from before the compositor refuse, so an automatic rollback would fail. Without the line, each release uses its own default. `RENDER_BROWSER_TABS` is no longer read. Masters that record `engine: 'remotion'` stay valid.
 
 ### Local Development & Test Verification Suite
 Run all of these before every commit or PR:

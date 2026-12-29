@@ -1,6 +1,6 @@
 /**
  * Pages timed script words into burned-in captions. Pure, with relative imports only, so the
- * server, the canvas renderer, the Player and the Remotion bundle share one set of rules.
+ * server, the canvas renderer and the compositor share one set of rules.
  */
 import type { CaptionWord } from '../types/media';
 

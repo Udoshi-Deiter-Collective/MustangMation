@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { masterInputFromStoryboard, masterInputSchema, masterPropsSchema, type MasterInput } from '../../src/video/props';
-import { FIXTURE_TITLE, fixtureScenes, fixtureTimeline } from './compositionFixture';
+import { masterInputFromStoryboard, masterInputSchema, type MasterInput } from '../src/video/props';
+import { FIXTURE_TITLE, fixtureScenes, fixtureTimeline } from './testSupport/compositionFixture';
 
-const HEX = 'a1b2c3d4'.repeat(6);
-const SERVER_AUDIO = `http://127.0.0.1:41234/a/${HEX}/audio.wav`;
-const SERVER_PICTURE = `http://127.0.0.1:41234/a/${HEX}/picture.mp4`;
 const APP_AUDIO = '/api/media/download/016/voiceover_1.wav';
+const APP_PICTURE = '/api/media/download/016/film_1.mp4';
 
 const build = (over: Partial<Parameters<typeof masterInputFromStoryboard>[0]> = {}) => masterInputFromStoryboard({
   scenes: fixtureScenes, timeline: fixtureTimeline(), title: FIXTURE_TITLE, format: 'rapid-30s', includeBrandMark: true,
@@ -26,7 +24,6 @@ test('a storyboard becomes props holding only the listed fields', () => {
   const json = JSON.stringify(input);
   for (const hidden of ['assetPrompt', 'visualAction', 'voiceover', 'A bee crosses the frame.']) assert.ok(!json.includes(hidden), hidden);
   assert.equal('layout' in masterInputSchema.parse({ ...input, extra: 1, layout: {} }), false);
-  assert.equal(masterPropsSchema.parse(input).layout, undefined);
 });
 
 test('a retired template name is translated and an unknown one becomes the plain callout', () => {
@@ -37,23 +34,21 @@ test('a retired template name is translated and an unknown one becomes the plain
 
 test('assets match the media the props declare', () => {
   assert.ok(accepts({ ...input, assets: {} }));
-  assert.ok(accepts({ ...input, audio: { key: 'audio' }, assets: { audio: SERVER_AUDIO } }));
   assert.ok(accepts({ ...input, audio: { key: 'audio' }, assets: { audio: APP_AUDIO } }));
-  assert.ok(accepts({ ...input, picture, audio: { key: 'audio' }, assets: { audio: SERVER_AUDIO, picture: SERVER_PICTURE } }));
+  assert.ok(accepts({ ...input, picture, audio: { key: 'audio' }, assets: { audio: APP_AUDIO, picture: APP_PICTURE } }));
   assert.ok(!accepts({ ...input, picture, assets: {} }));
   assert.ok(!accepts({ ...input, audio: { key: 'audio' }, assets: {} }));
-  assert.ok(!accepts({ ...input, assets: { audio: SERVER_AUDIO } }), 'an asset nothing declares');
-  assert.ok(!accepts({ ...input, assets: { logo: SERVER_AUDIO } }), 'an unknown asset key');
+  assert.ok(!accepts({ ...input, assets: { audio: APP_AUDIO } }), 'an asset nothing declares');
+  assert.ok(!accepts({ ...input, assets: { logo: APP_AUDIO } }), 'an unknown asset key');
   assert.throws(() => build({ picture: { durationSec: 28, playbackRate: 1 } }));
   assert.equal(build({ hasAudio: true, assets: { audio: APP_AUDIO } }).assets.audio, APP_AUDIO);
 });
 
 for (const url of [
-  'https://example.invalid/a.wav', `http://localhost:4000/a/${HEX}/audio.wav`, `https://127.0.0.1:4000/a/${HEX}/audio.wav`,
-  'http://127.0.0.1:4000/a/abc/audio.wav', `http://127.0.0.1:4000/a/${HEX}/../secret`, `http://127.0.0.1:4000/a/${HEX}/..`,
-  `http://127.0.0.1:4000@evil.example/a/${HEX}/audio.wav`, '//evil.example/api/media/download/016/a.wav',
+  'https://example.invalid/a.wav', 'http://localhost:4000/audio.wav', 'http://127.0.0.1:4000/audio.wav', 'http://127.0.0.1:4000/api/media/download/016/a.wav',
+  '//evil.example/api/media/download/016/a.wav',
   '/api/media/download/../admin', '/api/media/download/016/..', '/api/media/download/016/%2e%2e', '/api/media/download/016/a.wav?x=1',
-  '/api/admin/settings', 'file:///etc/passwd', `${SERVER_AUDIO}\n`,
+  '/api/admin/settings', 'file:///etc/passwd', `${APP_AUDIO}\n`,
 ]) {
   test(`asset address refused: ${JSON.stringify(url)}`, () => {
     assert.ok(!accepts({ ...input, audio: { key: 'audio' }, assets: { audio: url } }));
@@ -95,9 +90,9 @@ const REJECTED: [string, unknown][] = [
   ['a word that ends before it starts', withTimeline({ words: [{ text: 'bee', start: 2, end: 1 }] })],
   ['26.9 seconds', withTimeline({ durationSec: 26.9 })],
   ['68.1 seconds', withTimeline({ durationSec: 68.1 })],
-  ['another picture key', { ...input, picture: { ...picture, key: SERVER_PICTURE }, assets: { picture: SERVER_PICTURE } }],
-  ['another audio key', { ...input, audio: { key: 'music' }, assets: { audio: SERVER_AUDIO } }],
-  ['a zero playback rate', { ...input, picture: { ...picture, playbackRate: 0 }, assets: { picture: SERVER_PICTURE } }],
+  ['another picture key', { ...input, picture: { ...picture, key: APP_PICTURE }, assets: { picture: APP_PICTURE } }],
+  ['another audio key', { ...input, audio: { key: 'music' }, assets: { audio: APP_AUDIO } }],
+  ['a zero playback rate', { ...input, picture: { ...picture, playbackRate: 0 }, assets: { picture: APP_PICTURE } }],
   ['an unknown format', { ...input, format: 'square' }],
 ];
 for (const [name, value] of REJECTED) test(`refused: ${name}`, () => assert.ok(!accepts(value)));

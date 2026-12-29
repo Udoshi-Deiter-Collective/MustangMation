@@ -9,6 +9,9 @@ Ship a direct publishing path first. Prove rendering parity before changing the 
 - [x] Confirm visibility, retain receipts and retry failures without reposting successes.
 
 ## 2. Remotion
+
+Replaced by the shared compositor in December 2026 (see [the render contract](RENDER_CONTRACT.md)). This section and the test notes below are the record of the earlier work.
+
 - [x] Compare both engines on 30 and 65 second narrated fixtures, all eleven checks and exact stream properties.
 - [x] Check static bitrate, job provenance, publish eligibility and repeated QA.
 - [x] Switch default, retain explicit canvas and handle missing timings.

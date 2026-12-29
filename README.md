@@ -81,28 +81,7 @@ Renders, voiceovers, videos and scene clips run as durable jobs: a Jobs tray sho
 
 By default (`RENDER_ENGINE=compositor`) the studio draws every frame itself with the shared code in `src/video/compositor` and encodes it with FFmpeg. No browser is involved, and the app's preview uses the same drawing code. See `docs/RENDER_CONTRACT.md`.
 
-### Remotion, kept as a rollback
-
-The rest of this section applies only with `RENDER_ENGINE=remotion`, except that `npm run build` still builds the Remotion bundle.
-
-
-The studio renders video locally with [Remotion](https://www.remotion.dev), through `@remotion/renderer`. It does not use Remotion Studio, Remotion Lambda or Cloud Run.
-
-**Licence.** Remotion is source-available, not open source, and its terms are separate from the studio's own (see License). It is free for individuals and for organisations of up to three people. An adopter with four or more people needs their own Remotion company licence: see the [Remotion licence FAQ](https://www.remotion.dev/docs/license/faq).
-
-**Usage event.** With `licenseKey: 'free-license'`, Remotion sends one usage event to `https://www.remotion.pro` after each successful render. It carries render metadata only (that a video render succeeded), no script, audio or picture. A failed send does not fail the render. An adopter with a paid licence sets their own key.
-
-**Build.** `npm run build` also builds the video bundle in `build/video-bundle` and downloads Chrome Headless Shell (about 100 MB, unpacked to about 250 MB in `node_modules/.remotion`). `npm run build:video` rebuilds only those two.
-
-**Source installs on a bare Debian server** need the libraries Chrome uses, plus the packages the Docker image installs:
-
-```bash
-apt-get install ffmpeg fontconfig fonts-dejavu-core flite \
-  libnss3 libdbus-1-3 libatk1.0-0 libgbm1 libasound2 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 \
-  libatk-bridge2.0-0 libpango-1.0-0 libcairo2 libcups2
-```
-
-Debian 13 and Ubuntu 24.04 name some of these with a `t64` suffix (for example `libasound2t64`).
+`RENDER_ENGINE=canvas` selects the older renderer, for legacy projects. Remotion was removed in December 2026: videos it made can still be opened, checked and published, but `RENDER_ENGINE=remotion` stops the studio from starting. Remove that setting before upgrading.
 
 ## Checks
 

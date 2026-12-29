@@ -384,7 +384,7 @@ export const MCP_TOOLS = [
   {
     name: 'save_storyboard',
     description:
-      'Persist an agent-authored Stage 3 storyboard directly into the workspace (sanitizing graphicLabels, initializing Stage 4 manifest, and returning live QA Gate results) without calling any external LLM API. Pass verificationStatus: "approved" once self-audited against the Critic Gate checklist and prepare a timed voiceover before rendering with Remotion. An approved save records an approval in your name, so it needs a personal MCP token; if the approval cannot be recorded, nothing is saved and the call returns an error.',
+      'Persist an agent-authored Stage 3 storyboard directly into the workspace (sanitizing graphicLabels, initializing Stage 4 manifest, and returning live QA Gate results) without calling any external LLM API. Pass verificationStatus: "approved" once self-audited against the Critic Gate checklist and prepare a timed voiceover before rendering. An approved save records an approval in your name, so it needs a personal MCP token; if the approval cannot be recorded, nothing is saved and the call returns an error.',
     inputSchema: {
       type: 'object',
       properties: {

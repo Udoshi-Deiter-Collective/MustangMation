@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ResolvedLayout } from '../../src/video/props';
-import { captionLineStats, findFirstProof } from '../fileQa';
+import type { ResolvedLayout } from '../src/video/props';
+import { captionLineStats, findFirstProof } from './fileQa';
 import { fontStatusFrom, layoutSamplesFrom } from './layoutSamples';
 
 const box = (y: number) => ({ x: 200, y, w: 600, h: 60 });

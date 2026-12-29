@@ -137,7 +137,7 @@ export interface MasterInputs {
   video?: number;
   /** Set when the voiceover take's word timings set the master's length and cuts; absent otherwise, for the same reason. */
   clock?: 'narration-1';
-  /** Set when the compositor, or Remotion before it, makes the master; absent for the canvas renderer, for the same reason. */
+  /** Set when the compositor makes the master, or Remotion made it; absent for the canvas renderer, for the same reason. */
   engine?: NarrationEngine;
 }
 

@@ -1,10 +1,10 @@
-/** The composition's measured layout in the shapes file QA reads (server/fileQa.ts). Pure. */
-import type { TextRole } from '../../src/utils/canvasRenderer';
-import { FPS } from '../../src/utils/narrationTimeline';
-import { FACES, fontStack, type BrandFace } from '../../src/video/brand';
-import type { Box, ResolvedLayout } from '../../src/video/props';
-import { LAYOUT_SAMPLE_EVERY_N_FRAMES, type FontStatus } from '../fileQa';
-import type { LayoutSample, TextBox } from '../frameLayout';
+/** The compositor's measured layout in the shapes file QA reads (server/fileQa.ts). Pure. */
+import type { TextRole } from '../src/utils/canvasRenderer';
+import { FPS } from '../src/utils/narrationTimeline';
+import { FACES, fontStack, type BrandFace } from '../src/video/brand';
+import type { Box, ResolvedLayout } from '../src/video/props';
+import { LAYOUT_SAMPLE_EVERY_N_FRAMES, type FontStatus } from './fileQa';
+import type { LayoutSample, TextBox } from './frameLayout';
 
 const MAX_BOXES_PER_SAMPLE = 200;
 const TEXT_FACE: Record<ResolvedLayout['texts'][number]['kind'], BrandFace> = {
@@ -14,7 +14,7 @@ const TEXT_FACE: Record<ResolvedLayout['texts'][number]['kind'], BrandFace> = {
 interface TimedBox { from: number; to: number; box: TextBox }
 
 function textBox(text: string, fontSize: number, { x, y, w, h }: Box, face: BrandFace, role: TextRole): TextBox {
-  // The composition draws text at full opacity from its first frame.
+  // The compositor draws text at full opacity from its first frame.
   return { text, x0: x, y0: y, x1: x + w, y1: y + h, px: fontSize, font: `${face.weight} ${fontSize}px ${fontStack(face.family)}`, role, alpha: 1 };
 }
 

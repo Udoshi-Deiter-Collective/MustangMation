@@ -1,11 +1,11 @@
 import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { getLogger } from '../logger';
-import { resolveConfinedPath } from '../storage';
+import { getLogger } from './logger';
+import { resolveConfinedPath } from './storage';
 
 const LEFTOVER_AGE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Makes `<dataDir>/tmp` this process's temporary directory and returns it. A render writes gigabytes of frames, and the
+ * Makes `<dataDir>/tmp` this process's temporary directory and returns it. A render's working files are large, and the
  * service's own /tmp is held in memory (D-21). Entries a crashed render left more than a day ago are removed.
  */
 export function ensureRenderTempDir(dataDir: string): string {

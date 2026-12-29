@@ -5,7 +5,7 @@ import type { CaptionWord } from '../src/types/media';
 import type { StoryboardScene } from '../src/types/pipeline';
 import { narrationTimeline, scriptTokens, type NarrationTimeline } from '../src/utils/narrationTimeline';
 import { renderHeadlessMaster, validateStoryboard } from './headlessRenderer';
-import { canvasEncoder, encoderFor, setRemotionEncoderLoader, type PictureEncodeInput, type PictureEncodeResult } from './masterEncoder';
+import { canvasEncoder, encoderFor } from './masterEncoder';
 
 test('headless render rejects draft and wrong-duration storyboards before starting FFmpeg', async () => {
   const options = {
@@ -77,47 +77,13 @@ test('a timeline without a saved take is refused before any work', async () => {
   }), { statusCode: 400, message: /Generate a voiceover/ });
 });
 
-const NOT_AVAILABLE = { statusCode: 503, safeMessage: true, message: 'The Remotion renderer is not available in this build. Set RENDER_ENGINE=canvas.' };
-const NEEDS_TAKE = {
-  statusCode: 400, safeMessage: true,
-  message: 'The Remotion renderer needs a voiceover take with word timings. Generate the voiceover, or set RENDER_ENGINE=canvas.',
-};
-const encodeInput = (timeline: NarrationTimeline | null): PictureEncodeInput => ({
-  scenes: TAKE_SCENES, timeline, title: 'T', format: 'rapid-30s', frameCount: 882, captionWords: undefined, includeBrandMark: false,
-  audioPath: '/none.wav', videoPath: null, workDir: '/none', timeoutMs: 1000,
-});
-
-test('the Remotion engine never falls back to canvas', async () => {
+test('without word timings the compositor refuses before narration is made or bought, and never falls back to canvas', async () => {
   assert.equal(encoderFor('canvas'), canvasEncoder);
-  const timeline = timelineOf(29.1);
-  const encoded: PictureEncodeResult = { masterPath: '/none/master.mp4', layout: [], fonts: { loaded: [], missing: [] }, captionLayout: { captions: [] } };
-  setRemotionEncoderLoader(null);
-  await assert.rejects(encoderFor('remotion')(encodeInput(timeline)), NOT_AVAILABLE);
-  let loads = 0;
-  setRemotionEncoderLoader(async () => { loads += 1; return async () => encoded; });
-  try {
-    await assert.rejects(encoderFor('remotion')(encodeInput(null)), NEEDS_TAKE);
-    assert.equal(loads, 0);
-    assert.equal(await encoderFor('remotion')(encodeInput(timeline)), encoded);
-    setRemotionEncoderLoader(async () => { throw new Error('bundle missing'); });
-    await assert.rejects(encoderFor('remotion')(encodeInput(timeline)), { message: 'bundle missing' });
-  } finally {
-    setRemotionEncoderLoader(null);
-  }
-});
-
-test('a Remotion render that cannot be encoded is refused before narration is made or bought', async () => {
+  assert.notEqual(encoderFor('compositor'), canvasEncoder);
   const steps: string[] = [];
-  const render = () => renderHeadlessMaster({
-    topicCode: '013', title: 'T', format: 'rapid-30s', storyboard: SAMPLE_RUN_TOPIC_13.stage3!, voiceoverPath: null, engine: 'remotion',
+  await assert.rejects(renderHeadlessMaster({
+    topicCode: '013', title: 'T', format: 'rapid-30s', storyboard: SAMPLE_RUN_TOPIC_13.stage3!, voiceoverPath: null, engine: 'compositor',
     routing: { voiceover: 'gemini', captions: 'deepgram' }, onStep: (step) => { steps.push(step); },
-  });
-  await assert.rejects(render(), NOT_AVAILABLE);
-  setRemotionEncoderLoader(async () => canvasEncoder);
-  try {
-    await assert.rejects(render(), NEEDS_TAKE);
-  } finally {
-    setRemotionEncoderLoader(null);
-  }
+  }), { statusCode: 400, safeMessage: true, message: 'This video needs a voiceover with word timings. Generate the voiceover, then render again.' });
   assert.deepEqual(steps, []);
 });

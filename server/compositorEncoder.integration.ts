@@ -12,7 +12,7 @@ import { compositorEncoder } from './compositorEncoder';
 import { captionLineStats, measureLoudness } from './fileQa';
 import { synthesizeLocalSpeech } from './headlessAudio';
 import type { PictureEncodeInput } from './masterEncoder';
-import { FIXTURE_TITLE, fixtureScenes, fixtureTimeline } from './remotion/compositionFixture';
+import { FIXTURE_TITLE, fixtureScenes, fixtureTimeline } from './testSupport/compositionFixture';
 
 const run = promisify(execFile);
 const FRAMES = 840;
