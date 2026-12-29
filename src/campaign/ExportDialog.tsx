@@ -1,0 +1,119 @@
+import { useEffect, useRef, useState } from 'react';
+import { Check, Copy, Download, FileArchive, Film, Globe2, Image as ImageIcon, Info, Square, X } from 'lucide-react';
+import { ErrorLine, Modal, Note, Options, Spinner, Toggle } from './common';
+import { applyVariant, type Campaign, FORMATS, formats, type Format, urlAllowed } from './model';
+import { outputs, exportSet, saveFile, type Output } from './export';
+import { messageOf } from './client';
+import { useCreative } from './studio';
+import { Thumbnail } from './Preview';
+
+const bundles: [string,Format[]][] = [
+  ['Social',['square','feed','story','wide','link','pin']],
+  ['Display',['rectangle','banner','half','billboard','mobile']],
+  ['All sizes',formats],
+];
+const tips: Record<Output,string> = {
+  jpg:'Full-size still. Small display placements use a 150 KB target.',
+  png:'Lossless still with text and brand graphics.',
+  webp:'Compressed web image with text and brand graphics.',
+  photo:'Clean JPEG of the selected visual, without any ad copy, logo or overlays.',
+  movie:'30 fps video with the selected audio tracks. Use a secure browser with video encoding support.',
+  gif:'Silent, single-play animation at 4 fps. Up to 30 seconds and 1920 pixels on the longest side.',
+  html:'Clickable, self-contained ZIP with scene images and CSS transitions. Motion ends within 30s. Check network-specific size and tracking requirements.',
+};
+
+export function ExportDialog({ campaign:c, close, time, variant }: { campaign:Campaign; close: () => void; time:number; variant:string }) {
+  const { client,library } = useCreative();
+  const [sizes,setSizes] = useState<Format[]>([c.format]);
+  const [output,setOutput] = useState<Output>(c.kind === 'still' ? 'png' : 'movie');
+  const [all,setAll] = useState(false);
+  const [active,setActive] = useState(variant);
+  const [include,setInclude] = useState(false);
+  const [error,setError] = useState('');
+  const [progress,setProgress] = useState<{n:number;label:string}>();
+  const [done,setDone] = useState<{name:string;file:Blob}>();
+  const [proof,setProof] = useState(false);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(),[]);
+  const current = c.variants.find(v => v.key === active);
+  const rows = all ? [undefined,...c.variants] : [current];
+  const count = sizes.length * rows.length;
+  const moving = ['movie','gif','html'].includes(output);
+  const available = (key: Output) => c.kind !== 'still' || !['movie','gif'].includes(key);
+  const blocked = output === 'html' && !urlAllowed(c.url) ? 'Enter a destination URL in Copy to create a clickable ad.' :
+    output === 'gif' && (c.duration > 30 || sizes.includes('uhd')) ? 'Choose up to 30 seconds and remove Ultra HD for a GIF.' : '';
+  const download = async () => {
+    if (controller.current) return;
+    const task = new AbortController();
+    controller.current = task;
+    setError('');setProgress({n:0,label:'Preparing'});
+    try {
+      const result = await exportSet({ campaign:c, time, assets:library.assets, client, output, signal:task.signal,
+        report:(n,label) => setProgress({n,label}),
+      },sizes,rows,include);
+      if (!task.signal.aborted) { saveFile(result.file,result.name); setDone(result); }
+    } catch(e) {
+      if (!task.signal.aborted) setError(messageOf(e));
+    } finally { setProgress(undefined);controller.current=null; }
+  };
+  return <Modal title={progress ? 'Exporting' : done ? 'Export ready' : 'Export creative'} onClose={close} locked={!!progress} wide={!progress && !done}>
+    {progress ? <div className="vc-stack">
+      <p role="status">{progress.label}</p>
+      <progress className="vc-progress" value={progress.n} max="1"/>
+      <button type="button" className="vc-btn" onClick={() => controller.current?.abort()}><X size={16}/>Cancel export</button>
+    </div> : done ? <div className="vc-stack">
+      <p>{done.name} · {(done.file.size/1048576).toFixed(2)} MB</p>
+      <button type="button" className="vc-btn vc-primary" onClick={() => saveFile(done.file,done.name)}><Download size={15}/>Download again</button>
+      <button type="button" className="vc-btn" onClick={() => setDone(undefined)}>Export another format</button>
+    </div> : <>
+      <div className="vc-two vc-export">
+        <div className="vc-stack">
+          <Options label="File format" value={output} onChange={value => {setOutput(value);setError('');}}
+            options={(Object.keys(outputs) as Output[]).filter(available).map(key => ({ id:key, name:key === 'movie' && client.signedIn ? 'MP4 video' : outputs[key] }))}/>
+          <p>{tips[output]}</p>
+          {output === 'movie' && <Note>
+            {client.signedIn ? 'MP4 · H.264' : 'The browser chooses MP4 or WebM'} · {c.duration}s · {[
+              c.voice && c.voice.volume ? 'Voiceover' : '', c.soundtrack && c.soundtrack.volume ? 'Soundtrack' : '',
+            ].filter(Boolean).join(' + ') || 'Silent'}
+            {!client.signedIn && <p>Sign in for server MP4 finishing.</p>}
+          </Note>}
+          {!moving && c.kind !== 'still' && <small>Exports a still frame from {time.toFixed(1)}s with the headline fully visible.</small>}
+          {!!c.variants.length && <>
+            <Options label="Creative" value={active} disabled={all} onChange={setActive}
+              options={[{id:'',name:'Original'},...c.variants.map(v => v.key)]}/>
+            <Toggle label={'Include original and all ' + c.variants.length + ' variants'} checked={all} onChange={setAll}/>
+          </>}
+          <Toggle checked={include} onChange={setInclude} label={output === 'movie' && c.narration ? 'Package with copy and SRT captions' : 'Package with copy and file details'}/>
+          {(count>1 || include) && <small>Grouped in a ZIP with a CSV manifest. Limit 400 MiB per batch.</small>}
+          <button type="button" className="vc-link" onClick={() => setProof(!proof)}>{proof ? 'Hide' : 'Preview'} selected sizes</button>
+        </div>
+        <div className="vc-stack">
+          <div className="vc-row"><h3>Placements</h3><button type="button" className="vc-link" onClick={() => setSizes([c.format])}>Current only</button></div>
+          <div className="vc-group">{bundles.map(([name,list]) => <button type="button" key={name}
+            aria-pressed={list.length === sizes.length && list.every(f => sizes.includes(f))} onClick={() => setSizes(list)}>{name}</button>)}</div>
+          <div className="vc-sizes">
+            {formats.map(id => {
+              const f = FORMATS[id];
+              return <div key={id} className="vc-row">
+                <Toggle checked={sizes.includes(id)} onChange={checked => setSizes(prev => checked ? [...prev,id] : prev.filter(x => x !== id))} label={f.name}/>
+                <small>{f.w} × {f.h}</small>
+              </div>;
+            })}
+          </div>
+        </div>
+      </div>
+      <div className="vc-stack vc-export-bottom">
+        {proof && <div className="vc-compare">{sizes.map(format => <div key={format}>
+          <Thumbnail campaign={{ ...applyVariant(c,current),format }}/><small>{FORMATS[format].name} · {FORMATS[format].ratio}</small>
+        </div>)}</div>}
+        <ErrorLine text={blocked || error}/>
+        <div className="vc-row">
+          <span>{count} {count === 1 ? 'creative' : 'creatives'} · {count>1 || include ? 'ZIP' : outputs[output]}</span>
+          <button type="button" className="vc-btn vc-primary" disabled={!count || !!blocked} onClick={() => void download()}>
+            {count>1 || include ? <FileArchive size={16}/> : <Download size={16}/>}Download {count>1 || include ? 'ZIP' : outputs[output]}
+          </button>
+        </div>
+      </div>
+    </>}
+  </Modal>;
+}

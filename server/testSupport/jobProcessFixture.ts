@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { JobView } from '../../src/types/jobs';
-import { bootstrapStorage } from '../db/firstStart';
+import { bootstrapFixture } from './fixtureStart';
 import { createTestDatabase, databaseExists, type TestDatabase } from '../db/testDb';
 import { applyWriteBatch, readItem } from '../db/workspaceRepository';
 import { createTestUser } from './authHarness';
@@ -31,7 +31,7 @@ export async function createJobProcessFixture(prefix: string): Promise<JobProces
   const db = await createTestDatabase();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const settingsKey = randomBytes(32).toString('hex');
-  await bootstrapStorage(db.sql, { dataDir });
+  await bootstrapFixture(db.sql, { dataDir });
   const { user, password } = await createTestUser(db.sql, { role: 'admin' });
   return {
     db,

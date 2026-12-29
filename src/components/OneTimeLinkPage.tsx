@@ -128,7 +128,7 @@ export function OneTimeLinkPage({ purpose, token, oidc, onSignedIn }: OneTimeLin
           <AlertTriangle className="size-4 shrink-0 mt-0.5" />
           <p className="text-sm">{TERMINAL_COPY[key]}</p>
         </div>
-        <button type="button" className="btn btn-outline mt-6" onClick={() => window.location.assign('/')}>
+        <button type="button" className="btn btn-outline mt-6" onClick={() => window.location.assign('/studio')}>
           Back to sign in
         </button>
       </AuthCardShell>

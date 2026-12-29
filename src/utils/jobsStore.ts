@@ -189,7 +189,7 @@ export function createJobsStore(deps: JobsStoreDeps): JobsStore {
   }
 
   /**
-   * Jobs belong to one account workspace, and topic ids repeat across accounts (each starts with its own Topic 013),
+   * Jobs belong to one account workspace, and topic ids repeat across accounts,
    * so nothing of the previous account may survive a switch: its pins would attach its jobs to the new account's
    * controls for the same topic id.
    */

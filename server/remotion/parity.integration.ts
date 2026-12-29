@@ -8,7 +8,7 @@ import express from 'express';
 import type { AddressInfo } from 'node:net';
 import type { MasterRenderResult } from '../../src/types/media';
 import { SERVICE_PRINCIPAL } from '../auth/context';
-import { bootstrapStorage } from '../db/firstStart';
+import { bootstrapFixture } from '../testSupport/fixtureStart';
 import { setSqlForTests } from '../db/pool';
 import { createTestDatabase } from '../db/testDb';
 import { applyWriteBatch, readSnapshot } from '../db/workspaceRepository';
@@ -38,7 +38,7 @@ for (const seconds of [30, 65, 'static'] as const)
       await db.drop();
       await rm(dataDir, { recursive: true, force: true });
     });
-    await bootstrapStorage(db.sql, { dataDir });
+    await bootstrapFixture(db.sql, { dataDir });
     await adoptLegacyArtifacts(db.sql, { dataDir });
     const { workspace } = await readSnapshot(db.sql);
     const seed = workspace.runs[13]!;

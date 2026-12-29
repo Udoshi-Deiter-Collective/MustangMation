@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* One desktop workspace across Create, video production, account and admin. */
+#root { min-width: 1024px; }
+
 /* Self-hosted brand and UI faces (public/fonts, OFL). */
 @font-face {
   font-family: 'DM Sans';
@@ -478,16 +481,6 @@
     padding: 8px;
     border-radius: 50%;
     box-shadow: var(--groove);
-  }
-  @media (max-width: 639px) {
-    .studio-metrics > button > div:first-child > svg {
-      width: 26px;
-      height: 26px;
-      padding: 5px;
-    }
-    html {
-      scroll-padding-bottom: 180px;
-    }
   }
   .studio-metrics > button {
     min-width: 0;

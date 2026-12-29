@@ -193,6 +193,7 @@ export function uploadExternalVideo(params: {
   topicCode: string;
   format: VideoFormat | 'auto';
   normalize: boolean;
+  campaign?: { id:string;revision:number };
   sourceTool?: string;
   onProgress?: (percent: number) => void;
   signal?: AbortSignal;
@@ -205,6 +206,10 @@ export function uploadExternalVideo(params: {
       format: params.format,
       normalize: params.normalize ? 'true' : 'false',
     });
+    if (params.campaign) {
+      query.set('campaign', params.campaign.id);
+      query.set('revision', String(params.campaign.revision));
+    }
     if (params.sourceTool?.trim()) {
       query.set('sourceTool', params.sourceTool.trim());
     }

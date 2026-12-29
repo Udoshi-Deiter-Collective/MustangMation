@@ -18,7 +18,7 @@ import { SERVICE_PRINCIPAL } from './auth/context';
 import { resolveArtifactFilePath } from './storage';
 import { createTestDatabase } from './db/testDb';
 import { setSqlForTests } from './db/pool';
-import { bootstrapStorage } from './db/firstStart';
+import { bootstrapFixture } from './testSupport/fixtureStart';
 import { applyWriteBatch, readSnapshot } from './db/workspaceRepository';
 import { adoptLegacyArtifacts } from './provenance/adoption';
 import { grantApproval } from './provenance/approvals';
@@ -30,7 +30,7 @@ test('renders the rapid sample and a 65-second MCP fixture with all eleven file 
   const db = await createTestDatabase();
   setSqlForTests(db.sql);
   try {
-    await bootstrapStorage(db.sql, { dataDir });
+    await bootstrapFixture(db.sql, { dataDir });
     // As at studio boot: the one-time legacy adoption records the seed's pre-tracking storyboard approvals (P2 CR-01).
     await adoptLegacyArtifacts(db.sql, { dataDir });
     const workspace = (await readSnapshot(db.sql)).workspace;
@@ -136,7 +136,7 @@ test('a storyboard whose first proof figure appears after 5 seconds fails the pr
   const db = await createTestDatabase();
   setSqlForTests(db.sql);
   try {
-    await bootstrapStorage(db.sql, { dataDir });
+    await bootstrapFixture(db.sql, { dataDir });
     const seed = (await readSnapshot(db.sql)).workspace.runs[13];
     const stripDigits = (value: unknown): unknown => {
       if (typeof value === 'string') return value.replace(/[0-9]/g, '');
@@ -173,7 +173,7 @@ test('a metric-callout storyboard with no stat fails the proof check: SCENE 01 a
   const db = await createTestDatabase();
   setSqlForTests(db.sql);
   try {
-    await bootstrapStorage(db.sql, { dataDir });
+    await bootstrapFixture(db.sql, { dataDir });
     const storyboard = (await readSnapshot(db.sql)).workspace.runs[13].stage3!;
     // Every scene falls back to the default metric-callout card, which draws "SCENE 0n"; the narration keeps a year
     // and a count so captions carry digits too. Nothing on screen is a figure value.

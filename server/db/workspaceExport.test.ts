@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { WORKSPACE_BACKUP_RE, createSeedWorkspace } from '../storage';
-import { bootstrapStorage } from './firstStart';
+import { bootstrapFixture } from '../testSupport/fixtureStart';
 import { createTestDatabase, databaseExists, type TestDatabase } from './testDb';
 import {
   PREIMPORT_BACKUP_RE, exportWorkspace, serializeWorkspaceExport, writeWorkspaceBackup,
@@ -17,7 +17,7 @@ interface Env { db: TestDatabase; dataDir: string }
 async function setup(): Promise<Env> {
   const db = await createTestDatabase();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-export-'));
-  await bootstrapStorage(db.sql, { dataDir });
+  await bootstrapFixture(db.sql, { dataDir });
   return { db, dataDir };
 }
 

@@ -114,6 +114,7 @@ export function buildBinaryQAReport(params: {
   };
   maxSilenceSec: number;
   format: VideoFormat;
+  campaign?: MediaProbeReport['campaign'];
 }): MediaProbeReport {
   const streams = params.probeJson.streams ?? [];
   const videoStream = streams.find((s) => s.codec_type === 'video');
@@ -132,7 +133,7 @@ export function buildBinaryQAReport(params: {
   const videoBitrateMbps = Number((rawBitrateBps / 1_000_000).toFixed(2));
 
   const isLongMaster = params.format === 'crosspost-65s';
-  const durationPassed = isLongMaster
+  const durationPassed = params.campaign ? Math.abs(durationSec - params.campaign.duration) <= .081 : isLongMaster
     ? durationSec >= 62.0 && durationSec <= 68.0
     : durationSec >= 27.0 && durationSec <= 32.0;
 
@@ -144,7 +145,7 @@ export function buildBinaryQAReport(params: {
       status: (durationPassed) ? 'pass' : 'fail',
       group: 'format',
       measured: `${durationSec.toFixed(2)}s`,
-      requirement: isLongMaster ? '62.0–68.0s (strictly > 60s for TikTok CRP)' : '27.0–32.0s',
+      requirement: params.campaign ? params.campaign.duration + 's ± 0.08s (approved campaign)' : isLongMaster ? '62.0–68.0s (strictly > 60s for TikTok CRP)' : '27.0–32.0s',
     },
     {
       id: 'bin-resolution',
@@ -194,6 +195,7 @@ export function buildBinaryQAReport(params: {
   ];
 
   return {
+    ...(params.campaign ? { campaign: params.campaign } : {}),
     filename: params.filename,
     sizeBytes: params.sizeBytes,
     durationSec,
@@ -237,6 +239,7 @@ export async function probeMediaFile(params: {
   filePath: string;
   filename: string;
   format: VideoFormat;
+  campaign?: MediaProbeReport['campaign'];
   measure?: MeasureRequest;
 }): Promise<MediaProbeReport> {
   const caps = await detectMediaBinaries();
@@ -273,6 +276,7 @@ export async function probeMediaFile(params: {
     probeJson,
     maxSilenceSec,
     format: params.format,
+    campaign: params.campaign,
   });
   if (!params.measure) return formatReport;
   const { source, layout, fonts, signal, footage } = params.measure;
@@ -369,6 +373,7 @@ export async function ingestExternalVideo(params: {
   originalFilename: string;
   format?: VideoFormat | 'auto';
   normalize?: boolean;
+  campaign?: MediaProbeReport['campaign'];
   sourceTool?: string;
   dataDir?: string;
 }): Promise<{ masterRender: MasterRenderResult; detectedFormat: VideoFormat }> {
@@ -467,6 +472,7 @@ export async function ingestExternalVideo(params: {
     filePath: readyFilePath,
     filename,
     format: detectedFormat,
+    campaign: params.campaign,
     measure: { source: 'external-upload' },
   });
 

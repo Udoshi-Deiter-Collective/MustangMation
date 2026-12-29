@@ -25,6 +25,7 @@ import { registerJobRoutes } from './jobs/routes';
 import { registerMediaQaRoutes } from './mediaQaRoutes';
 import { registerCitationRoutes } from './citationRoutes';
 import { registerProvenanceRoutes } from './provenance/routes';
+import { registerCampaignRoutes } from './campaign/routes';
 import { registerCalendarRoutes } from './calendar/routes';
 import { installBodyParsers } from './requestLimits';
 import { registerTopicImportRoutes } from './topicImportRoutes';
@@ -171,6 +172,7 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
   registerMediaQaRoutes(app, { sql, dataDir });
   registerJobRoutes(app, { sql, dataDir });
   registerCalendarRoutes(app, sql);
+  registerCampaignRoutes(app, sql);
 
   const docsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');
   const allowedDocs = new Set([

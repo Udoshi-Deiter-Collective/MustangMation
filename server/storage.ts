@@ -11,7 +11,7 @@ import {
   INITIAL_MONETIZATION_PROFILE,
   SAMPLE_RUN_TOPIC_13,
 } from '../src/data/sampleRun';
-import { computePillarTopicRange } from '../src/utils/taxonomy';
+
 import { LEGACY_WORKSPACE_ID, workspaceId } from './db/workspaceScope';
 import { parseWorkspacePayload } from '../src/utils/workspaceSchema';
 
@@ -60,6 +60,7 @@ export function assertSafeFilename(filename: string): string {
   return cleaned;
 }
 
+/** Historical library for regression tests and the database import rehearsal only. */
 export function createSeedWorkspace(): PipelineWorkspaceState {
   return {
     topics: createInitialTopics(),
@@ -77,18 +78,19 @@ export function createSeedWorkspace(): PipelineWorkspaceState {
   };
 }
 
-/** A new account starts with one worked example and clean account-level statistics. */
+/**
+ * The production editor, workspace import and topic selection contract require
+ * one addressable topic. Start with an editable blank brief, no run or sample.
+ * Campaigns, assets and review requests are separate and start empty.
+ */
 export function createStarterWorkspace(): PipelineWorkspaceState {
-  const seed = createSeedWorkspace();
-  const topic = seed.topics.find((item) => item.id === SAMPLE_RUN_TOPIC_13.topicId)!;
-  const pillar = seed.pillars.find((item) => item.id === topic.pillarId)!;
-  return structuredClone({
-    ...seed,
-    topics: [{ ...topic, priority: 1 }],
-    pillars: [{ ...pillar, topicRange: computePillarTopicRange(pillar.id, [topic]) }],
-    runs: {
-      [topic.id]: { ...SAMPLE_RUN_TOPIC_13, stage5: { ...SAMPLE_RUN_TOPIC_13.stage5!, feedbackActions: [] } },
-    },
+  return {
+    topics: [{ id:1, topicCode:'001', title:'Untitled brief', learningPearl:'', pillarId:1, priority:1, status:'queued' }],
+    pillars: [{ id:1, code:'01', name:'Campaigns', topicRange:'1', weight:1 }],
+    activeTopicId:1,
+    activeStage:'home',
+    runs:{},
+    banList:[...DEFAULT_BAN_LIST],
     learnedHooks: [],
     learnedTemplates: [],
     abHypotheses: [],
@@ -102,7 +104,7 @@ export function createStarterWorkspace(): PipelineWorkspaceState {
       fbReelsPosted30d: 0,
       fbDistinctDays30d: 0,
     },
-  });
+  };
 }
 
 export function getWorkspaceFilePath(dataDir?: string): string {
@@ -169,7 +171,7 @@ export function readWorkspaceDocument(filePath: string): WorkspaceDocumentRead {
   return { status: 'ok', raw, sha256: createHash('sha256').update(buffer).digest('hex'), bytes: buffer.length };
 }
 
-const KNOWN_WORKSPACE_KEYS = new Set<string>([...Object.keys(createSeedWorkspace()), 'activeTopicId', 'activeStage']);
+const KNOWN_WORKSPACE_KEYS = new Set<string>([...Object.keys(createStarterWorkspace()), 'activeTopicId', 'activeStage']);
 
 /**
  * Brings any supported workspace document (current, older sections missing, backup copy) to the validated
@@ -187,7 +189,7 @@ export function normalizeWorkspaceDocument(raw: unknown):
     if (KNOWN_WORKSPACE_KEYS.has(key)) known[key] = value;
     else extras[key] = value;
   }
-  const merged = { ...createSeedWorkspace(), ...known } as Record<string, unknown>;
+  const merged = { ...createStarterWorkspace(), ...known } as Record<string, unknown>;
   const runsIn = merged.runs;
   if (runsIn && typeof runsIn === 'object' && !Array.isArray(runsIn)) {
     const objectRuns: Record<number, ProductionRun> = {};

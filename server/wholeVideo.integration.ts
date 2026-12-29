@@ -14,7 +14,7 @@ import type { ProductionRun } from '../src/types/pipeline';
 import { diffItem } from '../src/utils/itemFields';
 import { SERVICE_PRINCIPAL } from './auth/context';
 import { filmPictureTrack, fitFilm } from './clipMedia';
-import { bootstrapStorage } from './db/firstStart';
+import { bootstrapFixture } from './testSupport/fixtureStart';
 import { setSqlForTests } from './db/pool';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { applyWriteBatch, readItem } from './db/workspaceRepository';
@@ -84,7 +84,7 @@ before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-whole-'));
   db = await createTestDatabase();
   setSqlForTests(db.sql);
-  await bootstrapStorage(db.sql, { dataDir });
+  await bootstrapFixture(db.sql, { dataDir });
   await adoptLegacyArtifacts(db.sql, { dataDir });
   const bytes = await readFile(await film(FILM_SEC));
   const fetchImpl = (async (input: string | URL | Request) => {

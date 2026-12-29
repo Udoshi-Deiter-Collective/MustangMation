@@ -12,7 +12,7 @@ import type {
   StoryboardScene,
   VideoFormat,
 } from '../src/types/pipeline';
-import { SYSTEM_PROMPT_BLOCK } from '../src/data/sampleRun';
+import { SYSTEM_PROMPT_BLOCK } from '../src/data/playbook';
 import {
   describeVisualTemplatesForPrompt,
   GRAPHIC_LABEL_MAX_LENGTH,

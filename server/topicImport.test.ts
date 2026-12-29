@@ -13,7 +13,7 @@ import type {
 } from '../src/types/topicImport';
 import { getAdminSettings, getProductionSettings, updateProductionSettings } from './adminSettings';
 import { initAdminSettings, resetAdminSettingsCacheForTests } from './adminSettingsStore';
-import { bootstrapStorage } from './db/firstStart';
+import { bootstrapFixture } from './testSupport/fixtureStart';
 import { setSqlForTests, type Sql } from './db/pool';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { setLogDestination } from './logger';
@@ -62,7 +62,7 @@ before(async () => {
   db = await createTestDatabase();
   sql = db.sql;
   setSqlForTests(sql);
-  await bootstrapStorage(sql, { dataDir });
+  await bootstrapFixture(sql, { dataDir });
   await initAdminSettings(sql, { refreshMs: 0 });
   setLogDestination({ write: () => undefined }, 'error');
 

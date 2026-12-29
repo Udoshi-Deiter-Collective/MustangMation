@@ -57,7 +57,7 @@ Review on 29 December 2026. These are vendor descriptions and help pages. No pai
 - [ ] Export stills, animated display and video with measured dimensions, duration and readable copy. Verify decoded files.
 - [ ] Preserve quality gates and hand off finished short videos directly to multi-destination review. Preserve external uploads.
 - [ ] Preserve scheduling, retry, receipts and channel analytics. Provide measurable, reusable variant results.
-- [ ] Exercise keyboard, mobile, narrow and wide layouts, auth boundaries, disconnected providers and failures.
+- [ ] Exercise keyboard, laptop and wide desktop layouts, auth boundaries, disconnected providers and failures.
 - [ ] Run build, typecheck, unit, render and browser tests. Record limits, support instructions and evidence.
 
 ## Success criteria and constraints

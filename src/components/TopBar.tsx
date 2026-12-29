@@ -6,7 +6,6 @@ import {
   ListChecks,
   Loader2,
   LogOut,
-  Menu,
   Moon,
   Settings2,
   Sun,
@@ -31,7 +30,6 @@ interface TopBarProps {
   isAutopilotRunning: boolean;
   hasActiveWork?: boolean;
   autopilotLabel: string;
-  onOpenMobileMenu: () => void;
   onOpenAdmin: () => void;
   onOpenAccount?: () => void;
   onOpenTopic: (topicId: number) => void;
@@ -65,7 +63,6 @@ export function TopBar({
   isAutopilotRunning,
   hasActiveWork = false,
   autopilotLabel,
-  onOpenMobileMenu,
   onOpenAdmin,
   onOpenAccount,
   onOpenTopic,
@@ -203,16 +200,6 @@ export function TopBar({
     >
       {/* Breadcrumb trail */}
       <div className="flex items-center gap-3 min-w-0">
-        <button
-          type="button"
-          onClick={onOpenMobileMenu}
-          aria-label="Open navigation menu"
-          title="Open navigation menu"
-          className="lg:hidden btn-icon -ml-2"
-        >
-          <Menu className="size-5" />
-        </button>
-
         <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0">
           <span className="text-[var(--color-on-surface-variant)] whitespace-nowrap hidden sm:inline">
             Pipeline

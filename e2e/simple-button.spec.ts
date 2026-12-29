@@ -8,11 +8,11 @@ test('Simple Button uploads a finished video without a script and keeps disconne
   test.setTimeout(180000);
   await signIn(page);
   const nav = page.getByRole('navigation', { name: 'Pipeline stages' });
-  await expect(nav.getByRole('button').nth(1)).toHaveAccessibleName('Simple Button');
+  await expect(nav.getByRole('button', {name:'Simple Button'})).toBeVisible();
   await nav.getByRole('button', { name: 'Simple Button' }).click();
   const dialog = page.getByRole('dialog', { name: 'Upload a finished video' });
   await expect(dialog.getByText('Content pillar')).toBeHidden();
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1200, height: 800 });
   await expect(dialog).toBeVisible();
   await dialog
     .getByLabel('Choose external video file')
@@ -27,7 +27,7 @@ test('Simple Button uploads a finished video without a script and keeps disconne
   }
   await expect(page.getByRole('button', { name: /Review & publish/ })).toBeDisabled();
   await expect(page.getByTestId('publish-blocker')).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath('simple-mobile.png') });
+  await page.screenshot({ path: test.info().outputPath('simple-desktop.png') });
 });
 
 test('only selected services are confirmed and successful posts are excluded from retry', async ({ page }) => {

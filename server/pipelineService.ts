@@ -1,3 +1,4 @@
+import { AD_BRIEF_PREFIX, adScriptDirection } from '../src/campaign/direction';
 import {artDirection,impactFor} from '../src/utils/artDirection';
 import { CHARACTERS_MAX } from '../src/types/visualStyle';
 import { measuredRow } from '../src/utils/telemetryRows';
@@ -159,7 +160,8 @@ export async function runStage2ScriptGeneration(params: {
   const banList = params.banList ?? [];
   const isLongMaster = format === 'crosspost-65s';
 
-  const systemInstruction = `You are Stage 2 (AI Script Writer) for Verio, producing educational vertical motion-graphics animations for the audience of the selected topic.
+  const advertising = params.topic.learningPearl.startsWith(AD_BRIEF_PREFIX);
+  const systemInstruction = advertising ? adScriptDirection(isLongMaster,banList) : `You are Stage 2 (AI Script Writer) for Verio, producing educational vertical motion-graphics animations for the audience of the selected topic.
 
 Follow the Short-Form Retention Playbook strictly:
 1. Generate the PAYOFF first, then write hooks promising exactly that payoff and nothing bigger.
@@ -199,12 +201,12 @@ ${learnedHooks.length ? `Winning hook formulas from prior telemetry (adapt where
     system_instruction: systemInstruction,
     input: `Topic #${params.topic.topicCode}: "${params.topic.title}"
 Pillar: ${params.pillarName}
-Core Learning Pearl: ${params.topic.learningPearl}
+${advertising ? 'Advertising brief' : 'Core Learning Pearl'}: ${params.topic.learningPearl}
 Target Format: ${isLongMaster ? '62-68s Cross-Post Master (TikTok CRP + Shorts + Reels + FB)' : '30s Rapid Four-Beat Animation'}
 
 ${params.references ? 'Style references: use these examples for pacing, voice and visual direction. Verify factual claims independently.\n' + params.references.notes : ''}
 
-Produce the complete Stage 2 JSON output with 4 fact-checked research stats, 4 research bullets, 2 key learning pearls, 3 hook variants (a, b, c), payoff statement, send trigger line, and timed voiceover beats.`,
+Produce the complete Stage 2 JSON output with ${advertising ? 'supported facts, verification reminders, 2 audience benefits' : '4 fact-checked research stats, 4 research bullets, 2 key learning pearls'}, 3 hook variants (a, b, c), payoff statement, send trigger line, and timed voiceover beats.`,
     store: false,
     generation_config: { thinking_level: 'low' },
     response_format: {

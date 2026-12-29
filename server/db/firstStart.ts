@@ -5,7 +5,7 @@ import { migrateAdminSettingsFile } from '../adminSettingsStore';
 import { getLogger } from '../logger';
 import { newCorrelationId, runWithContext } from '../requestContext';
 import {
-  WORKSPACE_BACKUP_RE, createSeedWorkspace, getDataDir, getWorkspaceFilePath, readWorkspaceDocument, resolveConfinedPath,
+  WORKSPACE_BACKUP_RE, createStarterWorkspace, getDataDir, getWorkspaceFilePath, readWorkspaceDocument, resolveConfinedPath,
 } from '../storage';
 import { StartupRefusal, toStorageError } from './errors';
 import { FIRST_START_LOCK } from './locks';
@@ -93,7 +93,7 @@ async function handleLeftoverFile(sql: Sql, dataDir: string): Promise<void> {
  * Boot-time storage bootstrap. Call after the schema check and before serving or running initAdminSettings():
  * admin settings migrate first, then the workspace is seeded, migrated from workspace.json, or left alone.
  */
-export function bootstrapStorage(sql: Sql, opts: { dataDir?: string } = {}): Promise<{ outcome: BootstrapOutcome; renamedTo?: string }> {
+export function bootstrapStorage(sql: Sql, opts: { dataDir?: string; initialWorkspace?: typeof createStarterWorkspace } = {}): Promise<{ outcome: BootstrapOutcome; renamedTo?: string }> {
   const correlationId = newCorrelationId();
   return runWithContext({ correlationId, user: null }, async () => {
     const dataDir = getDataDir(opts.dataDir);
@@ -138,7 +138,7 @@ export function bootstrapStorage(sql: Sql, opts: { dataDir?: string } = {}): Pro
         if (await isWorkspaceInitialized(tx)) return 'already-initialized' as const;
         const at = new Date().toISOString();
         if (doc.status === 'missing' || !prepared || !prepared.ok) {
-          await replaceWorkspaceData(tx, stripView(createSeedWorkspace()));
+          await replaceWorkspaceData(tx, stripView((opts.initialWorkspace ?? createStarterWorkspace)()));
           await tx`insert into studio.studio_meta (key, value) values ('workspace_initialized', ${tx.json({ source: 'seed', at })})`;
           return 'seeded' as const;
         }

@@ -34,6 +34,7 @@ import { recordTextBoxes, type LayoutSample } from './frameLayout';
 import { validateStoryboard } from './headlessRenderer';
 import { idempotent } from './idempotency';
 import { getLogger } from './logger';
+import { masterTarget } from './campaign/master';
 import { probeMediaFile } from './mediaEngine';
 import { timelineForTake } from './narrationClock';
 import { activeVersion, completeVersion, type ArtifactVersionRecord } from './provenance/artifacts';
@@ -433,6 +434,9 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       const report = await probe({
         filePath: resolveArtifactFilePath(topicCode, version.filename, dataDir),
         filename: version.filename, format: run.format,
+        // Use only the server-recorded artifact details, never editable run metadata.
+        ...(source === 'external-upload' && version.details.campaign ?
+          { campaign:masterTarget.parse(version.details.campaign) } : {}),
         measure: { source, layout, fonts, footage: isFootage(version) },
       });
 

@@ -305,7 +305,7 @@ export function Stage5PublisherMonitor({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
           <p className="ember-overline text-[var(--color-primary-strong)]">
-            {simple ? 'Simple Button' : 'Stage 5 · Publish and measure'}
+            {simple ? (run?.stage4?.masterRender?.report.campaign ? 'Campaign · Publish' : 'Upload & publish') : 'Stage 5 · Publish and measure'}
           </p>
           <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
             <span className="ember-data mr-2">#{topic.topicCode}</span>

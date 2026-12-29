@@ -1,4 +1,7 @@
 import fs from 'fs';
+import { campaignRequest, verifyFinishedMaster } from './campaign/master';
+import { getSql } from './db/pool';
+import { requireUserPrincipal } from './auth/context';
 import type { Request, Response } from 'express';
 import type { VideoFormat } from '../src/types/pipeline';
 import { assertAllowedUploadExtension, getMaxVideoUploadBytes, ingestExternalVideo } from './mediaEngine';
@@ -112,7 +115,16 @@ export async function handleMediaUpload(req: Request, res: Response): Promise<vo
     const formatParam: VideoFormat | 'auto' =
       rawFormat === 'crosspost-65s' || rawFormat === 'rapid-30s' ? rawFormat : 'auto';
 
+    const requested = campaignRequest(req.query);
+    const campaign = requested
+      ? await verifyFinishedMaster(getSql(), requireUserPrincipal(res).userId, requested, tempFilePath)
+      : undefined;
+    if (campaign && normalize) {
+      res.status(400).json({ error:'Campaign files are already normalized.' });
+      return;
+    }
     const result = await ingestExternalVideo({
+      campaign,
       tempFilePath,
       topicCode: safeCode,
       originalFilename: rawFilename,

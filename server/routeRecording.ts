@@ -75,7 +75,10 @@ async function recordImportedVersion(input: { topicCode: string; source: Artifac
       passed: input.result.report?.passedAllHardChecks === true,
       createdBy: ctx?.userId ?? null,
       createdByLabel: ctx?.user ?? 'Unknown',
-      details: { qaSchema: input.result.report?.qaSchema ?? null },
+      details: {
+        qaSchema: input.result.report?.qaSchema ?? null,
+        ...(input.source === 'external-upload' && input.result.report?.campaign ? {campaign:input.result.report.campaign} : {}),
+      },
     });
   } catch (err) {
     // A file name another version already owns means this file may have replaced that version's file: report it,

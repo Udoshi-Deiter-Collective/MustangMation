@@ -178,16 +178,16 @@ test.describe('visual and accessibility regression', () => {
     await page.getByRole('button', { name: /Done editing/ }).click();
   });
 
-  test('mobile viewport has no overflow and the drawer dismisses with Escape', async ({ page }) => {
+  test('the laptop workspace keeps the desktop navigation beside the catalogue', async ({ page }) => {
     await signIn(page);
     await stageNav(page).getByRole('button', { name: /Video Catalogue/ }).click();
     await expect(page.locator('h1', { hasText: 'Video Catalogue' })).toBeVisible();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await assertNoHorizontalOverflow(page, 'Video Catalogue (mobile 390px)');
-    await page.getByRole('button', { name: 'Open navigation menu' }).click();
-    await expect(page.locator('[role="dialog"][aria-label="Navigation menu"]')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('[role="dialog"][aria-label="Navigation menu"]')).toHaveCount(0);
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await assertNoHorizontalOverflow(page, 'Video Catalogue (laptop 1200px)');
+    await expect(stageNav(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open navigation menu' })).toHaveCount(0);
+    await stageNav(page).getByRole('button', {name:'Campaign workspace'}).click();
+    await expect(page.getByRole('heading',{ name:'What are you advertising?' })).toBeVisible();
   });
 
   test('admin sections render and the user can sign out', async ({ page }) => {

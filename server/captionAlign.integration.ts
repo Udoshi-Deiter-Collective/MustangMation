@@ -9,7 +9,7 @@ import type { CaptionWord } from '../src/types/media';
 import type { CaptionTimings } from '../src/types/pipeline';
 import { alignWithFlite, fliteAvailable } from './captionAlign';
 import { renderCaptionBasis } from './captionTimings';
-import { bootstrapStorage } from './db/firstStart';
+import { bootstrapFixture } from './testSupport/fixtureStart';
 import { setSqlForTests } from './db/pool';
 import { createTestDatabase } from './db/testDb';
 import { readSnapshot } from './db/workspaceRepository';
@@ -48,7 +48,7 @@ async function withSample(body: (ctx: { dataDir: string; storyboard: NonNullable
   const db = await createTestDatabase();
   setSqlForTests(db.sql);
   try {
-    await bootstrapStorage(db.sql, { dataDir });
+    await bootstrapFixture(db.sql, { dataDir });
     const seed = (await readSnapshot(db.sql)).workspace.runs[13];
     await body({ dataDir, storyboard: seed.stage3! });
   } finally {

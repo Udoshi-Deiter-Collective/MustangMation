@@ -1,0 +1,51 @@
+import { writeFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+import { signIn } from './support/studio';
+
+test('an approved vertical campaign with real local narration reaches only the chosen publisher destinations',async ({page},info) => {
+  test.setTimeout(180000);
+  const calls:string[]=[];
+  await page.route('**/api/settings/summary', async route => {
+    const body=await (await route.fetch()).json();
+    await route.fulfill({json:{...body,platformReadiness:{youtube:true,tiktok:true,instagram:true,facebook:true}}});
+  });
+  await page.route('**/api/publish/**',async route => {
+    calls.push(route.request().url());
+    await route.abort();
+  });
+  await signIn(page,'editor',{campaigns:true});
+  const button = (name:string) => page.getByRole('button',{name,exact:true});
+  await page.getByTitle('Use Citrus splash template').click();
+  await expect(page.getByLabel('Campaign name')).toHaveValue('Citrus splash');
+  await button('Audio').click();
+  await page.getByLabel('Narration or transcript').fill('Bright by nature. Try Zest blood orange with a little fizz. Find a store today.');
+  await button('Create local voiceover').click();
+  await button('Fit video to voiceover').click({timeout:30000});
+  await button('Review').click();
+  await button('Approve this version').click();
+  await expect(page.getByRole('button',{name:'Version history · Approved'})).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button',{name:'Version history · Approved'})).toBeVisible();
+  await button('Publish').click();
+  const dialog = page.getByRole('dialog',{name:'Prepare for publishing'});
+  await dialog.getByText('YouTube Shorts',{exact:true}).click();
+  await dialog.getByText('Instagram Reels',{exact:true}).click();
+  const encode = Promise.race([
+    page.waitForResponse(r => r.url().includes('/api/campaigns/encode?'),{timeout:110000}),
+    dialog.getByRole('alert').waitFor({ timeout:110000 }).then(async () => { throw new Error(await dialog.getByRole('alert').innerText()); }),
+  ]);
+  await button('Prepare for 2 channels').click();
+  const result = await encode;
+  expect(result.status()).toBe(200);
+  const movie = await result.body();
+  expect(movie.subarray(4,8).toString()).toBe('ftyp');
+  await writeFile(info.outputPath('approved-spot.mp4'),movie);
+  await expect(page.getByRole('heading',{name:'Choose destinations'})).toBeVisible({timeout:45000});
+  await expect(page.getByLabel('YouTube title')).toHaveValue('Citrus splash');
+  await expect(page.getByLabel('Description for all destinations')).toHaveValue(/Find a store/);
+  for (const channel of [/YouTube Shorts/,/Instagram Reels/]) await expect(page.getByRole('checkbox',{name:channel})).toBeChecked();
+  for (const channel of [/TikTok/,/Facebook Reels/]) await expect(page.getByRole('checkbox',{name:channel})).not.toBeChecked();
+  await expect(page.getByRole('button',{ name:/Review & publish/ })).toBeEnabled();
+  await page.screenshot({path:info.outputPath('campaign-publisher.png')});
+  expect(calls).toEqual([]);
+});

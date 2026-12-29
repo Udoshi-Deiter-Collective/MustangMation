@@ -1,6 +1,8 @@
 {
   "name": "Verio",
-  "description": "End-to-end AI short-form video content pipeline desktop studio automating topic queueing, retention-engineered scripting, 2.5D storyboarding, voiceover and canvas video rendering, QA gating, multi-platform publishing, and performance feedback loops.",
+  "description": "Verio brings creative briefs, brand kits, stills, animation, video production, review and multi-channel publishing together for advertising teams.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

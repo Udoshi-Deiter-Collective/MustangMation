@@ -739,7 +739,7 @@ export function AdminUsersSection() {
 
       {users !== null && users.length > 0 && (
         <>
-          <div className="ember-card overflow-x-auto hidden md:block">
+          <div className="ember-card overflow-x-auto block">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs font-semibold text-[var(--color-on-surface-variant)] bg-[var(--color-table-header-bg)]">
@@ -776,24 +776,6 @@ export function AdminUsersSection() {
             </table>
           </div>
 
-          <ul className="space-y-3 md:hidden" aria-label="Users">
-            {rows.map(({ u }) => (
-              <li key={u.id} className="ember-card p-4 space-y-2">
-                <div className="flex items-center justify-between gap-2">{nameCell(u)}<RoleBadge role={u.role} /></div>
-                <p className="text-xs text-[var(--color-on-surface-variant)] break-all">{u.email}</p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge user={u} />
-                  <span className="text-xs text-[var(--color-on-surface-variant)]">
-                    {u.accessState === 'invited' || u.accessState === 'invite_expired' ? accessStateLabel(u) : `Last active ${relativeActive(u.lastActiveAt)}`}
-                  </span>
-                </div>
-                <RowActions user={u} {...actionProps} />
-                {isLastActiveAdmin(u, activeAdminCount) && (
-                  <p className="text-xs text-[var(--color-on-surface-variant)]">{LAST_ADMIN_COPY}</p>
-                )}
-              </li>
-            ))}
-          </ul>
         </>
       )}
 

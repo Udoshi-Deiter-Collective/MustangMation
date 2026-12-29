@@ -772,21 +772,29 @@ export function Stage4VideoProducer({
     },
     failedChecks: qaResult?.hardFailedCount ?? 0,
   });
+  const isApproved = run?.stage3?.verificationStatus === 'approved' && (!storyboardNode || storyboardNode.state === 'approved');
+  const showGenerate = videoProviders !== undefined && scenes.length > 0 && !isExternalMaster;
+  // Rendering the approved picture with local or already recorded narration is
+  // independent of buying new footage. Route paid work through the cost review.
+  const needsTake = !provenance?.narration.activeVoiceoverVersionId || provenance.narration.legacy;
+  const useCostReview = voiceProvider !== 'studio';
+  const reviewGeneration = showGenerate && (
+    ((next.kind === 'regenerate-narration' || (next.kind === 'render' && needsTake)) && useCostReview)
+    || (next.kind === 'open-stage3' && isApproved && Boolean(visuals?.blockedReason)));
   const renderMaster = () => {
-    if (showGenerate) {
+    if (needsTake) {
+      if (useCostReview) return;
+      return void requestVoiceover({ then:'render' }).catch(() => {});
+    }
+    return void handleExportMasterVideo(true);
+  };
+  const runNext = () => {
+    if (reviewGeneration) {
       const generate = document.querySelector<HTMLElement>('[data-testid="generate-video"]');
       generate?.scrollIntoView({block:'center'});
       generate?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
       return;
     }
-    void handleExportMasterVideo(true);
-  };
-  const isApproved = run?.stage3?.verificationStatus === 'approved' && (!storyboardNode || storyboardNode.state === 'approved');
-  const showGenerate = videoProviders !== undefined && scenes.length > 0 && !isExternalMaster;
-  const reviewGeneration = showGenerate && (next.kind==='render' || next.kind==='regenerate-narration'
-    || (next.kind==='open-stage3' && isApproved && Boolean(visuals?.blockedReason)));
-  const runNext = () => {
-    if (reviewGeneration) return renderMaster();
     switch (next.kind) {
       case 'restore': return void recheckFile('Uploaded video restored.');
       case 'recheck': return void recheckFile('File checks finished.');
@@ -801,8 +809,9 @@ export function Stage4VideoProducer({
     }
   };
   const nextBusy = next.kind === 'busy' || rechecking || (next.kind === 'approve' && approving)
-    || (next.kind === 'regenerate-narration' && voiceoverBusy);
-  const canRenderAgain = (next.kind === 'continue' || next.kind === 'review-checks') && !isExternalMaster && scenes.length > 0;
+    || (next.kind === 'regenerate-narration' && voiceoverBusy)
+    || (next.kind === 'render' && (voiceoverBusy || !provenance || (needsTake && useCostReview && !showGenerate)));
+  const canRenderAgain = (next.kind === 'continue' || next.kind === 'review-checks') && !isExternalMaster && scenes.length > 0 && !(needsTake && useCostReview);
   const actionBar = (
     <StageActionBar
       testId="stage4-next-bar"
@@ -816,12 +825,12 @@ export function Stage4VideoProducer({
           type="button"
           data-testid="render-master-button"
           onClick={renderMaster}
-          disabled={!showGenerate && renderBlockedReason !== null}
-          title={showGenerate ? undefined : renderBlockedReason ?? undefined}
+          disabled={renderBlockedReason !== null || voiceoverBusy || !provenance}
+          title={renderBlockedReason ?? undefined}
           className="btn btn-outline"
         >
           <Film className="size-4" aria-hidden="true" />
-          {showGenerate ? 'Review generation options' : 'Render again'}
+          Render again
         </button>
       )}
       <StageActionButton
@@ -833,7 +842,7 @@ export function Stage4VideoProducer({
         className="btn btn-primary"
       >
         {nextBusy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-        {reviewGeneration ? 'Review generation options' : next.label}
+        {reviewGeneration ? 'Review generation options' : next.kind === 'render' && needsTake ? 'Make voiceover and render' : next.label}
         {next.kind === 'continue' && <ArrowRight className="size-4" aria-hidden="true" />}
       </StageActionButton>
     </StageActionBar>
@@ -986,6 +995,12 @@ export function Stage4VideoProducer({
       {showGenerate && (
         <GenerateVideoPanel key={`generate-${topic.id}`} topicId={topic.id} topicCode={topic.topicCode} run={run} providers={videoProviders} approved={isApproved}
           onPictureChoice={onPictureChoice} onFlush={onFlushBeforePaying} onRefreshWorkspace={() => onRefreshWorkspace?.()} />
+      )}
+
+      {run && !isExternalMaster && (
+        <FilmTakes topic={topic} run={run} providers={videoProviders} preferredProvider={preferredVideoProvider} provenance={provenance ?? null}
+          approved={isApproved} styles={styleLibrary} onVideoStyleChange={onVideoStyleChange} onOpenStage2Style={onOpenStage2Style}
+          onFlush={onFlushBeforePaying} onChanged={() => onRefreshProvenance?.()} />
       )}
 
       {!provenance && provenanceError !== null && !(provenanceError instanceof StudioApiError && provenanceError.status === 404) && (
@@ -1490,12 +1505,6 @@ export function Stage4VideoProducer({
                 </details>
               )}
             </section>
-          )}
-
-          {run && !isExternalMaster && (
-            <FilmTakes topic={topic} run={run} providers={videoProviders} preferredProvider={preferredVideoProvider} provenance={provenance ?? null}
-              approved={isApproved} styles={styleLibrary} onVideoStyleChange={onVideoStyleChange} onOpenStage2Style={onOpenStage2Style}
-              onFlush={onFlushBeforePaying} onChanged={() => onRefreshProvenance?.()} />
           )}
 
           {/* 4C. Finalized Output Manifest & Server Render Artifacts */}

@@ -115,7 +115,7 @@ export function ArtifactVersions({ versions, kind = 'master', defaultOpen, topic
           </div>
         ) : (
           <>
-            <table className="hidden w-full text-left text-sm md:table">
+            <table className="w-full text-left text-sm">
               <thead>
                 <tr className="text-xs text-[var(--color-on-surface-variant)]">
                   <th scope="col" className="py-2 pr-3 font-medium">Version</th>
@@ -139,20 +139,6 @@ export function ArtifactVersions({ versions, kind = 'master', defaultOpen, topic
                 ))}
               </tbody>
             </table>
-            <ul className="flex flex-col gap-3 md:hidden">
-              {rows.map((v) => (
-                <li key={v.id} className="ember-card flex flex-col gap-2 p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold tabular-nums">v{v.version}</span>
-                    <Badges version={v} />
-                  </div>
-                  <p className="text-xs text-[var(--color-on-surface-variant)]">{madeAt(v.createdAt)} · {v.createdBy}</p>
-                  <BuiltFrom version={v} />
-                  <Notes version={v} />
-                  <Actions version={v} topicPublished={topicPublished} run={run} onDelete={onDelete} />
-                </li>
-              ))}
-            </ul>
             <p className="mt-3 text-xs text-[var(--color-on-surface-variant)]">Superseded versions are removed after 30 days unless published. Failed versions after 7 days. Deleting a version removes its video file for good.</p>
           </>
         )}

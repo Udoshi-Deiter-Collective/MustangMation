@@ -23,16 +23,16 @@ interface OnboardingModalProps {
   open: boolean;
   onClose: () => void;
   onOpenPillarsAdmin: () => void;
-  onOpenStarterSample: () => void;
+  onOpenTopics: () => void;
   onOpenPlaybook: () => void;
 }
 
 type TabId = 'overview' | 'library' | 'reference';
 
-const TABS: { id: TabId; label: string; shortLabel: string; step: string }[] = [
-  { id: 'overview', label: 'Overview & Pipeline', shortLabel: 'Pipeline', step: '01' },
-  { id: 'library', label: 'Blank Library & First 15 Min', shortLabel: 'First 15 min', step: '02' },
-  { id: 'reference', label: 'Setup, MCP & QA', shortLabel: 'Setup & QA', step: '03' },
+const TABS: { id: TabId; label: string; step: string }[] = [
+  { id: 'overview', label: 'Overview & Pipeline', step: '01' },
+  { id: 'library', label: 'Blank Library & First 15 Min', step: '02' },
+  { id: 'reference', label: 'Setup, MCP & QA', step: '03' },
 ];
 
 const PIPELINE_STAGES = [
@@ -86,13 +86,13 @@ const FIRST_15_STEPS = [
   },
   {
     num: '2',
-    title: 'Inspect the one starter sample',
-    body: 'Open Topic 013 in 01 · The List and browse Stages 2 and 3 to see how hooks, beats, and visual directions connect.',
+    title: 'Prepare your first brief',
+    body: 'Open The List and add a brief, or start a campaign in Create and send it to the script writer.',
   },
   {
     num: '3',
-    title: 'Render your first MP4 ($0 keys)',
-    body: 'Go to 04 · Video Producer → Master MP4 (FFmpeg) on the starter sample to verify local canvas, FFmpeg, and flite speech work.',
+    title: 'Render and check your MP4',
+    body: 'After approving your storyboard, use Video Producer to create a voiceover, render the master and inspect the file checks.',
   },
   {
     num: '4',
@@ -143,7 +143,7 @@ export function OnboardingModal({
   open,
   onClose,
   onOpenPillarsAdmin,
-  onOpenStarterSample,
+  onOpenTopics,
   onOpenPlaybook,
 }: OnboardingModalProps) {
   const [activeTab, setActiveTab] = useState<TabId>('overview');
@@ -208,7 +208,7 @@ export function OnboardingModal({
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-[var(--radius-md)] overflow-hidden border border-[var(--color-outline-variant)] bg-[var(--color-surface-container)] shrink-0">
                 <img
-                  src="/assets/aistudio/mustangmation_0fe0acca.png"
+                  src="/campaign/verio.svg"
                   alt="Verio emblem"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
@@ -290,8 +290,7 @@ export function OnboardingModal({
                   }`}
                 >
                   <span className="ember-data text-[11px] shrink-0">{tab.step}</span>
-                  <span className="truncate hidden sm:inline">{tab.label}</span>
-                  <span className="truncate sm:hidden">{tab.shortLabel}</span>
+                  <span className="truncate inline">{tab.label}</span>
                 </button>
               );
             })}
@@ -361,7 +360,7 @@ export function OnboardingModal({
                             {stage.detail}
                           </p>
                         </div>
-                        <span className="hidden md:inline-flex ember-badge ember-badge-neutral text-[10px] shrink-0 mt-0.5">
+                        <span className="inline-flex ember-badge ember-badge-neutral text-[10px] shrink-0 mt-0.5">
                           {stage.guardrail}
                         </span>
                       </li>
@@ -393,7 +392,7 @@ export function OnboardingModal({
                   </div>
                   <p className="mt-1.5 text-xs text-[var(--color-on-surface-variant)] leading-snug">
                     <strong className="text-[var(--color-on-surface)]">27&ndash;32s</strong> &middot; 4&ndash;7 scenes &middot; 72&ndash;85 words.
-                    Fast single-mechanism explainer; used by the included starter sample.
+                    A concise format for a single message.
                   </p>
                 </div>
               </div>
@@ -442,11 +441,10 @@ export function OnboardingModal({
               <div className="ember-alert ember-alert-warning items-start">
                 <FolderKanban className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <div className="text-xs sm:text-sm leading-relaxed">
-                  <p className="font-semibold">You start with a blank library &mdash; plus one starter sample.</p>
+                  <p className="font-semibold">Your library is private to your account.</p>
                   <p className="mt-1 opacity-95">
-                    New workspaces do <strong>not</strong> come pre-filled with pillars, topics, or learning pearls so you
-                    can build your own niche from scratch. Only <strong>one starter sample</strong> is included (
-                    <strong>Topic 013:</strong> <em>Why Ice Floats</em>, 30 seconds), ready to inspect and render end-to-end with <strong>zero API keys</strong>.
+                    Fresh accounts start with a single empty brief in Campaigns. Add your own topics, create a
+                    campaign from a template, or upload a finished video to prepare it for publishing.
                   </p>
                 </div>
               </div>
@@ -470,7 +468,7 @@ export function OnboardingModal({
                     <h4 className="mt-1.5 text-sm font-semibold text-[var(--color-on-surface)]">Topics</h4>
                     <p className="mt-1 text-xs text-[var(--color-on-surface-variant)] leading-snug">
                       Individual video ideas inside a pillar (<strong>title</strong>, <strong>status</strong>, and{' '}
-                      <strong>queue placement</strong>). Use Topic 013 as a structural template.
+                      <strong>queue placement</strong>).
                     </p>
                   </div>
                   <div className="rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-3">
@@ -478,7 +476,7 @@ export function OnboardingModal({
                     <h4 className="mt-1.5 text-sm font-semibold text-[var(--color-on-surface)]">Core Learning Pearls</h4>
                     <p className="mt-1 text-xs text-[var(--color-on-surface-variant)] leading-snug">
                       The single crisp insight each video teaches, entered when adding a topic and expanded in Stage 2.
-                      Never copy starter sample numbers into new episodes.
+                      Verify every product detail, performance claim and price before release.
                     </p>
                   </div>
                 </div>
@@ -659,9 +657,9 @@ export function OnboardingModal({
               <button
                 type="button"
                 className="btn btn-outline btn-sm"
-                onClick={onOpenStarterSample}
+                onClick={onOpenTopics}
               >
-                Open starter sample
+                Open the list
               </button>
             ) : (
               <button

@@ -25,7 +25,7 @@ export function studioCredentials(role: E2eRole = 'admin'): { email: string; pas
 export async function signIn(
   page: Page,
   role: E2eRole = 'admin',
-  options?: { keepOnboarding?: boolean },
+  options?: { keepOnboarding?: boolean; campaigns?: boolean },
 ): Promise<void> {
   const { email, password } = studioCredentials(role);
   if (!options?.keepOnboarding) {
@@ -38,7 +38,7 @@ export async function signIn(
       }
     });
   }
-  await page.goto('/studio');
+  await page.goto(options?.campaigns ? '/studio' : '/production');
   await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();

@@ -16,7 +16,7 @@ import { scriptTokens } from '../../../src/utils/narrationTimeline';
 import { narrationStaleMessage } from '../../../src/utils/provenanceCopy';
 import { getProductionSettings, updateProductionSettings } from '../../adminSettings';
 import { initAdminSettings, resetAdminSettingsCacheForTests } from '../../adminSettingsStore';
-import { bootstrapStorage } from '../../db/firstStart';
+import { bootstrapFixture } from '../../testSupport/fixtureStart';
 import { setSqlForTests } from '../../db/pool';
 import { createTestDatabase, type TestDatabase } from '../../db/testDb';
 import { applyWriteBatch, readItem, readSnapshot } from '../../db/workspaceRepository';
@@ -59,7 +59,7 @@ before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-render-job-'));
   db = await createTestDatabase();
   setSqlForTests(db.sql);
-  await bootstrapStorage(db.sql, { dataDir });
+  await bootstrapFixture(db.sql, { dataDir });
   // As at studio boot: the one-time legacy adoption records the seed's pre-tracking storyboard approvals (P2 CR-01).
   await adoptLegacyArtifacts(db.sql, { dataDir });
 });

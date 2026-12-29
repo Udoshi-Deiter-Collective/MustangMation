@@ -8,7 +8,7 @@ import { runWithContext } from './requestContext';
 import { setLogDestination } from './logger';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { setSqlForTests } from './db/pool';
-import { bootstrapStorage } from './db/firstStart';
+import { bootstrapFixture, withExistingStoryboard } from './testSupport/fixtureStart';
 import { applyWriteBatch, readSnapshot, recordPublishReceipts } from './db/workspaceRepository';
 import { mcpTestHooks, MCP_TOOLS, MCP_TOOL_ROLES, mcpToolDenial } from './mcpServer';
 import { SERVICE_PRINCIPAL, type Principal } from './auth/context';
@@ -20,7 +20,7 @@ async function openMcpDb(prefix = 'mustangmation-mcp-'): Promise<McpDb> {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const db = await createTestDatabase();
   setSqlForTests(db.sql);
-  await bootstrapStorage(db.sql, { dataDir: tempDir });
+  await bootstrapFixture(db.sql, { dataDir: tempDir });
   return {
     db, tempDir,
     async close() {
@@ -1021,6 +1021,7 @@ test('save_storyboard with verificationStatus approved records one mcp approval;
   const seed = (await readSnapshot(db.sql)).workspace.runs[13];
   const scenes = seed.stage3!.scenes;
   const editor = principalFor((await createTestUser(db.sql, { role: 'editor' })).user);
+  await withExistingStoryboard(db.sql,editor);
   const before = (await db.sql`select 1 from studio.approvals where topic_id = 13 and source = 'mcp'`).length;
   const draft = await callTool(tempDir, 'save_storyboard', { topicId: 13, format: seed.format, scenes, verificationStatus: 'draft' }, 900, editor);
   assert.equal(draft.isError, false, JSON.stringify(draft.body));

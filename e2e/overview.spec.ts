@@ -1,55 +1,60 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { expectNoSeriousViolations } from './support/axe';
 
-test('visitors can watch the episode, explore the studio and reach sign-in', async ({ page }, testInfo) => {
+test('visitors can play a vertical creative, export a still and reach sign-in', async ({page}, testInfo) => {
+  const writes: string[] = [];
+  page.on('request', req => {
+    if (!['HEAD','GET'].includes(req.method()) && req.url().includes('/api/')) writes.push(req.url());
+  });
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('A way to flawlessly express yourself.');
-  await expectNoSeriousViolations(page, testInfo, { label: 'overview', mode: 'gate' });
-  await expect(page.locator('.mm-art .current')).toHaveAttribute('src', '/overview/fender-mustang.webp');
-  await page.getByRole('button', { name: 'Next scene' }).click();
-  await expect(page.locator('.mm-art .current')).toHaveAttribute('src', '/overview/mustang-body.webp');
-  await page.getByRole('button', { name: /Watch demo/ }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-  await expect.poll(() => dialog.locator('video').evaluate((film: HTMLVideoElement) => film.currentTime)).toBeGreaterThan(0);
+  await expect(page.getByRole('heading', {level:1})).toHaveText('What are you advertising?');
+  await expectNoSeriousViolations(page, testInfo, {label:'create',mode:'gate'});
+  await page.getByTitle('Use Citrus splash template').click();
+  await expect(page.getByLabel('Campaign name')).toHaveValue('Citrus splash');
+  const canvas = page.locator('.vc-canvas canvas');
+  await expect(canvas).toBeVisible();
+  await expectNoSeriousViolations(page, testInfo, {label:'campaign-editor',mode:'gate'});
+  const capture = () => canvas.evaluate((node:HTMLCanvasElement) => node.toDataURL('image/webp',.1).slice(-320));
+  const before = await capture();
+  await page.getByRole('button',{name:'Play preview'}).click();
+  await expect.poll(async () => Number(await page.getByLabel('Preview position').inputValue())).toBeGreaterThan(.6);
+  await page.getByRole('button',{name:'Pause preview'}).click();
+  expect(await capture()).not.toEqual(before);
+  const text = page.getByRole('textbox',{name:'Headline',exact:true});
+  await text.fill('An extra squeeze');
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(text).toHaveValue('Bright by nature.');
+  await page.getByRole('button',{name:'Redo',exact:true}).click();
+  await expect(text).toHaveValue('An extra squeeze');
+  await page.getByRole('button',{name:'Export',exact:true}).click();
+  await page.getByLabel('File format').selectOption('png');
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button',{name:'Download PNG'}).click();
+  const png = await readFile(await (await downloading).path());
+  expect(png.subarray(1,4).toString()).toBe('PNG');
+  expect([png.readUInt32BE(16),png.readUInt32BE(20)]).toEqual([1080,1920]);
   await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-
-  await page.getByRole('link', { name: 'Featured film' }).click();
-  await page.getByRole('button', { name: 'The amplifier' }).click();
-  await expect(page.getByRole('blockquote')).toContainText('The speaker moves air.');
-  await page.getByRole('button', { name: 'Play from here' }).click();
-  await expect.poll(() => dialog.locator('video').evaluate((film: HTMLVideoElement) => film.currentTime)).toBeGreaterThan(14);
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-
-  const preview = page.locator('#workflow video');
-  await page.getByRole('heading', { name: 'Direct each scene' }).evaluate(heading =>
-    heading.scrollIntoView({ block: 'center', behavior: 'instant' }),
-  );
-  await expect.poll(() => preview.evaluate((film: HTMLVideoElement) => film.currentTime)).toBeGreaterThan(10);
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-  await page.getByRole('link', { name: 'Studio tour' }).click();
-  await page.getByRole('button', { name: 'Script', exact: true }).click();
-  await page.getByRole('button', { name: /Enlarge Script/ }).click();
-  await expect(dialog.getByRole('img')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Close' }).click();
-  await page.getByText('How do I get access?').click();
-  await expect(page.getByText(/invite-only beta/)).toBeVisible();
-  await page.getByRole('link', { name: 'Open studio' }).last().click();
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-  await page.getByRole('button', { name: /Watch demo/ }).click();
-  await expect(dialog.locator('video')).toHaveAttribute('src', '/overview/one-string.mp4');
-  await expect.poll(() => dialog.locator('video').evaluate((film: HTMLVideoElement) => film.currentTime)).toBeGreaterThan(0);
+  await page.getByRole('button',{name:'Back to campaigns'}).click();
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await page.getByRole('button',{name:'Continue to sign in'}).click();
+  await expect(page.getByRole('heading',{name:'Sign in'})).toBeVisible();
+  expect(writes).toEqual([]);
 });
 
-test('mobile navigation works with reduced motion and static frames', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+test('the single desktop workspace remains navigable on compact laptops with reduced motion',async ({page}) => {
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.setViewportSize({width:1200,height:760});
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open menu' }).click();
-  await page.getByRole('link', { name: 'Workflow', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Choose a question' })).toBeInViewport();
-  await expect(page.locator('#workflow video')).toHaveCount(0);
-  expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390);
+  const nav = page.getByRole('navigation',{name:'Creative tools'});
+  await expect(nav).toBeVisible();
+  await nav.getByRole('button',{name:'Templates'}).click();
+  await page.getByRole('searchbox',{name:'Search templates'}).fill('fragrance');
+  await page.getByTitle('Use Fragrance launch template').click();
+  await expect(page.getByLabel('Campaign name')).toHaveValue('Fragrance launch');
+  await expect(page.getByRole('button',{name:'Export',exact:true})).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1200);
+  await page.getByRole('button',{name:'Back to campaigns'}).click();
+  await nav.getByRole('button',{name:'Brand kits'}).click();
+  await expect(page.getByRole('heading',{name:'Brand kits',exact:true})).toBeVisible();
 });

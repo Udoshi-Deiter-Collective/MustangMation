@@ -1616,7 +1616,7 @@ export function AdminPillarsTopicsPanel({
                     </th>
                     <th className="py-2 px-3 w-20">Code</th>
                     <th className="py-2 px-3">Topic &amp; Learning Pearl</th>
-                    <th className="py-2 px-3 hidden md:table-cell w-48">Pillar</th>
+                    <th className="py-2 px-3 table-cell w-48">Pillar</th>
                     <th className="py-2 px-3 w-28">Status</th>
                     <th className="py-2 pl-3 pr-4 text-right w-44">Actions</th>
                   </tr>
@@ -1710,17 +1710,9 @@ export function AdminPillarsTopicsPanel({
                             >
                               {topic.learningPearl}
                             </p>
-                            <p
-                              className={`text-[11px] mt-1 md:hidden ${
-                                isSelected ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
-                              }`}
-                            >
-                              {pillar ? `P${pillar.code} · ${pillar.name}` : 'Unassigned'}
-                              {pillar?.archived ? ' (Archived pillar)' : ''}
-                            </p>
                           </td>
                           <td
-                            className={`py-3 px-3 align-top hidden md:table-cell text-xs ${
+                            className={`py-3 px-3 align-top table-cell text-xs ${
                               isSelected ? 'opacity-90' : 'text-[var(--color-on-surface-variant)]'
                             }`}
                           >
@@ -2370,7 +2362,7 @@ export function AdminPillarsTopicsPanel({
               maxLength={MAX_TITLE_LENGTH}
               value={topicTitle}
               onChange={(e) => setTopicTitle(e.target.value)}
-              placeholder="e.g. Why Ice Floats"
+              placeholder="e.g. New collection launch"
               className="field-input mt-1"
             />
           </div>

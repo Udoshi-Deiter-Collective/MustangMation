@@ -32,8 +32,8 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto('/studio');
     await expectDepth(page.locator('input[name="email"]'), true);
     await capture('login');
-    await page.setViewportSize({ width: 390, height: 844 });
-    await capture('phone-login');
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await capture('laptop-login');
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page);
     await selectTopic013(page);
@@ -50,8 +50,8 @@ for (const theme of ['light', 'dark'] as const) {
       await openStage(page, destination);
       await expect(page.locator('main h1')).toBeVisible();
       await capture('desktop-' + i);
-      await page.setViewportSize({ width: 390, height: 844 });
-      await capture('phone-' + i);
+      await page.setViewportSize({ width: 1200, height: 800 });
+      await capture('laptop-' + i);
       if (destination === 'The List') {
         const filter = page.getByRole('button', { name: 'Filter by pillar' });
         await filter.click();
@@ -76,13 +76,13 @@ for (const theme of ['light', 'dark'] as const) {
       await openAdminFromMenu(page);
       await expect(page.getByText('Service health & provider routing', { exact: true })).toBeVisible();
       await capture('admin');
-      await page.setViewportSize({ width: 390, height: 844 });
-      await capture('phone-admin');
+      await page.setViewportSize({ width: 1200, height: 800 });
+      await capture('laptop-admin');
     }
   });
 }
 
-test('all settings sections keep their selection and fit a phone', async ({ page }) => {
+test('all settings sections keep their selection and fit a laptop', async ({ page }) => {
   await signIn(page);
   await openAdminFromMenu(page);
   for (const section of ['Admin categories', 'Account sections']) {
@@ -93,7 +93,7 @@ test('all settings sections keep their selection and fit a phone', async ({ page
       await button.click();
       await expect(button).toHaveAttribute('aria-current', 'page');
       await expectDepth(button, true);
-      await page.setViewportSize({ width: 390, height: 844 });
+      await page.setViewportSize({ width: 1200, height: 800 });
       expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
         await button.innerText()).toBeLessThanOrEqual(1);
       await page.setViewportSize({ width: 1440, height: 900 });

@@ -57,12 +57,13 @@ test('new accounts receive independent starter libraries through HTTP and MCP; t
     for (const value of [a, b]) {
       assert.equal(value.workspace.pillars.length, 1);
       assert.equal(value.workspace.topics.length, 1);
-      assert.deepEqual(Object.keys(value.workspace.runs), ['13']);
-      assert.ok(value.workspace.topics[0].isSampleRun);
+      assert.deepEqual(Object.keys(value.workspace.runs), []);
+      assert.ok(!value.workspace.topics[0].isSampleRun);
+      assert.equal(value.workspace.topics[0].learningPearl, '');
     }
     const title = a.workspace.topics[0].title;
     const edit = await request(firstCookie, '/api/workspace/batch', { writes: [{
-      op: 'update', kind: 'topic', id: 13, baseVersion: a.versions.topic[13], changes: [{ field: 'title', base: title, next: 'Private title' }],
+      op: 'update', kind: 'topic', id: 1, baseVersion: a.versions.topic[1], changes: [{ field: 'title', base: title, next: 'Private title' }],
     }] });
     assert.equal(edit.status, 200);
     assert.equal((await edit.json()).results[0].status, 'applied');

@@ -1,3 +1,4 @@
+import { bootstrapFixture } from '../server/testSupport/fixtureStart';
 import postgres from 'postgres';
 import { hashPassword } from '../server/auth/passwords';
 import { createUser } from '../server/auth/users';
@@ -21,6 +22,10 @@ async function seedAccounts(dbName: string): Promise<void> {
   }
   const sql = postgres(databaseUrlFor(dbName), { max: 1, onnotice: () => {} });
   try {
+    if (!process.env.E2E_DATA_DIR || process.env.E2E_DATA_DIR !== process.env.DATA_DIR) {
+      throw new Error('Specify the isolated E2E_DATA_DIR as DATA_DIR for fixture initialization.');
+    }
+    await bootstrapFixture(sql, { dataDir: process.env.E2E_DATA_DIR });
     for (const a of accounts) {
       await createUser(sql, {
         email: a.email as string,

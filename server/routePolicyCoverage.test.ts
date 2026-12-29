@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import express, { type Express } from 'express';
 import { initAdminSettings, resetAdminSettingsCacheForTests } from './adminSettingsStore';
 import { policyFor, ROUTE_POLICY } from './auth/routePolicy';
-import { bootstrapStorage } from './db/firstStart';
+import { bootstrapFixture } from './testSupport/fixtureStart';
 import { setSqlForTests, type Sql } from './db/pool';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { setLogDestination } from './logger';
@@ -33,7 +33,7 @@ before(async () => {
   db = await createTestDatabase();
   sql = db.sql;
   setSqlForTests(sql);
-  await bootstrapStorage(sql, { dataDir });
+  await bootstrapFixture(sql, { dataDir });
   await initAdminSettings(sql, { refreshMs: 0 });
   setLogDestination({ write: () => undefined }, 'error');
 });

@@ -1,0 +1,71 @@
+import { ArrowRight, CalendarDays, ChartNoAxesCombined, Check, Clapperboard, Film, Link2, LockKeyhole, Radio, Send, Upload } from 'lucide-react';
+import { useCreative } from './studio';
+import { type PublishPlatformId } from '../types/admin';
+import { PLATFORM_LABELS } from '../components/PublishDestinations';
+import { ProjectGrid } from './Library';
+import { Empty, Note } from './common';
+
+export function Distribution() {
+  const { production, library, go, signIn } = useCreative();
+  const readiness = production?.settings?.platformReadiness;
+  const videos = library.campaigns.filter(d => d.content.kind !== 'still');
+  return <section className="vc-page">
+    <div className="vc-row"><h1>Publish</h1>
+      {production && <button className="vc-btn vc-primary" type="button" onClick={production.upload}><Upload size={16}/> Upload video</button>}
+    </div>
+    <p>Check a short video, select the channels and review each post before sending.</p>
+    <div className="vc-panel">
+      <div className="vc-row"><h2>Destinations</h2>
+        {production?.channels && <button type="button" className="vc-link" onClick={production.channels}><Link2 size={16}/>Manage connections</button>}
+      </div>
+      <div className="vc-networks">
+        {(Object.keys(PLATFORM_LABELS) as PublishPlatformId[]).map(key => <div key={key} className={'vc-network ' + key}>
+          <b aria-hidden="true">{({youtube:'▶', tiktok:'♪',instagram:'◎',facebook:'f'})[key]}</b>
+          <span>{PLATFORM_LABELS[key]}<small>{!production ? 'Sign in to connect' : !readiness ? 'Checking connection' : readiness[key] ? 'Ready' : 'Connection required'}</small></span>
+          {readiness?.[key] && <Check size={16}/>}
+        </div>)}
+      </div>
+      {!production ? <button className="vc-btn vc-primary" type="button" onClick={signIn}>Sign in to publish <ArrowRight size={16}/></button> :
+        <div className="vc-inline">
+          <button type="button" className="vc-btn" onClick={() => production.open(5)}><Send size={16}/>Publisher</button>
+          <button type="button" className="vc-btn" onClick={() => production.open('calendar')}><CalendarDays size={16}/>Schedule</button>
+          <button type="button" className="vc-btn" onClick={() => production.open('catalogue')}><Film size={16}/>Video catalogue</button>
+          <button type="button" className="vc-btn" onClick={() => production.open('analytics')}><ChartNoAxesCombined size={16}/>Analytics</button>
+        </div>}
+    </div>
+    {!!videos.length ? <>
+      <h2>Campaign videos</h2>
+      <p>Open a campaign and choose Publish to prepare a vertical master. Approval and file checks happen before release.</p>
+      <ProjectGrid projects={videos}/>
+    </> : <Empty icon={Clapperboard} title="Create a video for your channels" body="Start with a brief or a template. For an existing MP4, use Upload video after signing in.">
+      <button type="button" className="vc-btn" onClick={() => go('create')}>Create a campaign <ArrowRight size={16}/></button>
+    </Empty>}
+  </section>;
+}
+
+export function Guide() {
+  const { production, go } = useCreative();
+  return <section className="vc-page vc-guide">
+    <h1>Help & shortcuts</h1>
+    <div className="vc-panel">
+      <h2>Create your first ad</h2>
+      <ol>
+        <li><b>Write a brief.</b> Name your product, who it’s for and your offer. Put a preferred headline in quotation marks. Add a photo or a clip, or use a product page you own.</li>
+        <li><b>Choose an output.</b> Stills use the first scene. Videos and animations use the whole timeline. Open a template to create your own copy.</li>
+        <li><b>Make it yours.</b> Adjust the layout, upload a logo, add your disclosure and replace any example copy. Images in templates illustrate a style. Verify that the product and claims match your offer.</li>
+        <li><b>Try alternatives.</b> In Variants, compare hooks or import a CSV. Export multiple sizes together for a ZIP with the copy and file details.</li>
+        <li><b>Review the work.</b> Check the final art, licensing, captions and destination. Sign off, or request a review from a teammate who has a Verio account.</li>
+        <li><b>Deliver.</b> Download media or prepare a vertical video for the Publisher. Choose a connected destination and confirm there. Check receipts in the Publisher.</li>
+      </ol>
+      <div className="vc-inline"><button className="vc-btn vc-primary" onClick={() => go('create')}>Create an ad</button>
+        <button className="vc-btn" onClick={() => go('publish')}>Publishing</button></div>
+    </div>
+    <div className="vc-panel">
+      <h2>Shortcuts</h2>
+      {[['⌘ / Ctrl + K','Search workspaces and templates'],['⌘ / Ctrl + Enter','Create from a brief'],['⌘ / Ctrl + Z','Undo an edit'],['⌘ / Ctrl + Shift + Z','Redo an edit'],['Space','Play or pause when outside a field'],['Esc','Close a dialog']].map(([key, action]) =>
+        <div className="vc-row" key={key}><span>{action}</span><kbd>{key}</kbd></div>)}
+    </div>
+    <Note>{production ? 'Your designs are private to your account. A reviewer can open the exact version you share, including the assets it uses. Editing the design ends access to that version.' :
+      'Guest designs live only in memory. Save downloads before refreshing or signing in. An account is required for persistent storage, provider calls and channel access.'}</Note>
+  </section>;
+}

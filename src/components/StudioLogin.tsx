@@ -163,7 +163,7 @@ export function StudioLogin() {
   useEffect(() => {
     if (showingSignIn) {
       document.title = showOverview && !banner
-        ? 'Verio — Animated videos'
+        ? 'Verio · Advertising studio'
         : SIGN_IN_TITLE;
     }
   }, [showingSignIn, showOverview, banner]);
@@ -266,7 +266,7 @@ export function StudioLogin() {
               </span>
             </div>
             <p className="mm-auth-lede">
-              Open your Verio production workspace and pick up right where you left off.
+              Open your campaigns, brand kits and publishing tools.
             </p>
           </div>
 

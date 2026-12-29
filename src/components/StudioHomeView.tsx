@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -118,7 +118,6 @@ export function StudioHomeView({
   onOpenAdminPublishing,
 }: StudioHomeViewProps) {
   const user = useOptionalSessionUser();
-  const [showAllTasks, setShowAllTasks] = useState(false);
   const jobsState = useJobs();
 
   const activeTopics = useMemo(() => topics.filter((t) => !t.archived), [topics]);
@@ -547,10 +546,10 @@ export function StudioHomeView({
             ) : (
               <>
                 <ul id="home-task-list" className="divide-y divide-[var(--color-outline-variant)]">
-                  {todos.map((item, index) => (
+                  {todos.map((item) => (
                     <li
                       key={item.id}
-                      className={`${index >= 3 && !showAllTasks ? 'hidden sm:flex' : 'flex'} p-4 sm:px-6 flex-col sm:flex-row sm:items-center justify-between gap-3 ${todoAccent(item.tone)}`}
+                      className={`flex p-4 sm:px-6 flex-col sm:flex-row sm:items-center justify-between gap-3 ${todoAccent(item.tone)}`}
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -576,13 +575,6 @@ export function StudioHomeView({
                     </li>
                   ))}
                 </ul>
-                {todos.length > 3 && (
-                  <button type="button" className="btn btn-ghost w-full sm:hidden"
-                    aria-expanded={showAllTasks} aria-controls="home-task-list"
-                    onClick={() => setShowAllTasks((value) => !value)}>
-                    {showAllTasks ? 'Show fewer tasks' : `Show all ${todos.length} tasks`}
-                  </button>
-                )}
                 </>
             )}
           </section>

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Copy, Check, Plus, X } from 'lucide-react';
 import type { ABHypothesis, LearnedHookFormula, LearnedVisualTemplate } from '../types/pipeline';
-import { SYSTEM_PROMPT_BLOCK } from '../data/sampleRun';
+import { SYSTEM_PROMPT_BLOCK } from '../data/playbook';
 import { pushToast } from '../utils/toast';
 import { PlaybookMemoryPanel } from './PlaybookMemoryPanel';
 

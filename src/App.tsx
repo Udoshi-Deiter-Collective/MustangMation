@@ -1,3 +1,6 @@
+import CampaignStudio from './campaign/CampaignStudio';
+import { productionBrief, linkedMasters, prepareMaster } from './campaign/bridge';
+import type { Production } from './campaign/studio';
 import {impactFor} from './utils/artDirection';
 import {runVideoStyle} from './utils/productionRun';
 import {defaultStyleOf} from './data/visualStyles';
@@ -139,6 +142,19 @@ function describeSyncNotice(syncState: SyncState): string | null {
 }
 
 function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, onSignOut, focusHeadingOnMount = false }: StudioWorkspaceProps) {
+  const [advanced,setAdvanced] = useState(() => window.location.pathname === '/production' || new URLSearchParams(window.location.search).has('calendar_oauth'));
+  const creativeReturn = useRef(window.location.hash || '#create');
+  const switchWorkspace = (production: boolean) => {
+    if (production) creativeReturn.current = window.location.hash || '#create';
+    window.history.pushState(null,'',production ? '/production' : '/studio' + creativeReturn.current);
+    setAdvanced(production);
+    window.scrollTo(0,0);
+  };
+  useEffect(() => {
+    const pop = () => setAdvanced(window.location.pathname === '/production');
+    window.addEventListener('popstate',pop);
+    return () => window.removeEventListener('popstate',pop);
+  },[]);
   const mainRef = useRef<HTMLElement | null>(null);
   const stageFirstRun = useRef(true);
   const [headingId, setHeadingId] = useState('stage-heading');
@@ -149,6 +165,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     stageFocusRequestedAt.current = performance.now();
   };
   useEffect(() => {
+    if (!advanced) return;
     document.title = stageDocumentTitle(workspace.activeStage);
     const requestedAt = stageFocusRequestedAt.current;
     stageFocusRequestedAt.current = null;
@@ -179,7 +196,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       cancelFocus?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace.activeStage]);
+  }, [workspace.activeStage, advanced]);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminSection, setAdminSection] = useState<AdminSectionId>('overview');
   const user = useSessionUser();
@@ -297,13 +314,12 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const openPublishingSetup = settings?.publishTransport === 'zernio'
     ? () => openAccount('zernio')
     : isAdmin ? () => openAdmin('publishing') : undefined;
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [destinations,setDestinations] = useState<PublishPlatformId[]>([]);
   const [simpleUpload, setSimpleUpload] = useState(false);
   const [simpleTopic, setSimpleTopic] = useState<number | null>(null);
   const [stage4UploadOpen, setStage4UploadOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<TopicItem | null>(null);
-  const [onboardingOpen, setOnboardingOpen] = useState(() => !hasSeenOnboarding());
+  const [onboardingOpen, setOnboardingOpen] = useState(() => window.location.pathname === '/production' && !hasSeenOnboarding());
   const closeOnboarding = () => {
     markOnboardingSeen();
     setOnboardingOpen(false);
@@ -1296,12 +1312,16 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
             )
           : undefined);
 
-      if (simpleUpload && stage5 && targetTopic) {
+      if ((simpleUpload || result.masterRender.report.campaign) && stage5 && targetTopic) {
         const caption = targetTopic.learningPearl || targetTopic.title;
         stage5.package.tiktok = {caption, pinnedComment: ''};
         stage5.package.instagramReels.caption = caption;
         stage5.package.facebookReels.caption = caption;
         stage5.package.youtubeShorts.relatedVideoLink = '';
+        if (result.masterRender.report.campaign) {
+          stage5.package.youtubeShorts.title = targetTopic.title.slice(0,100);
+          stage5.package.youtubeShorts.description = caption;
+        }
       }
 
       const nextRun: ProductionRun = {
@@ -1423,13 +1443,63 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     );
   }
 
+  const production: Production = {
+    user,settings,syncNotice,masters:linkedMasters(workspace),
+    channels:openPublishingSetup,
+    admin:isAdmin ? () => openAdmin('overview') : undefined,
+    account:() => openAccount(),
+    signOut:onSignOut,
+    upload:() => setSimpleUpload(true),
+    open:(stage,topic) => {
+      if (topic && !workspace.topics.some(item => item.id === topic && !item.archived)) {
+        // A new topic may have just been created in this same event.
+        const latest = sync.getState().data;
+        if (!latest?.topics.some(item => item.id === topic && !item.archived)) {
+          pushToast('That production is no longer available. Open the video catalogue to choose another.', 'error');
+          return;
+        }
+      }
+      if (topic) handleOpenTopicInStage(topic,stage);
+      else handleSelectStage(stage);
+      switchWorkspace(true);
+    },
+    produce:async (campaign, files) => {
+      const { id } = await reserveWorkspaceId('topic');
+      const { learningPearl,notes } = productionBrief(campaign);
+      const input = {
+        pillarId:activePillar.id, title:campaign.title.trim() || 'Untitled campaign', learningPearl,
+        id, placement:'top' as const, makeActive:true,
+      };
+      setWorkspace(prev => {
+        const result = addTaxonomyTopic(prev,input);
+        if (!result.ok) throw new Error(result.error);
+        return result.workspace;
+      });
+      setReferences(prev => ({ ...prev,[id]:{notes,files} }));
+      setSelectedFormat(campaign.duration >= 45 ? 'crosspost-65s' : 'rapid-30s');
+      await sync.flush();
+      return id;
+    },
+    publish:async (doc,file,platforms,signal) => {
+      const result = await prepareMaster(doc,file,platforms,signal,activePillar.id);
+      handleExternalUploadComplete(result);
+      const passed = result.masterRender.report.passedAllHardChecks;
+      handleSelectStage(passed ? 5 : 4);
+      setDestinations(platforms);
+      setSimpleTopic(passed ? result.topicId : null);
+      switchWorkspace(true);
+      await sync.flush();
+    },
+  };
   return (
-    <div className="min-h-screen bg-[var(--color-background)] text-[var(--color-on-surface)] flex">
+    <div className={advanced ? "min-h-screen bg-[var(--color-background)] text-[var(--color-on-surface)] flex" : "verio-workspace"}>
+      {!advanced ? <CampaignStudio production={production}/> : <>
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
 
       <Sidebar
+        onCampaigns={() => switchWorkspace(false)}
         onSimple={() => setSimpleUpload(true)}
         activeStage={workspace.activeStage}
         onSelectStage={handleSelectStage}
@@ -1446,8 +1516,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         onExportWorkspace={handleExportWorkspace}
         onImportWorkspace={handleImportWorkspace}
         canTransferWorkspace={isAdmin}
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
@@ -1457,7 +1525,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           isAutopilotRunning={isAutopilotRunning}
           hasActiveWork={hasActiveWork}
           autopilotLabel={autopilotLabel}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onOpenAdmin={() => openAdmin('overview')}
           onOpenAccount={() => openAccount()}
           onOpenTopic={(topicId) => handleOpenTopicInStage(topicId, 4)}
@@ -1913,6 +1980,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         </main>
       </div>
 
+      </>}
+
       <ScheduleSlotDialog
         open={quickScheduleTarget !== null}
         onClose={() => setQuickScheduleTarget(null)}
@@ -1941,6 +2010,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         onComplete={(result) => {
           handleExternalUploadComplete(result);
           if (simpleUpload) {
+            if (!advanced) switchWorkspace(true);
             handleSelectStage(5);
             setDestinations(result.destinations ?? []);
             setSimpleTopic(result.topicId);
@@ -1977,22 +2047,15 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       />
 
       <OnboardingModal
-        open={onboardingOpen}
+        open={advanced && onboardingOpen}
         onClose={closeOnboarding}
         onOpenPillarsAdmin={() => {
           closeOnboarding();
           openAdmin('pillars-topics');
         }}
-        onOpenStarterSample={() => {
+        onOpenTopics={() => {
           closeOnboarding();
-          const starter =
-            workspace.topics.find((t) => t.id === 13 || t.topicCode === '013') ??
-            activeTopics[0];
-          if (starter) {
-            handleOpenTopicInStage(starter.id, 4);
-          } else {
-            handleSelectStage(1);
-          }
+          handleSelectStage(1);
         }}
         onOpenPlaybook={() => {
           closeOnboarding();

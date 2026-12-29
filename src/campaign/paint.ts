@@ -1,0 +1,328 @@
+import { atTime, FORMATS, readableInk, type Campaign, type Shot } from './model';
+
+type Context = CanvasRenderingContext2D;
+export type Visual = HTMLImageElement | HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas;
+export type Layers = Map<string, Visual>;
+type Rect = { x: number; y: number; w: number; h: number };
+type Align = 'left' | 'center' | 'right';
+const faces = {
+  Modern: '"DM Sans", sans-serif',
+  Classic: 'Georgia, "Times New Roman", serif',
+  Display: '"Bricolage Grotesque", sans-serif',
+  Mono: '"JetBrains Mono", monospace',
+};
+const sans = faces.Modern;
+const clamp = (n: number) => Math.max(0, Math.min(1, n));
+const smooth = (n: number) => clamp(n) ** 2 * (3 - 2 * clamp(n));
+const pos = (align: Align) => align === 'left' ? 0 : align === 'right' ? 1 : .5;
+
+export async function loadFonts() {
+  await Promise.all([document.fonts.load('700 60px "DM Sans"'), document.fonts.load('500 42px "DM Sans"'),
+    document.fonts.load('700 60px "Bricolage Grotesque"'), document.fonts.load('700 44px "JetBrains Mono"')]);
+}
+
+function setFont(ctx: Context, size: number, family: string, weight: number, spacing = 0) {
+  ctx.font = weight + ' ' + size + 'px ' + family;
+  ctx.letterSpacing = (spacing * size) + 'px';
+  ctx.textBaseline = 'middle';
+}
+
+function wrap(ctx: Context, text: string, width: number) {
+  const lines: string[] = [];
+  const measure = (s: string) => ctx.measureText(s).width;
+  for (const paragraph of text.split('\n')) {
+    let line = '';
+    for (const word of paragraph.trim().split(/\s+/)) {
+      if (!word) continue;
+      const candidate = line ? line + ' ' + word : word;
+      if (measure(candidate) <= width) { line = candidate; continue; }
+      if (line) lines.push(line);
+      line = '';
+      // Split oversized unbroken words or scripts without spaces by grapheme.
+      if (measure(word) > width) {
+        for (const part of new Intl.Segmenter(undefined, {granularity:'grapheme'}).segment(word)) {
+          if (line && measure(line + part.segment) > width) { lines.push(line); line = ''; }
+          line += part.segment;
+        }
+      } else line = word;
+    }
+    if (line) lines.push(line);
+  }
+  return lines;
+}
+
+function fit(ctx: Context, text: string, width: number, height: number, start: number, min: number,
+  font = sans, weight = 700, spacing = 0, leading = 1.08) {
+  let size = start;
+  while (true) {
+    setFont(ctx, size, font, weight, spacing);
+    const lines = wrap(ctx, text, width);
+    const h = lines.length * leading * size;
+    if (size <= min || h <= height && text.split(/\s+/).every(word => ctx.measureText(word).width <= width)) {
+      return { lines, size, height: h, lineHeight: size * leading, overflow: h > height || lines.some(line => ctx.measureText(line).width > width + 1),
+        font, weight, spacing };
+    }
+    size = Math.max(min, size * .934);
+  }
+}
+
+function drawText(ctx: Context, block: ReturnType<typeof fit>, x: number, top: number, width: number,
+  color: string, align: Align, reveal = 1) {
+  ctx.save();
+  setFont(ctx, block.size, block.font, block.weight, block.spacing);
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  if (reveal < 1) {
+    ctx.beginPath();
+    ctx.rect(x - 2, top - block.size * .14, (width + 4) * reveal, block.height + block.size * .28);
+    ctx.clip();
+  }
+  block.lines.forEach((line, i) => ctx.fillText(line, x + width * pos(align), top + (i + .5) * block.lineHeight, width));
+  ctx.restore();
+}
+
+function rounded(ctx: Context, rect: Rect, radius: number, color: string) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(rect.x, rect.y, rect.w, rect.h, radius);
+  ctx.fill();
+}
+
+export function imageBox(art: Visual, r: Rect, shot: Pick<Shot, 'x' | 'y' | 'zoom' | 'fit'>, magnify = 1) {
+  const w = 'videoWidth' in art ? art.videoWidth : 'naturalWidth' in art ? art.naturalWidth : art.width;
+  const h = 'videoHeight' in art ? art.videoHeight : 'naturalHeight' in art ? art.naturalHeight : art.height;
+  if (!w || !h) return null;
+  const size = (shot.fit === 'contain' ? Math.min : Math.max)(r.w / w, r.h / h) * magnify * shot.zoom;
+  return { x: r.x + (r.w - w * size) * shot.x, y: r.y + (r.h - h * size) * shot.y, w: w * size, h: h * size };
+}
+
+function photo(ctx: Context, rect: Rect, shot: Shot, layers: Layers, c: Campaign, p: number) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(rect.x, rect.y, rect.w, rect.h);
+  ctx.clip();
+  const art = layers.get(shot.media);
+  const { x, y, w, h } = rect;
+  if (art) {
+    const zoom = shot.motion === 'Glide' && shot.fit === 'fill' ? 1 + .11 * p : 1;
+    const box = imageBox(art, rect, shot, zoom);
+    if (box) {
+      if (shot.exposure || c.monochrome) ctx.filter = `brightness(${1 + shot.exposure}) grayscale(${c.monochrome ? 1 : 0})`;
+      ctx.drawImage(art, box.x, box.y, box.w, box.h);
+    }
+  } else if (shot.media === 'abstract') {
+    const max = Math.max(w, h);
+    for (let i = 0; i < 3; i++) {
+      const t = p * Math.PI * 2 + i * 2.2;
+      const a = x + w * (.72 + .28 * Math.cos(t)), b = y + h * (.3 + .26 * Math.sin(t));
+      const grad = ctx.createRadialGradient(a, b, 0, a, b, max * .58);
+      grad.addColorStop(0, c.brand.accent + ['fa','95','66'][i]);
+      grad.addColorStop(1, c.brand.accent + '00');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, w, h);
+    }
+    ctx.strokeStyle = c.brand.ink + '62';
+    ctx.lineWidth = Math.max(1, max * .001);
+    for (let i = 0; i < 24; i++) {
+      ctx.beginPath();
+      ctx.ellipse(x + w * .75, y + h * .28, max * (.27 + i * .009), max * (.13 + i * .012), .5 * p + i * .035, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function brand(ctx: Context, c: Campaign, layers: Layers, box: Rect, align: Align) {
+  const logo = c.brand.logo && layers.get(c.brand.logo);
+  if (logo) {
+    const target = imageBox(logo, { ...box, x: box.x + pos(align) * box.w * .25, w: box.w * .75 }, { x: pos(align), y:.5, zoom:1, fit:'contain' });
+    if (target) ctx.drawImage(logo, target.x, target.y, target.w, target.h);
+  } else {
+    const word = c.brand.name;
+    const font = fit(ctx, word, box.w, box.h, box.h * .71, box.h * .3, faces[c.brand.face], 700, -.035);
+    drawText(ctx, font, box.x, box.y + (box.h - font.height) / 2, box.w, c.brand.ink, align);
+    if (font.overflow) return false;
+  }
+  return true;
+}
+
+function action(ctx: Context, label: string, box: Rect, accent: string, align: Align, radius: number) {
+  if (!label.trim()) return true;
+  const font = fit(ctx, label, box.w - box.h * .6, box.h * .77, box.h * .395, box.h * .26, sans, 700, -.015);
+  const width = Math.min(box.w, Math.max(...font.lines.map(l => ctx.measureText(l).width)) + box.h * 1.1);
+  const x = box.x + (box.w - width) * pos(align);
+  rounded(ctx, { ...box, x, w: width }, radius, accent);
+  drawText(ctx, font, x, box.y + (box.h - font.height) / 2, width, readableInk(accent), 'center');
+  return !font.overflow;
+}
+
+export function captionsFor(c: Campaign) {
+  const words = c.narration.trim().split(/\s+/).filter(Boolean);
+  const list: { text: string; start: number; end: number }[] = [];
+  for (let i = 0; i < words.length;) {
+    const start = i;
+    while (i < words.length && i - start < 7 && (i === start || words.slice(start, i + 1).join(' ').length <= 42)) i++;
+    list.push({ text: words.slice(start, i).join(' '), start: start * c.duration / words.length, end: i * c.duration / words.length });
+  }
+  return list;
+}
+
+export const framing = (w: number, h: number) => h / w >= 1.7 && w >= 720
+  ? { x: w * .09, y: h * .146, w: w * .82, h: h * .50 }
+  : { x: w * .065, y: h * .065, w: w * .87, h: h * .87 };
+
+function drawBanner(ctx: Context, c: Campaign, layers: Layers, shot: Shot, w: number, h: number, p: number, enter: number) {
+  const errors: string[] = [];
+  const long = w / h > 5;
+  const photoWidth = w * (long ? .2 : .24);
+  photo(ctx, { x:0, y:0, w:photoWidth, h }, shot, layers, c, p);
+  const x = photoWidth + h * .14;
+  const actionWidth = w * (long ? .235 : .30);
+  const area = w - x - actionWidth - h * .14;
+  const { accent, ink, face } = c.brand;
+  if (!brand(ctx, c, layers, { x, y: .05 * h, w:area, h:.23 * h }, 'left')) errors.push('Shorten the display name.');
+  const head = fit(ctx, shot.headline, area, h * .39, h * .3 * c.textScale, 10, faces[face], 700, -.025);
+  drawText(ctx, head, x, h * .30, area, ink, 'left', enter);
+  if (head.overflow) errors.push('Shorten the banner headline.');
+  const line = c.brand.disclosure || shot.body;
+  const small = fit(ctx, line, area, h * .24, h * .137, 8, sans, 500);
+  drawText(ctx, small, x, h * .72, area, ink, 'left');
+  if (small.overflow) errors.push('Shorten the banner copy or choose a larger placement.');
+  if (!action(ctx, c.cta, {x:w - actionWidth, y:h * .335, w:actionWidth - h * .14, h:h * .33}, accent, 'left', h * .15))
+    errors.push('Shorten the call to action.');
+  return errors;
+}
+
+/** The same painter drives the editor, proof sheets, animation, video and still exports. */
+export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, opts: { guide?: boolean; clean?: boolean; hold?: boolean } = {}) {
+  const { w, h } = FORMATS[c.format];
+  const { shot, progress, start, length } = atTime(c, time);
+  const animate = !opts.hold && c.kind !== 'still' && shot.motion !== 'None';
+  const p = animate ? progress : 0;
+  const enter = animate ? smooth((time - start + .08) / Math.min(.7, .38 * length)) : 1;
+  const { base, accent, ink, face, disclosure } = c.brand;
+  const errors: string[] = [];
+  ctx.save();
+  ctx.setTransform(ctx.canvas.width / w, 0, 0, ctx.canvas.height / h, 0, 0);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.fillStyle = base;
+  ctx.fillRect(0,0,w,h);
+  if (opts.clean) {
+    photo(ctx, { x: 0, y: 0, w, h }, shot, layers, c, p);
+    ctx.restore();
+    return errors;
+  }
+  if (w / h > 3) {
+    const messages = drawBanner(ctx, c, layers, shot, w, h, p, enter);
+    ctx.restore();
+    return messages;
+  }
+  const u = Math.min(w, h);
+  const horizontal = w >= h * 1.3;
+  const vertical = h / w >= 1.7 && w >= 720;
+  const split = c.layout === 'Split' || c.layout === 'Editorial';
+  const column = split && w >= h;
+  const stacked = split && !column;
+  const poster = c.layout === 'Poster';
+  const frame = c.layout === 'Frame';
+  const align: Align = c.align !== 'auto' ? c.align : c.layout === 'Center' || frame || c.layout === 'Editorial' ? 'center' : 'left';
+  let safe = framing(w, h);
+  const gap = u * .025;
+  const inset = c.layout === 'Editorial' ? .036 * u : 0;
+  const image: Rect = column ? { x:w * .5 + inset, y:inset, w:w * .5 - 2 * inset, h:h - 2 * inset }
+    : stacked ? { x:inset, y:inset, w:w - 2 * inset, h:h * (vertical ? .39 : .5) - 2 * inset }
+    : { x:0, y:0, w,h };
+  photo(ctx, image, shot, layers, c, p);
+  if (!split) {
+    const shade = ctx.createLinearGradient(0, 0, horizontal && align === 'left' ? w : 0, horizontal && align === 'left' ? 0 : h);
+    const tint = (a: number) => base + Math.round(255 * clamp(a * c.overlay)).toString(16).padStart(2, '0');
+    if (horizontal && align === 'left') {
+      shade.addColorStop(0, tint(1.28)); shade.addColorStop(.46, tint(.75)); shade.addColorStop(1, tint(.03));
+    } else {
+      shade.addColorStop(0, tint(.82)); shade.addColorStop(vertical ? .27 : .32, tint(.08));
+      shade.addColorStop(vertical ? .59 : .88, tint(1.15)); shade.addColorStop(1, tint(vertical ? .46 : 1.19));
+    }
+    ctx.fillStyle = shade;
+    ctx.fillRect(0,0,w,h);
+  }
+  if (frame) {
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = u * .005;
+    ctx.strokeRect(.032 * u, .032 * u, w - .064 * u, h - .064 * u);
+  }
+  if (animate && shot.motion === 'Pulse') {
+    const cycle = (p * 2) % 1;
+    ctx.save();
+    ctx.globalAlpha = .65 * (1 - cycle);
+    ctx.lineWidth = .036 * u * (1 - cycle);
+    ctx.strokeStyle = accent;
+    ctx.beginPath();
+    ctx.arc(image.x + image.w * .6, image.y + image.h * .45, (.13 + cycle * .7) * u, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (column) safe.w = w * .5 - safe.x - .03 * u;
+  else if (horizontal && align === 'left') safe.w *= .72;
+  if (stacked) {
+    const top = image.y + image.h + .024 * u;
+    safe = { ...safe, y:top, h:safe.y + safe.h - top };
+  }
+  const compact = stacked && vertical || column && w === h;
+  const { x, y, w:width } = safe;
+  const unit = compact ? u * .77 : u;
+  const brandBox = { x, y, w:width, h:unit * (c.brand.logo ? .09 : .064) };
+  if (!brand(ctx, c, layers, brandBox, align)) errors.push('Shorten the brand name.');
+  const showCaption = c.captions && c.kind !== 'still' && Boolean(c.narration.trim());
+  const footerH = disclosure.trim() ? Math.max(26 / 1200 * u, 9) * (vertical ? 2.5 : 2.8) : 0;
+  const small = fit(ctx, disclosure, width, footerH, Math.max(9, unit * .021), Math.max(8, unit * .014), sans, 500);
+  if (disclosure && small.overflow) errors.push('The disclosure needs more room. Choose a larger placement or reduce its length.');
+  const baseY = safe.y + safe.h;
+  const footerY = baseY - small.height;
+  if (disclosure) drawText(ctx, small, x, footerY, width, ink, align);
+  const captionH = showCaption ? .099 * u : 0;
+  const captionY = footerY - (disclosure ? gap * .55 : 0) - captionH;
+  const ctaH = c.cta.trim() ? unit * .084 : 0;
+  const ctaY = captionY - (showCaption || disclosure ? gap * .6 : 0) - ctaH;
+  const top = brandBox.y + brandBox.h + gap;
+  const available = ctaY - top - (ctaH ? gap * 1.25 : 0);
+  const body = fit(ctx, shot.body, width, available * .41, unit * .037 * c.textScale, Math.max(9, unit * .024), sans, 500, -.012, 1.24);
+  const space = body.lines.length ? .018 * unit : 0;
+  const headline = fit(ctx, poster ? shot.headline.toUpperCase() : shot.headline, width, available - body.height - space,
+    unit * (poster ? .135 : horizontal || column ? .093 : .101) * c.textScale, Math.max(12,unit * .048),
+    faces[face], face === 'Classic' ? 500 : 700, face === 'Mono' ? -.045 : -.038, 1.02);
+  if (body.overflow || headline.overflow) errors.push('Copy exceeds the frame. Shorten it, reduce text size or change layout.');
+  const block = headline.height + body.height + space;
+  const startY = top + (available - block) * (column || c.layout === 'Center' ? .51 : 1);
+  ctx.save();
+  if (animate) {
+    ctx.translate(0, unit * .04 * (1 - enter));
+    ctx.globalAlpha = shot.motion === 'Type' ? 1 : .27 + .73 * enter;
+  }
+  drawText(ctx, headline, x, startY, width, ink, align, shot.motion === 'Type' ? enter : 1);
+  drawText(ctx, body, x, startY + headline.height + space, width, ink, align);
+  ctx.restore();
+  if (!action(ctx, c.cta, { x, y: ctaY, w: width, h: ctaH }, accent, align, poster ? .009 * u : .05 * u))
+    errors.push('Shorten the call to action.');
+  if (showCaption) {
+    const caption = captionsFor(c).find(cue => time >= cue.start && time < cue.end);
+    if (caption) {
+      const text = fit(ctx, caption.text, width - gap, captionH * .90, .033 * u, .023 * u, sans, 700, 0, 1.1);
+      rounded(ctx, { x, y:captionY, w:width, h:captionH }, gap * .32, '#050506eb');
+      drawText(ctx, text, x + gap * .5, captionY + (captionH - text.height) * .5, width - gap, '#ffffff', 'center');
+      if (text.overflow) errors.push('The subtitles need more room.');
+    }
+  }
+  if (animate && shot.motion === 'Reveal' && enter < 1) {
+    ctx.fillStyle = accent;
+    ctx.fillRect(w * enter, 0, w * (1 - enter), h);
+  }
+  if (opts.guide) {
+    const r = framing(w,h);
+    ctx.strokeStyle = '#4affd7';
+    ctx.lineWidth = Math.max(1, u * .003);
+    ctx.setLineDash([u * .01, u * .007]);
+    ctx.strokeRect(r.x,r.y,r.w,r.h);
+  }
+  ctx.restore();
+  return errors;
+}
