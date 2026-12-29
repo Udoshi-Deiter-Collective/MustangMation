@@ -46,7 +46,7 @@
 .mm-auth-showcase:after { content:''; background:linear-gradient(0deg,#060910f5,transparent 58%); }
 .mm-auth-caption { padding:clamp(28px,4.5vw,95px); }
 .mm-auth-caption > span { display:inline-flex; border:1px solid #ffffff5e; padding:5px 13px; color:#fff; font-size:13px; border-radius:20px; background:#0005; }
-.mm-auth-caption h2 { margin:18px 0 34px; font-size:clamp(40px,4.5vw,80px); line-height:1.03; max-width:10em; letter-spacing:-.05em; }
+.mm-auth-page .mm-auth-caption h2 { margin:18px 0 34px; font-size:clamp(40px,4.5vw,80px); line-height:1.03; max-width:10em; letter-spacing:-.05em; }
 .mm-auth-caption .vc-icon { border:1px solid #ffffff55; color:white; border-radius:50%; width:40px; height:40px; }
 .mm-auth-caption .vc-icon:hover:not(:disabled) { color:white; background:#ffffff30; }
 .mm-auth-dots { display:flex; gap:7px; margin-left:10px; }

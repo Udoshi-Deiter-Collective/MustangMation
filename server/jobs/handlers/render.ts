@@ -13,7 +13,7 @@ import type { MasterRenderResult } from '../../../src/types/media';
 import type { ProductionRun } from '../../../src/types/pipeline';
 import type { NarrationTimeline } from '../../../src/utils/narrationTimeline';
 import { diffItem, fieldsOf } from '../../../src/utils/itemFields';
-import { buildStage4FromStoryboard, recordMasterRender } from '../../../src/utils/productionRun';
+import { buildStage4FromStoryboard, recordMasterRender, showStudioEmblem } from '../../../src/utils/productionRun';
 import { narrationStaleMessage } from '../../../src/utils/provenanceCopy';
 import { getProductionSettings } from '../../adminSettings';
 import { toStorageError } from '../../db/errors';
@@ -103,7 +103,7 @@ function fingerprintInputsFor(loaded: Loaded, voiceover: ArtifactVersionRecord |
       ? { versionId: voiceover.id, fingerprint: voiceover.fingerprint ?? '' }
       : { local: { provider: routing.voiceover } };
   const inputRevision = masterInputRevision(currentMasterInputs(loaded.run, loaded.title, pending ? null : voiceover, routing.captions, routing.voiceover, picture, null, engine));
-  const includeBrandMark = loaded.run.stage4?.audioDirection.includeBrandMark ?? true;
+  const includeBrandMark = showStudioEmblem(loaded.run.stage4);
   return { inputRevision, voiceover: voiceoverInput, format: loaded.run.format, includeBrandMark };
 }
 
@@ -271,7 +271,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       try {
         const { captionTimings: renderedTimings, captionWordsUsed, fontStatus, captionLayout, ...result }: MasterRenderResult & HeadlessRenderResult = await renderHeadlessMaster({
           topicCode: code, title, format: run.format, storyboard: run.stage3,
-          includeBrandMark: run.stage4?.audioDirection.includeBrandMark ?? true,
+          includeBrandMark: showStudioEmblem(run.stage4),
           voiceoverProvider: voiceover ? (voiceover.provider as MasterRenderResult['voiceoverProvider']) : undefined,
           voiceoverPath: voiceover ? resolveArtifactFilePath(code, voiceover.filename, dataDir) : null,
           routing,

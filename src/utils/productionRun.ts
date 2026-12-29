@@ -10,6 +10,12 @@ export function runVideoStyle(run: ProductionRun | undefined): VisualStyleSnapsh
   return run?.videoStyle ?? run?.stage4?.videoStyle ?? null;
 }
 
+/** Old saved directions without a flag used the emblem. Keep their render fingerprints stable.
+ * A new run has no direction yet and must opt in. */
+export function showStudioEmblem(stage: Stage4ProducerOutput | undefined): boolean {
+  return stage ? stage.audioDirection.includeBrandMark ?? true : false;
+}
+
 export function buildStage4FromStoryboard(
   topicCode: string,
   storyboard: Stage3StoryboardOutput,
@@ -64,7 +70,7 @@ export function buildStage4FromStoryboard(
       targetLufs: -14.0,
       captionStyle: 'Bold sans-serif word-by-word highlighting power words in Mint Green or Coral.',
       captionYBand: 'y 950–1250 px (central 70% safe zone)',
-      includeBrandMark: true,
+      includeBrandMark: false,
     },
     youtubeUnlistedVerified: false,
     manifest: {

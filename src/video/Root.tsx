@@ -15,7 +15,7 @@ const brandFonts = Promise.all(BRAND_FONT_FILES.map(({ family, weight, file }) =
 const DEFAULT_INPUT: MasterInput = {
   format: 'rapid-30s',
   title: 'Verio',
-  includeBrandMark: true,
+  includeBrandMark: false,
   timeline: { durationSec: 30, scenes: [{ sceneNumber: 1, startSec: 0, endSec: 30 }], words: [] },
   scenes: [{ sceneNumber: 1, kineticText: 'Verio', visualTemplate: 'metric-callout', highlightWords: [] }],
   picture: null,

@@ -287,7 +287,7 @@ export const SAMPLE_RUN_TOPIC_13: ProductionRun = {
       targetLufs: -14.0,
       captionStyle: 'Bold sans-serif captions with ICE, SPACE, DENSE and FLOATS highlighted in mint or coral.',
       captionYBand: 'y 950–1250 px (central 70% safe zone)',
-      includeBrandMark: true,
+      includeBrandMark: false,
     },
     youtubeUnlistedVerified: true,
     manifest: {

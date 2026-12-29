@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
 import type { ProductionRun } from '../types/pipeline';
+import { showStudioEmblem } from '../utils/productionRun';
 import { announce } from '../utils/announce';
 import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { fetchTimeline, previewInput, type Preview, type TimelineResponse } from '../utils/previewApi';
@@ -60,7 +61,7 @@ export function VideoPreviewPanel({ topicCode, run, title, refreshKey, onTimelin
   }, [topicCode, refreshKey, attempt]);
 
   const scenes = run.stage3?.scenes;
-  const includeBrandMark = run.stage4?.audioDirection.includeBrandMark ?? true;
+  const includeBrandMark = showStudioEmblem(run.stage4);
   const chosen = run.stage4?.pictureKind;
   const useFilm = chosen === undefined ? run.stage4?.visualSource !== 'studio' : chosen !== 'drawn';
   const preview = useMemo<Preview | null>(() => {

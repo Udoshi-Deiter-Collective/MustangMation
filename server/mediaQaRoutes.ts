@@ -14,7 +14,7 @@ import type { RequalifyResult } from '../src/types/media';
 import type { CaptionTimings, CaptionTimingsView, ProductionRun, StoryboardScene } from '../src/types/pipeline';
 import { diffItem, fieldsOf } from '../src/utils/itemFields';
 import { timedScenes, type NarrationTimeline } from '../src/utils/narrationTimeline';
-import { buildStage4ForExternalUpload, buildStage4FromStoryboard, recordMasterRender } from '../src/utils/productionRun';
+import { buildStage4ForExternalUpload, buildStage4FromStoryboard, recordMasterRender, showStudioEmblem } from '../src/utils/productionRun';
 import { renderVideoFrame } from '../src/utils/canvasRenderer';
 import type { ResolvedLayout } from '../src/video/props';
 import { layoutSamplesFrom } from './remotion/layoutSamples';
@@ -499,7 +499,7 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
         getLogger().warn({ err, topicCode }, 'caption words unavailable for the QA layout redraw');
       }
     }
-    const includeBrandMark = run.stage4?.audioDirection.includeBrandMark ?? true;
+    const includeBrandMark = showStudioEmblem(run.stage4);
     const logo = includeBrandMark
       ? await loadImage(fileURLToPath(new URL('../public/' + BRAND_LOGO_FILE, import.meta.url)))
       : undefined;

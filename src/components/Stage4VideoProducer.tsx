@@ -48,6 +48,7 @@ import {
   recordMasterRender,
   renderBlocker,
   setBrandMark,
+  showStudioEmblem,
 } from '../utils/productionRun';
 import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { isPresenterModelId } from '../utils/wholeVideo';
@@ -216,6 +217,7 @@ export function Stage4VideoProducer({
   const plannedDuration = Math.max((plannedScenes ?? []).reduce((max, s) => Math.max(max, s.endSec), 0), 1);
   const totalDuration = narration?.durationSec ?? plannedDuration;
 
+  const includeBrandMark = showStudioEmblem(run?.stage4);
   const stage4: Stage4ProducerOutput = run?.stage4 ?? {
     audioDirection: {
       voicePersona: 'Conversational, curious narrator with clear pacing.',
@@ -226,7 +228,7 @@ export function Stage4VideoProducer({
       targetLufs: -14.0,
       captionStyle: 'Bold sans-serif word-by-word highlighting power words in Mint Green or Coral.',
       captionYBand: 'y 950–1250 px (central 70% safe zone)',
-      includeBrandMark: true,
+      includeBrandMark: false,
     },
     youtubeUnlistedVerified: false,
     manifest: {
@@ -482,10 +484,10 @@ export function Stage4VideoProducer({
       timeSec: currentTime,
       topicTitle: topic.title,
       overlay,
-      includeBrandMark: stage4.audioDirection.includeBrandMark,
+      includeBrandMark,
       brandLogoImg: brandLogoRef.current,
     });
-  }, [monitorMode, scenes, currentTime, topic.title, overlay, stage4.audioDirection.includeBrandMark, fontsReady]);
+  }, [monitorMode, scenes, currentTime, topic.title, overlay, includeBrandMark, fontsReady]);
 
   // Playback animation loop
   useEffect(() => {
@@ -645,7 +647,7 @@ export function Stage4VideoProducer({
         timeSec,
         topicTitle: topic.title,
         overlay: 'none',
-        includeBrandMark: stage4.audioDirection.includeBrandMark,
+        includeBrandMark,
         brandLogoImg: brandLogoRef.current,
       });
       draw(0);
@@ -1425,13 +1427,13 @@ export function Stage4VideoProducer({
               <label className="inline-flex items-center gap-2 text-[var(--color-on-surface)] cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={stage4.audioDirection.includeBrandMark}
+                  checked={includeBrandMark}
                   onChange={(e) =>
                     onUpdateStage4(setBrandMark(stage4, e.target.checked))
                   }
                   className="size-[18px]"
                 />
-                Include Verio corner emblem (own brand logo permitted)
+                Include Verio corner emblem
               </label>
             </div>
 
