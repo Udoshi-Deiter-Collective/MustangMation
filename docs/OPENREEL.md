@@ -34,6 +34,8 @@ In OpenReel, select **only the numbered clips** in the media bin. Go to the begi
 
 Go back to the start before adding each WAV. In the media item's actions choose **Add to timeline**. Import the SRT separately. Under **Text & captions → Captions**, select a subtitle and adjust its style and position. SRT carries timing and words. Its appearance depends on the editor. In our portrait test the imported captions landed close to the bottom. Check the actual MP4 against the channel controls and move any covered lettering.
 
+For a portrait ad with a headline in the middle and a logo above it, try these settings as a starting point in OpenReel. Select each cue, choose **Top**, and set **WebVTT cue settings → Line** to **24 percent** and **Position** to **50 percent**. We used Inter at 36, 10% safe margin and 8 pixels of vertical box padding. All six cues in the example fit in two lines above the headline. Check each scene again if you change the words, typeface or artwork.
+
 Do not copy lines from spreadsheets into a sponsored post without checking punctuation, numbers, destination links and the exact disclosure. A photo may already contain text. A clean clip cannot separate text baked into source media.
 
 ## 3. Bring back a finished video
@@ -60,7 +62,11 @@ One local OpenReel trial used three silent clips, a separate 48 kHz narration tr
 | Passing measurements | 6 of 8 | 8 of 8 |
 | Items requiring visual review | 3 | 3 |
 
-The editor used its default subtitle placement near the lower edge. This exercise used the clean picture without the campaign overlays. The three manual checks still matter. Restore the advertising copy and required wording, adjust the subtitles and review the actual video before any delivery. The [test guide](TESTING_GUIDE.md) describes how to repeat the exercise on isolated data.
+The first trial used clean picture and default subtitle placement near the lower edge. It omitted the advertising copy and required wording.
+
+In a second trial we added all three transparent title cards, the call to action and the disclosure, then moved the subtitles above the headline. The editor exported 900 frames with AAC narration and no music. The upload failed at 4.57 Mbps and −12.8 LUFS. Its optimized copy measured 6.98 Mbps and −14.0 LUFS. Eight measurements passed and three checks still needed visual review. The required booking line appeared in all four disconnected channel drafts after replacement.
+
+**Check both sides of a cut.** The packaged clips contained 328, 327 and 245 frames. OpenReel’s timeline placed the third clip at frame 655, but the first visible frame of that picture and its matching title in the MP4 was 656. The optimized file preserved the exported cut. Step through the finished file before delivery if an exact frame matters. The [test guide](TESTING_GUIDE.md) describes how to repeat both exercises on isolated data.
 
 ## Privacy and limits
 

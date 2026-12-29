@@ -4,12 +4,13 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { signIn } from './support/studio';
 import { voiceAndCues } from './support/openreel';
-import { publicEdit } from '../src/utils/editReturn';
+import { parseEditReturn, publicEdit } from '../src/utils/editReturn';
 
 test('a low-bitrate edit stays blocked until an optimized copy passes File QA', async ({ page }, info) => {
   test.setTimeout(240000);
   if (process.env.E2E_BASE_URL) throw new Error('Run this exercise on a scratch workspace.');
-  const actual = process.env.VERIO_OPENREEL_PROOF === '1';
+  const withManifest = process.env.VERIO_OPENREEL_PROOF === 'layered';
+  const actual = withManifest || process.env.VERIO_OPENREEL_PROOF === '1';
   const file = actual ? 'build/openreel-validation/openreel-check.mp4' : info.outputPath('under-target.mp4');
   if (!actual) {
     // Exercise the same rejection and repair in CI without a third-party app.
@@ -75,11 +76,16 @@ test('a low-bitrate edit stays blocked until an optimized copy passes File QA', 
   const upload = page.getByRole('dialog', { name: 'Upload a finished video' });
   await upload.getByLabel('Choose external video file').setInputFiles(file);
   await upload.getByText(/Bringing back an edit/).click();
-  const copy = publicEdit('Coast · Delivery check', 'Explore the coast.', 'Dates subject to availability.');
+  const manifest = withManifest
+    ? await readFile('build/openreel-validation/manifest.json')
+    : Buffer.from(
+        JSON.stringify(publicEdit('Coast · Delivery check', 'Explore the coast.', 'Dates subject to availability.')),
+      );
+  const copy = parseEditReturn(manifest.toString('utf8'));
   await upload.getByLabel('Editing manifest', { exact: true }).setInputFiles({
     name: 'manifest.json',
     mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(copy)),
+    buffer: manifest,
   });
   await button('Use this title and copy').click();
   await upload.getByLabel('Edited with (optional)').fill(actual ? 'OpenReel' : 'External editor');
@@ -135,4 +141,18 @@ test('a low-bitrate edit stays blocked until an optimized copy passes File QA', 
   const dl = await page.request.get((await link.getAttribute('href'))!);
   expect(dl.ok()).toBeTruthy();
   await writeFile(info.outputPath('optimized.mp4'), await dl.body());
+
+  // Switching from a rejected master to its repaired copy must keep the
+  // public text and disclosure without connecting or choosing any channel.
+  await expect(page.locator('[data-testid="file-check"][data-status=not_assessed]')).toHaveCount(3);
+  await expect(page.locator('[data-testid="file-check"][data-passed=true]')).toHaveCount(8);
+  await page.getByTestId('proceed-to-publish-button').click();
+  const firstLine = copy.publicCopy.trim().split(/\r?\n/)[0] || copy.title;
+  for (const id of ['youtube', 'tiktok', 'instagram', 'facebook']) {
+    const card = page.getByTestId('platform-card-' + id);
+    await expect(card).toContainText(firstLine);
+    if (copy.requiredWording) await expect(card).toContainText(copy.requiredWording);
+    await expect(card).toContainText('Not connected');
+  }
+  await page.screenshot({ path: info.outputPath('repaired-drafts.png') });
 });
