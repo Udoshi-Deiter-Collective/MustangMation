@@ -35,7 +35,12 @@ test.describe('roles', () => {
     // The editor owns a clean library. Set up its first package without borrowing the admin fixture.
     await openStage(page, 'The List');
     await expect(page.getByRole('cell', {name:'013', exact:true})).toHaveCount(0);
-    await page.getByRole('row').filter({has:page.getByRole('cell',{name:'001',exact:true})}).first().click();
+    await page.getByRole('button', { name: 'Add topic', exact: true }).click();
+    await page.getByLabel('Topic title *').fill('Editor product launch');
+    await page.getByLabel('Main message *').fill('A limited collection for the new season.');
+    await page.getByRole('button', { name: 'Add to top of queue' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('row').filter({ hasText: 'Editor product launch' }).first().click();
     await openStage(page, 'Publisher & Monitor');
     const next = page.getByTestId('stage5-next-action');
     await expect(next).toBeVisible();
@@ -44,6 +49,10 @@ test.describe('roles', () => {
       await expect(page.getByTestId('platform-card-' + service)).toBeVisible();
     }
     await expect(page.getByTestId('stage5-next-action')).toBeEnabled();
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }));
+    await page.getByTestId('platform-card-instagram').getByRole('button',{name:'Copy text'}).click();
+    await expect(page.getByText(/Clipboard access is unavailable/).first()).toBeVisible();
+    await expect(page.getByTestId('platform-card-instagram').getByText('Copied')).toHaveCount(0);
   });
 
   test('an admin sees the admin surfaces and both seeded accounts', async ({ page }) => {

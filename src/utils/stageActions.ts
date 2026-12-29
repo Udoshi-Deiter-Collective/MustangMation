@@ -133,6 +133,8 @@ export function stage5Action(input: {
   canConnect: boolean;
   ready: readonly PublishPlatformId[];
   left: readonly PublishPlatformId[];
+  /** Connected, unsent destinations, including those the user has deselected. */
+  available?: readonly PublishPlatformId[];
 }): StageAction<Stage5Kind> {
   const { published } = input;
   if (input.busy === 'package') return { kind: 'busy', label: 'Writing…', status: 'Writing captions and titles.', tone: 'busy', disabled: true };
@@ -142,7 +144,7 @@ export function stage5Action(input: {
       ? { kind: 'create-package', label: 'Write captions & titles', status: 'Each platform needs a caption before publishing.', tone: 'todo' }
       : { kind: 'set-up', label: 'Set up captions', status: 'There is no script, so captions start from the topic.', tone: 'todo' };
   }
-  if (input.ready.length > 0 && input.left.length === 0) {
+  if (input.ready.length > 0 && (input.available ?? input.left).length === 0) {
     return { kind: 'done', label: 'Sent everywhere', status: 'Sent to every connected platform.', tone: 'ready', disabled: true, quiet: true };
   }
   if (!input.master.publishable || !input.hasFile) {
@@ -160,6 +162,9 @@ export function stage5Action(input: {
       quiet: published,
       disabled: !input.canConnect,
     };
+  }
+  if (!input.left.length) {
+    return { kind: 'publish', label: 'Review posts', status: 'Select a destination to continue.', tone: 'todo', disabled: true };
   }
   const [first] = input.left;
   return {

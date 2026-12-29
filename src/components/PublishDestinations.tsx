@@ -6,13 +6,14 @@ export { PLATFORM_LABELS };
 interface Props {
   readiness?: Record<PublishPlatformId, boolean>;
   available?: PublishPlatformId[];
+  delivery?: (id: PublishPlatformId) => string;
   selected: PublishPlatformId[];
   onChange: (ids: PublishPlatformId[]) => void;
 }
 
-export function PublishDestinations({ readiness, available, selected, onChange }: Props) {
+export function PublishDestinations({ readiness, available, delivery, selected, onChange }: Props) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="studio-destinations grid gap-3 sm:grid-cols-2">
       {(Object.keys(PLATFORM_LABELS) as PublishPlatformId[]).map((id) => {
         const ready = Boolean(readiness?.[id]);
         const sent = ready && available && !available.includes(id);
@@ -27,8 +28,12 @@ export function PublishDestinations({ readiness, available, selected, onChange }
               checked={ready && !sent && selected.includes(id)}
               onChange={(e) => onChange(e.target.checked ? [...selected, id] : selected.filter((x) => x !== id))}
             />
-            {PLATFORM_LABELS[id]}
-            <span className="ml-auto text-xs">{!ready ? 'Connect account' : sent ? 'Sent' : 'Ready'}</span>
+            <span>
+              <strong className="block">{PLATFORM_LABELS[id]}</strong>
+              <span className="block mt-1 text-xs text-[var(--color-on-surface-variant)]">
+                {!ready ? 'Not connected' : sent ? 'Already sent' : delivery?.(id) || 'Ready'}
+              </span>
+            </span>
           </label>
         );
       })}

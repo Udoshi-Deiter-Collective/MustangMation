@@ -67,3 +67,26 @@
   .studio-production-settings [data-testid="visual-source"] { flex-wrap: wrap; }
   .studio-production-settings :is(select, .btn) { max-width: 100%; }
 }
+
+.studio-publish-review {
+  display: grid;
+  align-items: start;
+  grid-template-columns: clamp(230px, 20vw, 324px) minmax(0, 1fr);
+  gap: 20px;
+  container: publish / inline-size;
+}
+.studio-publish-review > :last-child { container: posts / inline-size; }
+.studio-publish-preview { position: sticky; top: 84px; }
+.studio-publish-preview video {
+  object-fit: contain;
+  max-height: clamp(278px, calc(100vh - 396px), 540px);
+}
+.studio-destinations label { align-items: start; gap: 10px; cursor: pointer; }
+.studio-destinations input { flex: none; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--v-link); }
+.studio-destinations label:has(:checked) { background: var(--v-tint); border-color: var(--v-link); }
+.studio-destinations label:has(:disabled) { cursor: default; }
+.studio-publish-review [data-testid="platform-cards"] > article { min-width: 0; padding: 18px; }
+@container posts (width < 630px) {
+  .studio-publish-review :is([data-testid="platform-cards"], .studio-destinations) { grid-template-columns: 1fr; }
+  .studio-publish-review .studio-destinations > label { padding: 10px; }
+}
