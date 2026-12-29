@@ -1,3 +1,5 @@
+import { FPS } from '../utils/narrationTimeline';
+import { encodeMovie } from './encodeMovie';
 import {
   FORMATS, campaignCopy, urlAllowed, timeline, atTime, applyVariant, type Asset, type Campaign, type Format, type Variant,
 } from './model';
@@ -55,40 +57,18 @@ type Draw = (time: number, hold?: boolean) => Promise<void>;
 
 async function video(canvas: HTMLCanvasElement, media: SceneMedia, draw: Draw, options: RenderOpts) {
   const { campaign: c, client, signal, report } = options;
-  const { Output, BufferTarget, CanvasSource, AudioBufferSource, Mp4OutputFormat, WebMOutputFormat, canEncodeVideo, canEncodeAudio } = await import('mediabunny');
-  const width = canvas.width, height = canvas.height, fps = 30;
-  const bitrate = width > 2000 ? 18000000 : width < 1000 ? 2000000 : 8000000;
-  const mix = await media.mix(c);
-  const h264 = await canEncodeVideo('avc', { width, height, bitrate, frameRate:fps });
-  const aac = !!mix && await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate:48000, bitrate: 192000 });
-  const mp4 = h264 && (!mix || aac || client.signedIn);
-  if (!mp4 && !await canEncodeVideo('vp9', { width, height, bitrate, frameRate:fps })) {
-    throw new Error('This browser cannot encode the selected size. Try a smaller placement or a current Chrome browser on HTTPS.');
-  }
-  const output = new Output({ target: new BufferTarget(), format: mp4 ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat() });
-  const visual = new CanvasSource(canvas, { codec: mp4 ? 'avc' : 'vp9', bitrate, keyFrameInterval: 1, latencyMode: 'quality' });
-  output.addVideoTrack(visual, { frameRate: fps });
-  const sound = mix ? new AudioBufferSource({ codec: aac && mp4 ? 'aac' : 'opus', bitrate: 192000 }) : null;
-  if (sound) output.addAudioTrack(sound);
-  await output.start();
-  try {
-    if (sound && mix) { await sound.add(mix); sound.close(); }
-    for (let frame = 0; frame < c.duration * fps; frame++) {
-      signal.throwIfAborted();
-      await draw(frame / fps);
-      await visual.add(frame / fps, 1 / fps);
-      if (frame % 5 === 0) report(frame / (fps * c.duration) * (client.signedIn ? .82 : .99), 'Rendering video');
-    }
-    visual.close();
-    await output.finalize();
-    const file = new Blob([output.target.buffer!], { type: mp4 ? 'video/mp4' : 'video/webm' });
-    if (!client.signedIn) return file;
-    report(.85, 'Finishing MP4 on the server');
-    return await finishVideo(file, signal, options.master);
-  } catch (err) {
-    if (output.state === 'started') await output.cancel().catch(() => {});
-    throw err;
-  }
+  const file = await encodeMovie({
+    canvas,
+    audio:await media.mix(c),
+    frames:c.duration*FPS,
+    draw:(_,time)=>draw(time),
+    signal,
+    finishing:client.signedIn,
+    progress:fraction=>report(fraction*(client.signedIn ? .82 : .99),'Rendering video')
+  });
+  if(!client.signedIn)return file;
+  report(.85,'Finishing MP4 on the server');
+  return finishVideo(file,signal,options.master);
 }
 
 async function gif(ctx: CanvasRenderingContext2D, draw: Draw, opt: RenderOpts) {

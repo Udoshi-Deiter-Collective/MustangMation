@@ -9,7 +9,13 @@ const cells = w * h;
 
 /** Compare decoded file pixels with the real player's pixels. The quarter-size
  * comparison smooths codec noise and differences in font antialiasing. */
-export async function compareMaster(page: Page, info: TestInfo, file: string, seconds: number[]) {
+export async function compareMaster(
+  page: Page,
+  info: TestInfo,
+  file: string,
+  seconds: number[],
+  kind: 'master' | 'draft' = 'master',
+) {
   const source = page.getByRole('group', { name: 'Preview monitor source' });
   const producer = await page.getByTestId('stage4-next-bar').isVisible();
   if (producer) {
@@ -88,10 +94,13 @@ export async function compareMaster(page: Page, info: TestInfo, file: string, se
     }
     rows.push({ time, frame, mean: difference / (cells * 3), changed: changed / cells, contrast: lightest - darkest });
   }
-  await writeFile(info.outputPath('preview-over-master.png'), sheet.toBuffer('image/png'));
-  await writeFile(info.outputPath('frame-comparison.json'), JSON.stringify(rows, null, 2));
+  await writeFile(info.outputPath('preview-over-' + kind + '.png'), sheet.toBuffer('image/png'));
+  await writeFile(
+    info.outputPath(kind === 'master' ? 'frame-comparison.json' : 'frame-comparison-draft.json'),
+    JSON.stringify(rows, null, 2),
+  );
   for (const row of rows) {
-    expect(row.contrast, 'master looks blank at ' + row.time).toBeGreaterThan(80);
+    expect(row.contrast, kind + ' looks blank at ' + row.time).toBeGreaterThan(80);
     expect(row.mean, 'average channel difference at ' + row.time).toBeLessThan(5);
     expect(row.changed, 'fraction of pixels materially different at ' + row.time).toBeLessThan(0.02);
   }

@@ -1,6 +1,7 @@
 /** Desktop monitor for the same measured frames the server encodes. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Download, StepBack, StepForward } from 'lucide-react';
+import { PreviewDownload } from '../components/PreviewDownload';
 import { FPS } from '../utils/narrationTimeline';
 import { frameCount, preparePreview, PreviewPlayback } from '../utils/previewPlayback';
 import { FRAME_SIZE, measureLayout, renderFrame } from './compositor';
@@ -324,6 +325,18 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry }
               {input.guides && <li>Guides appear in this snapshot only.</li>}
             </ul>
           </details>
+          {layout && !fontWarning && (
+            <PreviewDownload
+              source={{
+                input,
+                layout,
+                media: ready.media,
+                narrationSpeed,
+                narrationLeadSec,
+              }}
+              pause={() => session.current?.pause()}
+            />
+          )}
         </>
       )}
     </div>

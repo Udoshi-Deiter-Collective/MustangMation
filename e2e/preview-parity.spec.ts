@@ -1,9 +1,69 @@
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Page, type TestInfo } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/sampleTopic';
 import { ensureStoryboardApproved, openStoryboardPanel, openStage, signIn } from './support/studio';
 import { compareMaster } from './support/previewParity';
+
+async function downloadDraft(page: Page, info: TestInfo, narrated: boolean, seconds: number) {
+  const panel = page.getByTestId('video-preview');
+  const draft = panel.getByRole('button', { name: 'Download draft' });
+  const cancelled = panel.getByRole('button', { name: 'Cancel draft download' });
+  await expect(panel).toContainText(narrated ? 'Narration only' : 'Silent');
+  const writes: string[] = [];
+  const requests = (request: import('@playwright/test').Request) => {
+    if (request.method() === 'POST' && /\/api\/(jobs|media\/upload|pipeline|campaigns\/finish)/.test(request.url()))
+      writes.push(request.url());
+  };
+  page.on('request', requests);
+  // Verify cancellation releases the decoder without altering the preview.
+  await draft.click();
+  await cancelled.click();
+  await expect(draft).toBeEnabled();
+  const saved = page.waitForEvent('download', { timeout: 105000 });
+  await draft.click();
+  const file = await saved;
+  page.off('request', requests);
+  expect(writes).toEqual([]);
+  expect(file.suggestedFilename()).toMatch(/^verio-review-draft-540x960\.(mp4|webm)$/);
+  const path = info.outputPath(file.suggestedFilename());
+  await file.saveAs(path);
+  const { streams } = JSON.parse(
+    execFileSync(
+      'ffprobe',
+      [
+        '-v',
+        'error',
+        '-count_frames',
+        '-show_entries',
+        'stream=codec_type,width,height,nb_read_frames,sample_rate',
+        '-of',
+        'json',
+        path,
+      ],
+      { encoding: 'utf8' },
+    ),
+  );
+  expect(streams).toHaveLength(narrated ? 2 : 1);
+  expect(streams[0]).toMatchObject({
+    codec_type: 'video',
+    width: 540,
+    height: 960,
+    nb_read_frames: String(Math.round(seconds * 30)),
+  });
+  if (narrated) {
+    expect(streams[1]).toMatchObject({ codec_type: 'audio', sample_rate: '48000' });
+    const pcm = execFileSync(
+      'ffmpeg',
+      ['-v', 'error', '-xerror', '-i', path, '-map', '0:a', '-ac', '1', '-ar', '8000', '-f', 's16le', '-'],
+      { maxBuffer: 4000000 },
+    );
+    const audio = new Int16Array(pcm.buffer, pcm.byteOffset, pcm.byteLength / 2);
+    expect(audio.some((sample) => Math.abs(sample) > 800)).toBe(true);
+    expect(Math.abs(audio.length / 8000 - seconds)).toBeLessThan(0.04);
+  }
+  return path;
+}
 
 async function withBoard(browser: Browser, page: Page, exercise: (code: string) => Promise<void>) {
   const code = await createSampleCopyTopic(browser, 'Frame inspection');
@@ -20,7 +80,7 @@ test('seek a decoded film forward and back, step in frames and save the displaye
   browser,
   page,
 }) => {
-  test.setTimeout(120000);
+  test.setTimeout(155000);
   await withBoard(browser, page, async (code) => {
     // A silent two-colour film of known length. No provider requests.
     const moviePath = test.info().outputPath('silent-colours.webm');
@@ -107,6 +167,30 @@ test('seek a decoded film forward and back, step in frames and save the displaye
     expect(await film.evaluate((video: HTMLVideoElement) => [video.muted, video.playbackRate])).toEqual([true, 0.8]);
     await panel.getByRole('button', { name: 'Pause', exact: true }).click();
     await expect.poll(() => film.evaluate((video: HTMLVideoElement) => video.paused)).toBe(true);
+    const path = await downloadDraft(page, test.info(), false, 30);
+    for (const time of [14, 16]) {
+      const color = execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-xerror',
+        '-ss',
+        String(time),
+        '-i',
+        path,
+        '-frames:v',
+        '1',
+        '-vf',
+        'crop=2:2:8:800',
+        '-pix_fmt',
+        'rgb24',
+        '-f',
+        'rawvideo',
+        '-',
+      ]);
+      expect(time < 15 ? color[0] - color[2] : color[2] - color[0]).toBeGreaterThan(170);
+    }
+    await inspect(24, true);
+    await inspect(1, false);
   });
 });
 
@@ -149,7 +233,7 @@ test('the desktop drawn preview matches a decoded 11-check master, including the
   page,
   browser,
 }, info) => {
-  test.setTimeout(360000);
+  test.setTimeout(465000);
   await withBoard(browser, page, async () => {
     await openStage(page, 'AI Animator');
     await ensureStoryboardApproved(page);
@@ -170,5 +254,7 @@ test('the desktop drawn preview matches a decoded 11-check master, including the
     await writeFile(file, await mp4.body());
     await openStage(page, 'AI Animator');
     await compareMaster(page, info, file, [0.5, 5.2, 20, 8.7, 25.9]);
+    const draft = await downloadDraft(page, info, true, 27);
+    await compareMaster(page, info, draft, [0.5, 5.2, 20, 8.7, 25.9], 'draft');
   });
 });
