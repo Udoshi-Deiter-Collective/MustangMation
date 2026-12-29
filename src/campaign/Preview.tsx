@@ -103,7 +103,7 @@ export function Preview({ campaign: c, guide, clock, source, assets, resolution 
 
 export function Thumbnail({ campaign }: { campaign: Campaign }) {
   const { ref, visible } = useInView<HTMLDivElement>();
-  return <div className="vc-proof" ref={ref}>
+  return <div className="vc-proof" ref={ref} aria-hidden="true">
     {visible && <Preview campaign={campaign} thumbnail quiet resolution={500}/>}
   </div>;
 }

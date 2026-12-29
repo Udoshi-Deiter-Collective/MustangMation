@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarDays, ChartNoAxesCombined, Check, Clapperboard, Film, Link2, LockKeyhole, Radio, Send, Upload } from 'lucide-react';
+import { ArrowRight, CalendarDays, ChartNoAxesCombined, Check, Clapperboard, Film, Link2, Send, Upload } from 'lucide-react';
 import { useCreative } from './studio';
 import { type PublishPlatformId } from '../types/admin';
 import { PLATFORM_LABELS } from '../components/PublishDestinations';

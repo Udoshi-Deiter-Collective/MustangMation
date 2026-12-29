@@ -1,11 +1,8 @@
 import { useState } from 'react';
-import {
-  AlignCenter, AlignLeft, AlignRight, ArrowRight, Check, Clapperboard, Copy, FileType, History, ImagePlus, Languages, LayoutTemplate,
-  LockKeyhole, Palette, RefreshCw, Save, Scan, ShieldCheck, Sparkles, WandSparkles,
-} from 'lucide-react';
-import { applyVariant, campaignChecks, campaignCopy, type Campaign, GOALS, LAYOUTS, MOTIONS, type BrandKit, timeline } from './model';
+import { AlignCenter, AlignLeft, AlignRight, ArrowRight, Check, Clapperboard, Copy, History, ImagePlus, LockKeyhole, RefreshCw, Save, Scan, ShieldCheck, Sparkles, WandSparkles } from 'lucide-react';
+import { campaignChecks, campaignCopy, type Campaign, GOALS, LAYOUTS, MOTIONS, type BrandKit, timeline } from './model';
 import { byIndustry, industries, storyFor } from './catalog';
-import { ErrorLine, IconButton, Modal, Note, Options, Slider, Spinner, TextField, Toggle, dateLabel, useTask } from './common';
+import { ErrorLine, IconButton, Note, Options, Slider, Spinner, TextField, dateLabel, useTask } from './common';
 import { providerNotice, type Controls } from './inspector';
 import { useCreative } from './studio';
 import { BrandFields, KitDialog } from './Brand';
@@ -129,7 +126,7 @@ export function MotionPanel({ edit, index, clock, select }: Controls) {
   </div>;
 }
 
-export function ReviewPanel({ edit, showHistory, openExport, select }: Controls) {
+export function ReviewPanel({ edit, showHistory, openExport }: Controls) {
   const { client, reviews, refreshReviews, toast } = useCreative();
   const { c, change } = edit;
   const [email,setEmail] = useState('');

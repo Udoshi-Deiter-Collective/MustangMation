@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Crop, Eraser, ImagePlus, Palette, Plus, RotateCcw, Sparkles, Upload } from 'lucide-react';
+import { Check, Eraser, ImagePlus, RotateCcw, Sparkles } from 'lucide-react';
 import { ART, mediaUrl, type Asset } from './model';
 import { providerNotice, type Controls } from './inspector';
 import { useCreative } from './studio';
 import { visualAccept, messageOf } from './client';
-import { AssetPreview, ErrorLine, FileButton, IconButton, Modal, Note, Options, Slider, Spinner, TextField, Toggle, useTask } from './common';
+import { AssetPreview, ErrorLine, FileButton, IconButton, Modal, Options, Slider, Spinner, TextField, Toggle, useTask } from './common';
 import { fetchFile } from './client';
 
 // Remove only background pixels connected to the outer edge. A light product

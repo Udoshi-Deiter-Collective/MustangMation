@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Download, FileArchive, Film, Globe2, Image as ImageIcon, Info, Square, X } from 'lucide-react';
-import { ErrorLine, Modal, Note, Options, Spinner, Toggle } from './common';
+import { Download, FileArchive, X } from 'lucide-react';
+import { ErrorLine, Modal, Note, Options, Toggle } from './common';
 import { applyVariant, type Campaign, FORMATS, formats, type Format, urlAllowed } from './model';
 import { outputs, exportSet, saveFile, type Output } from './export';
 import { messageOf } from './client';

@@ -1492,7 +1492,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     },
   };
   return (
-    <div className={advanced ? "min-h-screen bg-[var(--color-background)] text-[var(--color-on-surface)] flex" : "verio-workspace"}>
+    <div className={advanced ? "verio-production min-h-screen bg-[var(--color-background)] text-[var(--color-on-surface)] flex" : "verio-workspace"}>
       {!advanced ? <CampaignStudio production={production}/> : <>
       <a href="#main-content" className="skip-link">
         Skip to main content

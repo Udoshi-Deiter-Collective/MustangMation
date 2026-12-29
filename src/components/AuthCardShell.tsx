@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight } from 'lucide-react';
 import { IconButton, useStudioTheme, Verio } from '../campaign/common';
-import '../campaign/core.css';
 import '../campaign/workspace.css';
 import './studio-login.css';
 

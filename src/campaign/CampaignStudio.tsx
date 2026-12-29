@@ -1,10 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  ArrowRight, Bell, BookOpen, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Check, ChevronRight,
-  CircleHelp, Clapperboard, Command, FileVideo, FolderOpen, House, Images, Layers3, LayoutGrid, LogIn,
-  LogOut, MessageSquareText, PanelLeftClose, PanelLeftOpen, Radio, Search, Send, Settings2, ShieldCheck,
-  Sparkles, Upload, UserCircle2, X, type LucideIcon,
-} from 'lucide-react';
+import { ArrowRight, Bell, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Check, ChevronRight, CircleHelp, Clapperboard, Command, FileVideo, FolderOpen, Images, LayoutGrid, LogIn, LogOut, MessageSquareText, PanelLeftClose, PanelLeftOpen, Radio, Search, Send, Settings2, ShieldCheck, Sparkles, Upload, UserCircle2, X, type LucideIcon } from 'lucide-react';
 import { CampaignClient, messageOf, noProviders, type Review } from './client';
 import { emptyLibrary, type Library, type Project, type Asset, type Campaign, campaignSchema, kitSchema, type Kit, type BrandKit } from './model';
 import { type Creative, type Page, type Production, Studio, useCreative } from './studio';

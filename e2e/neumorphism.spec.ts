@@ -53,15 +53,16 @@ for (const theme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width: 1200, height: 800 });
       await capture('laptop-' + i);
       if (destination === 'The List') {
-        const filter = page.getByRole('button', { name: 'Filter by pillar' });
-        await filter.click();
-        await expect(page.locator('#queue-pillars')).toBeVisible();
-        await page.getByRole('button', { name: 'Hide pillars' }).click();
+        const filter=page.getByRole('group',{name:'Filter by content pillar'});
+        await expect(filter).toBeVisible();
+        await filter.getByRole('button').nth(1).click();
+        await expect(filter.getByRole('button').nth(1)).toHaveAttribute('aria-pressed','true');
+        await filter.getByRole('button').first().click();
       }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       expect.soft(overflow, destination).toBeLessThanOrEqual(1);
     }
-    await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    await expect(page.getByRole('navigation',{name:'Pipeline stages'})).toBeVisible();
     await openStage(page, 'Studio Home');
     await expect(page.getByTestId('studio-home')).toBeVisible();
     const tasks = page.locator('#home-task-list li');

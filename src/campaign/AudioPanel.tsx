@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Captions, Download, Mic, Music, Square, Upload, Volume2, X } from 'lucide-react';
+import { Download, Mic, Square, Upload, Volume2, X } from 'lucide-react';
 import { ErrorLine, FileButton, IconButton, Note, Options, Slider, Spinner, TextField, Toggle, useTask } from './common';
 import { useCreative } from './studio';
 import { type Controls, freshTrack, providerNotice } from './inspector';
 import { type Asset } from './model';
-import { audioAccept, messageOf } from './client';
+import { audioAccept } from './client';
 import { saveFile, subtitleFile } from './export';
 import { fileName } from './batch';
 import { fetchFile } from './client';

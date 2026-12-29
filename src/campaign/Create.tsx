@@ -1,12 +1,6 @@
 import { useState, type DragEvent } from 'react';
-import {
-  ArrowRight, ArrowUpRight, BriefcaseBusiness, Check, ChevronRight, CirclePlus, Film, Globe2, ImagePlus, Link2,
-  ListFilter, Plus, Search, SlidersHorizontal, Sparkles, SquareDashed, X,
-} from 'lucide-react';
-import {
-  AssetPreview, Choice, Empty, ErrorLine, FileButton, FormatSelect, IconButton, KindIcon, KindSelect, Modal, Note,
-  Options, Spinner, TextField, Toggle, useTask,
-} from './common';
+import { ArrowRight, ArrowUpRight, BriefcaseBusiness, Check, Film, Globe2, ImagePlus, Link2, ListFilter, Plus, Search, SlidersHorizontal, SquareDashed, X } from 'lucide-react';
+import { AssetPreview, Choice, Empty, ErrorLine, FileButton, FormatSelect, IconButton, KindIcon, KindSelect, Modal, Note, Options, Spinner, TextField, Toggle, useTask } from './common';
 import { type Asset, type Campaign, type Format, GOALS, type Kind, KINDS, kindName, mediaUrl, emptyCampaign, urlAllowed } from './model';
 import { catalog, fromBrief, fromDirection, industries, matchIndustry, type Direction } from './catalog';
 import { visualAccept } from './client';

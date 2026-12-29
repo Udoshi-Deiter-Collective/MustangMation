@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { ArrowUpRight, ChartNoAxesCombined, ChevronRight, Columns2, CopyPlus, Download, Languages, Plus, Trash2, Upload, WandSparkles } from 'lucide-react';
+import { ChartNoAxesCombined, ChevronRight, Columns2, CopyPlus, Download, Languages, Plus, Trash2, Upload, WandSparkles } from 'lucide-react';
 import { hookIdeas } from './catalog';
 import { applyVariant, type Campaign, type Result, type Variant } from './model';
 import { type Controls, providerNotice } from './inspector';
 import { useCreative } from './studio';
 import { metricColumns, rates, resultsFromCsv, variantColumns, variantsFromCsv, writeCsv } from './batch';
-import { Empty, ErrorLine, FileButton, IconButton, Modal, Note, Options, Spinner, TextField, useTask } from './common';
+import { ErrorLine, FileButton, IconButton, Modal, Note, Options, Spinner, TextField, useTask } from './common';
 import { saveFile } from './export';
 import { Thumbnail } from './Preview';
 import { copyCampaign } from './Library';

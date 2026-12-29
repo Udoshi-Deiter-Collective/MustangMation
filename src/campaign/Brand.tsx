@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BriefcaseBusiness, ImagePlus, LockKeyhole, Palette, Plus, Save, Trash2, X } from 'lucide-react';
+import { ImagePlus, LockKeyhole, Palette, Plus, Save, Trash2, X } from 'lucide-react';
 import { AssetPreview, Empty, ErrorLine, FileButton, IconButton, Modal, Note, Options, Spinner, TextField, Toggle, useTask } from './common';
 import { useCreative } from './studio';
 import { type BrandKit, type Kit, defaultKit, FACES, readableInk } from './model';

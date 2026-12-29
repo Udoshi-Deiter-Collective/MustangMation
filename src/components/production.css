@@ -1,0 +1,37 @@
+.verio-production { min-width:1024px; letter-spacing:-.01em; }
+.verio-production h1, .verio-production h2, .ember-modal h2, .studio-heading {
+  font-family:var(--v-heading);
+  text-wrap:balance;
+  letter-spacing:-.035em;
+}
+.verio-production .studio-rail { background:var(--v-sidebar); }
+.verio-production .verio-wordmark { gap:10px; margin-left:5px; }
+.verio-production .verio-wordmark > div { border:0; background:none; }
+.verio-production .verio-wordmark > span { font-family:var(--v-font); font-size:26px; font-weight:700; letter-spacing:-.065em; line-height:1; }
+.verio-production .studio-rail nav > button:first-child {
+  background:transparent; border-color:transparent; box-shadow:none;
+  color:var(--v-body); font-weight:500; justify-content:flex-start;
+}
+.verio-production .studio-rail nav > button:first-child:hover { color:var(--v-on); background:var(--v-surface); }
+.verio-production .studio-rail nav button[aria-current=page] {
+  background:var(--v-tint); color:var(--v-link); box-shadow:inset 3px 0 var(--v-accent);
+}
+.verio-production .studio-rail nav [aria-expanded] { border-color:var(--v-line); }
+.verio-production .studio-rail nav [aria-current=page] p { color:var(--v-link); }
+.verio-production .studio-rail nav button span.text-sm { font-weight:550; }
+.verio-production .studio-rail nav button span.text-xs, .verio-production .studio-rail nav button p { text-overflow:ellipsis; }
+.verio-production .studio-rail nav button[aria-current=page] svg { stroke-width:2; }
+.verio-production .studio-rail nav { scrollbar-width:thin; scrollbar-color:var(--v-strong) transparent; }
+.verio-production .studio-metrics > button > div:first-child > svg { border-radius:10px; }
+.verio-production .studio-metrics > button { box-shadow:var(--v-shadow); border:1px solid var(--v-line); }
+.verio-production .btn { letter-spacing:-.008em; }
+.verio-production .btn-outline, .ember-modal .btn-outline { border-color:var(--v-strong); }
+.verio-production .btn-outline:hover:not(:disabled), .ember-modal .btn-outline:hover:not(:disabled) { background:var(--v-surface); }
+.verio-production .ember-card { border-color:var(--v-line); }
+.verio-production .ember-card :where(.ember-card) { box-shadow:none; }
+.verio-production .ember-overline { font-size:10.5px; letter-spacing:.1em; font-weight:700; }
+.verio-production .field-input, .verio-production .field-select, .verio-production .field-textarea { border-color:var(--v-strong); }
+.verio-production .studio-rail nav .btn { justify-content:flex-start; }
+@media (forced-colors:active) {
+  .verio-production .studio-rail nav button[aria-current=page] { outline:2px solid Highlight; outline-offset:-2px; }
+}

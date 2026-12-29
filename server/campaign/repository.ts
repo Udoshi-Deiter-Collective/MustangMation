@@ -17,7 +17,7 @@ const documentBody = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('campaign'), revision: z.number().int().nonnegative(), content: campaignSchema }).strict(),
   z.object({ kind: z.literal('brand'), revision: z.number().int().nonnegative(), content: kitSchema }).strict(),
 ]);
-type RecordRow = (Project | Kit) & { kind: 'campaign' | 'brand' };
+type RecordRow = (Project & { kind:'campaign' }) | (Kit & { kind:'brand' });
 const MAX_VERSIONS = 20;
 const MAX_MEDIA = 1024 * 1024 * 1024 * 2;
 const conflict = () => issue(409, 'A newer version exists. Reload or save your changes as a copy.');

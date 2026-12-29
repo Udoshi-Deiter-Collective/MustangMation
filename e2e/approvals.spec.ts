@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ensureStoryboardApproved, openStage, selectTopic013, signIn } from './support/studio';
+import { openStoryboardPanel, reopenStoryboardNote, ensureStoryboardApproved, openStage, selectTopic013, signIn } from './support/studio';
 
 // Real server, local FFmpeg/flite only; no paid provider is ever called. Specs share one workspace.
 test.describe.configure({ mode: 'serial' });
@@ -12,7 +12,8 @@ const publishBlockers = (page: Page) => page.getByTestId('publish-blocked-reason
 
 async function editScene(page: Page, field: 'vo' | 'kinetic', suffix: string): Promise<void> {
   await openStage(page, 'AI Animator');
-  const input = page.locator(`#scene-${field}-2`);
+  await openStoryboardPanel(page,2);
+  const input=page.getByRole('textbox',{name:field==='vo'?'Narration':'On-screen text',exact:true});
   await expect(input).toBeVisible();
   await input.fill(`${await input.inputValue()} ${suffix}`);
 }
@@ -29,7 +30,7 @@ test.describe('approvals and provenance', () => {
     await selectTopic013(page);
     // The sample storyboard predates tracking; re-open a flag and approve it explicitly so a real approval is recorded.
     await openStage(page, 'AI Animator');
-    await page.getByRole('button', { name: 'Re-open flag' }).first().click();
+    await reopenStoryboardNote(page);
     await ensureStoryboardApproved(page);
     await openStage(page, 'Video Producer');
     await expect(page.locator('h1')).toContainText('#013');
@@ -135,7 +136,7 @@ test.describe('approvals and provenance', () => {
     await selectTopic013(page);
     // Re-opening a flag drops the storyboard's status, so its ledger approval no longer stands (P3 WR-01).
     await openStage(page, 'AI Animator');
-    await page.getByRole('button', { name: 'Re-open flag' }).first().click();
+    await reopenStoryboardNote(page);
     await waitForSaved(page);
     await openStage(page, 'Video Producer');
 

@@ -1,11 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  ArrowDownToLine, ArrowLeft, ArrowRight, AudioLines, Check, ChevronLeft, ChevronRight, ChevronsLeft,
-  Clapperboard, CloudCheck, Columns2, Copy, CopyPlus, Download, Expand, FileClock, Film, History, Image as ImageIcon, Layers3,
-  Maximize, MoreHorizontal, MousePointer2, Move, Paintbrush, PanelsTopLeft, Play, Plus, Redo2, RefreshCw, Save, Scan, Send,
-  ShieldCheck, SlidersHorizontal, Sparkles, Text, Trash2, Type, Undo2, X, type LucideIcon,
-} from 'lucide-react';
-import { type Project, type Campaign, type Shot, atTime, applyVariant, timeline, FORMATS, newShot, kindName } from './model';
+import { ArrowLeft, AudioLines, ChevronLeft, ChevronRight, ChevronsLeft, Clapperboard, CloudCheck, Columns2, Copy, CopyPlus, Download, Expand, History, Image as ImageIcon, MoreHorizontal, Move, Paintbrush, Plus, Redo2, Scan, Send, ShieldCheck, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react';
+import { type Project, type Campaign, type Shot, atTime, applyVariant, timeline, FORMATS, newShot } from './model';
 import { useCreative } from './studio';
 import { type SaveHook, useDocument } from './editorState';
 import { Preview, PlayerBar, Thumbnail, usePlayback } from './Preview';
@@ -102,11 +97,11 @@ function Sequence({ controls, current }: { controls: Controls; current: Campaign
       </div>}
     </div>
     <div className="vc-scenes" role="group" aria-label="Scene timeline">
-      {spans.map(({shot,start,length,index:i}) => <button type="button" key={i} aria-label={'Scene ' + (i+1) + ' ' + length.toFixed(1) + 's · ' + shot.headline}
+      {spans.map(({shot,start,length,index:i}) => <button type="button" key={i} title={'Scene ' + (i+1) + ' · ' + shot.headline}
         onClick={() => clock.seek(start + .001)} ref={index === i ? active : undefined} aria-pressed={index === i} style={{flexGrow:length}}>
-        <span>{i+1}</span>
+        <span><b className="sr-only">Scene </b>{i+1}</span>
         <Thumbnail campaign={{ ...current,kind:'still', shots:[shot],variants:[] }}/>
-        <small>{length.toFixed(1)}s</small>
+        <small>{length.toFixed(1)}s</small><b className="sr-only">{shot.headline}</b>
       </button>)}
       {!variant && <button type="button" className="vc-add-scene" aria-label="Add scene" disabled={c.shots.length >= 12} onClick={() => insert(false)}><Plus size={18}/></button>}
     </div>
@@ -114,7 +109,7 @@ function Sequence({ controls, current }: { controls: Controls; current: Campaign
 }
 
 export default function Editor({project,flush}: {project:Project;flush:SaveHook}) {
-  const { go,toast,create,client,production } = useCreative();
+  const { go,create,client,production } = useCreative();
   const edit = useDocument(project,flush);
   const {c,change} = edit;
   const clock = usePlayback(c);

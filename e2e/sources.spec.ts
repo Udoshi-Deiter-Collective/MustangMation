@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/sampleTopic';
-import { ensureStoryboardApproved, openStage, signIn } from './support/studio';
+import { reopenStoryboardNote, ensureStoryboardApproved, openStage, signIn } from './support/studio';
 
 // Sources are notes for the editor: they are kept, and they never stop a publish.
 // The suite works on a topic of its own, so a CI retry starts clean and no other spec is affected.
@@ -55,7 +55,7 @@ test.describe('sources and caption timings', () => {
   test('stats without a source do not block publishing; a caption timing change does need a new render', async ({ page }) => {
     test.setTimeout(400_000);
     await openStage(page, 'AI Animator');
-    await page.getByRole('button', { name: 'Re-open flag' }).first().click();
+    await reopenStoryboardNote(page);
     await ensureStoryboardApproved(page);
     await openStage(page, 'Video Producer');
     const render = page.getByTestId('render-master-button');

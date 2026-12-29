@@ -96,6 +96,20 @@ export async function selectTopic013(page: Page): Promise<void> {
   await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '013', exact: true }) }).first().click();
 }
 
+export async function openStoryboardPanel(page:Page, index:number) {
+  const panel=page.getByTestId('storyboard-panel-'+index);
+  await expect(panel).toBeVisible();
+  if (await panel.getAttribute('aria-pressed') !== 'true') await panel.click();
+  await expect(panel).toHaveAttribute('aria-pressed','true');
+}
+
+export async function reopenStoryboardNote(page:Page) {
+  await openStoryboardPanel(page,2);
+  const notes=page.getByTestId('panel-critic-notes');
+  await notes.getByRole('button',{name:'Re-open note'}).first().click({timeout:10000});
+  await expect(notes.getByRole('button',{name:'Mark resolved'}).first()).toBeVisible();
+}
+
 export async function ensureStoryboardApproved(page: Page): Promise<void> {
   await openStage(page, 'AI Animator');
   const bar = page.getByTestId('stage3-next-bar');

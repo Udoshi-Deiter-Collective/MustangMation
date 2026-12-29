@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, Clapperboard, Download, LoaderCircle, Mic, Send, ShieldCheck, Volume2 } from 'lucide-react';
+import { ArrowRight, Clapperboard, Download, ShieldCheck, Volume2 } from 'lucide-react';
 import { type PublishPlatformId } from '../types/admin';
 import { PLATFORM_LABELS } from '../components/PublishDestinations';
 import { referenceBytes } from '../utils/scriptReferences';
 import { useCreative } from './studio';
-import { campaignChecks, campaignCopy, type Campaign, projectAssets } from './model';
+import { campaignChecks, campaignCopy } from './model';
 import { useTask, Modal, ErrorLine, Note, Spinner, Toggle } from './common';
 import { type Controls } from './inspector';
 import { fetchFile } from './client';

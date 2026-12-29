@@ -170,7 +170,17 @@ export function Stage3Animator({
             : f.sceneNumber === swapped[1] ? { ...f, sceneNumber: swapped[0] }
               : f)
       : storyboard.criticFlags;
-    onUpdateStoryboard({ ...storyboard, scenes, criticFlags, verificationStatus: 'draft' });
+    // Legacy text boards approve scene timings, as in storyboardApprovalRevision.
+    // An illustrated board approves the complete visual and still needs sign-off
+    // after any change. Narration and caption revisions are checked separately.
+    const sameTiming = scenes.length === storyboard.scenes.length && !swapped && scenes.every((s,i) => {
+      const prev=storyboard.scenes[i];
+      return !s.panel && !prev.panel && !s.pictorial && !prev.pictorial && !s.camera && !prev.camera
+        && s.sceneNumber === prev.sceneNumber && s.startSec === prev.startSec && s.endSec === prev.endSec
+        && s.visualAction === prev.visualAction && s.motionDirection === prev.motionDirection;
+    });
+    const verificationStatus = sameTiming ? storyboard.verificationStatus : 'draft';
+    onUpdateStoryboard({ ...storyboard, scenes, criticFlags, verificationStatus });
   };
 
   const menuItems: StageMenuItem[] = [

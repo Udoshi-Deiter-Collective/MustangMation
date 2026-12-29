@@ -105,12 +105,12 @@ export function Sidebar({
           onClick={() => {
             onSelectStage('home');
           }}
-          className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+          className="verio-wordmark flex items-center gap-3 min-w-0 text-left cursor-pointer group"
         >
           <div className="w-8 h-8 rounded-[var(--radius-md)] overflow-hidden bg-[var(--color-surface-container)] border border-[var(--color-outline-variant)] shrink-0 flex items-center justify-center">
             <img
               src="/campaign/verio.svg"
-              alt="Verio emblem"
+              alt=""
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />

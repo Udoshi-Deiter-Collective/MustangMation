@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import {
   Check, ChevronDown, CircleAlert, Film, Image as ImageIcon, LoaderCircle, Moon, Music2, Shapes, Sun, X, type LucideIcon,
 } from 'lucide-react';
@@ -9,10 +9,7 @@ import { messageOf } from './client';
 import { studioUserHeaders } from '../utils/studioRequest';
 
 export function Verio() {
-  return <span className="vc-brand"><svg viewBox="0 0 40 34" width="36" height="31" aria-hidden="true">
-    <path fill="currentColor" d="M1 2h10.7l8.2 17.1L28.2 2H39L24.7 31.3c-.3.6-.9.9-1.6.9h-6.5c-.7 0-1.2-.3-1.5-.9z" />
-    <path fill="currentColor" d="M15.6 2h8.6l-4.3 8.8z" opacity=".65" />
-  </svg>Verio</span>;
+  return <span className="vc-brand"><img src="/campaign/verio.svg" alt="" width="32" height="32"/>Verio</span>;
 }
 
 export function IconButton({ icon: Icon, label, onClick, className = '', active, disabled, children }: {
@@ -22,16 +19,9 @@ export function IconButton({ icon: Icon, label, onClick, className = '', active,
     title={label} aria-label={label} aria-pressed={active}><Icon size={18} />{children}</button>;
 }
 
-function watchTheme(listener: () => void) {
-  const observer = new MutationObserver(listener);
-  observer.observe(document.documentElement,{ attributes:true,attributeFilter:['data-theme'] });
-  return () => observer.disconnect();
-}
 export function useStudioTheme() {
   const { theme, setTheme } = useTheme();
-  // Keep the user's explicit Studio choice. The creative canvas defaults to dark.
-  const explicit = useSyncExternalStore(watchTheme, () => document.documentElement.dataset.theme);
-  const dark = !explicit || theme === 'dark';
+  const dark = theme === 'dark';
   const switcher = <IconButton icon={dark ? Sun : Moon} label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
     onClick={() => setTheme(dark ? 'light' : 'dark')} />;
   return { dark, switcher };

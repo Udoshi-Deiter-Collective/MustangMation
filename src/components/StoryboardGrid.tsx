@@ -120,7 +120,7 @@ export function StoryboardGrid({ topicCode, panelKeys, direction, scenes, flags,
           {scenes.filter((s) => s.panel).length} of {scenes.length} illustrations ready
         </span>
         {missing.length > 0 && (
-          <button className="btn btn-primary" id="illustrate-missing" onClick={() => setConfirm(missing)}>
+          <button className="btn btn-outline" id="illustrate-missing" onClick={() => setConfirm(missing)}>
             Illustrate missing panels
           </button>
         )}
@@ -146,6 +146,7 @@ export function StoryboardGrid({ topicCode, panelKeys, direction, scenes, flags,
             type="button"
             key={k}
             aria-pressed={i === k}
+            data-testid={'storyboard-panel-'+(k+1)}
             onClick={() => {
               setSelected(i === k ? null : k);
               setConfirm([]);
