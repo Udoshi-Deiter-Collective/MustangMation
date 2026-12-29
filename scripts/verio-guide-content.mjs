@@ -17,7 +17,7 @@ const campaign = {
       section: 'Workspace',
       title: 'Start with the offer',
       image: '12-create',
-      lead: 'Open Verio in a desktop browser. Choose Create for a new idea, or open Templates to start from a layout.',
+      lead: 'Open Verio in a desktop browser. Choose Create or Templates. Press Control or Command with K to find designs, briefs and workspaces.',
       steps: [
         [
           'Pick your workspace',
@@ -67,13 +67,46 @@ const campaign = {
       image: '18-product',
       lead: 'Use separate layers for the background and the product. A real product image keeps the packaging and label intact when you change the setting.',
       steps: [
-        ['Pick a setting', 'Use Media to place a photo, clip or color behind your product. Apply the background to all scenes for a consistent look.'],
-        ['Add a product', 'Choose Product and upload a transparent PNG or WebP. For a plain backdrop, try Remove solid background. Inspect the edge and check light-colored labels before saving a copy.'],
-        ['Pose the product', 'Drag to position, then adjust size, rotation and shadow. Choose a motion and play the result. Apply it across scenes if the same product appears throughout.'],
+        [
+          'Pick a setting',
+          'Use Media to place a photo, clip or color behind your product. Apply the background to all scenes for a consistent look.',
+        ],
+        [
+          'Add a product',
+          'Choose Product and upload a transparent PNG or WebP. For a plain backdrop, try Remove solid background. Inspect the edge and check light-colored labels before saving a copy.',
+        ],
+        [
+          'Pose the product',
+          'Drag to position, then adjust size, rotation and shadow. Choose a motion and play the result. Apply it across scenes if the same product appears throughout.',
+        ],
       ],
       tip: [
         'Check a second shape',
         'Switch from landscape to vertical. Adjust the product only for this placement to keep the original crop intact. Check that text, the logo and the action are clear.',
+      ],
+    },
+    {
+      section: 'Motion',
+      title: 'Direct the movement',
+      image: '20-motion',
+      lead: 'In Motion, choose a scene effect and a separate text entrance. Keep the offer readable as the picture moves.',
+      steps: [
+        [
+          'Choose a preset',
+          'Select Fade, Rise, Zoom, Wipe or Cascade. Set the entrance duration and easing. Play from the start of the scene to see how the lines arrive.',
+        ],
+        [
+          'Set a keyframe',
+          'Choose Keyframes. Scrub within the scene, then select Add keyframe. Adjust scale, opacity and vertical position. The action and disclosure stay in place.',
+        ],
+        [
+          'Review the cut',
+          'Select each numbered point to inspect it. Move or remove interior points. The first and last points stay at the scene boundaries.',
+        ],
+      ],
+      tip: [
+        'When the length changes',
+        'Keyframes keep their percentage of the scene. A point at 50% stays halfway through, even if you shorten the scene. Play the result with the final audio.',
       ],
     },
     {
@@ -95,16 +128,40 @@ const campaign = {
         ],
         [
           'Fit the narration',
-          'Fit video to voiceover adjusts timing. Recheck the last line and any pauses. Use a licensed soundtrack and lower it enough that every spoken word stays clear.',
+          'Fit video to voiceover adjusts timing. Recheck the last line. Enable Lower background audio during speech for the soundtrack and original clip audio. Adjust the reduction and listen again.',
         ],
         [
           'Check captions',
-          'Provide the actual words in Narration or transcript. Inspect caption breaks during playback. Timings derived from copy are approximate. Adjust or replace the SRT before delivery if it drifts.',
+          'Enter the actual words. Choose Plain, Highlight word or Karaoke. Word progress within each caption is estimated. Compare the preview and the downloaded video with audio on.',
         ],
       ],
       tip: [
         'Silent deliverables',
         'A GIF or HTML ad has no sound. A silent movie is available through Export. Short-form publishing needs audio and a passing file report.',
+      ],
+    },
+    {
+      section: 'Audio',
+      title: 'Match captions to speech',
+      image: '21-caption-timing',
+      lead: 'In Audio, open Edit timing or import SRT. Start with the transcript or import a plain UTF-8 SRT file. Keep each caption within the video.',
+      steps: [
+        [
+          'Adjust a line',
+          'Select the line. Play the recording and pause on a word. Set the start or end here, or type the exact time in seconds. Check that captions never overlap.',
+        ],
+        [
+          'Refine the breaks',
+          'Split at the playhead, merge with the next line or add in a silent gap. Recalculate timing redistributes the lines across the video.',
+        ],
+        [
+          'Apply the edit',
+          'Enable Show captions in video to burn them into the picture. Apply captions updates the transcript and timings together. Download SRT saves a separate file.',
+        ],
+      ],
+      tip: [
+        'Check after changes',
+        'Editing the transcript resets custom timing. Changing duration scales the times. Verify the final recording and video together.',
       ],
     },
     {
@@ -158,9 +215,18 @@ const campaign = {
       image: '19-catalog',
       lead: 'Start with a video and a few products. In Variants choose Import catalog CSV. Open Full ad CSV for an example with one row per version.',
       steps: [
-        ['Choose the scope', 'Use sequence in the scope column or choose Apply every row to the full ad. Map product_image to the exact filename of a product you have uploaded.'],
-        ['Review every scene', 'Set scene_2_headline, scene_2_body or scene_2_media to change a specific scene. Use the number of a scene already in the video. Expand a row to check the pictures, offer and link.'],
-        ['Prepare a new take', 'Import the rows. Select a version, then check its transcript. Open it as a separate campaign to record or generate matching speech and request its own approval.'],
+        [
+          'Choose the scope',
+          'Use sequence in the scope column or choose Apply every row to the full ad. Map product_image to the exact filename of a product you have uploaded.',
+        ],
+        [
+          'Review every scene',
+          'Set scene_2_headline, scene_2_body or scene_2_media to change a specific scene. Use the number of a scene already in the video. Expand a row to check the pictures, offer and link.',
+        ],
+        [
+          'Prepare a new take',
+          'Import the rows. Select a version, then check its transcript. Open it as a separate campaign to record or generate matching speech and request its own approval.',
+        ],
       ],
       tip: [
         'Listen again',
@@ -266,7 +332,7 @@ const campaign = {
         ],
         [
           'Render and inspect',
-          'Use Video Producer to make the voiceover and render. Play the full MP4, check the last words, then read the file report. Fix failed checks. Review anything marked Not assessed by eye.',
+          'In Video Producer, switch between Preview and Master. Use Inspect frame to step through text and save a PNG. Watch the full MP4 and check sound, file checks and any unassessed visuals.',
         ],
       ],
       tip: [
@@ -695,6 +761,41 @@ const mcp = {
       tip: [
         'When a job stops',
         'Check the saved state and error message. cancel_job can request cancellation where allowed. A provider may have accepted the work already. Verify cost and output before resubmitting.',
+      ],
+    },
+    {
+      section: 'Frame review',
+      title: 'Inspect the rendered picture',
+      lead: 'These read-only tools inspect the current project. Use a client permitted to see the customer’s images and wording. Check the topic ID before opening any media.',
+      columns: ['Tool', 'Use'],
+      mono: [0],
+      rows: [
+        [
+          'inspect_frames',
+          'Provide topicId. The default returns four JPEG samples from the master. Set source to video to inspect a generated film before overlays.',
+        ],
+        [
+          'list_overlays',
+          'Provide topicId and an optional timeSec. Review recorded labels, captions, bounds and safety flags. Older videos and uploaded files can lack overlay records.',
+        ],
+      ],
+      steps: [
+        [
+          'Choose frames',
+          'Pass times in seconds or frames as zero-based frame numbers. Use maxSize to set the longest edge. Set includeImage to false for measurements only.',
+        ],
+        [
+          'Cross-check a caption',
+          'Use the sampleTimeSec of the returned frame as timeSec in list_overlays. Compare the text and position with the actual image and inspect the cut on both sides.',
+        ],
+        [
+          'Complete the review',
+          'Watch and listen through the final file. Review the measured checks and the creative approval before preparing any delivery.',
+        ],
+      ],
+      tip: [
+        'Compact discovery',
+        'For local stdio, run npm run --silent mcp -- --compact. Use search_studio_tools with a tool name to read the schema. Call run_studio_tool with its name and arguments. The same account permissions apply.',
       ],
     },
     {

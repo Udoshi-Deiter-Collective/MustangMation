@@ -1,10 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { expectNoSeriousViolations } from './support/axe';
+import { guideCamera } from './support/verioCapture';
 import { parseSrt } from '../src/campaign/captions';
 
 test('import, time and undo a caption track without changing the audio', async ({ page }, info) => {
-  await page.setViewportSize({ width: 1024, height: 768 });
+  const camera = guideCamera(page, info);
+  if (camera.capture) await camera.prepare();
+  else await page.setViewportSize({ width: 1024, height: 768 });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const panel = page.getByRole('dialog', { name: 'Caption timing' });
   const upload = (source: string) =>
@@ -48,6 +51,7 @@ test('import, time and undo a caption track without changing the audio', async (
   await expect(panel.locator('.vc-loading')).toHaveCount(0);
   await expectNoSeriousViolations(page, info, { label: 'caption timing' });
   await page.screenshot({ path: info.outputPath('caption-editor.png') });
+  await camera.take('21-caption-timing');
   await button('Apply captions').click();
   await expect(transcript).toHaveValue('A new beginning. Take summer with you.');
   await expect(page.getByLabel('Burn in timed captions')).toBeChecked();

@@ -56,6 +56,8 @@ export function Guide() {
         <li><b>Make it yours.</b> Adjust the layout, upload a logo, add your disclosure and replace any example copy. Images in templates illustrate a style. Verify that the product and claims match your offer.</li>
         <li><b>Place the product.</b> In Product, add an image with a transparent or plain background. Drag the product, set its motion and apply it to one or all scenes.</li>
         <li><b>Adapt each placement.</b> Set your canvas size and open Media. Turn on Adjust only for that size to crop independently. For video clips, choose a trim and switch on the original audio if needed.</li>
+        <li><b>Animate the copy.</b> Open Motion. Choose a text effect or set keyframes for position, scale and opacity. Play through the final action.</li>
+        <li><b>Time the voice.</b> Open Audio to record or upload a take. Lower background sound during speech. Use Edit timing or import SRT to line up captions with the recording.</li>
         <li><b>Try alternatives.</b> In Variants, test one opening or adapt the full ad. Import a catalog, map columns and preview each row. Check product labels and links before exporting.</li>
         <li><b>Review the work.</b> Check the final art, licensing, captions and destination. Download a review PDF in Export, or ask a teammate with a Verio account to review this version.</li>
         <li><b>Deliver.</b> Download media or prepare a vertical video for the Publisher. Choose one or more channels, review each post and confirm. Check the receipt for each channel. Draft and private uploads still need action.</li>

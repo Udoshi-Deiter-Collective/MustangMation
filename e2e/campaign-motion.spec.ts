@@ -1,10 +1,13 @@
 import { expect, test } from '@playwright/test';
+import { guideCamera } from './support/verioCapture';
 import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { expectNoSeriousViolations } from './support/axe';
 
 test('keyframes, captions and measured voice ducking survive a browser video export', async ({ page }, info) => {
   test.setTimeout(145000);
+  const camera = guideCamera(page, info);
+  await camera.prepare();
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const slider = (name: string) => page.getByRole('slider', { name, exact: true });
   const choice = (name: string) => page.getByRole('combobox', { name, exact: true });
@@ -51,6 +54,14 @@ test('keyframes, captions and measured voice ducking survive a browser video exp
   await slider('Text opacity').fill('0.45');
   await expect(slider('Preview position')).toHaveValue('1.5');
   await page.screenshot({ path: info.outputPath('motion-keys.png') });
+  if (camera.capture) {
+    await page.getByLabel('Canvas size').selectOption('square');
+    await slider('Text opacity').fill('0.95');
+    await slider('Text scale').fill('0.95');
+    await page.locator('.vc-inspector').evaluate((el) => el.scrollTo(0, 0));
+    await camera.take('20-motion');
+    await page.getByLabel('Canvas size').selectOption('rectangle');
+  }
   await expectNoSeriousViolations(page, info, { label: 'text motion keyframes' });
   await button('Remove keyframe').click();
   await expect(button('Keyframe 3 at 50%')).toHaveCount(0);
