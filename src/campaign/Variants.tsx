@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ChartNoAxesCombined, ChevronRight, Columns2, CopyPlus, Download, Languages, Plus, Trash2, Upload, WandSparkles } from 'lucide-react';
 import { hookIdeas } from './catalog';
 import { applyVariant, type Campaign, type Result, type Variant } from './model';
 import { type Controls, providerNotice } from './inspector';
 import { useCreative } from './studio';
-import { metricColumns, rates, resultsFromCsv, variantColumns, variantsFromCsv, writeCsv } from './batch';
+import { columnsFor, matchColumns, metricColumns, parseRows, rates, resultsFromFeed, variantColumns, variantsFromFeed, writeCsv, type ColumnMap, type Feed } from './batch';
 import { ErrorLine, FileButton, IconButton, Modal, Note, Options, Spinner, TextField, useTask } from './common';
 import { saveFile } from './export';
 import { Thumbnail } from './Preview';
@@ -16,7 +16,7 @@ function exportRows(c: Campaign, metrics: boolean) {
     const m = c.results.find(row => row.key === key);
     return [key,m?.impressions ?? '',m?.clicks ?? '',m?.spend ?? '',m?.conversions ?? '',m?.revenue ?? ''];
   })) : writeCsv(variantColumns,(c.variants.length ? c.variants : hookIdeas(c)).map(v =>
-    [v.key,v.headline,v.body,v.cta,v.locale,v.media ?? '']));
+    [v.key,v.headline,v.body,v.cta,v.locale,v.media ?? '',v.url ?? '',v.alt ?? '']));
   saveFile(new Blob([text],{type:'text/csv;charset=utf-8'}),metrics ? 'campaign-results.csv' : 'creative-variants.csv');
 }
 
@@ -25,14 +25,30 @@ function BulkDialog({ controls, metrics, close }: {controls: Controls;metrics:bo
   const { c,change } = edit;
   const { library,toast } = useCreative();
   const {run,busy,error} = useTask();
-  const [variants,setVariants] = useState<Variant[]>([]);
-  const [results,setResults] = useState<Result[]>([]);
+  const [feed,setFeed] = useState<Feed>([]);
+  const [mapping,setMapping] = useState<ColumnMap>({});
+  const [showMap,setShowMap] = useState(false);
+  const headers = Object.keys(feed[0] ?? {});
+  const mapped = useMemo(() => {
+    const results:Result[]=[],variants:Variant[]=[];
+    let issue='';
+    if (feed.length) {
+      try {
+        if(metrics) results.push(...resultsFromFeed(feed,c,mapping));
+        else variants.push(...variantsFromFeed(feed,c,library.assets,mapping));
+      } catch(e) {issue=e instanceof Error ? e.message : 'Check the column mapping.';}
+    }
+    return { results, variants, issue };
+  }, [feed,metrics,c,mapping,library.assets]);
+  const { results,variants,issue }=mapped;
   const read = ([file]:File[]) => run(async () => {
-    setVariants([]);setResults([]);
+    setFeed([]);setMapping({});
     if (file.size > 512000) throw new Error('Select a CSV file under 500 KB.');
-    const text = await file.text();
-    if (metrics) setResults(resultsFromCsv(text,c));
-    else setVariants(variantsFromCsv(text,c,library.assets));
+    const rows=parseRows(await file.text());
+    const fields=matchColumns(Object.keys(rows[0]), metrics);
+    setMapping(fields);
+    setShowMap((metrics ? metricColumns : ['headline']).some(key=>!fields[key]));
+    setFeed(rows);
   });
   const save = () => {
     if (metrics) change({results});
@@ -50,12 +66,25 @@ function BulkDialog({ controls, metrics, close }: {controls: Controls;metrics:bo
           <Upload size={16}/> Choose CSV
         </FileButton>
       </div>
-      <ErrorLine text={error}/>
+      {feed.length>0 && <>
+        <div className="vc-row">
+          <b>{feed.length} {feed.length===1?'row':'rows'} · {headers.length} columns</b>
+          <button type="button" className="vc-link" aria-expanded={showMap} onClick={()=>setShowMap(!showMap)}>
+            {showMap ? 'Hide column mapping' : 'Match columns'}</button>
+        </div>
+        {showMap && <div className="vc-feed-fields">
+          {columnsFor(metrics).map(field=><Options key={field} label={'Column for '+field} value={mapping[field] || ''}
+            options={[{id:'',name:metrics || field==='headline'?'Required':'Use default'},...headers]}
+            onChange={value=>setMapping(prev=>({...prev,[field]:value}))}/>)}
+        </div>}
+        {!metrics && <small>Use a destination URL and alt text per row or leave them blank to use the campaign defaults. Price is appended to the body.</small>}
+      </>}
+      <ErrorLine text={error || issue}/>
       {count > 0 && <>
         <div className="vc-table"><table><thead><tr>
           {(metrics ? metricColumns : variantColumns).map(name => <th key={name}>{name}</th>)}
         </tr></thead><tbody>
-          {variants.map(v => <tr key={v.key}><td>{v.key}</td><td>{v.headline}</td><td>{v.body}</td><td>{v.cta}</td><td>{v.locale}</td><td>{library.assets.find(a => a.id === v.media)?.name}</td></tr>)}
+          {variants.map(v => <tr key={v.key}><td>{v.key}</td><td>{v.headline}</td><td>{v.body}</td><td>{v.cta}</td><td>{v.locale}</td><td>{library.assets.find(a => a.id === v.media)?.name}</td><td>{v.url || c.url}</td><td>{v.alt || c.alt}</td></tr>)}
           {results.map(v => <tr key={v.key}><td>{v.key}</td><td>{v.impressions}</td><td>{v.clicks}</td><td>{v.spend}</td><td>{v.conversions}</td><td>{v.revenue}</td></tr>)}
         </tbody></table></div>
         <Note>{metrics ? 'This replaces current results.' : 'This replaces current variants and clears their performance data.'} A new version will be saved.</Note>
@@ -144,6 +173,8 @@ export function Variants(props: Controls) {
       <TextField label="Variant headline" lines={2} value={selected.headline} onChange={headline => update({headline})}/>
       <TextField label="Variant body" lines={3} max={280} value={selected.body} onChange={body => update({body})}/>
       <TextField label="Variant call to action" max={38} value={selected.cta} onChange={cta => update({cta})}/>
+      <TextField label="Variant destination URL" value={selected.url ?? ''} type="url" placeholder={c.url || 'Use original'} max={2048} onChange={url=>update({url})}/>
+      <TextField label="Variant alt text" value={selected.alt ?? ''} lines={2} placeholder={c.alt || 'Use original'} max={400} onChange={alt=>update({alt})}/>
       <TextField label="Locale" max={24} value={selected.locale} onChange={locale => update({locale})}/>
       <Options label="Opening visual" value={selected.media ?? ''} onChange={media => update({media:media || undefined})}
         options={[{id:'',name:'Use original'},...library.assets.filter(item => !item.mime.startsWith('audio/')).map(item => ({ id:item.id,name:item.name }))]}/>

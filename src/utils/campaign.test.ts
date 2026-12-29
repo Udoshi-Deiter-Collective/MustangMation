@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { fileName, metricColumns, parseRows, rates, resultsFromCsv, variantsFromCsv, writeCsv } from '../campaign/batch';
+import { fileName, matchColumns, resultsFromFeed, variantsFromFeed, metricColumns, parseRows, rates, resultsFromCsv, variantsFromCsv, writeCsv } from '../campaign/batch';
 import { catalog, fromBrief, fromDirection, hookIdeas, industries, matchIndustry } from '../campaign/catalog';
 import {
   applyVariant, assetUsesValid, atTime, campaignChecks, campaignCopy, campaignSchema, emptyCampaign,
@@ -180,4 +180,28 @@ test('compact GIFs preserve every scene, including extreme weights, with integer
   assert.equal(sizeTarget('story','gif'),0);
   assert.equal(sizeTarget('rectangle','gif'),150000);
   assert.equal(sizeTarget('rectangle','html'),600000);
+});
+
+test('column mapping accepts client headers, enforces links and applies descriptions to the matching product', () => {
+  const c={...ad(),url:'https://example.com/main',alt:'Main line'};
+  const raw=parseRows('Stock #,Color,MSRP,Product_URL,alt text\n123,Red,$20,https://example.com/red,Crimson shoes\n124,Blue,$30,,');
+  const fields=matchColumns(Object.keys(raw[0]),false);
+  assert.throws(()=>variantsFromFeed(raw,c,[],fields),/column for headline/);
+  const mapped={...fields,key:'stock #',headline:'color',price:'msrp'};
+  const [red,blue]=variantsFromFeed(raw,c,[],mapped);
+  assert.equal(red.key,'123');
+  assert.equal(red.headline,'Red');
+  assert.match(red.body,/\$20/);
+  assert.equal(applyVariant(c,red).url,'https://example.com/red');
+  assert.equal(applyVariant(c,red).alt,'Crimson shoes');
+  assert.equal(applyVariant(c,blue).url,c.url);
+  assert.equal(applyVariant(c,blue).alt,c.alt);
+  assert.throws(()=>variantsFromCsv('title,link\nA,wrong',c,[]),/Row 2.*destination URL/);
+  assert.throws(()=>variantsFromCsv('title,link\nA,https://a:b@example.com',c,[]),/destination URL/);
+  const totals=parseRows('Item,Impressions,Clicks,Cost,Conversions,Order Value\n123,100,5,12,1,60');
+  const [performance]=resultsFromFeed(totals,{...c,variants:[red,blue]},{
+    ...matchColumns(Object.keys(totals[0]),true),key:'item',revenue:'order value',
+  });
+  assert.equal(performance.key,'123');
+  assert.equal(rates(performance).roas,'5.00×');
 });

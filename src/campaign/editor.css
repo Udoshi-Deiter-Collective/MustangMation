@@ -117,3 +117,7 @@
   .vc-scenes button { height:48px; }
   .vc-sequence { padding-bottom:9px; }
 }
+
+.vc-feed-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+.vc-feed-fields .vc-field { min-width:0; }
+.vc-feed-fields select { max-width:100%; }

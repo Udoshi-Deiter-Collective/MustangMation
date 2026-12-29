@@ -65,6 +65,7 @@ export type Shot = z.infer<typeof shotSchema>;
 export const variantSchema = z.object({
   key: z.string().trim().min(1).max(64), headline: z.string().max(120), body: z.string().max(280),
   cta: z.string().max(38), locale: z.string().max(24), media: assetKey.optional(),
+  url: z.string().max(2048).optional(), alt: z.string().max(400).optional(),
 }).strict();
 export type Variant = z.infer<typeof variantSchema>;
 const audio = z.object({
@@ -144,7 +145,7 @@ export function assetUsesValid(content: Campaign | BrandKit, assets: Pick<Asset,
 
 export function applyVariant(c: Campaign, v?: Variant): Campaign {
   if (!v) return c;
-  return { ...c, cta: v.cta, shots: c.shots.map((s, i) => i !== 0 ? s : {
+  return { ...c, cta: v.cta, url: v.url?.trim() || c.url, alt: v.alt?.trim() || c.alt, shots: c.shots.map((s, i) => i !== 0 ? s : {
     ...s, headline: v.headline, body: v.body, media: v.media || s.media,
   }) };
 }
@@ -194,7 +195,7 @@ function checkCreative(c: Campaign) {
   if (shots.some(s => !s.headline.trim())) issues.push('Add a headline to every scene.');
   if (!c.cta.trim()) issues.push('Add a call to action.');
   if (c.url.trim() && !urlAllowed(c.url)) issues.push('Check the destination URL.');
-  const words = [...shots.flatMap(s => [s.headline, s.body]), c.cta, c.narration].join('\n').toLowerCase();
+  const words = [...shots.flatMap(s => [s.headline, s.body]), c.cta, c.alt, c.narration].join('\n').toLowerCase();
   const avoid = c.brand.avoid.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
   for (const word of avoid) if (words.includes(word)) issues.push('Replace restricted wording “' + word + '”.');
   if (c.voice && c.soundtrack?.id === c.voice.id) issues.push('Use separate files for voice and soundtrack.');

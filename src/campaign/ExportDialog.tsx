@@ -43,7 +43,7 @@ export function ExportDialog({ campaign:c, close, time, variant }: { campaign:Ca
   const count = sizes.length * rows.length;
   const moving = ['movie','gif','html'].includes(output);
   const available = (key: Output) => c.kind !== 'still' || !['movie','gif'].includes(key);
-  const blocked = output === 'html' && !urlAllowed(c.url) ? 'Enter a destination URL in Copy to create a clickable ad.' :
+  const blocked = output === 'html' && rows.some(row => !urlAllowed(applyVariant(c,row).url)) ? 'Each clickable ad needs a destination URL. Check Copy and the selected variants.' :
     output === 'gif' && (c.duration > 30 || sizes.includes('uhd')) ? 'Choose up to 30 seconds and remove Ultra HD for a GIF.' : '';
   const download = async (editable=false) => {
     if (controller.current) return;
@@ -96,7 +96,7 @@ export function ExportDialog({ campaign:c, close, time, variant }: { campaign:Ca
           {!!c.variants.length && <>
             <Options label="Creative" value={active} disabled={all} onChange={setActive}
               options={[{id:'',name:'Original'},...c.variants.map(v => v.key)]}/>
-            <Toggle label={'Include original and all ' + c.variants.length + ' variants'} checked={all} onChange={setAll}/>
+            <Toggle label={'Include original and all ' + c.variants.length + (c.variants.length === 1 ? ' variant' : ' variants')} checked={all} onChange={setAll}/>
           </>}
           <Toggle checked={include} onChange={setInclude} label={output === 'movie' && c.narration ? 'Package with copy and SRT captions' : 'Package with copy and file details'}/>
           {(count>1 || include) && <small>Grouped in a ZIP with a CSV manifest. Limit 400 MiB per batch.</small>}

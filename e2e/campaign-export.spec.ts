@@ -45,7 +45,7 @@ test('localized display and social packages have distinct files, measured dimens
   await loadCsv(
     page,
     'Import catalog CSV',
-    'key,headline,body,cta,locale\nParis,Un parfum,Bois de rose,Découvrir,fr\nRoma,Aria fresca,Rose e cedro,Scopri,IT',
+    'key,headline,body,cta,locale,link,alt\nParis,Un parfum,Bois de rose,Découvrir,fr,https://example.test/fr,Flacon rose\nRoma,Aria fresca,Rose e cedro,Scopri,IT,https://example.test/it,Bottiglia di profumo',
     2,
   );
   await button(page, 'Export variants').click();
@@ -73,7 +73,12 @@ test('localized display and social packages have distinct files, measured dimens
       ]);
       expect(row.social_copy).toContain(row.url);
       expect(row.social_copy).toContain(row.headline);
-      if (key === 'Paris') expect(row.social_copy).toContain('Découvrir');
+      if (key === 'Paris') {
+        expect(row.social_copy).toContain('Découvrir');
+        expect(row.alt).toBe('Flacon rose');
+        expect(row.url).toBe('https://example.test/fr');
+      }
+      if (key === 'Roma') expect(row.url).toBe('https://example.test/it');
     }
   }
   await page.keyboard.press('Escape');
@@ -91,6 +96,7 @@ test('localized display and social packages have distinct files, measured dimens
   await best.click();
   await button(page, 'Make a separate campaign').click();
   await expect(page.getByLabel('Campaign name')).toHaveValue(/Roma/);
+  await expect(page.getByLabel('Destination URL')).toHaveValue('https://example.test/it');
   await expect(page.getByRole('textbox', { name: 'Headline', exact: true })).toHaveValue('Aria fresca');
 });
 
@@ -165,4 +171,32 @@ test('display animation has finite playback and its HTML5 companion preserves th
   await display.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
   await expect(last).toHaveCSS('opacity', '1');
   await display.close();
+});
+
+test('a catalog with custom headings can drive its own clickable ad without a global URL',async({page},info)=>{
+  await page.goto('/');
+  await page.getByTitle('Use Fragrance launch template').click();
+  await button(page,'Variants').click();
+  await button(page,'Import catalog CSV').click();
+  await page.locator('input[type=file][aria-label="Choose CSV"]').setInputFiles({
+    name:'client-feed.csv',mimeType:'text/csv',
+    buffer:Buffer.from('Item Code,Tag Line,Client Page,Image Description\nrose-1,The rose collection,https://example.test/rose,Perfume on silk'),
+  });
+  await expect(page.getByText('Choose a column for headline.')).toBeVisible();
+  await page.getByLabel('Column for key').selectOption('item code');
+  await page.getByLabel('Column for headline').selectOption('tag line');
+  await page.getByLabel('Column for url').selectOption('client page');
+  await button(page,'Import 1 row').click();
+  await expect(page.getByLabel('Variant destination URL')).toHaveValue('https://example.test/rose');
+  await button(page,'Export variants').click();
+  await page.getByLabel('File format').selectOption('html');
+  const all=page.getByText('Include original and all 1 variant');
+  await all.click();
+  await expect(button(page,'Download ZIP')).toBeDisabled();
+  await all.click();
+  const out=await download(page,info,'HTML5 ad');
+  const zip=await JSZip.loadAsync(await readFile(out));
+  const markup=await zip.file('index.html')!.async('text');
+  expect(markup).toContain('href="https://example.test/rose"');
+  expect(markup).toContain('aria-label="Perfume on silk"');
 });
