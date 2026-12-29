@@ -373,19 +373,19 @@ async function withRenderEngine(value: string | undefined, run: () => Promise<vo
   set(value);
   try { await run(); } finally { set(previous); }
 }
-const ENGINE_SETTINGS = [undefined, 'canvas', 'remotion'];
+const ENGINE_SETTINGS = [undefined, 'canvas', 'remotion', 'compositor'];
 
-test('a master of either engine is current and publishable whatever RENDER_ENGINE is now, until the take changes', async () => {
-  for (const engine of ['canvas', 'remotion'] as const) {
+test('a master of any engine is current and publishable whatever RENDER_ENGINE is now, until the take changes', async () => {
+  for (const engine of ['canvas', 'remotion', 'compositor'] as const) {
     const f = await fixture();
     try {
       await timeTake(f, await addVoiceover(f));
       const take = await activeVersion(f.db.sql, '013', 'voiceover');
       const inputs = currentMasterInputs(await getRun(f), f.title, take, 'studio', undefined, null, null, engine);
-      assert.equal(inputs.engine, engine === 'remotion' ? 'remotion' : undefined);
+      assert.equal(inputs.engine, engine === 'canvas' ? undefined : engine);
       const master = await addMaster(f, masterInputRevision(inputs));
       await completeVersion(f.db.sql, master, {
-        details: { clock: 'narration-1', qaSchema: 'measured-1', ...(engine === 'remotion' ? { engine } : {}) },
+        details: { clock: 'narration-1', qaSchema: 'measured-1', ...(engine === 'canvas' ? {} : { engine }) },
       });
       for (const setting of ENGINE_SETTINGS) {
         await withRenderEngine(setting, async () => {

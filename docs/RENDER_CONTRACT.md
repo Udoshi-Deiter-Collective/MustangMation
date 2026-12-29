@@ -59,7 +59,7 @@ export function renderFrame(ctx: Ctx, request: FrameRequest): void;
 2. **Any order.** Frame 900 may be drawn before frame 3. The preview seeks; nothing may depend on the last frame drawn.
 3. **Missing media throws.** A panel, logo or film the input asks for but `media` lacks is an error naming it, never a blank picture. The preview shows its own loading state until media are ready.
 4. **Scaling is the caller's.** A smaller preview sets a transform first, or scales the canvas with CSS.
-5. **Baselines are constants.** Text is centred in its measured box using ascent and descent values stored per face in `brand.ts`.
+5. **Baselines are constants.** Text is centred in its measured box using ascent and descent values stored per face in `compositor/face.ts`, rounded to whole pixels the way Chrome does.
 6. **Direction.** `setFace` leaves alignment to the box; text direction comes from `textDirection` in `src/campaign/typography.ts`, so both products agree on right-to-left lines.
 7. **Layout stays as it is.** `resolveLayout` already takes its measuring function as a parameter. Only the Remotion measuring calls go. The second pass that shrank captions the browser found too wide goes too, because measuring and drawing now use the same context.
 
@@ -101,3 +101,13 @@ Compared with Remotion on the same inputs, for illustrated, drawn-card, comic, w
 1. **Comic burst lettering.** It uses the host's default sans-serif at weight 1000 italic, so it already varies by machine. Proposal: slanted Bricolage Grotesque 700, which is a visible change.
 2. **Scripts without a bundled font.** The image installs only DejaVu, which has no Chinese, Japanese or Korean. Proposal: refuse such text on topic videos with a clear message, instead of rendering empty boxes, until a font is chosen.
 3. **Campaign painter.** Confirm it stays separate, as above.
+
+## Added while building step 1
+
+- `findUndrawableText({ title, scenes })` returns the first on-screen text in a script the fonts lack (Chinese, Japanese,
+  Korean, Thai, Devanagari and others), or null. It runs in a browser and in Node, so call it before any paid step. The
+  server calls it when a render is requested and again before buying narration or captions. Topic videos will support
+  these scripts in a later piece of work.
+- `src/video/layout.ts` now holds only the DOM measuring that the Remotion composition uses. The rules are in
+  `src/video/compositor/layout.ts`.
+- Right-to-left lines keep their punctuation on the correct side. Remotion put the closing question mark on the wrong one.

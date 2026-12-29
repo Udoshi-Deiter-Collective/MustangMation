@@ -17,6 +17,7 @@ import { timedScenes, type NarrationTimeline } from '../src/utils/narrationTimel
 import { buildStage4ForExternalUpload, buildStage4FromStoryboard, recordMasterRender, showStudioEmblem } from '../src/utils/productionRun';
 import { renderVideoFrame } from '../src/utils/canvasRenderer';
 import type { ResolvedLayout } from '../src/video/props';
+import { isNarrationEngine } from './masterEncoder';
 import { layoutSamplesFrom } from './remotion/layoutSamples';
 import { getProductionSettings } from './adminSettings';
 import { principalToActor, recordAudit } from './auth/audit';
@@ -478,9 +479,9 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
     const { clock } = masterBuild({ voiceoverDetails: null, masterDetails: master.details });
     const timeline = clock ? takeTimeline(run, usableVoiceover(run, await activeVersion(sql, topicCode, 'voiceover'))) : null;
     const { scenes, frameCount } = validateStoryboard(run.stage3, run.format, timeline ?? undefined);
-    // Remotion lays out in a browser, so a canvas redraw would judge a different picture: use what the render recorded.
+    // These engines record their layout, and a canvas-engine redraw would judge a different picture: use what the render recorded.
     // Without that record the layout is not measured, which fails the check rather than guessing.
-    if (master.details.engine === 'remotion') {
+    if (isNarrationEngine(master.details.engine)) {
       const stored = master.details.captionLayout as ResolvedLayout | undefined;
       return stored ? layoutSamplesFrom(stored, frameCount) : null;
     }

@@ -26,7 +26,8 @@ import {
 import {
   approvedScenes, RENDER_INPUT_FIELDS, RUN_CHANGED_MESSAGE, renderHeadlessMaster, validateStoryboard, type HeadlessRenderResult,
 } from '../../headlessRenderer';
-import { assertEncoderReady, type RenderEngine } from '../../masterEncoder';
+import { findUndrawableText } from '../../../src/video/compositor';
+import { assertEncoderReady, isNarrationEngine, type RenderEngine } from '../../masterEncoder';
 import { timelineForTake } from '../../narrationClock';
 import { adoptTopicIfNeeded } from '../../provenance/adoption';
 import {
@@ -170,6 +171,8 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
         throw jobError(400, 'VALIDATION', 'Enable Remotion to render storyboard illustrations.');
       }
       const timeline = await validateAndCheck(sql, input.topicId, loaded, voiceover, !opts.afterVoiceover);
+      const undrawable = config.renderEngine === 'compositor' ? findUndrawableText({ title: loaded.title, scenes: loaded.run.stage3?.scenes ?? [] }) : null;
+      if (undrawable) throw jobError(422, 'VALIDATION', undrawable.message);
       // Also for a render behind a voiceover job: that voiceover may be paid, so find out now.
       await assertEncoderReady(config.renderEngine, opts.afterVoiceover ? 'pending' : timeline);
 
@@ -301,7 +304,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
             voiceoverProvider: result.voiceoverProvider ?? null, durationSec: result.report.durationSec, sizeBytes: result.report.sizeBytes,
             ...(fontStatus ? { fontStatus } : {}),
             ...(film ? { videoVersionId: film.id } : {}),
-            ...(!film && config.renderEngine === 'remotion' && run.stage3?.scenes.every(s=>s.panel)
+            ...(!film && isNarrationEngine(config.renderEngine) && run.stage3?.scenes.every(s=>s.panel)
               ? { panelIds: run.stage3.scenes.map(s=>s.panel!.id) } : {}),
             ...masterBuild({ voiceoverDetails: voiceover?.details ?? null, masterDetails: null, engine: config.renderEngine }),
             ...captionLayoutDetails(captionLayout),

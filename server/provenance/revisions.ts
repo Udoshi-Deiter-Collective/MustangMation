@@ -17,7 +17,7 @@ import type { JobKind } from '../../src/types/jobs';
 import type { CaptionWord } from '../../src/types/media';
 import { canonicalJson } from '../../src/utils/itemFields';
 import { LEGACY_WORKSPACE_ID, workspaceId } from '../db/workspaceScope';
-import type { RenderEngine } from '../masterEncoder';
+import { isNarrationEngine, type NarrationEngine, type RenderEngine } from '../masterEncoder';
 
 export const REVISION_RE = /^[a-f0-9]{64}$/;
 
@@ -137,8 +137,8 @@ export interface MasterInputs {
   video?: number;
   /** Set when the voiceover take's word timings set the master's length and cuts; absent otherwise, for the same reason. */
   clock?: 'narration-1';
-  /** Set when the Remotion renderer makes the master; absent for the canvas renderer, for the same reason. */
-  engine?: 'remotion';
+  /** Set when the compositor, or Remotion before it, makes the master; absent for the canvas renderer, for the same reason. */
+  engine?: NarrationEngine;
 }
 
 const MAX_TAKE_WORDS = 2000;
@@ -173,7 +173,7 @@ export function masterBuild(input: {
     ? input.masterDetails.clock === 'narration-1'
     : input.voiceoverDetails !== null && hasTakeWords(input.voiceoverDetails);
   const engine = input.masterDetails ? input.masterDetails.engine : input.engine;
-  return { ...(onNarration ? { clock: 'narration-1' } : {}), ...(engine === 'remotion' ? { engine } : {}) };
+  return { ...(onNarration ? { clock: 'narration-1' } : {}), ...(isNarrationEngine(engine) ? { engine } : {}) };
 }
 
 /** A new take of the voiceover (different versionId) invalidates the master even when its fingerprint is unchanged. */
