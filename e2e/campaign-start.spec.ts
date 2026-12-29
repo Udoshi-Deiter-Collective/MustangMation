@@ -80,6 +80,20 @@ test('a laptop brief produces the requested product, audience, offer and action 
   await expect(page.getByRole('textbox', { name: 'Brief', exact: true })).toHaveValue(brief);
 });
 
+test('a square still for a product keeps its name, offer and quoted headline', async ({ page }) => {
+  await page.goto('/');
+  await page
+    .getByLabel('Campaign brief')
+    .fill('A square still for Cedar coffee. “Ready for dawn?” Take 15% off through June 7. Shop now.');
+  await page.getByRole('button', { name: 'Create ad' }).click();
+  await expect(page.getByLabel('Campaign name')).toHaveValue('Cedar coffee');
+  await expect(page.getByLabel('Creative type')).toHaveValue('still');
+  await expect(page.getByLabel('Canvas size')).toHaveValue('square');
+  await expect(page.getByRole('textbox', { name: 'Headline', exact: true })).toHaveValue('Ready for dawn?');
+  await expect(page.getByLabel('Supporting text')).toHaveValue('Take 15% off through June 7.');
+  await expect(page.getByLabel('Call to action')).toHaveValue('Shop now');
+});
+
 test('manual canvas and creative type take precedence over later instructions in a brief', async ({ page }) => {
   await page.goto('/');
   const brief = page.getByLabel('Campaign brief');

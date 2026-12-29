@@ -53,11 +53,9 @@ const limit = {
   disclosure: 220,
   url: 2048,
 };
-const instruction =
-  /^(?:(?:please\s+)?(?:create|make|design|write|generate|build|draft)\s+)?(?:(?:a|an|the)\s+)?(?:\d+[- ]?(?:s|sec|second)s?\s+)?(?:(?:video|vertical|short|still|animated|image|social|instagram|tiktok|facebook|product|launch|display|banner|square|print|digital)\s+)*(?:advertisement|ad|promotion|campaign|spot|reel|poster|banner|video)\s+(?:for|promoting|about)\s+/i;
 const sizes: [RegExp, Format][] = [
   [/\b(?:9\s*:\s*16|1080\s*[x×]\s*1920|vertical|story|reels?)\b/i, 'story'],
-  [/\b(?:16\s*:\s*9|1920\s*[x×]\s*1080|landscape|widescreen)\b/i, 'wide'],
+  [/\b(?:16\s*:\s*9|1920\s*[x×]\s*1080|landscape|horizontal|widescreen)\b/i, 'wide'],
   [/\b(?:4\s*:\s*5|1080\s*[x×]\s*1350|portrait)\b/i, 'feed'],
   [/\b(?:1\s*:\s*1|1200\s*[x×]\s*1200|square)\b/i, 'square'],
   [/\b(?:1\.91\s*:\s*1|1200\s*[x×]\s*628)\b/i, 'link'],
@@ -73,20 +71,28 @@ const sizes: [RegExp, Format][] = [
 // like "square" in a product name and video descriptions on a product page are not controls.
 function requestPrefix(text: string) {
   if (/^[\p{L} ]{2,24}:/u.test(text)) return '';
-  return (
-    text.match(
-      /^.{0,105}?\b(?:ads?|advertisement|campaign|reel|spot|poster|banner|image|video|animation|gif)\s+(?:for|about|promoting)\b/i,
-    )?.[0] || ''
-  );
+  const medium =
+    /\b(?:ad|advertisement|promotion|campaign|reel|spot|poster|banner|image|photo|still|video|animation|gif)s?\s+(?:for|about|promoting)\b/i.exec(
+      text.split('\n', 1)[0].slice(0, 135),
+    );
+  if (!medium || medium.index > 105) return '';
+  const start = text.slice(0, medium.index);
+  // A leading request can include a duration, aspect ratio and medium. For
+  // bare phrases, accept only design terms so a product name stays intact.
+  const instruction =
+    /^(?:(?:please\s+)?(?:create|make|design|write|generate|build|draft)\s+|(?:i|we)\s+(?:need|want)\s+|(?:a|an)\s+)/i;
+  const design =
+    /^(?:(?:a|an|the|video|vertical|horizontal|landscape|portrait|short|still|animated|image|photo|social|instagram|tiktok|facebook|product|launch|display|banner|square|print|digital|widescreen|4k|\d+[- ]?(?:s|sec|second)s?|\d+(?:\.\d+)?\s*[:x×]\s*\d+)\s+)*$/i;
+  return instruction.test(start) || design.test(start) ? text.slice(0, medium.index + medium[0].length) : '';
 }
 export function creativeIntent(text: string): { kind?: Kind; format?: Format; duration?: number } {
-  const phrase = text.match(/(?:^|;\s*)format:\s*([^;\n]+)/im)?.[1] || '' || requestPrefix(text.trim());
+  const phrase = text.match(/(?:^|;\s*)format:\s*([^;\n]+)/im)?.[1] || requestPrefix(text.trim());
   const duration = Number(phrase.match(/\b(\d{1,2})[- ]?(?:s|secs?|seconds?)\b/i)?.[1]);
-  const kind: Kind | undefined = /\b(?:animation|animated|gif)\b/i.test(phrase)
+  const kind: Kind | undefined = /\b(?:animations?|animated|gifs?)\b/i.test(phrase)
     ? 'animation'
-    : /\b(?:video|reel|motion)\b/i.test(phrase) || duration >= 3
+    : /\b(?:videos?|reels?|motion)\b/i.test(phrase) || duration >= 3
       ? 'video'
-      : /\b(?:still|photo|image|poster|banner)\b/i.test(phrase)
+      : /\b(?:still|photo|image|poster|banner)s?\b/i.test(phrase)
         ? 'still'
         : undefined;
   const format = sizes.find(([pattern]) => pattern.test(phrase))?.[1];
@@ -118,11 +124,8 @@ export function readBrief(raw: string) {
   const link = prose.match(/https?:\/\/[^\s<>“”"]+/iu)?.[0]?.replace(/[).,;!]+$/, '') || '';
   const quote = prose.match(/[“"]([^"”\n]+)["”]/u);
   const withoutQuote = quote && quote[1].length <= 120 && !supplied.headline ? prose.replace(quote[0], '') : prose;
-  const command = requestPrefix(withoutQuote);
-  const content =
-    command && /^(?:(?:please\s+)?(?:create|make|design|write|generate|build|draft)\s+|(?:a|an)\s+|\d)/i.test(command)
-      ? withoutQuote.slice(command.length).trim()
-      : withoutQuote;
+  const remaining = withoutQuote.trim();
+  const content = remaining.slice(requestPrefix(remaining).length).trim();
   const sentences = content
     .replace(/https?:\/\/[^\s<>“”"]+/giu, '')
     .split(/[\n]+|(?<=[.!?])\s+/u)
@@ -133,7 +136,7 @@ export function readBrief(raw: string) {
     const [text] = sentences.splice(ctaIndex, 1);
     supplied.action ??= text.replace(/[!.]$/, '');
   }
-  const intro = (sentences[0] || '').replace(instruction, '').trim();
+  const intro = sentences[0] || '';
   const directed = /^(?:please\s+)?(?:advertise|promote|market)\s+/i.test(intro);
   const lead = intro
     .replace(/^(?:please\s+)?(?:advertise|promote|market)\s+(?:our\s+)?/i, '')
