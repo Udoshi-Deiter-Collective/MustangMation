@@ -7,6 +7,7 @@ import {
   applyVariant, assetUsesValid, atTime, campaignChecks, campaignCopy, campaignSchema, emptyCampaign,
   FORMATS, formats, KINDS, projectAssets, timeline, urlAllowed, type Asset,
 } from '../campaign/model';
+import { compactFrames, sizeTarget } from '../campaign/display';
 import { captionsFor } from '../campaign/paint';
 import { subtitleFile } from '../campaign/export';
 import { CampaignClient, fetchFile } from '../campaign/client';
@@ -163,4 +164,20 @@ test('guest files stay in memory and deletion respects revision references', asy
     assert.equal((await guest.load()).assets.length,0);
     assert.equal((await guest.versions(id)).length,0);
   } finally { guest.dispose();other.dispose(); }
+});
+
+test('compact GIFs preserve every scene, including extreme weights, with integer delays and a finite duration', () => {
+  const c=ad();
+  c.duration=3;
+  c.shots=Array.from({length:12},(_,i)=>({...c.shots[0],weight:i===0 ? 8 : 1}));
+  const frames=compactFrames(c);
+  assert.equal(frames.length,12);
+  assert.ok(frames.every((f,i)=>f.delay===250 && atTime(c,f.time).index===i));
+  c.duration=11;
+  const longer=compactFrames(c);
+  assert.equal(longer.reduce((sum,f)=>sum+f.delay,0),11000);
+  assert.ok(longer.every(f=>f.delay>=250 && f.delay%10===0));
+  assert.equal(sizeTarget('story','gif'),0);
+  assert.equal(sizeTarget('rectangle','gif'),150000);
+  assert.equal(sizeTarget('rectangle','html'),600000);
 });

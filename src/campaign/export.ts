@@ -1,6 +1,7 @@
 import {
   FORMATS, campaignCopy, urlAllowed, timeline, applyVariant, type Asset, type Campaign, type Format, type Variant,
 } from './model';
+import { compactFrames, isDisplay, rasterTarget, sizeTarget } from './display';
 import { fileName, writeCsv } from './batch';
 import { finishVideo, type CampaignClient } from './client';
 import { SceneMedia } from './media';
@@ -10,6 +11,7 @@ export const outputs = { jpg: 'JPEG', png: 'PNG', webp: 'WebP', photo: 'Clean ph
 export type Output = keyof typeof outputs;
 export type Progress = (pct: number, label: string) => void;
 export type RenderOpts = {
+  compact?: boolean;
   master?: { id:string;revision:number };
   campaign: Campaign; client: CampaignClient; assets: Asset[]; output: Output; signal: AbortSignal; report: Progress; time: number;
 };
@@ -36,10 +38,10 @@ async function picture(canvas: HTMLCanvasElement, output: Output) {
   let jpg = await blob(canvas, 'image/jpeg', .94);
   if (canvas.width < 1000) {
     for (const q of [.87,.78,.69,.54,.4]) {
-      if (jpg.size <= 150000) break;
+      if (jpg.size <= rasterTarget) break;
       jpg = await blob(canvas, 'image/jpeg', q);
     }
-    if (jpg.size > 150000) throw new Error('Display image exceeds 150 KB. Use less detailed artwork.');
+    if (jpg.size > rasterTarget) throw new Error('Display image exceeds 150 KB. Use less detailed artwork.');
   }
   return jpg;
 }
@@ -93,6 +95,34 @@ async function gif(ctx: CanvasRenderingContext2D, draw: Draw, opt: RenderOpts) {
   const { GIFEncoder, quantize, applyPalette } = await import('gifenc');
   const { width, height } = ctx.canvas;
   if (opt.campaign.duration > 30) throw new Error('GIF duration is limited to 30 seconds. Shorten the animation.');
+  if (opt.compact && isDisplay(opt.campaign.format)) {
+    const { campaign, signal, report } = opt;
+    const plans = campaign.shots.length === 1 ? [4, 2] : [1];
+    for (const [step,samples] of plans.entries()) {
+      const frames = compactFrames(campaign, samples);
+      const images = [];
+      for (const frame of frames) {
+        signal.throwIfAborted();
+        await draw(frame.time, frame.hold);
+        images.push(ctx.getImageData(0,0,width,height).data);
+      }
+      const colors = [128,64,32,16];
+      for (const [n,count] of colors.entries()) {
+        const encoded = GIFEncoder();
+        report((step+n/colors.length)/plans.length, 'Optimizing display GIF');
+        for (const [i,data] of images.entries()) {
+          signal.throwIfAborted();
+          const palette = quantize(data,count,{format:'rgb444'});
+          encoded.writeFrame(applyPalette(data,palette,'rgb444'),width,height,{palette,repeat:-1,delay:frames[i].delay});
+          await new Promise(resolve => setTimeout(resolve,0));
+        }
+        encoded.finish();
+        const bytes = encoded.bytes();
+        if (bytes.length <= rasterTarget) return new Blob([bytes],{type:'image/gif'});
+      }
+    }
+    throw new Error('This GIF needs more than 150 KB. Try fewer scenes, simpler imagery or an HTML5 ad.');
+  }
   const output = GIFEncoder();
   const fps = 4;
   const total = opt.campaign.duration * fps;
@@ -113,7 +143,7 @@ async function gif(ctx: CanvasRenderingContext2D, draw: Draw, opt: RenderOpts) {
 // rendered into each frame, so it needs no fonts, scripts, trackers or CDN.
 async function html(canvas: HTMLCanvasElement, draw: Draw, opt: RenderOpts) {
   const { campaign: c, signal } = opt;
-  if (!urlAllowed(c.url)) throw new Error('Add the destination URL in Brief for a clickable display ad.');
+  if (!urlAllowed(c.url)) throw new Error('Add the destination URL in Copy for a clickable display ad.');
   const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   const url = new URL(c.url).href.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
@@ -171,7 +201,7 @@ export async function exportSet(opts: RenderOpts, sizes: Format[], rows: (Varian
   const count = sizes.length * rows.length;
   if (!count) throw new Error('Choose at least one size and creative.');
   const zip = count > 1 || includeCopy ? new (await import('jszip')).default() : null;
-  let n = 0, bytes = 0;
+  let n = 0, bytes = 0, oversized = 0;
   const manifest: (string | number)[][] = [];
   for (const [i, row] of rows.entries()) {
     const version = applyVariant(c, row);
@@ -186,18 +216,20 @@ export async function exportSet(opts: RenderOpts, sizes: Format[], rows: (Varian
       signal.throwIfAborted();
       bytes += file.size;
       if (bytes > 400 * 1024 * 1024) throw new Error('This ZIP exceeds 400 MiB. Export fewer sizes or variants at once.');
-      const name = base + '.' + suffix(output,file);
-      if (!zip) return { file, name };
+      const name = base + (output === 'gif' && opts.compact && isDisplay(format) ? '-compact' : '') + '.' + suffix(output,file);
+      const target = sizeTarget(format,output);
+      if (target && file.size > target) oversized++;
+      if (!zip) return { file, name, oversized };
       zip.file(name, file);
       if (output === 'movie' && c.narration && includeCopy) zip.file(base + '.srt', subtitleFile(version));
       manifest.push([key, row?.locale ?? '', name, w, h, file.size, version.shots[0].headline, version.shots[0].body,
-        version.cta, version.url, version.brand.disclosure, version.alt, campaignCopy(version)]);
+        version.cta, version.url, version.brand.disclosure, version.alt, campaignCopy(version),target || '',target ? (file.size > target ? 'over' : 'within') : '']);
       n++;
     }
   }
   report(.98, 'Packaging files');
-  zip!.file('manifest.csv', writeCsv(['key','locale','filename','width','height','bytes','headline','body','cta','url','disclosure','alt','social_copy'], manifest));
+  zip!.file('manifest.csv', writeCsv(['key','locale','filename','width','height','bytes','headline','body','cta','url','disclosure','alt','social_copy','target_bytes','size_check'], manifest));
   const bundle = await zip!.generateAsync({ type:'blob' });
   signal.throwIfAborted();
-  return { file:bundle, name:fileName(c.title) + '-campaign.zip' };
+  return { file:bundle, name:fileName(c.title) + '-campaign.zip', oversized };
 }

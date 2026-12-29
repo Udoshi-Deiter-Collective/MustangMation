@@ -128,6 +128,14 @@ test('display animation has finite playback and its HTML5 companion preserves th
         .map((row) => row.split(',').at(-1)),
     ).size,
   ).toBeGreaterThan(5);
+  await expect(page.getByText(/over the 150 KB target/)).toBeVisible();
+  await button(page, 'Export another format').click();
+  await page.getByText('Compact display GIF · 150 KB limit').click();
+  const compact = await download(page,info,'Animated GIF');
+  expect((await readFile(compact)).length).toBeLessThanOrEqual(150_000);
+  const optimized=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',compact],{encoding:'utf8'})).streams[0];
+  expect(optimized).toMatchObject({codec_name:'gif',width:300,height:250,nb_frames:'3'});
+  expect(Number(optimized.duration)).toBeCloseTo(6,2);
   await button(page, 'Export another format').click();
   await page.getByLabel('File format').selectOption('html');
   const html = await download(page, info, 'HTML5 ad');

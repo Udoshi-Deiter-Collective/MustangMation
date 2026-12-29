@@ -3,6 +3,7 @@ import { Download, FileArchive, FolderOpen, X } from 'lucide-react';
 import { ErrorLine, Modal, Note, Options, Toggle } from './common';
 import { applyVariant, type Campaign, FORMATS, formats, type Format, urlAllowed } from './model';
 import { outputs, exportSet, saveFile, type Output } from './export';
+import { isDisplay } from './display';
 import { packageCampaign } from './portable';
 import { messageOf } from './client';
 import { useCreative } from './studio';
@@ -29,10 +30,11 @@ export function ExportDialog({ campaign:c, close, time, variant }: { campaign:Ca
   const [output,setOutput] = useState<Output>(c.kind === 'still' ? 'png' : 'movie');
   const [all,setAll] = useState(false);
   const [active,setActive] = useState(variant);
+  const [compact,setCompact] = useState(false);
   const [include,setInclude] = useState(false);
   const [error,setError] = useState('');
   const [progress,setProgress] = useState<{n:number;label:string}>();
-  const [done,setDone] = useState<{name:string;file:Blob}>();
+  const [done,setDone] = useState<{name:string;file:Blob;oversized?:number}>();
   const [proof,setProof] = useState(false);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(),[]);
@@ -54,7 +56,7 @@ export function ExportDialog({ campaign:c, close, time, variant }: { campaign:Ca
         if (!task.signal.aborted) { saveFile(file,file.name); setDone({file,name:file.name}); }
         return;
       }
-      const result = await exportSet({ campaign:c, time, assets:library.assets, client, output, signal:task.signal,
+      const result = await exportSet({ campaign:c, time, assets:library.assets, client, output, compact, signal:task.signal,
         report:(n,label) => setProgress({n,label}),
       },sizes,rows,include);
       if (!task.signal.aborted) { saveFile(result.file,result.name); setDone(result); }
@@ -68,7 +70,9 @@ export function ExportDialog({ campaign:c, close, time, variant }: { campaign:Ca
       <progress className="vc-progress" value={progress.n} max="1"/>
       <button type="button" className="vc-btn" onClick={() => controller.current?.abort()}><X size={16}/>Cancel export</button>
     </div> : done ? <div className="vc-stack">
-      <p>{done.name} · {(done.file.size/1048576).toFixed(2)} MB</p>
+      <p>{done.name} · {done.file.size < 1e6 ? Math.ceil(done.file.size/1000) + ' KB' : (done.file.size/1e6).toFixed(2) + ' MB'}</p>
+      {!!done.oversized && <Note>{done.oversized === 1 ? 'One display file is' : done.oversized + ' display files are'} over the {output==='html'?'600':'150'} KB target.
+        {output==='gif' ? ' Select Export another format and use a compact GIF to reduce the size.' : output==='png' ? ' Try JPEG for display ads.' : ' Try fewer scenes.'}</Note>}
       <button type="button" className="vc-btn vc-primary" onClick={() => saveFile(done.file,done.name)}><Download size={15}/>Download again</button>
       <button type="button" className="vc-btn" onClick={() => setDone(undefined)}>Export another format</button>
     </div> : <>
@@ -77,6 +81,11 @@ export function ExportDialog({ campaign:c, close, time, variant }: { campaign:Ca
           <Options label="File format" value={output} onChange={value => {setOutput(value);setError('');}}
             options={(Object.keys(outputs) as Output[]).filter(available).map(key => ({ id:key, name:key === 'movie' && client.signedIn ? 'MP4 video' : outputs[key] }))}/>
           <p>{tips[output]}</p>
+          {output==='gif' && sizes.some(isDisplay) && <>
+            <Toggle label="Compact display GIF · 150 KB limit" checked={compact} onChange={setCompact}/>
+            {compact && <small>Display placements use fewer colors and one frame per scene, or 2–4 frames for a single scene. The duration stays the same.</small>}
+          </>}
+          {output==='html' && sizes.some(isDisplay) && <small>Display ZIP size target · 600 KB per creative</small>}
           {output === 'movie' && <Note>
             {client.signedIn ? 'MP4 · H.264' : 'The browser chooses MP4 or WebM'} · {c.duration}s · {[
               c.voice && c.voice.volume ? 'Voiceover' : '', c.soundtrack && c.soundtrack.volume ? 'Soundtrack' : '',
