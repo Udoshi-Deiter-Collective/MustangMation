@@ -46,7 +46,7 @@ try {
   const message = process.env.STUDIO_MCP_TOKEN && err instanceof Error && err.message.startsWith('STUDIO_MCP_TOKEN')
     ? 'STUDIO_MCP_TOKEN is not an active personal MCP token.'
     : err instanceof Error ? err.message : String(err);
-  process.stderr.write(`Mustangmation MCP stdio server cannot start: ${message}\n`);
+  process.stderr.write(`Verio MCP stdio server cannot start: ${message}\n`);
   process.exit(1);
 }
 
@@ -68,7 +68,7 @@ if (usesServiceIdentity) {
 }
 getLogger().info(
   { transport: 'stdio', identity: usesServiceIdentity ? 'Service' : 'personal token' },
-  'MustangMation MCP stdio server ready',
+  'Verio MCP stdio server ready',
 );
 
 const inFlight = new Set<Promise<void>>();

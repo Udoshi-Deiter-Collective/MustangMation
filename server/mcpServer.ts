@@ -88,7 +88,7 @@ export const MCP_TOOLS = [
   {
     name: 'list_topics',
     description:
-      'List topics from the MustangMation production topic queue, optionally filtered by pillarId, status, or search text.',
+      'List topics from the Verio production topic queue, optionally filtered by pillarId, status, or search text.',
     inputSchema: {
       type: 'object',
       properties: {

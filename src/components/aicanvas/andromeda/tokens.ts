@@ -1,4 +1,4 @@
-// Fonts are self-hosted under /public/fonts (OFL) per MustangMation CSP (font-src 'self').
+// Fonts are self-hosted under /public/fonts (OFL) per Verio CSP (font-src 'self').
 //
 // Andromeda: free and open source (MIT). These components and tokens are
 // free to use, forever. Andromeda Pro, the expanded premium system, lives

@@ -1,4 +1,4 @@
-# MustangMation Studio: guide for testers
+# Verio: guide for testers
 
 Sign in at https://www.mustangmation.com with the account you were invited to.
 

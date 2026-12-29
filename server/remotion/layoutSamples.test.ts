@@ -27,9 +27,9 @@ test('every third frame holds the text on screen at that moment', () => {
   assert.equal(samples.length, 10);
   assert.deepEqual(samples.map((sample) => sample.timeSec), Array.from({ length: 10 }, (_, i) => i / 10));
   const shown = (i: number) => samples[i]!.boxes.map((entry) => entry.text);
-  assert.deepEqual(shown(0), ['MustangMation', 'One bee makes', 'one tiny drop', 'How many bees?', 'PER JAR']);
-  assert.deepEqual(shown(2), ['MustangMation', 'One bee makes', 'one tiny drop', '2,000,000', 'FLOWERS', 'How many bees?', 'PER JAR']);
-  assert.deepEqual(shown(5), ['MustangMation', 'of honey', '2,000,000', 'FLOWERS', 'PER JAR']);
+  assert.deepEqual(shown(0), ['Verio', 'One bee makes', 'one tiny drop', 'How many bees?', 'PER JAR']);
+  assert.deepEqual(shown(2), ['Verio', 'One bee makes', 'one tiny drop', '2,000,000', 'FLOWERS', 'How many bees?', 'PER JAR']);
+  assert.deepEqual(shown(5), ['Verio', 'of honey', '2,000,000', 'FLOWERS', 'PER JAR']);
   assert.equal(layoutSamplesFrom(layout, 31).length, 11);
 });
 
@@ -39,7 +39,7 @@ test('boxes carry the role, font and opacity file QA looks for', () => {
     text: 'One bee makes', x0: 200, y0: 1080, x1: 800, y1: 1140, px: 60, font: '700 60px "DM Sans", "DejaVu Sans", sans-serif', role: 'caption', alpha: 1,
   });
   const roles = new Map(samples[2]!.boxes.map((entry) => [entry.text, entry.role]));
-  assert.deepEqual([roles.get('2,000,000'), roles.get('FLOWERS'), roles.get('How many bees?'), roles.get('MustangMation')], ['proof', 'proof', 'label', 'label']);
+  assert.deepEqual([roles.get('2,000,000'), roles.get('FLOWERS'), roles.get('How many bees?'), roles.get('Verio')], ['proof', 'proof', 'label', 'label']);
   assert.deepEqual(captionLineStats(samples), { maxLines: 2, maxWordsPerLine: 3, minWordsPerLine: 2, outOfBand: [] });
   const proof = findFirstProof(samples);
   assert.deepEqual([proof?.timeSec, proof?.box.text], [0.2, '2,000,000']);

@@ -1,7 +1,7 @@
 /**
  * Automated grounded citation finder for Stage 2 research stats.
  *
- * Upkeeps MustangMation's editorial integrity invariants (D-01/D-02):
+ * Upkeeps Verio's editorial integrity invariants (D-01/D-02):
  * - URLs are never accepted from ungrounded model free text. Every candidate URL must originate from
  *   a provider's native web-search tool annotations or tool results.
  * - Grounding redirect URLs are resolved through the SSRF-safe link checker.
@@ -194,7 +194,7 @@ export function extractStatSections(text: string, validIndices: ReadonlySet<numb
 
 function buildTextSearchPrompts(topic: CitationFinderInput['topic'], stats: CitationTargetStat[]): { system: string; user: string } {
   const statLines = stats.map((s) => `[STAT ${s.index}] Value: "${s.value}" — Claim: "${s.label}"`).join('\n');
-  const system = `You are a fact-checking research librarian for MustangMation Studio (short-form educational videos).
+  const system = `You are a fact-checking research librarian for Verio (short-form educational videos).
 For each numbered research stat below, use web search to find 1 to 2 authoritative, directly supporting primary or reputable secondary sources.
 Source quality rules:
 - Prefer primary government, statistical, academic, or official institutional sources (e.g., NASA, NOAA, USGS, Census Bureau, CDC, WHO, Pew Research, university research groups, established journalism).
@@ -271,7 +271,7 @@ async function searchWithGemini(
     store: false,
     tools: [{ type: 'google_search' as const }],
     generation_config: { thinking_level: 'low' as const },
-    system_instruction: `You are a fact-checking research librarian for MustangMation Studio.
+    system_instruction: `You are a fact-checking research librarian for Verio.
 Use Google Search to verify each research statistic below against authoritative primary or reputable secondary sources (government agencies like NASA, NOAA, USGS and the Census Bureau; academic and research organizations; established journalism).
 Avoid forums, social media, and content farms.
 For every input stat, output an entry in researchStats in the EXACT same order with a concise 1–2 sentence verificationNote grounded in the search results.

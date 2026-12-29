@@ -172,7 +172,7 @@ export function OneTimeLinkPage({ purpose, token, oidc, onSignedIn }: OneTimeLin
         </h1>
         <p className="mt-2 text-sm text-[var(--color-on-surface-variant)]">
           {isInvite
-            ? `You've been invited to MustangMation Studio as ${info.role}. Choose a password to finish setting up your account.`
+            ? `You've been invited to Verio as ${info.role}. Choose a password to finish setting up your account.`
             : `Choose a new password for ${info.email}. Other devices will be signed out.`}
         </p>
 

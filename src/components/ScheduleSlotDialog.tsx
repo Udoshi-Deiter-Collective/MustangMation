@@ -326,7 +326,7 @@ export function ScheduleSlotDialog({
       pushToast(
         resolution === 'accept_calendar'
           ? 'Updated schedule to external calendar time.'
-          : 'Kept MustangMation time and pushed back to external calendar.',
+          : 'Kept Verio time and pushed back to external calendar.',
         'success',
       );
       onClose();

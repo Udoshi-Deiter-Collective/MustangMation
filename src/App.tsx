@@ -1179,7 +1179,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `mustangmation-pipeline-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `verio-pipeline-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
       pushToast('Exported studio workspace JSON.', 'success');
@@ -1194,7 +1194,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<PipelineWorkspaceState>;
         if (!parsed || !Array.isArray(parsed.topics) || !parsed.topics.length) {
-          setImportNotice({ message: 'Imported file is not a valid MustangMation Studio project bundle.' });
+          setImportNotice({ message: 'Imported file is not a valid Verio project bundle.' });
           return;
         }
         setImportNotice(null);
@@ -1244,7 +1244,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       youtubeShorts: {
         title,
         description: pearl,
-        relatedVideoLink: 'Playlist: MustangMation Shorts',
+        relatedVideoLink: 'Playlist: Verio Shorts',
       },
       instagramReels: {
         caption: `${title}. ${pearl} Send this to a friend who needs to see it.`,

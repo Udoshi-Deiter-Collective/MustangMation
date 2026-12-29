@@ -88,13 +88,13 @@ export function AuthCardShell({ children }: { children: ReactNode }) {
         </button>
       </div>
 
-      <section className="mm-auth-shell" aria-label="MustangMation Studio sign-in">
+      <section className="mm-auth-shell" aria-label="Verio sign-in">
         <div className="mm-auth-card">
           <div className="mm-auth-card__body">{children}</div>
 
           <div className="mm-auth-footer">
             <a href="/" className="mm-auth-btn mm-auth-btn--soft w-full">
-              <span>Explore MustangMation Overview</span>
+              <span>Explore Verio Overview</span>
               <ArrowUpRight className="size-4" aria-hidden="true" />
             </a>
 
@@ -117,19 +117,19 @@ export function AuthCardShell({ children }: { children: ReactNode }) {
             </div>
             {accessHelpOpen && (
               <p className="mm-auth-access-note" role="status">
-                MustangMation Studio is in an invite-only beta. Ask a studio administrator to send
+                Verio is in an invite-only beta. Ask a studio administrator to send
                 you a personal setup link, then sign in here.
               </p>
             )}
           </div>
         </div>
 
-        <section className="mm-auth-showcase" aria-label="MustangMation brand showcase">
+        <section className="mm-auth-showcase" aria-label="Verio brand showcase">
           <div className="mm-auth-showcase__head">
             <span className="mm-auth-eyebrow">AI Video Production Studio</span>
-            <div className="mm-auth-wordmark" aria-label="MustangMation">
-              <span className="mm-auth-wordmark__primary">Mustang</span>
-              <span className="mm-auth-wordmark__accent">Mation</span>
+            <div className="mm-auth-wordmark" aria-label="Verio">
+              <span className="mm-auth-wordmark__primary">Ver</span>
+              <span className="mm-auth-wordmark__accent">io</span>
             </div>
           </div>
 
@@ -239,7 +239,7 @@ export function AuthCardShell({ children }: { children: ReactNode }) {
       <dialog
         ref={dialogRef}
         className="mm-auth-viewer"
-        aria-label="MustangMation sample episode"
+        aria-label="Verio sample episode"
         onClose={() => setDemoOpen(false)}
         onClick={(event) => {
           if (event.target === dialogRef.current) setDemoOpen(false);

@@ -159,7 +159,7 @@ export async function runStage2ScriptGeneration(params: {
   const banList = params.banList ?? [];
   const isLongMaster = format === 'crosspost-65s';
 
-  const systemInstruction = `You are Stage 2 (AI Script Writer) for MustangMation Studio, producing educational vertical motion-graphics animations for the audience of the selected topic.
+  const systemInstruction = `You are Stage 2 (AI Script Writer) for Verio, producing educational vertical motion-graphics animations for the audience of the selected topic.
 
 Follow the Short-Form Retention Playbook strictly:
 1. Generate the PAYOFF first, then write hooks promising exactly that payoff and nothing bigger.
@@ -336,7 +336,7 @@ export async function runStage3StoryboardGeneration(params: {
 
   const interaction = await createTextInteraction('storyboard', {
     model: geminiTextModel(),
-    system_instruction: `You are Stage 3 (AI Animator) for MustangMation Studio.
+    system_instruction: `You are Stage 3 (AI Animator) for Verio.
 Selected art and motion direction:
 ${artDirection(params.style)}
 - Each visualAction describes one filmable continuous action with an opening pose, physical movement and a clear end pose leading into the next panel. Keep text and sound effects out of the illustration. Template IDs are metadata for the renderer.
@@ -431,7 +431,7 @@ export async function runStage3CriticAudit(params: {
 
   const interaction = await createTextInteraction('storyboard', {
     model: geminiTextModel(),
-    system_instruction: `You are the Verification & Refinement Gate Critic Agent for MustangMation Studio.
+    system_instruction: `You are the Verification & Refinement Gate Critic Agent for Verio.
 Audit a 9:16 vertical storyboard for:
 1. Pacing & Clutter: side-by-side layouts that shrink mobile labels (prefer top-and-bottom stacked comparisons), overcrowded kinetic text (> 10 words).
 2. Global Neutrality: any specific trademarked consumer brand names that should be replaced with generic evergreen UI labels.
@@ -641,7 +641,7 @@ export async function runStage5PackageGeneration(params: {
 }): Promise<{ generatedAt: string; package: PublishingPackage; claimFlags: ClaimFlag[] }> {
   const interaction = await createTextInteraction('publishing', {
     model: geminiTextModel(),
-    system_instruction: `You are Stage 5 (AI Publisher) for MustangMation Studio.
+    system_instruction: `You are Stage 5 (AI Publisher) for Verio.
 Tailor metadata cleanly for all 4 short-form monetization platforms:
 - TikTok: Put the topic keyword in the caption + 4–5 crisp niche hashtags. Write a curiosity-driven pinned comment (comment ask goes in pinned comment, NOT the 45–60s video slot).
 - YouTube Shorts: SEO-optimized searchable title, concise description reinforcing the keyword & payoff, and related video/playlist link idea.

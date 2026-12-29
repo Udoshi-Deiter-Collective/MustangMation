@@ -450,7 +450,7 @@ export function Stage4VideoProducer({
   const rafRef = useRef<number | null>(null);
   const lastFrameTsRef = useRef<number | null>(null);
 
-  // Load MustangMation logo for optional own-brand mark on canvas
+  // Load Verio logo for optional own-brand mark on canvas
   useEffect(() => {
     const img = new Image();
     img.src = '/assets/aistudio/mustangmation_0fe0acca.png';
@@ -1415,7 +1415,7 @@ export function Stage4VideoProducer({
                   }
                   className="size-[18px]"
                 />
-                Include MustangMation corner emblem (own brand logo permitted)
+                Include Verio corner emblem (own brand logo permitted)
               </label>
             </div>
 

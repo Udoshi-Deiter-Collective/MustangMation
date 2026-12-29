@@ -1,8 +1,8 @@
 ---
 version: alpha
-name: MustangMation Studio
+name: Verio
 description: >-
-  Design system for MustangMation Studio, applying Emberline to a five-stage
+  Design system for Verio, applying Emberline to a five-stage
   short-form educational video production studio. Neumorphic surfaces, Bricolage Grotesque headings and Inter
   typography on a 2px/4px rhythm, JetBrains Mono strictly for JSON and code
   blocks, soft elevation, and Ember Orange (#FF5C16) reserved for the single
@@ -658,11 +658,11 @@ components:
     width: 1px
 ---
 
-# MustangMation Studio (Emberline)
+# Verio (Emberline)
 
 ## Overview
 
-**MustangMation Studio** is a local desktop-class web studio for producing short-form educational videos across five stages: topic queueing (144 topics in 12 pillars), fact-checked scripting, 2.5D storyboarding with an AI Critic Gate, 1080×1920 MP4 mastering with measured FFprobe QA, and cross-platform distribution with a 48-hour telemetry feedback loop.
+**Verio** is a local desktop-class web studio for producing short-form educational videos across five stages: topic queueing (144 topics in 12 pillars), fact-checked scripting, 2.5D storyboarding with an AI Critic Gate, 1080×1920 MP4 mastering with measured FFprobe QA, and cross-platform distribution with a 48-hour telemetry feedback loop.
 
 The Studio adapts [UI Neumorphism](https://github.com/AKAspanion/ui-neumorphism) to the existing Emberline components. Pearl grey and graphite surfaces share an upper-left light source. Production actions keep the Ember Orange accent. The [conversion checklist](docs/UI_CHECKLIST.md) maps the screens to their implementation and tests.
 
@@ -670,7 +670,7 @@ The Studio adapts [UI Neumorphism](https://github.com/AKAspanion/ui-neumorphism)
 - **Accessible by default.** Every text/background pair meets WCAG 2.2 AA (≥4.5:1). Light and dark themes are equal citizens, respecting `prefers-color-scheme` with a persisted manual override.
 - **Strict Media Surface Boundary.** Emberline governs **100% of the Studio Web UI** (`index.html`, `src/index.css`, `src/components/*`). The rendered 9:16 short-form video output (`src/utils/canvasRenderer.ts`, headless FFmpeg masters, and Stage 3 Brand Visual Bible swatches) uses an **isolated video Brand Visual Bible** (`#0E1117`, `#00F5A0`, `#FF4D6D`, `#FFFFFF`) so published TikTok, Shorts, and Reels masters remain visually unaffected by studio light/dark themes.
 
-**Audience:** video producers, editorial reviewers, and solo or small-team creators operating the MustangMation five-stage pipeline and Admin provider console. **Emotional target:** confident, efficient, trustworthy, with a spark of editorial energy.
+**Audience:** video producers, editorial reviewers, and solo or small-team creators operating the Verio five-stage pipeline and Admin provider console. **Emotional target:** confident, efficient, trustworthy, with a spark of editorial energy.
 
 ### How an AI coding agent should apply this system
 
@@ -763,7 +763,7 @@ Ember Orange stays `#FF5C16` in both themes so brand intent reads identically ac
 
 ### 9:16 Video Output Media Surface (Isolated from Studio UI)
 
-Rendered short-form videos (`src/utils/canvasRenderer.ts`, `server/headlessRenderer.ts`) follow MustangMation's **Brand Visual Bible** for 1080×1920 vertical motion graphics:
+Rendered short-form videos (`src/utils/canvasRenderer.ts`, `server/headlessRenderer.ts`) follow Verio's **Brand Visual Bible** for 1080×1920 vertical motion graphics:
 
 - **Deep Charcoal (`#0E1117`)** — full-bleed 9:16 video frame canvas
 - **Mint Green (`#00F5A0`)** — positive outcomes and primary kinetic highlights inside the video frame
@@ -835,7 +835,7 @@ Never use off-scale values (`10px`, `14px`, `20px` paddings).
 - **Breakpoints:** `sm` 640px · `md` 768px · `lg` 1024px · `xl` 1280px · `2xl` 1536px.
 - **Studio App Shell:**
   - `64px` sticky top bar (`nav-topbar`) holding mobile menu trigger (`<1024px`), pipeline breadcrumb + active topic context (left), and autopilot progress badge, theme switcher (Light/Dark), `Admin` button, `Prepare episode` action, and `Sign out` button (right).
-  - `256px` fixed-width sticky sidebar (`nav-sidebar`) from `1024px` up containing the MustangMation brand lockup, Active Production summary, Five-Stage Pipeline nav (`01`–`05`), Library & Performance nav (`Video Catalogue` with generated-episode count), Reference & Governance nav (`Playbook & QA Rules`), and Workspace Export/Import actions. Below `1024px`, collapses into a slide-over drawer with `modal-scrim`.
+  - `256px` fixed-width sticky sidebar (`nav-sidebar`) from `1024px` up containing the Verio brand lockup, Active Production summary, Five-Stage Pipeline nav (`01`–`05`), Library & Performance nav (`Video Catalogue` with generated-episode count), Reference & Governance nav (`Playbook & QA Rules`), and Workspace Export/Import actions. Below `1024px`, collapses into a slide-over drawer with `modal-scrim`.
 - **Stage Workstations:**
   - *Stage 1 (The List):* 7/5 split for the 12×12 Pillar Matrix and JSON Seed card above a full-width filter bar and 144-topic queue table.
   - *Stage 2 (Script Writer):* 4-up stat cards (`repeat(auto-fill, minmax(220px, 1fr))`), 7/5 research brief + pearls card, 3-column hook variant cards, proportional beat timeline bar, and stacked beat editor rows.
@@ -912,7 +912,7 @@ Every component below maps to YAML front-matter tokens. States that tokens canno
 
 ### Buttons
 
-| Variant | Tokens | MustangMation usage |
+| Variant | Tokens | Verio usage |
 |:--|:--|:--|
 | Primary | `button-primary` (+ `-hover`, `-active`, `-disabled`, `-dark`) | **Strictly one per view** — the single highest-priority next step |
 | Secondary | `button-secondary` (+ `-hover`, `-dark`, `-hover-dark`) | Strong non-primary actions (`Prepare episode` in TopBar, `Open in Stage 2`, preview `Play`, `Save key` in Admin) |

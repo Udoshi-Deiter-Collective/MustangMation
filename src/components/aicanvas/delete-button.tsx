@@ -1,6 +1,6 @@
 'use client';
 
-// Adapted from AI Canvas @aicanvas/delete-button (MIT) for MustangMation Emberline tokens.
+// Adapted from AI Canvas @aicanvas/delete-button (MIT) for Verio Emberline tokens.
 
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, type Transition } from 'framer-motion';

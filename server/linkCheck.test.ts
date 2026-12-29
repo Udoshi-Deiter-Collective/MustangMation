@@ -163,7 +163,7 @@ test('requests carry only the link-check user agent and no credentials', async (
   const srv = await startServer((req, res) => { seen = req.headers; res.writeHead(200); res.end(); });
   try {
     await testChecker(srv.port).check('w1', [`http://pub.test:${srv.port}/h`]);
-    assert.equal(seen['user-agent'], 'MustangMationStudio-LinkCheck/1.0');
+    assert.equal(seen['user-agent'], 'Verio-LinkCheck/1.0');
     assert.equal(seen.cookie, undefined);
     assert.equal(seen.authorization, undefined);
   } finally {

@@ -182,7 +182,7 @@ test('GET /export returns an attachment that round-trips through the schema', as
   await withHarness(async (h) => {
     const res = await send(h, 'GET', '/api/workspace/export?activeTopicId=13&activeStage=4');
     assert.equal(res.status, 200);
-    assert.match(res.headers.get('content-disposition') ?? '', /attachment; filename="mustangmation-workspace-\d{4}-\d{2}-\d{2}\.json"/);
+    assert.match(res.headers.get('content-disposition') ?? '', /attachment; filename="verio-workspace-\d{4}-\d{2}-\d{2}\.json"/);
     const doc = JSON.parse(await res.text()) as { activeTopicId: number; activeStage: number };
     assert.equal(doc.activeTopicId, 13);
     assert.equal(doc.activeStage, 4);

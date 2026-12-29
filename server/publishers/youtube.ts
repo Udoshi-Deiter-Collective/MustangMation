@@ -79,7 +79,7 @@ export async function publishToYouTube(
           ? 'unlisted'
           : config.youtubeDefaultPrivacy;
 
-  const title = (input.pkg.youtubeShorts.title || `MustangMation ${input.topicCode}`).trim().slice(0, 100);
+  const title = (input.pkg.youtubeShorts.title || `Verio ${input.topicCode}`).trim().slice(0, 100);
   const descriptionParts = [input.pkg.youtubeShorts.description?.trim() || ''];
   if (input.pkg.youtubeShorts.relatedVideoLink?.trim()) {
     descriptionParts.push(`Related: ${input.pkg.youtubeShorts.relatedVideoLink.trim()}`);

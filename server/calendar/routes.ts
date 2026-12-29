@@ -457,10 +457,10 @@ export function registerCalendarRoutes(app: Express, sql: Sql): void {
           varianceMinutes: ev.varianceMinutes,
           studioUrl,
         })),
-        { calendarName: 'MustangMation Publication Schedule', timezone: config.defaultTimezone },
+        { calendarName: 'Verio Publication Schedule', timezone: config.defaultTimezone },
       );
       res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
-      res.setHeader('Content-Disposition', 'attachment; filename="mustangmation-schedule.ics"');
+      res.setHeader('Content-Disposition', 'attachment; filename="verio-schedule.ics"');
       res.send(ics);
     } catch (err) {
       safeErrorResponse(res, err, 'Could not export iCal schedule.');
@@ -744,7 +744,7 @@ export function registerCalendarRoutes(app: Express, sql: Sql): void {
         { calendarName: resolved.name, timezone: config.defaultTimezone },
       );
       res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
-      res.setHeader('Content-Disposition', 'inline; filename="mustangmation-schedule.ics"');
+      res.setHeader('Content-Disposition', 'inline; filename="verio-schedule.ics"');
       res.send(ics);
     } catch (err) {
       logSwallowedError(err, 'public iCal feed generation failed');

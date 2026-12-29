@@ -193,7 +193,7 @@ export function registerWorkspaceRoutes(app: Express, opts: { dataDir?: string }
       const doc = await exportWorkspace(getSql(), { activeTopicId, activeStage: parseStage(req.query.activeStage) });
       const stamp = new Date().toISOString().slice(0, 10);
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="mustangmation-workspace-${stamp}.json"`);
+      res.setHeader('Content-Disposition', `attachment; filename="verio-workspace-${stamp}.json"`);
       res.send(serializeWorkspaceExport(doc));
       // Best effort and after the document is built: an audit outage never blocks a download.
       await recordAuditBestEffort({

@@ -1,4 +1,4 @@
-# MustangMation front-end conversion
+# Verio front-end conversion
 
 A check marks implementation for the listed sections. Browser coverage is recorded separately below. Shared controls live in src/index.css. Public pages have their own stylesheets.
 

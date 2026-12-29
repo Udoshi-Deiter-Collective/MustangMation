@@ -103,7 +103,7 @@ export interface ServiceConnectivityResult {
 }
 
 export const PROVIDERS = {
-  studio: { label: 'MustangMation', key: null },
+  studio: { label: 'Verio', key: null },
   gemini: { label: 'Google Gemini', key: 'gemini' },
   'claude-cli': { label: 'Claude Code CLI (local)', key: null },
   anthropic: { label: 'Anthropic (Claude)', key: 'anthropic' },

@@ -1,4 +1,4 @@
-# MustangMation Studio — Pillars, Topics & Learning Pearls Template
+# Verio — Pillars, Topics & Learning Pearls Template
 <!--
   Instructions:
   1. Replace the placeholder pillar headings below with your own Content Pillars.

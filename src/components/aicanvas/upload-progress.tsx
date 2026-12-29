@@ -1,6 +1,6 @@
 'use client';
 
-// Adapted from AI Canvas @aicanvas/upload-progress (MIT) for MustangMation Emberline tokens.
+// Adapted from AI Canvas @aicanvas/upload-progress (MIT) for Verio Emberline tokens.
 
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';

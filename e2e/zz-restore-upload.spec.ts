@@ -19,7 +19,7 @@ test('an uploaded master the topic lost can be restored from Stage 4, then delet
   await ensureStoryboardApproved(page);
   await openStage(page, 'Video Producer');
   // Changing the emblem drops a studio master from the run; the API-only upload then stores a file the run never records.
-  await page.getByText('Include MustangMation corner emblem').click();
+  await page.getByText('Include Verio corner emblem').click();
   await page.waitForTimeout(1500);
   const res = await page.request.post('/api/media/upload?topicCode=013&filename=clip.mp4&format=rapid-30s', {
     headers: { 'X-Studio-Request': '1', 'Content-Type': 'video/mp4', 'Idempotency-Key': `upload-${Date.now()}` },
@@ -44,7 +44,7 @@ test('an uploaded master the topic lost can be restored from Stage 4, then delet
   await expect(page.getByTestId('publish-blocked-reason')).toHaveCount(0);
 
   // The emblem never applies to an upload, so toggling it must not lose the master again.
-  await page.getByText('Include MustangMation corner emblem').click();
+  await page.getByText('Include Verio corner emblem').click();
   await page.waitForTimeout(1500);
   await expect(page.getByTestId('file-checks')).toHaveCount(1);
   await expect(alert).toBeHidden();

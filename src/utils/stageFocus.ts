@@ -13,12 +13,12 @@ export const STAGE_NAMES: Record<PipelineStage, string> = {
   playbook: 'Playbook & QA Rules',
 };
 
-export const SIGN_IN_TITLE = 'Sign in - MustangMation Studio';
+export const SIGN_IN_TITLE = 'Sign in - Verio';
 export const STAGE_HEADING_ID = 'stage-heading';
 
 /** Fixed stage name only: titles show in shared screens and history, so never include topic or user data. */
 export function stageDocumentTitle(stage: PipelineStage): string {
-  return `${STAGE_NAMES[stage]} - MustangMation Studio`;
+  return `${STAGE_NAMES[stage]} - Verio`;
 }
 
 interface HeadingLike {

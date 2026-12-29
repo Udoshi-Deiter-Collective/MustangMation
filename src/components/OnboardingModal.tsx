@@ -209,7 +209,7 @@ export function OnboardingModal({
               <div className="w-10 h-10 rounded-[var(--radius-md)] overflow-hidden border border-[var(--color-outline-variant)] bg-[var(--color-surface-container)] shrink-0">
                 <img
                   src="/assets/aistudio/mustangmation_0fe0acca.png"
-                  alt="MustangMation Studio emblem"
+                  alt="Verio emblem"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
@@ -222,7 +222,7 @@ export function OnboardingModal({
                   id="onboarding-modal-title"
                   className="text-lg sm:text-[20px] leading-tight font-semibold tracking-[-0.01em] text-[var(--color-on-surface)] truncate"
                 >
-                  Welcome to MustangMation Studio
+                  Welcome to Verio
                 </h2>
               </div>
             </div>
@@ -318,7 +318,7 @@ export function OnboardingModal({
                   From single idea to QA-verified 9:16 vertical video
                 </h3>
                 <p className="mt-1 text-xs sm:text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-                  MustangMation is a local-first studio for short educational videos (
+                  Verio is a local-first studio for short educational videos (
                   <span className="ember-data font-medium text-[var(--color-on-surface)]">1080&times;1920, 30fps, H.264/AAC</span>
                   ) built for <strong className="text-[var(--color-on-surface)]">TikTok</strong>,{' '}
                   <strong className="text-[var(--color-on-surface)]">YouTube Shorts</strong>,{' '}

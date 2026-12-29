@@ -1,10 +1,10 @@
-# MustangMation Studio
+# Verio
 
 A studio for producing short educational videos for TikTok, YouTube Shorts, Instagram Reels and Facebook Reels. It moves a topic through five stages: topic queue, researched script, storyboard with a critic review and video generation, rendered 1080×1920 MP4 with 11 measured file QA checks, and a multi-platform publishing package with scheduling and a 48-hour telemetry feedback loop.
 
 ## Current state (2026-12-25)
 
-MustangMation Studio has completed its core multi-editor platform milestones (**Phases 1–5 merged and deployed**) and is in **Phase 6 — Shared Beta Exit** (`11/17` plans complete; the remaining 6 are operator-led live checkpoints for live-provider episodes, Orca screen-reader review, and a 3–5 editor usability run).
+Verio has completed its core multi-editor platform milestones (**Phases 1–5 merged and deployed**) and is in **Phase 6 — Shared Beta Exit** (`11/17` plans complete; the remaining 6 are operator-led live checkpoints for live-provider episodes, Orca screen-reader review, and a 3–5 editor usability run).
 
 | Area | Status | Highlights |
 | --- | --- | --- |

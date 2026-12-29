@@ -1,6 +1,6 @@
 /*
- * MustangMation Studio — Neumorphic Auth Showcase
- * Architecture adapted from DayFlow AuthShowcase, themed with MustangMation's
+ * Verio — Neumorphic Auth Showcase
+ * Architecture adapted from DayFlow AuthShowcase, themed with Verio's
  * Obsidian & Ember marketing palette (`src/overview/overview.css`).
  */
 
@@ -334,7 +334,7 @@ html:has(.mm-auth-viewer[open]) {
   background: var(--mm-pill-bg);
 }
 
-/* Auth buttons (DayFlow pill geometry + MustangMation Ember glow) */
+/* Auth buttons (DayFlow pill geometry + Verio Ember glow) */
 .mm-auth-btn {
   display: inline-flex;
   align-items: center;
@@ -517,7 +517,7 @@ html:has(.mm-auth-viewer[open]) {
   background: linear-gradient(90deg, #ff8255, transparent);
 }
 
-/* Two-tone MustangMation Hero Wordmark (adapted from DayFlow BrandWordmark) */
+/* Two-tone Verio Hero Wordmark (adapted from DayFlow BrandWordmark) */
 .mm-auth-wordmark {
   display: inline-flex;
   align-items: baseline;

@@ -83,7 +83,7 @@ const tourViews = [
 ];
 
 const questions = [
-  ['Who is MustangMation Studio for?', 'The studio is built for creators and editorial teams making short animated videos. Each editor has a personal workspace with a topic queue, video catalogue and publishing calendar.'],
+  ['Who is Verio for?', 'The studio is built for creators and editorial teams making short animated videos. Each editor has a personal workspace with a topic queue, video catalogue and publishing calendar.'],
   ['Can I bring my own material?', 'Yes. Import topics from Word documents, spreadsheets, PDFs, Markdown or CSV files. Add scripts and visual references to guide the writing, or upload a finished vertical video for quality checks and packaging.'],
   ['Which parts use AI?', 'AI can find sources, draft narration, suggest shots and review a storyboard. You can use built-in animation templates or connect a video provider such as Runway, Higgsfield, fal.ai, Google Omni or OpenArt. You approve the storyboard and the final release.'],
   ['Where can I share a video?', 'Export a vertical MP4 and prepare copy for TikTok, YouTube Shorts, Instagram Reels and Facebook Reels. Connected publishing and performance tracking are in beta. Live posting requires an authorized platform account.'],
@@ -95,7 +95,7 @@ const questions = [
 function Brand() {
   return <a className="mm-brand" href="#overview">
     <img src="/icon-192.png" width="44" height="44" alt="" />
-    MustangMation
+    Verio
   </a>;
 }
 
@@ -141,7 +141,7 @@ function Hero({ play }: { play: () => void }) {
     <motion.div className="mm-intro" style={reduced ? {} : { y: lift }}>
       <p className="mm-label">AI video production studio</p>
       <h1>A way to flawlessly <em>express yourself.</em></h1>
-      <p className="mm-deck">Make short animated films in your own voice. MustangMation brings research, scriptwriting, storyboards and video production into one studio.</p>
+      <p className="mm-deck">Make short animated films in your own voice. Verio brings research, scriptwriting, storyboards and video production into one studio.</p>
       <div className="mm-actions">
         <button className="mm-primary" onClick={play}><Play fill="currentColor" size={17} /> Watch demo <span>0:24</span></button>
         <a href="#workflow">Explore workflow <ArrowDown size={18} /></a>
@@ -236,14 +236,14 @@ function StudioTour({ enlarge }: { enlarge: (index: number) => void }) {
   const stage = tourViews[index];
   return <section id="tour" className="mm-section">
     <p className="mm-label">Studio tour</p>
-    <h2>Inside <em>MustangMation.</em></h2>
+    <h2>Inside <em>Verio.</em></h2>
     <p className="mm-description">Explore the studio through a second project, <i>Why Ice Floats</i>. Choose a workspace below and open the screenshot to inspect the controls.</p>
     <div className="mm-tabs" role="group" aria-label="Studio views">
       {tourViews.map((item, i) => <button key={item.tab} aria-pressed={index === i} onClick={() => setIndex(i)}>{item.tab}</button>)}
     </div>
     <div aria-live="polite"><p>{stage.detail}</p></div>
     <button className="mm-screen" aria-label={'Enlarge ' + stage.tab + ' screenshot'} onClick={() => enlarge(index)}>
-      <img loading="lazy" width="1440" height="900" src={stage.screen} alt={stage.tab + ' view of the MustangMation demo workspace'} />
+      <img loading="lazy" width="1440" height="900" src={stage.screen} alt={stage.tab + ' view of the Verio demo workspace'} />
       <Expand />
     </button>
   </section>;

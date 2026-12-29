@@ -1,6 +1,6 @@
 'use client';
 
-// Adapted from AI Canvas @aicanvas/expanding-tabs (MIT) for MustangMation Emberline tokens.
+// Adapted from AI Canvas @aicanvas/expanding-tabs (MIT) for Verio Emberline tokens.
 
 import type { ComponentType } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';

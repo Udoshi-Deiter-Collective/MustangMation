@@ -308,7 +308,7 @@ export function VideoCatalogue({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `mustangmation-catalogue-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `verio-catalogue-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     pushToast(`Exported ${filteredEntries.length} video(s) to CSV.`, 'success');

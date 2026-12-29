@@ -95,9 +95,9 @@ after(async () => {
 });
 
 test('downloadable .doc, .xls, and .md templates exist with valid binary formats', () => {
-  const docBytes = fs.readFileSync(path.join(TEMPLATES_DIR, 'mustangmation-topics-template.doc'));
-  const xlsBytes = fs.readFileSync(path.join(TEMPLATES_DIR, 'mustangmation-topics-template.xls'));
-  const mdText = fs.readFileSync(path.join(TEMPLATES_DIR, 'mustangmation-topics-template.md'), 'utf8');
+  const docBytes = fs.readFileSync(path.join(TEMPLATES_DIR, 'verio-topics-template.doc'));
+  const xlsBytes = fs.readFileSync(path.join(TEMPLATES_DIR, 'verio-topics-template.xls'));
+  const mdText = fs.readFileSync(path.join(TEMPLATES_DIR, 'verio-topics-template.md'), 'utf8');
 
   // OLE2 Compound Document magic bytes (D0 CF 11 E0) for genuine Word .doc and Excel .xls
   assert.deepEqual([...docBytes.subarray(0, 4)], [0xd0, 0xcf, 0x11, 0xe0]);
@@ -142,15 +142,15 @@ test('extractDocumentForParsing handles .md, .xls/.xlsx, .doc (OLE2/RTF/HTML), a
   assert.ok(!sheetDoc.textChunks[0].includes('Ignore this example row'));
 
   // Empty .xls template (headers only on Topics sheet) is rejected cleanly
-  const emptyXls = fs.readFileSync(path.join(TEMPLATES_DIR, 'mustangmation-topics-template.xls'));
+  const emptyXls = fs.readFileSync(path.join(TEMPLATES_DIR, 'verio-topics-template.xls'));
   await assert.rejects(
-    extractDocumentForParsing(emptyXls, 'mustangmation-topics-template.xls'),
+    extractDocumentForParsing(emptyXls, 'verio-topics-template.xls'),
     /no topic rows yet/i,
   );
 
   // Genuine binary OLE2 .doc template extracts header/table text cleanly
-  const oleDoc = fs.readFileSync(path.join(TEMPLATES_DIR, 'mustangmation-topics-template.doc'));
-  const wordDoc = await extractDocumentForParsing(oleDoc, 'mustangmation-topics-template.doc');
+  const oleDoc = fs.readFileSync(path.join(TEMPLATES_DIR, 'verio-topics-template.doc'));
+  const wordDoc = await extractDocumentForParsing(oleDoc, 'verio-topics-template.doc');
   assert.equal(wordDoc.kind, 'word');
   assert.match(wordDoc.textChunks[0], /Pillar/);
   assert.match(wordDoc.textChunks[0], /Learning Pearl/);
@@ -373,7 +373,7 @@ test('Template download, streaming NDJSON parse, and atomic commit API routes wo
     });
     assert.equal(res.status, 200);
     assert.ok((res.headers.get('content-type') ?? '').includes(mime));
-    assert.match(res.headers.get('content-disposition') ?? '', new RegExp(`mustangmation-topics-template\\.${fmt}`));
+    assert.match(res.headers.get('content-disposition') ?? '', new RegExp(`verio-topics-template\\.${fmt}`));
     const bytes = Buffer.from(await res.arrayBuffer());
     assert.ok(bytes.length > 100);
   }

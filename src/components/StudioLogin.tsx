@@ -163,7 +163,7 @@ export function StudioLogin() {
   useEffect(() => {
     if (showingSignIn) {
       document.title = showOverview && !banner
-        ? 'MustangMation Studio — Animated videos'
+        ? 'Verio — Animated videos'
         : SIGN_IN_TITLE;
     }
   }, [showingSignIn, showOverview, banner]);
@@ -238,7 +238,7 @@ export function StudioLogin() {
   }
 
   if (showOverview && !banner) {
-    const loading = <p role="status" className="p-6">Loading MustangMation…</p>;
+    const loading = <p role="status" className="p-6">Loading Verio…</p>;
     return session ? (
       <Suspense fallback={loading}>
         <Overview />
@@ -266,7 +266,7 @@ export function StudioLogin() {
               </span>
             </div>
             <p className="mm-auth-lede">
-              Open your MustangMation production workspace and pick up right where you left off.
+              Open your Verio production workspace and pick up right where you left off.
             </p>
           </div>
 

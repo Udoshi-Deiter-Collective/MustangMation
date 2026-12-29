@@ -1,6 +1,6 @@
-# MustangMation Studio — Engineering Handoff for Codex / Claude Code
+# Verio — Engineering Handoff for Codex / Claude Code
 
-> **Purpose**: This document is a complete technical handoff for an AI coding assistant (Codex, Claude Code, Cursor, etc.) taking over **MustangMation Studio** locally to complete Phase 2 (real multi-platform OAuth publishing, 48-hour analytics ingestion, fully headless MP4 rendering, database/queue scaling, and outbound MCP client tooling) inside a locally Dockerized environment.
+> **Purpose**: This document is a complete technical handoff for an AI coding assistant (Codex, Claude Code, Cursor, etc.) taking over **Verio** locally to complete Phase 2 (real multi-platform OAuth publishing, 48-hour analytics ingestion, fully headless MP4 rendering, database/queue scaling, and outbound MCP client tooling) inside a locally Dockerized environment.
 
 ---
 
@@ -8,7 +8,7 @@
 
 ## 1. System Overview & Current Architecture
 
-**MustangMation Studio** automates a 5-stage short-form educational video production pipeline (for TikTok, YouTube Shorts, Instagram Reels, and Facebook Reels):
+**Verio** automates a 5-stage short-form educational video production pipeline (for TikTok, YouTube Shorts, Instagram Reels, and Facebook Reels):
 
 1. **Stage 1 — The List**: 144 pre-loaded topics across 12 content pillars, priority queue, 12×12 visual matrix, and Stage 1 → Stage 2 JSON seed handoff.
 2. **Stage 2 — AI Script Writer**: Gemini Interactions API (`gemini-4-hydrogen`) generating fact-checked stats, learning pearls, payoff-first hooks (3 single-variable variants A/B/C), send triggers, and timed beats for either **62–68s Cross-Post Master** or **30s Rapid Four-Beat** format.
@@ -294,7 +294,7 @@ Zernio (zernio.com) can publish to all four platforms; the direct adapters above
 ---
 
 ### Task P2.5 — Outbound MCP Client Connections (Research, Assets, Calendar)
-**Current limitation**: MustangMation currently acts as an **MCP Server** (`server/mcpServer.ts`). It does not yet connect outbound as an **MCP Client** to external MCP servers.
+**Current limitation**: Verio currently acts as an **MCP Server** (`server/mcpServer.ts`). It does not yet connect outbound as an **MCP Client** to external MCP servers.
 
 **What to build**:
 1. Install `@modelcontextprotocol/sdk` and create `server/mcpClientManager.ts` reading a `mcp-clients.json` config file (stored in `DATA_DIR`).
@@ -309,7 +309,7 @@ Zernio (zernio.com) can publish to all four platforms; the direct adapters above
 These hard specs come directly from the user's attached Playbook & Checklist PDFs and are enforced by `src/utils/qaValidator.ts` and `server/mediaEngine.ts`:
 
 1. **Length**: Cross-post masters MUST be **62.0–68.0s** (never `60.0s` — TikTok Creator Rewards pays only on videos strictly over `1:00`). Rapid template is `27.0–32.0s`.
-2. **Master File Specs**: `1080×1920`, `9:16` full frame, `30 fps`, `H.264 + AAC`, `≥ 5.0 Mbps`, no letterbox/black bars, no watermarks or other-app logos (own MustangMation logo is allowed).
+2. **Master File Specs**: `1080×1920`, `9:16` full frame, `30 fps`, `H.264 + AAC`, `≥ 5.0 Mbps`, no letterbox/black bars, no watermarks or other-app logos (own Verio logo is allowed).
 3. **Safe Zones**: All key visuals/text inside `x 90–990`, `y 270–1250`. Burned captions centered at `y 950–1250`, `≤ 2` lines, `5–7` words/line.
 - **Ending** (all formats): a video has a start and an end. No loop or wrap-around: the last words and last shot never lead back into the opening.
 4. **Audio**: Never silent (`> 0.5s` silence fails QA). Zero licensed/claimable tracks (a YouTube Short >60s with any copyright claim earns `$0`). Speech starts `≤ 0.33s` (frame 1). First proof number/result appears `< 5.0s`.
@@ -391,7 +391,7 @@ The default `studio-data` named volume works only for UID 1000 (the image's `nod
 2. Create the directory owned by that UID: `mkdir -p ./data && sudo chown 1001:1001 ./data`.
 3. `docker compose up -d` (not `restart`; environment changes need `up`).
 
-Compose runs the studio as `${MUSTANGMATION_UID:-1000}:${MUSTANGMATION_GID:-1000}` with `HOME=/tmp`. If the directory (or an existing `renders`, `backups` or `workspaces` subdirectory) is not writable by that UID, the studio stops at startup with one line: `MustangMation Studio refused to start: DATA_DIR /app/data is not writable by this process (uid 1001, gid 1001); it is owned by uid ...`. Fix it by chowning the host directory to the container UID, or set `MUSTANGMATION_UID` / `MUSTANGMATION_GID` to the directory owner. `scripts/bind-mount-check.sh` proves UID 1000 and 1001 plus this refusal; it runs only inside an isolated Docker daemon (`MM_ISOLATED_DOCKER=1`).
+Compose runs the studio as `${MUSTANGMATION_UID:-1000}:${MUSTANGMATION_GID:-1000}` with `HOME=/tmp`. If the directory (or an existing `renders`, `backups` or `workspaces` subdirectory) is not writable by that UID, the studio stops at startup with one line: `Verio refused to start: DATA_DIR /app/data is not writable by this process (uid 1001, gid 1001); it is owned by uid ...`. Fix it by chowning the host directory to the container UID, or set `MUSTANGMATION_UID` / `MUSTANGMATION_GID` to the directory owner. `scripts/bind-mount-check.sh` proves UID 1000 and 1001 plus this refusal; it runs only inside an isolated Docker daemon (`MM_ISOLATED_DOCKER=1`).
 
 ### Storage operations
 

@@ -22,7 +22,7 @@ function textBox(text: string, fontSize: number, { x, y, w, h }: Box, face: Bran
 export function layoutSamplesFrom(layout: ResolvedLayout, frameCount: number): LayoutSample[] {
   const mark = layout.brandMark;
   const timed: TimedBox[] = [
-    ...(mark ? [{ from: 0, to: Infinity, box: textBox('MustangMation', mark.h, mark, FACES.headline, 'label') }] : []),
+    ...(mark ? [{ from: 0, to: Infinity, box: textBox('Verio', mark.h, mark, FACES.headline, 'label') }] : []),
     ...layout.captions.flatMap((page) => page.lines.map((line) => ({
       from: page.startSec, to: page.endSec, box: textBox(line.text, line.fontSize, line.box, FACES.caption, 'caption'),
     }))),

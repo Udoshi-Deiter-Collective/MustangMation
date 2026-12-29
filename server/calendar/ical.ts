@@ -100,14 +100,14 @@ export function serializeScheduleIcs(
   entries: IcsScheduleEntry[],
   options: { calendarName?: string; timezone?: string; now?: Date } = {},
 ): string {
-  const calName = options.calendarName?.trim() || 'MustangMation Publication Schedule';
+  const calName = options.calendarName?.trim() || 'Verio Publication Schedule';
   const tz = options.timezone?.trim() || 'UTC';
   const dtStamp = formatIcsUtc(options.now ?? new Date());
 
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//MustangMation Studio//Publication Schedule//EN',
+    'PRODID:-//Verio//Publication Schedule//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcsText(calName)}`,
@@ -147,7 +147,7 @@ export function serializeScheduleIcs(
     lines.push(`SUMMARY:${escapeIcsText(summary)}`);
     lines.push(`DESCRIPTION:${escapeIcsText(descLines.join('\n'))}`);
     lines.push(`STATUS:${slot.status === 'cancelled' ? 'CANCELLED' : 'CONFIRMED'}`);
-    const categories = ['MustangMation', platformLabel, ...(entry.pillarName ? [entry.pillarName] : [])];
+    const categories = ['Verio', platformLabel, ...(entry.pillarName ? [entry.pillarName] : [])];
     lines.push(`CATEGORIES:${categories.map(escapeIcsText).join(',')}`);
     if (entry.studioUrl) lines.push(`URL:${entry.studioUrl}`);
 
@@ -422,7 +422,7 @@ export async function fetchInboundIcalFeed(
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         headers: {
           Accept: 'text/calendar, text/plain;q=0.9, */*;q=0.1',
-          'User-Agent': 'MustangMation-Studio/1.0',
+          'User-Agent': 'Verio/1.0',
         },
       });
     } catch {

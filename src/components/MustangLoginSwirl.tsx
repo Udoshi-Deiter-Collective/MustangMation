@@ -140,7 +140,7 @@ function prefersReducedMotion(): boolean {
 
 /**
  * Interactive 2D canvas ember-galaxy swirl backdrop adapted from DayFlow's `LoginSwirl`,
- * re-tuned to MustangMation's Obsidian & Ember palette (`#0c0404`, `#ff8255`, `#ef351c`, `#bb1737`).
+ * re-tuned to Verio's Obsidian & Ember palette (`#0c0404`, `#ff8255`, `#ef351c`, `#bb1737`).
  * Particles orbit along three logarithmic spiral arms and respond fluidly to pointer motion
  * with a spring-damped gravitational vortex wake and click pulse.
  */

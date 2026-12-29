@@ -122,7 +122,7 @@ function buildOutboundEvent(
   const start = new Date(slot.estimatedPublishAt);
   const end = new Date(start.getTime() + 30 * 60_000);
   const lines = [
-    `MustangMation Studio — Publication Slot`,
+    `Verio — Publication Slot`,
     `Topic: #${code} · ${titleText}`,
     `Platform: ${platformLabel}`,
     `Status: ${slot.status.toUpperCase()}${slot.autoPublish ? ' (Auto-Publish enabled)' : ''}`,
