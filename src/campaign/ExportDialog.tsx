@@ -208,7 +208,7 @@ export function ExportDialog({
                   {client.signedIn ? 'MP4 · H.264' : 'The browser chooses MP4 or WebM'} · {c.duration}s ·{' '}
                   {[
                     rows.some((row) => applyVariant(c, row).shots.some((s) => s.clipVolume)) ? 'Clip audio' : '',
-                    c.voice && c.voice.volume ? 'Voiceover' : '',
+                    rows.some((row) => applyVariant(c, row).voice?.volume) ? 'Voiceover' : '',
                     c.soundtrack && c.soundtrack.volume ? 'Soundtrack' : '',
                   ]
                     .filter(Boolean)
@@ -291,11 +291,17 @@ export function ExportDialog({
                 checked={include}
                 onChange={setInclude}
                 label={
-                  output === 'movie' && c.narration
+                  output === 'movie' && rows.some((row) => applyVariant(c, row).narration)
                     ? 'Package with copy and SRT captions'
                     : 'Package with copy and file details'
                 }
               />
+              {output === 'movie' && rows.some((row) => row?.sequence) && (
+                <Note>
+                  Full ad variants use their own captions and mute the original voice and clip audio. Make a separate
+                  campaign to add a new voice.
+                </Note>
+              )}
               {(count > 1 || include) && <small>Grouped in a ZIP with a CSV manifest. Limit 400 MiB per batch.</small>}
               <button type="button" className="vc-link" onClick={() => setProof(!proof)}>
                 {proof ? 'Hide' : 'Preview'} selected sizes

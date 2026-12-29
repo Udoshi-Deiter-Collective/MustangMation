@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { VariantScenes } from './VariantScenes';
+import { Fragment, useMemo, useState } from 'react';
 import {
   ChartNoAxesCombined,
   ChevronRight,
@@ -22,19 +23,19 @@ import {
   parseRows,
   rates,
   resultsFromFeed,
-  variantColumns,
+  variantSheet,
   variantsFromFeed,
   writeCsv,
   type ColumnMap,
   type Feed,
 } from './batch';
-import { ErrorLine, FileButton, IconButton, Modal, Note, Options, Spinner, TextField, useTask } from './common';
+import { ErrorLine, FileButton, IconButton, Modal, Note, Options, Spinner, TextField, Toggle, useTask } from './common';
 import { saveFile } from './export';
 import { Thumbnail } from './Preview';
 import { Localization } from './Localization';
 
 const keysOf = (c: Campaign) => ['Original', ...c.variants.map((row) => row.key)];
-function exportRows(c: Campaign, metrics: boolean) {
+function exportRows(c: Campaign, metrics: boolean, full = false) {
   const text = metrics
     ? writeCsv(
         metricColumns,
@@ -43,22 +44,56 @@ function exportRows(c: Campaign, metrics: boolean) {
           return [key, m?.impressions ?? '', m?.clicks ?? '', m?.spend ?? '', m?.conversions ?? '', m?.revenue ?? ''];
         }),
       )
-    : writeCsv(
-        variantColumns,
-        (c.variants.length ? c.variants : hookIdeas(c)).map((v) => [
-          v.key,
-          v.headline,
-          v.body,
-          v.cta,
-          v.locale,
-          v.media ?? '',
-          v.url ?? '',
-          v.alt ?? '',
-        ]),
+    : variantSheet(
+        (c.variants.length ? c.variants : hookIdeas(c)).map((row) =>
+          full && !row.sequence ? { ...row, sequence: {} } : row,
+        ),
+        full ? c.shots.length : 0,
       );
   saveFile(
     new Blob([text], { type: 'text/csv;charset=utf-8' }),
     metrics ? 'campaign-results.csv' : 'creative-variants.csv',
+  );
+}
+
+function RowProof({ campaign: c }: { campaign: Campaign }) {
+  const { library } = useCreative();
+  const name = (id: string) => library.assets.find((a) => a.id === id)?.name ?? id;
+  return (
+    <div className="vc-stack vc-row-proof">
+      <div className="vc-compare">
+        {(c.kind === 'still' ? c.shots.slice(0, 1) : c.shots).map((shot, index) => (
+          <div key={index}>
+            <Thumbnail campaign={{ ...c, shots: [shot], kind: 'still' }} />
+            <b dir="auto">
+              {index + 1} · {shot.headline}
+            </b>
+            <small dir="auto">{shot.body}</small>
+            <small>
+              {[name(shot.media), shot.productLayer && name(shot.productLayer.asset)].filter(Boolean).join(' + ')}
+            </small>
+          </div>
+        ))}
+      </div>
+      <div>
+        <b>Product</b> <span dir="auto">{c.product}</span>
+      </div>
+      {c.url && (
+        <div>
+          <b>Destination</b> {c.url}
+        </div>
+      )}
+      {c.alt && (
+        <div>
+          <b>Alt text</b> <span dir="auto">{c.alt}</span>
+        </div>
+      )}
+      {c.kind !== 'still' && c.narration && (
+        <div>
+          <b>Transcript</b> <span dir="auto">{c.narration}</span>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -69,6 +104,8 @@ function BulkDialog({ controls, metrics, close }: { controls: Controls; metrics:
   const { run, busy, error } = useTask();
   const [feed, setFeed] = useState<Feed>([]);
   const [mapping, setMapping] = useState<ColumnMap>({});
+  const [allScenes, setAllScenes] = useState(false);
+  const [preview, setPreview] = useState<string>();
   const [showMap, setShowMap] = useState(false);
   const headers = Object.keys(feed[0] ?? {});
   const mapped = useMemo(() => {
@@ -78,16 +115,23 @@ function BulkDialog({ controls, metrics, close }: { controls: Controls; metrics:
     if (feed.length) {
       try {
         if (metrics) results.push(...resultsFromFeed(feed, c, mapping));
-        else variants.push(...variantsFromFeed(feed, c, library.assets, mapping));
+        else {
+          variants.push(...variantsFromFeed(feed, c, library.assets, mapping, allScenes));
+          if (new TextEncoder().encode(JSON.stringify({ ...c, variants, results: [] })).byteLength > 160_000) {
+            variants.length = 0;
+            throw new Error('The combined text is too large for a campaign. Shorten fields or import fewer rows.');
+          }
+        }
       } catch (e) {
         issue = e instanceof Error ? e.message : 'Check the column mapping.';
       }
     }
     return { results, variants, issue };
-  }, [feed, metrics, c, mapping, library.assets]);
+  }, [feed, metrics, c, mapping, library.assets, allScenes]);
   const { results, variants, issue } = mapped;
   const read = ([file]: File[]) =>
     run(async () => {
+      setPreview(undefined);
       setFeed([]);
       setMapping({});
       if (file.size > 512000) throw new Error('Select a CSV file under 500 KB.');
@@ -120,6 +164,12 @@ function BulkDialog({ controls, metrics, close }: { controls: Controls; metrics:
             <Download size={16} />
             Download CSV template
           </button>
+          {!metrics && (
+            <button className="vc-btn" type="button" onClick={() => exportRows(c, false, true)}>
+              <Download size={16} />
+              Full ad CSV
+            </button>
+          )}
           <FileButton
             label="Choose CSV"
             accept=".csv,.tsv,text/csv,text/tab-separated-values"
@@ -129,6 +179,15 @@ function BulkDialog({ controls, metrics, close }: { controls: Controls; metrics:
             <Upload size={16} /> Choose CSV
           </FileButton>
         </div>
+        {!metrics && (
+          <>
+            <Toggle label="Apply every row to the full ad" checked={allScenes} onChange={setAllScenes} />
+            <small>
+              For a full ad, include a product image or transcript, or set scope to sequence. Use scene_2_headline,
+              scene_2_body or scene_2_media for individual scenes. Other rows change the opening only.
+            </small>
+          </>
+        )}
         {feed.length > 0 && (
           <>
             <div className="vc-row">
@@ -157,8 +216,7 @@ function BulkDialog({ controls, metrics, close }: { controls: Controls; metrics:
             )}
             {!metrics && (
               <small>
-                Use a destination URL and alt text per row or leave them blank to use the campaign defaults. Price is
-                appended to the body.
+                Use a destination URL and alt text per row. Check defaults with Preview. Price is appended to the body.
               </small>
             )}
           </>
@@ -166,28 +224,58 @@ function BulkDialog({ controls, metrics, close }: { controls: Controls; metrics:
         <ErrorLine text={error || issue} />
         {count > 0 && (
           <>
-            <div className="vc-table">
+            <div
+              className="vc-table"
+              role="region"
+              aria-label={metrics ? 'Imported results' : 'Catalog preview'}
+              tabIndex={0}
+            >
               <table>
                 <thead>
                   <tr>
-                    {(metrics ? metricColumns : variantColumns).map((name) => (
+                    {(metrics ? metricColumns : ['Key', 'Message', 'Action', 'Scope', 'Check']).map((name) => (
                       <th key={name}>{name}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {variants.map((v) => (
-                    <tr key={v.key}>
-                      <td>{v.key}</td>
-                      <td>{v.headline}</td>
-                      <td>{v.body}</td>
-                      <td>{v.cta}</td>
-                      <td>{v.locale}</td>
-                      <td>{library.assets.find((a) => a.id === v.media)?.name}</td>
-                      <td>{v.url || c.url}</td>
-                      <td>{v.alt || c.alt}</td>
-                    </tr>
-                  ))}
+                  {variants.map((v) => {
+                    const current = preview === v.key;
+                    return (
+                      <Fragment key={v.key}>
+                        <tr>
+                          <td>
+                            <b>{v.key}</b>
+                            {v.locale && <div>{v.locale}</div>}
+                          </td>
+                          <td dir="auto">
+                            <b>{v.headline}</b>
+                            <div>{v.body}</div>
+                          </td>
+                          <td dir="auto">{v.cta}</td>
+                          <td>{v.sequence ? 'Full ad' : 'Opening'}</td>
+                          <td>
+                            <button
+                              className="vc-link"
+                              type="button"
+                              aria-label={(current ? 'Close preview for row ' : 'Preview row ') + v.key}
+                              aria-expanded={current}
+                              onClick={() => setPreview(current ? undefined : v.key)}
+                            >
+                              {current ? 'Close' : 'Preview'}
+                            </button>
+                          </td>
+                        </tr>
+                        {current && (
+                          <tr>
+                            <td colSpan={5}>
+                              <RowProof campaign={applyVariant(c, v)} />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
                   {results.map((v) => (
                     <tr key={v.key}>
                       <td>{v.key}</td>
@@ -201,6 +289,12 @@ function BulkDialog({ controls, metrics, close }: { controls: Controls; metrics:
                 </tbody>
               </table>
             </div>
+            {variants.some((v) => v.sequence) && (
+              <Note>
+                Full ad rows replace matching text and media. The new transcript is for captions. The original voice and
+                clip sound are muted. The soundtrack stays.
+              </Note>
+            )}
             <Note>
               {metrics
                 ? 'This replaces current results.'
@@ -362,7 +456,10 @@ export function Variants(props: Controls) {
         <h2>Variants</h2>
         <small>{c.variants.length} / 100</small>
       </div>
-      <p>Test a new opening, product image or call to action. Other scenes and audio stay the same.</p>
+      <p>
+        Compare opening messages, or adapt a full ad for a new product. Each has its own link, call to action and
+        results.
+      </p>
       <Options
         label="Preview"
         value={variant}
@@ -418,6 +515,7 @@ export function Variants(props: Controls) {
                 .map((item) => ({ id: item.id, name: item.name })),
             ]}
           />
+          <VariantScenes controls={props} selected={selected} update={update} />
           <button
             type="button"
             className="vc-link"
@@ -425,7 +523,7 @@ export function Variants(props: Controls) {
             onClick={() =>
               void run(async () => {
                 await edit.save();
-                await create(variantDraft(c,selected));
+                await create(variantDraft(c, selected));
               })
             }
           >

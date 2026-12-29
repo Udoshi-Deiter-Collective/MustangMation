@@ -143,3 +143,8 @@
 .vc-translation p { white-space:pre-line; }
 .vc-variant-proof .vc-proof { height:190px; padding:9px; background:var(--v-bg); border-radius:var(--v-radius); }
 .vc-compare .vc-placement-alert { color:var(--v-link); font-weight:600; }
+.vc-table:focus-visible { outline:2px solid var(--v-link); outline-offset:3px; }
+.vc-table :is(td,th) { vertical-align:top; }
+.vc-row-proof { max-width:100%; padding:8px; }
+.vc-row-proof .vc-compare { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.vc-row-proof .vc-compare .vc-proof { height:145px; }

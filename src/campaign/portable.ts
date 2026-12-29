@@ -36,7 +36,7 @@ const mediaSchema = z
       .max(64 * 1024 * 1024),
   })
   .strict();
-const manifest = z.object({ campaign: campaignSchema, media: z.array(mediaSchema).max(127) }).strict();
+const manifest = z.object({ campaign: campaignSchema, media: z.array(mediaSchema).max(1327) }).strict();
 type Manifest = z.infer<typeof manifest>;
 export interface EditableFile {
   campaign: Campaign;
@@ -138,7 +138,19 @@ export async function restoreCampaign(
         media: resolve(s.media),
         ...(s.productLayer && { productLayer: { ...s.productLayer, asset: resolve(s.productLayer.asset) } }),
       })),
-      variants: c.variants.map((v) => (v.media ? { ...v, media: resolve(v.media) } : v)),
+      variants: c.variants.map((v) => ({
+        ...v,
+        ...(v.media && { media: resolve(v.media) }),
+        ...(v.sequence && {
+          sequence: {
+            ...v.sequence,
+            ...(v.sequence.productImage && { productImage: resolve(v.sequence.productImage) }),
+            ...(v.sequence.scenes && {
+              scenes: v.sequence.scenes.map((s) => (s.media ? { ...s, media: resolve(s.media) } : s)),
+            }),
+          },
+        }),
+      })),
       voice: c.voice && { ...c.voice, id: resolve(c.voice.id) },
       soundtrack: c.soundtrack && { ...c.soundtrack, id: resolve(c.soundtrack.id) },
     });

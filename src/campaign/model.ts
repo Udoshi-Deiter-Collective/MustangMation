@@ -1,3 +1,4 @@
+import { sequenceVersion } from './sequence';
 import { z } from 'zod';
 
 export const FORMATS = {
@@ -101,7 +102,18 @@ export function setLocalCrop(s:Shot,format:Format,local:boolean):Partial<Shot> {
   return {crops:Object.keys(crops).length ? crops : undefined};
 }
 
+const sequenceSceneSchema=z.object({
+  number:z.number().int().min(2).max(12),
+  headline:z.string().max(120).optional(), body:z.string().max(280).optional(),media:assetKey.optional(),
+}).strict();
+export type VariantScene=z.infer<typeof sequenceSceneSchema>;
+const sequenceSchema=z.object({
+  product:z.string().max(120).optional(), productImage:z.uuid().optional(), narration:z.string().max(2000).optional(),
+  scenes:z.array(sequenceSceneSchema).max(11).refine(rows=>new Set(rows.map(s=>s.number)).size===rows.length).optional(),
+}).strict();
+export type VariantSequence=z.infer<typeof sequenceSchema>;
 export const variantSchema = z.object({
+  sequence:sequenceSchema.optional(),
   key: z.string().trim().min(1).max(64), headline: z.string().max(120), body: z.string().max(280),
   cta: z.string().max(38), locale: z.string().max(24), media: assetKey.optional(),
   url: z.string().max(2048).optional(), alt: z.string().max(400).optional(),
@@ -166,7 +178,7 @@ export const templateContent = (c: Campaign): Campaign => ({...c, title:c.title.
 
 export function projectAssets(content: Campaign | BrandKit) {
   const ids = 'shots' in content ? [
-    ...content.shots.flatMap(s => [s.media,s.productLayer?.asset]), ...content.variants.map(v => v.media),
+    ...content.shots.flatMap(s => [s.media,s.productLayer?.asset]), ...content.variants.flatMap(v=>[v.media,v.sequence?.productImage,...(v.sequence?.scenes??[]).map(s=>s.media)]),
     content.brand.logo, content.voice?.id, content.soundtrack?.id,
   ] : [content.logo];
   return [...new Set(ids.filter((id): id is string => Boolean(id) && id!==PACKSHOT_SAMPLE && !(ART as readonly unknown[]).includes(id)))];
@@ -180,12 +192,14 @@ export function assetUsesValid(content: Campaign | BrandKit, assets: Pick<Asset,
   if ([content.voice, content.soundtrack].some(a => a && !mime(a.id).startsWith('audio/'))) return false;
   if(content.shots.some(({productLayer:p})=>p && p.asset!==PACKSHOT_SAMPLE && !mime(p.asset).startsWith('image/')))return false;
   if (content.shots.some(s=>s.clipVolume && !mime(s.media).startsWith('video/'))) return false;
-  const visuals = [...content.shots, ...content.variants];
+  if(content.variants.some(v=>v.sequence?.productImage&&!mime(v.sequence.productImage).startsWith('image/')))return false;
+  const visuals = [...content.shots, ...content.variants,...content.variants.flatMap(v=>v.sequence?.scenes??[])];
   return visuals.every(v => !v.media || (ART as readonly string[]).includes(v.media) || /^(image|video)\//.test(mime(v.media)));
 }
 
 export function applyVariant(c: Campaign, v?: Variant): Campaign {
   if (!v) return c;
+  if(v.sequence)return sequenceVersion(c,v,v.sequence);
   return { ...c, cta: v.cta, url: v.url?.trim() || c.url, alt: v.alt?.trim() || c.alt, shots: c.shots.map((s, i) => i !== 0 ? s : {
     ...s, headline: v.headline, body: v.body, media: v.media || s.media,
     ...(v.media && v.media!==s.media ? {clipVolume:undefined,clipEnd:undefined,start:0} : {}),
@@ -262,6 +276,10 @@ function checkCreative(c: Campaign) {
 export function campaignChecks(c: Campaign) {
   const messages = checkCreative(c);
   for (const v of c.variants) {
+    if(v.sequence?.scenes?.some(scene=>scene.number>c.shots.length)){
+      messages.push('Variant “'+v.key+'” has edits for a removed scene. Review its scene fields.');
+      if(messages.length>=5)break;
+    }
     const issues = checkCreative(applyVariant(c,v)).filter(item => !messages.includes(item));
     if (issues.length) {
       messages.push('Variant “' + v.key + '” · ' + issues[0]);

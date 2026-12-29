@@ -223,7 +223,7 @@ export async function exportSet(opts: RenderOpts, sizes: Format[], rows: (Varian
       if (target && file.size > target) oversized++;
       if (!zip) return { file, name, oversized };
       zip.file(name, file);
-      if (output === 'movie' && c.narration && includeCopy) zip.file(base + '.srt', subtitleFile(version));
+      if (output === 'movie' && version.narration && includeCopy) zip.file(base + '.srt', subtitleFile(version));
       const moving=['movie','gif','html'].includes(output);
       const selected=atTime(version,moving?0:opts.time);
       const copy=moving?campaignCopy(version):campaignCopy({...version,shots:[selected.shot]});
