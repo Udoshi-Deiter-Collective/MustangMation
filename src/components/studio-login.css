@@ -25,7 +25,7 @@
 .mm-auth-input-wrap { position:relative; display:flex; align-items:center; }
 .mm-auth-page .mm-auth-input, .mm-auth-page .field-input { width:100%; border-radius:10px; background:var(--v-panel); color:var(--v-on); padding:13px 44px 13px 42px; font-size:15px; line-height:1.4; border:1px solid var(--v-strong); box-shadow:var(--v-inset); }
 .mm-auth-page .field-input { padding-left:13px; }
-.mm-auth-page .mm-auth-input:focus, .mm-auth-page .field-input:focus { border-color:var(--v-accent); outline:none; box-shadow:var(--v-inset),0 0 0 3px color-mix(in srgb,var(--v-accent) 16%,transparent); }
+.mm-auth-page .mm-auth-input:focus, .mm-auth-page .field-input:focus { border-color:var(--v-link); outline:none; box-shadow:var(--v-inset),0 0 0 3px color-mix(in srgb,var(--v-accent) 16%,transparent); }
 .mm-auth-input-icon, .mm-auth-input-action { position:absolute; top:50%; transform:translateY(-50%); display:grid; place-items:center; color:var(--v-muted); }
 .mm-auth-input-icon { left:14px; }
 .mm-auth-page .mm-auth-input-action { right:5px; width:36px; height:36px; border-radius:9px; color:var(--v-muted); }

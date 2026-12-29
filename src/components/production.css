@@ -2,9 +2,7 @@
 .verio-production h1, .verio-production h2, .ember-modal h2, .studio-heading {
   font-family:var(--v-heading);
   text-wrap:balance;
-  font-stretch:112%;
-  font-weight:750;
-  letter-spacing:-.025em;
+  letter-spacing:-.035em;
 }
 .verio-production .studio-rail { background:var(--v-sidebar); }
 .verio-production .verio-wordmark { gap:10px; margin-left:5px; }

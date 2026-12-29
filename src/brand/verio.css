@@ -1,72 +1,59 @@
 /*
- * Verio identity: "Any Frame". Single source of UI colors and typography.
- * Light uses cobalt for the main action. Cobalt is too dark to stand out on ink, so dark uses blush instead.
+ * Verio identity: Tangerine. Single source of UI colors and typography.
+ * Tangerine is too light for text on white, so light-theme links use --v-link and orange buttons carry dark text.
  */
-@font-face {
-  font-family: 'Archivo';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 900;
-  font-stretch: 62% 125%;
-  src: url('/fonts/archivo-latin-variable.woff2') format('woff2');
-}
-
 :root {
-  --verio-cobalt: #1f3bff;
-  --verio-blush: #ffb9d4;
-  --verio-ink: #0d1130;
+  --verio-ink: #151517;
 
-  --v-bg: #f7f8fe;
-  --v-sidebar: #eef0fb;
+  --v-bg: #f8f8f8;
+  --v-sidebar: #f1f1f1;
   --v-panel: #ffffff;
-  --v-surface: #e8ebf8;
-  --v-over: #dde1f3;
-  --v-on: #0d1130;
-  --v-body: #3a3f5e;
-  --v-muted: #555b7c;
-  --v-dim: #575d7e;
-  --v-line: #d9ddef;
-  --v-strong: #bcc2de;
-  --v-strong-border: #6c7296;
-  --v-accent: #1f3bff;
-  --v-accent-hover: #1730d8;
-  --v-action-ink: #ffffff;
-  --v-link: #1a32d6;
-  --v-tint: #e3e7ff;
+  --v-surface: #eaeaea;
+  --v-over: #e2e2e3;
+  --v-on: #16161b;
+  --v-body: #404046;
+  --v-muted: #5c5c64;
+  --v-dim: #5b5c65;
+  --v-line: #dedee2;
+  --v-strong: #c5c5cb;
+  --v-strong-border: #727279;
+  --v-accent: #ff7748;
+  --v-accent-hover: #ff9267;
+  --v-action-ink: #231309;
+  --v-link: #9f340e;
+  --v-tint: #ffe6db;
   --v-alert: #a42028;
   --v-warn: #fff0e6;
   --v-good: #05674a;
-  --v-radius: 8px;
-  --v-font: 'Archivo', ui-sans-serif, system-ui, sans-serif;
-  --v-heading: 'Archivo', ui-sans-serif, system-ui, sans-serif;
-  --color-inverse-primary: #ffb9d4;
+  --v-radius: 12px;
+  --v-font: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+  --v-heading: 'Bricolage Grotesque', var(--v-font);
+  --color-inverse-primary: #ff794a;
 }
 
 :root.dark, :root[data-theme="dark"], .vc-hero {
-  --v-bg: #0a0d22;
-  --v-sidebar: #0d1130;
-  --v-panel: #141938;
-  --v-surface: #1c2247;
-  --v-over: #272e59;
-  --v-on: #f6f7ff;
-  --v-body: #cfd3ea;
-  --v-muted: #a9afd1;
-  --v-dim: #a1a7cb;
-  --v-line: #262d55;
-  --v-strong: #3b4472;
-  --v-strong-border: #8088b5;
-  --v-accent: #ffb9d4;
-  --v-accent-hover: #ffd0e2;
-  --v-action-ink: #0d1130;
-  --v-link: #ffb9d4;
-  --v-tint: #35284f;
+  --v-bg: #101012;
+  --v-sidebar: #161618;
+  --v-panel: #1b1b1f;
+  --v-surface: #232327;
+  --v-over: #2e2e33;
+  --v-on: #faf9f7;
+  --v-body: #d1d0d4;
+  --v-muted: #a3a3ac;
+  --v-dim: #9a9aa3;
+  --v-line: #2c2c31;
+  --v-strong: #414147;
+  --v-strong-border: #878790;
+  --v-accent: #ff794a;
+  --v-accent-hover: #ff9267;
+  --v-action-ink: #231309;
+  --v-link: #ff895d;
+  --v-tint: #39261f;
   --v-alert: #ff9c99;
-  --v-warn: #3a2230;
+  --v-warn: #341f1e;
   --v-good: #7eddb9;
-  --color-inverse-primary: #1f3bff;
+  --color-inverse-primary: #9f340e;
 }
-
-.vc h1, .vc h2 { font-stretch: 112%; font-weight: 750; letter-spacing: -.025em; }
 
 .verio-logo { display: inline-flex; align-items: center; flex: none; }
 .verio-logo img { height: 30px; width: auto; max-width: none; }

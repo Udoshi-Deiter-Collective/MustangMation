@@ -7,7 +7,7 @@
 /* One desktop workspace across Create, video production, account and admin. */
 #root { min-width: 1024px; }
 
-/* Keep the established creative and measured video faces separate from the Archivo interface. */
+/* The interface, customer creative and measured video layouts share these faces. */
 @font-face {
   font-family: 'DM Sans';
   font-style: normal;
@@ -104,7 +104,7 @@
 
   /* ── Secondary & Tertiary ──────────────────────────── */
   --color-secondary: var(--verio-ink);
-  --color-secondary-hover: #20274c;
+  --color-secondary-hover: #38322E;
   --color-on-secondary: white;
   --color-tertiary: #1D4ED8;
   --color-on-tertiary: #FFFFFF;
