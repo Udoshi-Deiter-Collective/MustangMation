@@ -1,3 +1,4 @@
+import { importPlan, type Strategy } from './importPlan';
 import { VariantScenes } from './VariantScenes';
 import { Fragment, useMemo, useState } from 'react';
 import {
@@ -105,6 +106,9 @@ function BulkDialog({ controls, metrics, close }: { controls: Controls; metrics:
   const [feed, setFeed] = useState<Feed>([]);
   const [mapping, setMapping] = useState<ColumnMap>({});
   const [allScenes, setAllScenes] = useState(false);
+  const [strategy, setStrategy] = useState<Strategy>('update');
+  const [approved, setApproved] = useState<ReturnType<typeof importPlan>>();
+  const existing = metrics ? c.results.length : c.variants.length;
   const [preview, setPreview] = useState<string>();
   const [showMap, setShowMap] = useState(false);
   const headers = Object.keys(feed[0] ?? {});
@@ -117,9 +121,9 @@ function BulkDialog({ controls, metrics, close }: { controls: Controls; metrics:
         if (metrics) results.push(...resultsFromFeed(feed, c, mapping));
         else {
           variants.push(...variantsFromFeed(feed, c, library.assets, mapping, allScenes));
-          if (new TextEncoder().encode(JSON.stringify({ ...c, variants, results: [] })).byteLength > 160_000) {
+          if (c.variants.length && strategy === 'update' && feed.some((row) => !row[mapping.key])) {
             variants.length = 0;
-            throw new Error('The combined text is too large for a campaign. Shorten fields or import fewer rows.');
+            throw new Error('Choose a key column with a value for each row to update an existing catalog.');
           }
         }
       } catch (e) {
@@ -127,11 +131,20 @@ function BulkDialog({ controls, metrics, close }: { controls: Controls; metrics:
       }
     }
     return { results, variants, issue };
-  }, [feed, metrics, c, mapping, library.assets, allScenes]);
+  }, [feed, metrics, c, mapping, library.assets, allScenes, strategy]);
   const { results, variants, issue } = mapped;
+  const plan = useMemo(
+    () =>
+      importPlan(c, metrics ? { kind: 'performance', rows: results } : { kind: 'creative', rows: variants }, strategy),
+    [c, metrics, results, variants, strategy],
+  );
+  const losses = plan.removed.length + plan.cleared.length;
+  const ready = !plan.issue && !issue && !error && !busy && !plan.identical && (!losses || approved === plan);
   const read = ([file]: File[]) =>
     run(async () => {
       setPreview(undefined);
+      setStrategy('update');
+      setApproved(undefined);
       setFeed([]);
       setMapping({});
       if (file.size > 512000) throw new Error('Select a CSV file under 500 KB.');
@@ -142,11 +155,9 @@ function BulkDialog({ controls, metrics, close }: { controls: Controls; metrics:
       setFeed(rows);
     });
   const save = () => {
-    if (metrics) change({ results });
-    else {
-      change({ variants, results: [] });
-      selectVariant(variants[0].key);
-    }
+    if (!ready || c !== edit.latest.current) return;
+    change({ variants: plan.variants, results: plan.results });
+    if (!metrics && plan.selection) selectVariant(plan.selection);
     toast(metrics ? 'Performance data imported.' : 'Variants imported.');
     close();
   };
@@ -221,7 +232,18 @@ function BulkDialog({ controls, metrics, close }: { controls: Controls; metrics:
             )}
           </>
         )}
-        <ErrorLine text={error || issue} />
+        {existing > 0 && feed.length > 0 && (
+          <Options<Strategy>
+            label="Existing rows"
+            value={strategy}
+            onChange={setStrategy}
+            options={[
+              { id: 'update', name: 'Update matching keys and keep other rows' },
+              { id: 'replace', name: 'Replace the list with this file' },
+            ]}
+          />
+        )}
+        <ErrorLine text={error || issue || (count ? plan.issue : '')} />
         {count > 0 && (
           <>
             <div
@@ -295,13 +317,32 @@ function BulkDialog({ controls, metrics, close }: { controls: Controls; metrics:
                 clip sound are muted. The soundtrack stays.
               </Note>
             )}
-            <Note>
-              {metrics
-                ? 'This replaces current results.'
-                : 'This replaces current variants and clears their performance data.'}{' '}
-              A new version will be saved.
-            </Note>
-            <button type="button" className="vc-btn vc-primary" onClick={save}>
+            <div role="status" className="vc-stack">
+              <b>
+                {plan.added.length} new · {plan.changed.length} updated · {plan.removed.length} removed
+              </b>
+              {plan.identical ? (
+                <small>These rows already match. No changes are needed.</small>
+              ) : (
+                <small>
+                  {metrics
+                    ? 'Amounts are totals for each key. New totals replace earlier amounts.'
+                    : 'Only changed or removed ads lose their results.'}{' '}
+                  Saving a new version requires approval again before publishing.
+                </small>
+              )}
+              {!!plan.changed.length && <small>Updated keys · {plan.changed.join(', ')}</small>}
+              {!!plan.removed.length && <small>Removed keys · {plan.removed.join(', ')}</small>}
+              {!!plan.cleared.length && <small>Results to clear · {plan.cleared.join(', ')}</small>}
+            </div>
+            {!!losses && (
+              <Toggle
+                label="I have reviewed the rows and results to remove"
+                checked={approved === plan}
+                onChange={(value) => setApproved(value ? plan : undefined)}
+              />
+            )}
+            <button type="button" className="vc-btn vc-primary" onClick={save} disabled={!ready}>
               Import {count} {count === 1 ? 'row' : 'rows'}
             </button>
           </>

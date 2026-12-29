@@ -125,7 +125,7 @@ const campaign = {
       steps: [
         [
           'Prepare your rows',
-          'Use a header row and one item per line. Import a CSV or tab-separated file with up to 100 variants. Map the columns and review the values before importing.',
+          'Use a header row and one item per line. Import up to 100 variants. Matching keys update in place. Review changed and removed rows. Unchanged ads keep their results.',
         ],
         [
           'Replace the right fields',
