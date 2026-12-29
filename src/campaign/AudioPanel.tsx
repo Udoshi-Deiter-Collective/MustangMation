@@ -168,7 +168,16 @@ export function AudioPanel(props: Controls) {
     {c.captions && <small>Captions use estimated timing across the video. Verify against the final audio.</small>}
     {c.narration && <button type="button" className="vc-link" onClick={() => saveFile(new Blob([subtitleFile(c)],{type:'text/plain'}),fileName(c.title)+'.srt')}>
       <Download size={15}/>Download SRT</button>}
-    <hr/><Track {...props} channel="voice"/><hr/><Track {...props} channel="soundtrack"/>
+    <hr/><Track {...props} channel="voice"/>
+    {c.voice && <>
+      <Toggle label="Lower background audio during speech" checked={!!c.duckingDb} onChange={enabled=>change({duckingDb:enabled?12:undefined})}/>
+      {c.duckingDb && <>
+        <Slider label="Background reduction" min={1} max={36} step={1} value={c.duckingDb} display={'−'+c.duckingDb+' dB'}
+          onChange={duckingDb=>change({duckingDb},'duckingDb')}/>
+        <small>The soundtrack and clip audio fade down as the voice enters and recover in pauses.</small>
+      </>}
+    </>}
+    <hr/><Track {...props} channel="soundtrack"/>
     <small>Only upload audio you have rights to use. Sound is included in video exports.</small>
   </div>;
 }

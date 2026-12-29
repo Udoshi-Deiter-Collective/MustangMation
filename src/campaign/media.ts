@@ -1,3 +1,4 @@
+import { applyEnvelope, levelAt, voiceEnvelope, voiceLevels, type GainPoint, type VoiceLevels } from './mix';
 import { clipAudio, clipRange, clipTime } from './clip';
 import { mediaUrl, timeline, atTime, type Asset, type Campaign } from './model';
 import { fetchFile,type Source } from './client';
@@ -8,6 +9,9 @@ export class SceneMedia {
   private readonly owned = new Set<string>();
   private readonly recordings = new Map<string, Blob>();
   private readonly tracks = new Map<string, HTMLAudioElement>();
+  private voiceBuffer?: AudioBuffer;
+  private levels?: VoiceLevels;
+  private ducking?: { key:string; points:GainPoint[] };
   private readonly signal: AbortSignal;
   private controller = new AbortController();
   private unbind?: () => void;
@@ -61,6 +65,16 @@ export class SceneMedia {
           media.layers.set(id, img);
         }
       })]);
+      if (audio && c.voice && c.duckingDb) {
+        const voice=media.recordings.get(c.voice.id);
+        if (!voice) throw new Error('Choose a voiceover before lowering background audio.');
+        const bytes=await voice.arrayBuffer();
+        media.signal.throwIfAborted();
+        const buffer=await new OfflineAudioContext(2,1,48000).decodeAudioData(bytes);
+        media.signal.throwIfAborted();
+        media.voiceBuffer=buffer;
+        media.levels=voiceLevels(buffer);
+      }
       return media;
     } catch (e) {
       media.dispose();
@@ -100,13 +114,22 @@ export class SceneMedia {
     await wait;
   }
 
+  private gainLane(c:Campaign) {
+    const key = JSON.stringify([c.voice,c.duration,c.duckingDb]);
+    if(this.ducking?.key !== key) {
+      this.ducking={ key, points:voiceEnvelope(this.levels,c.voice,c.duration,c.duckingDb) };
+    }
+    return this.ducking.points;
+  }
+
   sync(c: Campaign, time: number, playing: boolean) {
+    const background = levelAt(this.gainLane(c), time);
     const { shot, start } = atTime(c, time);
     for (const [id, element] of this.layers) {
       if (!(element instanceof HTMLVideoElement)) continue;
       if (id !== shot.media) { element.pause(); continue; }
       element.muted=!shot.clipVolume;
-      element.volume=shot.clipVolume ?? 0;
+      element.volume=(shot.clipVolume ?? 0) * background;
       const target = clipTime(shot,element.duration,time-start);
       if (Math.abs(element.currentTime - target) > (playing ? .13 : .003)) element.currentTime = target;
       if (playing && element.paused) void element.play().catch(() => {});
@@ -115,7 +138,9 @@ export class SceneMedia {
     for (const [id, el] of this.tracks) {
       const track = c.voice?.id === id ? c.voice : c.soundtrack;
       if (!track || !playing) { el.pause(); continue; }
-      el.volume = track.volume;
+      const fade = track.loop ? .4 : .05;
+      const endGain = Math.min(1,Math.max(0,(c.duration-time)/fade));
+      el.volume = track.volume * endGain * (track===c.voice ? 1 : background);
       const rate = track.rate ?? 1;
       if (el.playbackRate !== rate) { el.preservesPitch = false; el.playbackRate = rate; }
       const seconds = time * rate + track.start;
@@ -131,6 +156,9 @@ export class SceneMedia {
     if (!this.tracks.size && !clips.length) return undefined;
     if (c.voice && c.soundtrack?.id === c.voice.id) throw new Error('Use separate files for voice and soundtrack.');
     const ctx = new OfflineAudioContext(2, 48000 * c.duration, 48000);
+    const bed=ctx.createGain();
+    applyEnvelope(bed.gain,this.gainLane(c));
+    bed.connect(ctx.destination);
     for (const {shot,index,start,end,length} of clips) {
       const source=this.recordings.get(shot.media);
       const layer=this.layers.get(shot.media);
@@ -146,7 +174,7 @@ export class SceneMedia {
       gain.gain.linearRampToValueAtTime(shot.clipVolume!,start+fade);
       gain.gain.setValueAtTime(shot.clipVolume!,end-fade);
       gain.gain.linearRampToValueAtTime(0,end);
-      player.connect(gain).connect(ctx.destination);
+      player.connect(gain).connect(bed);
       player.start(start);
       player.stop(end);
     }
@@ -155,8 +183,9 @@ export class SceneMedia {
       const node = this.recordings.get(track.id);
       if (!node) throw new Error('An audio track is missing.');
       this.signal.throwIfAborted();
-      const bytes = await node.arrayBuffer();
-      const buffer = await ctx.decodeAudioData(bytes);
+      const buffer = track===c.voice && this.voiceBuffer
+        ? this.voiceBuffer : await ctx.decodeAudioData(await node.arrayBuffer());
+      this.signal.throwIfAborted();
       if (track.start >= buffer.duration) throw new Error('The audio start is beyond the end of the recording.');
       const player = ctx.createBufferSource();
       player.buffer = buffer;
@@ -166,7 +195,7 @@ export class SceneMedia {
       gain.gain.setValueAtTime(track.volume, 0);
       gain.gain.setValueAtTime(track.volume, c.duration - (track.loop ? .4 : .05));
       gain.gain.linearRampToValueAtTime(0, c.duration);
-      player.connect(gain).connect(ctx.destination);
+      player.connect(gain).connect(track===c.voice ? ctx.destination : bed);
       player.start(0, track.start);
     }
     return ctx.startRendering();
@@ -187,5 +216,8 @@ export class SceneMedia {
     this.layers.clear();
     this.tracks.clear();
     this.recordings.clear();
+    this.voiceBuffer=undefined;
+    this.levels=undefined;
+    this.ducking=undefined;
   }
 }
