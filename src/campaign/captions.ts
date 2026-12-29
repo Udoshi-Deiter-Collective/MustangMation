@@ -1,3 +1,4 @@
+import { FPS } from '../utils/narrationTimeline';
 import { splitCaptions, type CaptionCue } from './typography';
 import type { Campaign } from './model';
 
@@ -5,6 +6,40 @@ export const MAX_CUES = 200;
 const MAX_TEXT = 2_000;
 const ticks = (sec: number) => Math.round(sec * 1000);
 export const roundSeconds = (sec: number) => ticks(sec) / 1000;
+// A cue starts on the first frame whose time is at least its timestamp.
+// Rounding 2/30 s up to 67 ms would put the cue on frame 3 instead of 2.
+export function captionMarker(time: number) {
+  const frame = Math.round(time * FPS);
+  return time === frame / FPS ? Math.floor((frame * 1000) / FPS) / 1000 : roundSeconds(time);
+}
+
+export function stepCaptionFrame(time: number, direction: -1 | 1, duration: number) {
+  const frame = Math.round(time * FPS);
+  const current = time === frame / FPS || time === captionMarker(frame / FPS);
+  const target = current ? frame + direction : direction === 1 ? Math.ceil(time * FPS) : Math.floor(time * FPS);
+  return Math.max(0, Math.min(duration, target / FPS));
+}
+
+/** Move the selected cue to the playhead without changing the gaps or
+ * stretching speech. A cut outside the movie is always a visible error. */
+export function alignCaptions(rows: readonly CaptionCue[], index: number, time: number, duration: number) {
+  const delta = ticks(captionMarker(time)) - ticks(rows[index].start);
+  const move = (t: number) => (ticks(t) + delta) / 1000;
+  const shifted = rows.map((cue) => ({ ...cue, start: move(cue.start), end: move(cue.end) }));
+  if (shifted[0].start < 0 || shifted[shifted.length - 1].end > duration)
+    throw new Error('That shift would move a caption outside the video. Choose a closer time or adjust one line.');
+  return shifted;
+}
+
+/** Return the available interval only when it can hold a full caption. */
+export function captionGap(rows: readonly CaptionCue[], time: number, duration: number) {
+  const start = captionMarker(time);
+  const index = rows.findIndex((cue) => cue.end > start);
+  const end = Math.min(ticks(start) + 2000, ticks(rows[index]?.start ?? duration));
+  if (end - ticks(start) < 34) return null;
+  return { index: index < 0 ? rows.length : index, cue: { start, end: end / 1000, text: '' } };
+}
+
 export const captionTranscript = (cues: readonly CaptionCue[]) =>
   cues.map((c) => c.text.trim().replace(/\s+/g, ' ')).join(' ');
 
@@ -131,7 +166,8 @@ export function splitCue(cue: CaptionCue, playhead: number): CaptionCue[] {
   if (!canSplitCue(cue)) return [cue];
   cue = { ...cue, text: cue.text.trim() };
   const half = cue.start + (cue.end - cue.start) * 0.5;
-  const cut = roundSeconds(playhead >= cue.start + 0.034 && playhead <= cue.end - 0.034 ? playhead : half);
+  const point = captionMarker(playhead);
+  const cut = ticks(point) - ticks(cue.start) >= 34 && ticks(cue.end) - ticks(point) >= 34 ? point : roundSeconds(half);
   const desired = ((cut - cue.start) / (cue.end - cue.start)) * cue.text.length;
   const units = [...new Intl.Segmenter('und', { granularity: 'word' }).segment(cue.text)].filter(
     (part) => part.isWordLike,

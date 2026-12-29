@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { voiceLevels, voiceEnvelope, levelAt, applyEnvelope } from '../campaign/mix';
+import { narrationBars, voiceLevels, voiceEnvelope, levelAt, applyEnvelope } from '../campaign/mix';
 
 const voice = { id: 'test', start: 0, volume: 1, loop: false };
 function speech(seconds: number, ranges: number[][]) {
@@ -61,4 +61,15 @@ test('voice trims, repeats and speed affect the same gain automation used by the
   assert.deepEqual(calls, [[0, 0.1], ...points.filter((p) => p.time > 0).map((p) => [p.time, p.value])]);
   assert.equal(levelAt(voiceEnvelope(source, { ...track, loop: false }, 7, 20), 3.2), 1);
   assert.equal(levelAt(voiceEnvelope(source, { ...track, start: 3, loop: false }, 7, 20), 0.3), 1);
+});
+
+test('the caption waveform shows trimmed, repeated, rate-adjusted narration in film time', () => {
+  const source = speech(2, [[1, 1.25]]);
+  const track = { ...voice, start: 1, rate: 1.25, loop: true };
+  const bars = narrationBars(source, track, 4, 400);
+  for (const t of [0, 1.6, 3.2]) assert.ok(bars[Math.round(t * 100)] > 0.1);
+  for (const t of [0.4, 1.52, 2.4, 3.5]) assert.equal(bars[Math.round(t * 100)], 0);
+  assert.equal(narrationBars(source, { ...track, loop: false }, 4, 400)[160], 0);
+  assert.ok(narrationBars(source, { ...track, volume: 0 }, 4, 400).every((x) => x === 0));
+  assert.ok(narrationBars(source, voice, 90, 10)[0] > 0.1);
 });

@@ -34,6 +34,26 @@ export function voiceLevels(
   return { rms, duration: buffer.duration };
 }
 
+// Project measured voice levels onto the same clock as the audio mix.
+// Several voiced samples can occupy one column. Retain the loudest one so
+// that a short consonant is visible even in a long recording.
+export function narrationBars(levels: VoiceLevels, voice: Voice, length: number, columns: number) {
+  const bars = new Float32Array(columns);
+  if (!voice.volume || voice.start >= levels.duration || !levels.rms.length) return bars;
+  const rate = voice.rate ?? 1;
+  const step = Math.min(WINDOW / rate, length / columns);
+  for (let i = 0; i * step < length; i++) {
+    const t = i * step;
+    const seconds = voice.start + t * rate;
+    if (!voice.loop && seconds >= levels.duration) break;
+    const offset = voice.loop ? seconds % levels.duration : seconds;
+    const at = Math.min(levels.rms.length - 1, Math.floor((offset + 1e-8) / WINDOW));
+    const column = Math.min(columns - 1, Math.floor((t / length) * columns + 1e-8));
+    bars[column] = Math.max(bars[column], levels.rms[at] * voice.volume);
+  }
+  return bars;
+}
+
 // Project voiced samples onto the movie timeline. Trim changes the first pass
 // only. Both Web Audio and the live monitor wrap to the beginning on repeat.
 function dialogueRanges(levels: VoiceLevels, track: Voice, length: number) {

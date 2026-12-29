@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Captions, Plus, Scissors, Trash2, Upload } from 'lucide-react';
+import { Captions, StepBack, StepForward, Plus, Scissors, Trash2, Upload } from 'lucide-react';
 import {
+  alignCaptions,
+  captionGap,
+  captionMarker,
   canSplitCue,
   captionChanges,
   captionIssue,
@@ -10,9 +13,12 @@ import {
   parseSrt,
   roundSeconds,
   splitCue,
+  stepCaptionFrame,
   srtIssue,
 } from './captions';
 import { ErrorLine, FileButton, IconButton, Modal, TextField, Toggle, useTask } from './common';
+import { CaptionScrubber } from './CaptionScrubber';
+import type { VoiceLevels } from './mix';
 import type { Edit } from './editorState';
 import { PlayerBar, Preview, usePlayback } from './Preview';
 import { useCreative } from './studio';
@@ -46,7 +52,7 @@ function CueTime({
           onChange={(e) => change(e.target.valueAsNumber)}
         />
       </label>
-      <button className="vc-link" type="button" onClick={() => change(roundSeconds(now))}>
+      <button className="vc-link" type="button" onClick={() => change(captionMarker(now))}>
         Set {label.toLowerCase()} here
       </button>
     </div>
@@ -67,6 +73,7 @@ export function CaptionEditor({ edit, close }: Props) {
   const { confirm, toast } = useCreative();
   const { busy, run, error, setError } = useTask();
   const [rows, setRows] = useState<CaptionCue[]>(() => initialRows(edit));
+  const [levels, setLevels] = useState<VoiceLevels>();
   const [show, setShow] = useState(c.captions);
   const [index, setIndex] = useState(0);
   const [modified, setModified] = useState(false);
@@ -110,13 +117,20 @@ export function CaptionEditor({ edit, close }: Props) {
     });
     replace(items, index);
   };
+  const gap = !issue && captionGap(rows, clock.time, c.duration);
   const add = () => {
+    if (!gap) return;
     const items = [...rows];
-    const previous = items.filter((cue) => cue.end <= clock.time).length - 1;
-    const start = roundSeconds(clock.time);
-    const end = Math.min(start + 2, rows[previous + 1]?.start ?? c.duration);
-    items.splice(previous + 1, 0, { start, end: roundSeconds(end), text: '' });
-    replace(items, previous + 1);
+    items.splice(gap.index, 0, gap.cue);
+    replace(items, gap.index);
+  };
+  const align = () => {
+    clock.pause();
+    try {
+      replace(alignCaptions(rows, index, clock.time, c.duration), index, false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Choose a time within the video.');
+    }
   };
   const load = ([file]: File[]) =>
     run(async () => {
@@ -149,10 +163,6 @@ export function CaptionEditor({ edit, close }: Props) {
     close();
     toast(`Saved ${rows.length} timed ${rows.length === 1 ? 'caption' : 'captions'}. Your audio is unchanged.`);
   };
-  const hasGap =
-    !issue &&
-    clock.time <= c.duration - 0.034 &&
-    !rows.some((cue) => clock.time >= cue.start - 0.034 && clock.time < cue.end);
   return (
     <Modal title="Caption timing" wide locked={busy} onClose={cancel}>
       <div className="vc-stack vc-cue-sheet">
@@ -166,17 +176,54 @@ export function CaptionEditor({ edit, close }: Props) {
         <div className="vc-cue-layout">
           <div>
             <div className="vc-full-preview">
-              <Preview campaign={preview} clock={clock} resolution={720} />
+              <Preview campaign={preview} clock={clock} resolution={720} onVoiceLevels={setLevels} />
             </div>
-            <PlayerBar duration={c.duration} clock={clock} />
+            <PlayerBar
+              duration={c.duration}
+              clock={clock}
+              scrubber={
+                <CaptionScrubber
+                  clock={clock}
+                  duration={c.duration}
+                  voice={c.voice}
+                  levels={levels}
+                  cues={rows}
+                  selected={index}
+                />
+              }
+            />
             <div className="vc-row">
-              <small>Playhead {clock.time.toFixed(3)} s</small>
-              <button type="button" className="vc-link" disabled={!hasGap || rows.length >= MAX_CUES} onClick={add}>
+              <div className="vc-inline">
+                <IconButton
+                  label="Previous frame"
+                  icon={StepBack}
+                  disabled={clock.time <= 0}
+                  onClick={() => clock.seek(stepCaptionFrame(clock.time, -1, c.duration))}
+                />
+                <small>Playhead {captionMarker(clock.time).toFixed(3)} s</small>
+                <IconButton
+                  label="Next frame"
+                  icon={StepForward}
+                  disabled={clock.time >= c.duration}
+                  onClick={() => clock.seek(stepCaptionFrame(clock.time, 1, c.duration))}
+                />
+              </div>
+              <button type="button" className="vc-link" disabled={!gap || rows.length >= MAX_CUES} onClick={add}>
                 <Plus size={15} />
                 Add in gap
               </button>
             </div>
-            <small>Preview includes captions while timing. The SRT file and the video use the same timings.</small>
+            <div className="vc-row">
+              <button
+                type="button"
+                className="vc-link"
+                disabled={!!issue || busy || captionMarker(clock.time) === selected.start}
+                onClick={align}
+              >
+                Shift all to start caption {index + 1} here
+              </button>
+              <small>← → Step one frame</small>
+            </div>
           </div>
           <div className="vc-stack">
             <div className="vc-cues" role="group" aria-label="Caption list">
@@ -276,8 +323,8 @@ export function CaptionEditor({ edit, close }: Props) {
           </button>
         </div>
         <small>
-          Applying updates the transcript. Your recording stays intact. Check sync again if you change the voice or
-          duration.
+          This preview shows captions while you edit. Applying updates the transcript and timings. Your recording stays
+          intact.
         </small>
       </div>
     </Modal>

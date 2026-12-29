@@ -144,15 +144,15 @@ const campaign = {
       section: 'Audio',
       title: 'Match captions to speech',
       image: '21-caption-timing',
-      lead: 'In Audio, open Edit timing or import SRT. Start with the transcript or import a plain UTF-8 SRT file. Keep each caption within the video.',
+      lead: 'In Audio, open Edit timing or import SRT. Start with the transcript or a plain UTF-8 SRT. The waveform shows the voiceover when available.',
       steps: [
         [
           'Adjust a line',
-          'Select the line. Play the recording and pause on a word. Set the start or end here, or type the exact time in seconds. Check that captions never overlap.',
+          'Select a line. Drag the timeline to the word, then step by frame with the arrow keys. Use Set start here or Set end here, or type seconds.',
         ],
         [
           'Refine the breaks',
-          'Split at the playhead, merge with the next line or add in a silent gap. Recalculate timing redistributes the lines across the video.',
+          'Use Shift all to align the selected line with the playhead and preserve the gaps. Split, merge or add a line in a gap to refine one section.',
         ],
         [
           'Apply the edit',

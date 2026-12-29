@@ -157,6 +157,26 @@
 .vc-cue-layout { display:grid; grid-template-columns:minmax(0, .94fr) minmax(0, 1fr); gap:22px; }
 .vc-cue-layout .vc-full-preview { height:clamp(230px, 38vh, 349px); background:var(--v-sidebar); border-radius:12px; overflow:hidden; }
 .vc-cue-layout .vc-preview { height:100%; }
+.vc-cue-strip { flex:1; min-width:0; position:relative; height:42px; background:var(--v-sidebar); border:1px solid var(--v-line); border-radius:6px; }
+.vc-cue-strip:focus-within { outline:2px solid var(--v-link); outline-offset:2px; }
+.vc-cue-strip svg { display:block; width:100%; height:100%; }
+.vc-cue-strip path { fill:none; stroke:var(--v-body); }
+.vc-cue-strip rect { fill:var(--v-muted); }
+.vc-cue-strip .vc-strip-selected { fill:var(--v-link); }
+.vc-cue-strip span { position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--v-on); box-shadow:0 0 0 1px var(--v-sidebar); transform:translateX(-1px); }
+.vc-cue-strip input[type=range] { position:absolute; inset:0; cursor:ew-resize; opacity:0; width:100%; height:100%; margin:0; }
+/* Keep the whole waveform seekable. A native 16px thumb otherwise moves
+   the zero and end points in from the edges of the strip. */
+@media(forced-colors:none) {
+  .vc-cue-strip input[type=range] { appearance:none; padding:0; border:0; }
+  .vc-cue-strip input[type=range]::-webkit-slider-thumb { appearance:none; width:1px; height:42px; }
+  .vc-cue-strip input[type=range]::-moz-range-thumb { width:1px; height:42px; border:0; }
+}
+@media(forced-colors:active) {
+  .vc-cue-strip svg { display:none; }
+  .vc-cue-strip span { display:none; }
+  .vc-cue-strip input[type=range] { opacity:1; }
+}
 .vc-cue-layout .vc-stack { gap:10px; }
 .vc-cue-layout .vc-link { font-size:12px; }
 .vc-cue-layout .vc-row { gap:6px; }

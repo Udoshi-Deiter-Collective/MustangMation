@@ -1,13 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { expectNoSeriousViolations } from './support/axe';
-import { guideCamera } from './support/verioCapture';
 import { parseSrt } from '../src/campaign/captions';
 
 test('import, time and undo a caption track without changing the audio', async ({ page }, info) => {
-  const camera = guideCamera(page, info);
-  if (camera.capture) await camera.prepare();
-  else await page.setViewportSize({ width: 1024, height: 768 });
+  await page.setViewportSize({ width: 1024, height: 768 });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const panel = page.getByRole('dialog', { name: 'Caption timing' });
   const upload = (source: string) =>
@@ -45,13 +42,36 @@ test('import, time and undo a caption track without changing the audio', async (
   await panel.getByRole('slider', { name: 'Preview position' }).fill('1.75');
   await button('Set start here').click();
   await expect(start).toHaveValue('1.75');
+  const position = panel.getByRole('slider', { name: 'Preview position' });
+  const shift = button('Shift all to start caption 2 here');
+  await position.fill('0.1');
+  await shift.click();
+  await expect(panel.getByRole('alert')).toContainText('outside the video');
+  await expect(start).toHaveValue('1.75');
+  await position.fill('2');
+  await shift.click();
+  await expect(start).toHaveValue('2');
+  await expect(panel.getByRole('group', { name: 'Caption list' }).getByRole('button').first()).toContainText('0.500 s');
+  await position.fill('1.75');
+  await shift.click();
+  await expect(start).toHaveValue('1.75');
+  const strip = await position.boundingBox();
+  if (!strip) throw new Error('Missing caption scrubber');
+  await position.click({ position: { x: strip.width * 0.1, y: strip.height / 2 } });
+  expect(Math.abs(Number(await position.inputValue()) - 1.5)).toBeLessThan(0.1);
+  await position.press('Home');
+  await position.press('ArrowRight');
+  await position.press('ArrowRight');
+  await expect(position).toHaveValue('0.066');
+  await position.press('ArrowLeft');
+  await expect(position).toHaveValue('0.033');
+  await position.fill('1.75');
   await panel.getByLabel('Show captions in video').check();
   await text.fill('Take summer with you.');
   await expect(button('Apply captions')).toBeEnabled();
   await expect(panel.locator('.vc-loading')).toHaveCount(0);
   await expectNoSeriousViolations(page, info, { label: 'caption timing' });
   await page.screenshot({ path: info.outputPath('caption-editor.png') });
-  await camera.take('21-caption-timing');
   await button('Apply captions').click();
   await expect(transcript).toHaveValue('A new beginning. Take summer with you.');
   await expect(page.getByLabel('Burn in timed captions')).toBeChecked();

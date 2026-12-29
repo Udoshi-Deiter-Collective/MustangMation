@@ -115,6 +115,20 @@ export class SceneMedia {
     await wait;
   }
 
+  // Optional editor visualization. Reuse the voice already loaded for
+  // ducking, otherwise decode locally only on demand. Long source files
+  // retain normal playback without allocating another full-length buffer.
+  async voiceWaveform(id:string): Promise<VoiceLevels | undefined> {
+    if(this.levels) return this.levels;
+    const source=this.recordings.get(id);
+    if(!source || (this.tracks.get(id)?.duration ?? Infinity)>300) return;
+    const bytes=await source.arrayBuffer();
+    this.signal.throwIfAborted();
+    const buffer=await new OfflineAudioContext(2,1,24000).decodeAudioData(bytes);
+    this.signal.throwIfAborted();
+    return voiceLevels(buffer);
+  }
+
   private gainLane(c:Campaign) {
     const key = JSON.stringify([c.voice,c.duration,c.duckingDb]);
     if(this.ducking?.key !== key) {
@@ -138,7 +152,7 @@ export class SceneMedia {
     }
     for (const [id, el] of this.tracks) {
       const track = c.voice?.id === id ? c.voice : c.soundtrack;
-      if (!track || !playing) { el.pause(); continue; }
+      if (!track) { el.pause(); continue; }
       const fade = track.loop ? .4 : .05;
       const endGain = Math.min(1,Math.max(0,(c.duration-time)/fade));
       el.volume = track.volume * endGain * (track===c.voice ? 1 : background);
@@ -147,8 +161,11 @@ export class SceneMedia {
       const seconds = time * rate + track.start;
       const target = track.loop ? seconds % el.duration : seconds;
       if (target >= el.duration) { el.pause(); continue; }
-      if (Math.abs(el.currentTime - target) > .13) el.currentTime = target;
-      if (el.paused) void el.play().catch(() => {});
+      // Pause and seek accurately for short cue adjustments. Leave some
+      // tolerance while playback is advancing to avoid constant restarts.
+      if (!playing) el.pause();
+      if (Math.abs(el.currentTime - target) > (playing && !el.paused ? .13 : .001)) el.currentTime = target;
+      if (playing && el.paused) void el.play().catch(() => {});
     }
   }
 

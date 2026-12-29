@@ -44,7 +44,9 @@ In **Media**, trim a clip and decide whether to use its original sound. In **Aud
 
 Choose **Edit timing or import SRT**. Use a plain UTF-8 SRT file with ordered times and one or more lines per caption. The import accepts up to 200 captions, 128 KiB and a 2,000-character transcript. Keep all captions inside the video. The editor retains silent gaps.
 
-- Select a line to jump to its start. Pause at the correct time and select **Set start here** or **Set end here**. The time boxes accept precise seconds.
+- Select a line to jump to its start. The timeline shows cue lengths, the selected cue and, when available, a waveform of the voiceover. It follows the voice trim, speed and loop. Music and clip sound are excluded. A long source recording or a browser without audio decoding can show just the captions.
+- Drag or focus the timeline. Left and Right step one frame at 30 fps. Pause on the right word and select **Set start here** or **Set end here**. Type seconds to adjust a time directly. A frame boundary displays the millisecond just before or at that frame so a caption cannot slip a frame late.
+- If every line is equally early or late, select a line, move the playhead to where its first word should appear, then choose **Shift all**. It moves all the lines together, including silent gaps. If either end would fall outside the video, the editor leaves every line where it was.
 - **Split** uses the playhead within the selected caption, or its midpoint when the playhead is outside. **Merge next** combines two lines. Use **Add in gap** when the playhead is between captions.
 - Choose **Show captions in video** to burn them into the picture. **Apply captions** updates the transcript and timings together. The recorded audio stays intact. Download an SRT even when visible captions are off.
 - **Plain**, **Highlight word** and **Karaoke** affect visible text. Word progress is estimated within the caption. Changing the transcript resets manual timing. Changing the duration scales custom times, so check sync after a speed or length edit.

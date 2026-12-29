@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { VoiceLevels } from './mix';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CircleAlert, Pause, Play, RotateCcw } from 'lucide-react';
 import { type Asset, type Campaign, FORMATS, atTime } from './model';
 import { ErrorLine, IconButton, Spinner, timeLabel, useInView } from './common';
@@ -41,18 +42,19 @@ export function usePlayback(c: Campaign) {
 }
 export type Playback = ReturnType<typeof usePlayback>;
 
-export function PlayerBar({ clock, duration }: { clock: Playback; duration: number }) {
+export function PlayerBar({ clock, duration, scrubber }: { clock: Playback; duration: number; scrubber?: ReactNode }) {
   const { time, playing, seek, toggle } = clock;
   return <div className="vc-playback">
     <IconButton icon={playing ? Pause : time >= duration ? RotateCcw : Play} label={playing ? 'Pause preview' : 'Play preview'} onClick={toggle}/>
-    <span>{timeLabel(time)}</span>
-    <input type="range" min="0" step=".01" max={duration} aria-label="Preview position" value={time} onChange={e => seek(Number(e.target.value))}/>
+    {!scrubber && <span>{timeLabel(time)}</span>}
+    {scrubber ?? <input type="range" min="0" step=".01" max={duration} aria-label="Preview position" value={time} onChange={e => seek(Number(e.target.value))}/>}
     <span>{timeLabel(duration)}</span>
   </div>;
 }
 
-export function Preview({ campaign: c, guide, clock, source, assets, frame, clean, resolution = 1080, quiet, thumbnail, onIssues, onClipDurations }: {
+export function Preview({ campaign: c, guide, clock, source, assets, frame, clean, resolution = 1080, quiet, thumbnail, onIssues, onClipDurations, onVoiceLevels }: {
   campaign: Campaign; guide?: boolean; clock?: Playback; source?: Source; assets?: Asset[];
+  onVoiceLevels?: (levels?: VoiceLevels) => void;
   onClipDurations?: (durations:Record<string,number>)=>void;
   frame?:number;clean?:boolean;resolution?: number; quiet?: boolean; thumbnail?: boolean; onIssues?: (issues: string[]) => void;
 }) {
@@ -85,6 +87,16 @@ export function Preview({ campaign: c, guide, clock, source, assets, frame, clea
     for (const [id,layer] of media.layers) if(layer instanceof HTMLVideoElement) durations[id]=layer.duration;
     onClipDurations(durations);
   },[media,onClipDurations]);
+  useEffect(()=>{
+    if (!onVoiceLevels) return;
+    onVoiceLevels(undefined);
+    if (!media || !c.voice) return;
+    let alive = true;
+    void media.voiceWaveform(c.voice.id).then(levels => {
+      if (alive) onVoiceLevels(levels);
+    }).catch(()=>{ /* The timing strip and audio preview still work without a waveform. */ });
+    return () => { alive = false; };
+  },[media,c.voice?.id,onVoiceLevels]);
   useLayoutEffect(() => {
     if (!media || !ref.current) return;
     const ctx = ref.current.getContext('2d');

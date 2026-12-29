@@ -45,6 +45,35 @@ test('OpenReel editing kit • clips, WAV and corrected SRT return through 11 ch
   await button('Audio').click();
   await page.locator('input[type=file][aria-label="Upload voiceover"]').setInputFiles(wav);
   await expect(page.getByRole('slider', { name: 'Voiceover volume' })).toBeVisible({ timeout: 20000 });
+  // The main canvas also loads its own narration after upload.
+  await expect(page.getByRole('region', { name: 'Canvas' }).locator('.vc-loading')).toHaveCount(0);
+  // Observe the actual narration element allocated for the timing monitor.
+  // It lives outside the DOM. Preserve native playback and seek behavior.
+  const monitor = await page.evaluateHandle(() => {
+    const create = document.createElement;
+    let current: HTMLAudioElement | undefined;
+    document.createElement = new Proxy(create, {
+      apply(target, receiver, args) {
+        const el = Reflect.apply(target, receiver, args);
+        if (el instanceof HTMLAudioElement) {
+          // A document save can refresh the underlying preview at the same time.
+          // Track the element actually seeking in response to each user action.
+          el.addEventListener('seeking', () => {
+            current = el;
+          });
+        }
+        return el;
+      },
+    });
+    return {
+      restore() {
+        document.createElement = create;
+      },
+      time() {
+        return current?.currentTime;
+      },
+    };
+  });
   await button('Edit timing or import SRT').click();
   await page
     .getByRole('dialog', { name: 'Caption timing' })
@@ -55,6 +84,25 @@ test('OpenReel editing kit • clips, WAV and corrected SRT return through 11 ch
       buffer: Buffer.from(srt),
     });
   await expect(page.getByLabel('Caption text')).toHaveValue(/^This weekend/);
+  const timing = page.getByRole('dialog', { name: 'Caption timing' });
+  await expect(timing.getByTestId('caption-wave')).toHaveAttribute('d', /^M/);
+  await monitor.evaluate((m) => m.restore());
+  const position = timing.getByRole('slider', { name: 'Preview position' });
+  const spokenTime = () => monitor.evaluate((m) => m.time());
+  await timing.getByRole('group', { name: 'Caption list' }).getByRole('button').nth(1).click();
+  await expect.poll(spokenTime).toBeCloseTo(5, 3);
+  await position.press('ArrowRight');
+  await expect.poll(spokenTime).toBeCloseTo(151 / 30, 3);
+  await position.press('ArrowLeft');
+  await expect.poll(spokenTime).toBeCloseTo(5, 3);
+  await timing.getByRole('button', { name: 'Previous frame' }).click();
+  await expect.poll(spokenTime).toBeCloseTo(149 / 30, 3);
+  await timing.getByRole('button', { name: 'Next frame' }).click();
+  await expect.poll(spokenTime).toBeCloseTo(5, 3);
+  await position.fill('6.28');
+  await expect.poll(spokenTime).toBeCloseTo(6.28, 3);
+  await monitor.dispose();
+  await camera.take('21-caption-timing');
   await button('Apply captions').click();
   await expect(button('Version history · Saved')).toBeVisible({ timeout: 15000 });
   await button('Export').click();
