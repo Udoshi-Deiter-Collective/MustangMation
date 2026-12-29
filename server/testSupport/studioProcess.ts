@@ -8,7 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { CREDENTIALS } from '../../src/types/admin';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const TSX = path.join(ROOT, 'node_modules/.bin/tsx');
+// Match the service's Node entry point. The tsx CLI may kill its child after
+// a short signal-relay deadline, before a busy renderer can drain its lease.
+// Resolve from this file because the test process runs in a scratch directory.
+const TSX_LOADER = import.meta.resolve('tsx');
 
 export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -84,7 +87,7 @@ async function spawnStudio(opts: StudioProcessOptions): Promise<{ proc: StudioPr
   const port = await freePort();
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-proc-'));
   let out = '';
-  const child = spawn(TSX, [path.join(ROOT, 'server.ts')], { cwd: scratch, env: productionEnv(opts, port), stdio: 'pipe', detached: true });
+  const child = spawn(process.execPath, ['--import', TSX_LOADER, path.join(ROOT, 'server.ts')], { cwd: scratch, env: productionEnv(opts, port), stdio: 'pipe', detached: true });
   child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString('utf8'); });
   child.stderr.on('data', (chunk: Buffer) => { out += chunk.toString('utf8'); });
   const exit = new Promise<number | null>((resolve) => child.once('exit', (code) => {
@@ -94,15 +97,15 @@ async function spawnStudio(opts: StudioProcessOptions): Promise<{ proc: StudioPr
   const proc: StudioProcess = {
     base: `http://127.0.0.1:${port}`,
     pid: child.pid ?? -1,
-    // tsx re-spawns node, so a bare SIGKILL would orphan the real server: signal the process group this helper created (its own child only).
+    // Include render subprocesses when simulating a full process-group failure.
     kill: (signal) => {
-      if (child.pid === undefined || child.exitCode !== null) return;
+      if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
       try { process.kill(-child.pid, signal); } catch { child.kill(signal); }
     },
     output: () => out,
     exit,
     async stop() {
-      if (child.exitCode !== null) return;
+      if (child.exitCode !== null || child.signalCode !== null) return;
       child.kill('SIGTERM');
       const grace = delay(10_000, undefined);
       try {
@@ -110,10 +113,9 @@ async function spawnStudio(opts: StudioProcessOptions): Promise<{ proc: StudioPr
       } finally {
         grace.clear();
       }
-      if (child.exitCode === null) child.kill('SIGKILL');
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
       await exit;
-      // tsx can exit on the relayed SIGTERM before the real server it spawned has drained, so wait for the whole
-      // process group (this helper's own detached child only) before callers inspect what shutdown left behind.
+      // Wait for the isolated process group, including any remaining renderer children.
       if (!(await groupGone(child.pid, 10_000))) {
         try { process.kill(-(child.pid as number), 'SIGKILL'); } catch { /* already gone */ }
         await groupGone(child.pid, 5_000);
@@ -143,7 +145,7 @@ export async function startStudioProcess(opts: StudioProcessOptions, timeoutMs =
   const deadline = Date.now() + timeoutMs;
   try {
     while (Date.now() < deadline) {
-      if (child.exitCode !== null) throw new Error(`studio process exited early (${child.exitCode}): ${proc.output().slice(-2000)}`);
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error(`studio process exited early (${child.exitCode}): ${proc.output().slice(-2000)}`);
       try {
         const res = await fetch(`${proc.base}/api/health`);
         if (res.status === 200) return proc;
