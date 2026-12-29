@@ -69,6 +69,17 @@ test('a film fills the master at its own colours, with the words and the narrati
   assert.ok(progress.length > 0);
 });
 
+test('bright card edges do not leak out of the safe zone when compressed', { timeout: 300_000 }, async () => {
+  const { masterPath } = await encode('drawn', { title: 'Keyboard e2e 150' });
+  for (const side of ['90:980:0:270', '90:980:990:270']) {
+    const { stdout } = await run('ffmpeg', ['-nostdin', '-v', 'error', '-i', masterPath, '-vf', `extractplanes=y,crop=${side}`, '-f', 'rawvideo', '-'],
+      { encoding: 'buffer', maxBuffer: 256 * 1024 * 1024 });
+    const peak = stdout.reduce((most, luma) => Math.max(most, luma), 0);
+    // File QA's limit is 40 and the background is about 30. Every frame is read, where file QA samples ten a second.
+    assert.ok(stdout.length > 0 && peak <= 34, `${side}: brightest pixel ${peak}`);
+  }
+});
+
 test('illustrations are read from the render folder, and a missing one is named', { timeout: 300_000 }, async () => {
   const id = (i: number) => String(i).repeat(64);
   const scenes = fixtureScenes.map((scene, i) => ({ ...scene, panel: { id: id(i) } })) as StoryboardScene[];

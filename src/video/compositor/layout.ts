@@ -26,8 +26,11 @@ interface Figure { label?: string; value: string; note?: string; tone: Tone }
 
 const CENTRE_X = (SAFE_ZONE.x0 + SAFE_ZONE.x1) / 2;
 const BRAND_MARK: Box = { x: 112, y: 280, w: 68, h: 68 };
-/** Between the brand mark and the caption band. */
-const CONTENT: Box = { x: SAFE_ZONE.x0, y: 364, w: SAFE_ZONE.x1 - SAFE_ZONE.x0, h: 566 };
+/**
+ * Between the brand mark and the caption band. Its sides end on H.264's 8-pixel blocks, just inside the safe zone. A bright edge in the block that holds the zone's border can
+ * leak past it when the video is compressed, and file QA then rightly fails the master.
+ */
+const CONTENT: Box = { x: 96, y: 364, w: 888, h: 566 };
 const GAP = 20;
 const CARD = { padX: 30, padY: 12, single: 290, double: 175, curve: 340 } as const;
 const SMALL_ROW = 38;
