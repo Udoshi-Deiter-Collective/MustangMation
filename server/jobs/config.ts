@@ -33,7 +33,7 @@ function clampedInt(raw: string | undefined, fallback: number, min: number, max:
 
 /** A typing mistake must not quietly choose a renderer, so an unknown value stops the start. */
 function renderEngineFrom(raw: string | undefined): RenderEngine {
-  const value = raw?.trim() || 'remotion';
+  const value = raw?.trim() || 'compositor';
   const engine = RENDER_ENGINES.find((name) => name === value);
   if (!engine) throw new Error(`RENDER_ENGINE must be one of: ${RENDER_ENGINES.join(', ')}.`);
   return engine;

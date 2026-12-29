@@ -31,7 +31,10 @@ test('src/video uses only what both bundlers accept', () => {
   for (const file of files) {
     const source = readFileSync(file, 'utf8');
     const name = path.relative(ROOT, file);
-    assert.doesNotMatch(source, /\bclassName=/, `${name}: inline styles only, Tailwind is not in the Remotion bundle`);
+    // The app's own player is not part of the bundle, so it may use the app's styles.
+    if (name !== path.join('src', 'video', 'PreviewPlayer.tsx')) {
+      assert.doesNotMatch(source, /\bclassName=/, `${name}: inline styles only, Tailwind is not in the Remotion bundle`);
+    }
     for (const specifier of importsOf(source)) {
       assert.ok(!specifier.startsWith('@/'), `${name}: relative imports only, got ${specifier}`);
       assert.ok(!specifier.startsWith('node:'), `${name}: no Node modules, got ${specifier}`);

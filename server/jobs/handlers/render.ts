@@ -168,7 +168,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       const usesClips = picture.mode === 'clips';
       const voiceover = usesClips ? null : usableVoiceover(loaded.run, await activeVersion(sql, code, 'voiceover'));
       if (config.renderEngine === 'canvas' && picture.mode === 'studio' && loaded.run.stage3?.scenes.some(s=>s.panel)) {
-        throw jobError(400, 'VALIDATION', 'Enable Remotion to render storyboard illustrations.');
+        throw jobError(400, 'VALIDATION', 'The canvas renderer cannot show storyboard illustrations. Ask an administrator to remove RENDER_ENGINE=canvas.');
       }
       const timeline = await validateAndCheck(sql, input.topicId, loaded, voiceover, !opts.afterVoiceover);
       await assertDrawableText(sql, config.renderEngine, input.topicId, loaded.run);

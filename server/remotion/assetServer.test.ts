@@ -114,7 +114,10 @@ test('counts finished downloads by name, and closing ends open ones', async () =
   } finally {
     await own.close();
   }
-  await assert.rejects(fetch(own.urls.audio), (err: Error) => (err.cause as { code?: string }).code === 'ECONNREFUSED');
+  // A connection of its own: fetch may reuse a pooled one, which is reset rather than refused.
+  await assert.rejects(new Promise((resolve, reject) => {
+    http.request(own.urls.audio, { agent: false }, resolve).on('error', reject).end();
+  }), { code: 'ECONNREFUSED' });
 });
 
 test('a missing file is reported before anything listens', async () => {

@@ -99,7 +99,14 @@ OpenArt has no API keys. Install its [command-line tool](https://github.com/Open
 
 Renders, voiceovers, videos and scene clips run as durable jobs: a Jobs tray shows progress, a job can be cancelled by the person who started it or an admin, interrupted paid work is retried only after a cost confirmation, every render and voiceover is a numbered version, and approvals are tracked so a changed narration forces a new voiceover. See HANDOFF.md, Jobs operations. `npm run test:render` also covers the render job handler and the job load and restart tests (needs FFmpeg).
 
-## Video rendering (Remotion)
+## Video rendering
+
+By default (`RENDER_ENGINE=compositor`) the studio draws every frame itself with the shared code in `src/video/compositor` and encodes it with FFmpeg. No browser is involved, and the app's preview uses the same drawing code. See `docs/RENDER_CONTRACT.md`.
+
+### Remotion, kept as a rollback
+
+The rest of this section applies only with `RENDER_ENGINE=remotion`, except that `npm run build` still builds the Remotion bundle.
+
 
 The studio renders video locally with [Remotion](https://www.remotion.dev), through `@remotion/renderer`. It does not use Remotion Studio, Remotion Lambda or Cloud Run.
 
