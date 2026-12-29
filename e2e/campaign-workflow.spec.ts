@@ -1,0 +1,152 @@
+import { expect, test, type Page } from '@playwright/test';
+import { signIn, studioCredentials } from './support/studio';
+
+const button=(page:Page,name:string)=>page.getByRole('button',{name,exact:true});
+const nav=(page:Page,name:string)=>page.getByRole('navigation',{name:'Creative tools'}).getByRole('button',{name,exact:true});
+
+test('a locked kit and a private template create independent advertising drafts', async ({page}) => {
+  await signIn(page,'editor',{campaigns:true});
+  await nav(page,'Brand kits').click();
+  await button(page,'New brand kit').click();
+  await page.getByLabel('Brand name').fill('Rosa');
+  await page.getByLabel('Required disclosure').fill('Available in participating stores.');
+  await page.getByLabel('Restricted words').fill('guaranteed');
+  await page.getByText('Lock styling and disclosure in the editor').click();
+  await button(page,'Save brand kit').click();
+  await expect(button(page,'Edit Rosa')).toBeVisible();
+  await nav(page,'Templates').click();
+  await page.getByTitle('Use Fragrance launch template').click();
+  await button(page,'Design').click();
+  await page.getByLabel('Apply a saved kit').selectOption({label:'Rosa'});
+  await expect(page.getByLabel('Required disclosure')).toBeDisabled();
+  await expect(page.getByLabel('Required disclosure')).toHaveValue('Available in participating stores.');
+  await button(page,'Copy').click();
+  await expect(page.getByLabel('Brand name')).toBeDisabled();
+  await page.getByRole('textbox',{name:'Headline',exact:true}).fill('Guaranteed results');
+  await button(page,'Review').click();
+  await expect(button(page,'Approve this version')).toBeDisabled();
+  await page.getByLabel('Private notes').fill('Keep with the original');
+  await button(page,'Copy').click();
+  await page.getByRole('textbox',{name:'Headline',exact:true}).fill('A touch of rose');
+  await button(page,'Campaign actions').click();
+  await button(page,'Save as template').click();
+  const name='Rosa holiday display';
+  await page.getByLabel('Template name').fill(name);
+  await button(page,'Save template').click();
+  await expect(page.getByText('Saved to My templates.')).toBeVisible();
+  await button(page,'Back to campaigns').click();
+  await nav(page,'Templates').click();
+  await page.reload();
+  const template=page.getByTitle('Use '+name+' template');
+  await template.click();
+  await expect(page.getByRole('textbox',{name:'Headline',exact:true})).toHaveValue('A touch of rose');
+  await expect(page.getByLabel('Brand name')).toBeDisabled();
+  await page.getByRole('textbox',{name:'Headline',exact:true}).fill('A second launch');
+  await button(page,'Review').click();
+  await expect(page.getByLabel('Private notes')).toHaveValue('');
+  await expect(button(page,'Approve this version')).toBeEnabled();
+  await button(page,'Back to campaigns').click();
+  await nav(page,'Templates').click();
+  await template.click();
+  await expect(page.getByRole('textbox',{name:'Headline',exact:true})).toHaveValue('A touch of rose');
+  await button(page,'Back to campaigns').click();
+  await nav(page,'Templates').click();
+  await button(page,'Delete template '+name).click();
+  await button(page,'Delete').click();
+  await expect(template).toHaveCount(0);
+  await nav(page,'Campaigns').click();
+  await expect(page.getByTitle('Open '+name)).toHaveCount(2);
+});
+
+test('an invited reviewer signs off one version, without access to the campaign library or internal notes', async ({browser,page})=>{
+  const reviewer=await browser.newPage();
+  const name='Rosa · private review';
+  try {
+    await signIn(page,'editor',{campaigns:true});
+    await page.getByTitle('Use Fragrance launch template').click();
+    await page.getByLabel('Campaign name').fill(name);
+    await button(page,'Review').click();
+    await page.getByLabel('Private notes').fill('Internal cost estimate');
+    await button(page,'Approve this version').click();
+    await expect(button(page,'Version history · Approved')).toBeVisible();
+    await page.getByLabel('Teammate’s account email').fill(studioCredentials('admin').email);
+    await button(page,'Request review').click();
+    await expect(page.getByText(/· Pending/)).toBeVisible();
+    await expect(button(page,'Version history · Approved')).toHaveCount(0);
+    await button(page,'Approve this version').click();
+    await expect(page.getByText(/Resolve outstanding reviews/)).toBeVisible();
+    await signIn(reviewer,'admin',{campaigns:true});
+    await nav(reviewer,'Campaigns').click();
+    await expect(reviewer.getByTitle('Open '+name)).toHaveCount(0);
+    await nav(reviewer,'Reviews').click();
+    const review=reviewer.locator('.vc-review-row').filter({hasText:name});
+    await review.getByRole('button',{name:'Review',exact:true}).click();
+    await expect(reviewer.getByRole('dialog')).toContainText('A softer signature');
+    await expect(reviewer.getByRole('dialog')).not.toContainText('Internal cost estimate');
+    await reviewer.getByLabel('Feedback').fill('Looks good for launch.');
+    await button(reviewer,'Approve version').click();
+    await expect(review).toContainText('Approved');
+    await button(page,'Refresh reviews').click();
+    await expect(page.getByText('Looks good for launch.')).toBeVisible();
+    await button(page,'Approve this version').click();
+    await expect(button(page,'Version history · Approved')).toBeVisible();
+    await button(page,'Copy').click();
+    await page.getByRole('textbox',{name:'Headline',exact:true}).fill('A different launch');
+    await expect(button(page,'Version history · Saved')).toBeVisible();
+    await button(reviewer,'Refresh').click();
+    await expect(review).toHaveCount(0);
+  } finally {await reviewer.close();}
+});
+
+test('a stale tab can recover unsaved edits as a copy and leaves the newer saved version intact',async({context,page})=>{
+  await signIn(page,'editor',{campaigns:true});
+  await page.getByTitle('Use Citrus splash template').click();
+  const title='Soda · two tabs';
+  await page.getByLabel('Campaign name').fill(title);
+  await expect(button(page,'Version history · Saved')).toBeVisible();
+  const other=await context.newPage();
+  await other.goto(page.url());
+  await expect(other.getByLabel('Campaign name')).toHaveValue(title);
+  await page.getByRole('textbox',{name:'Headline',exact:true}).fill('Saved by the first tab');
+  await expect(button(page,'Version history · Saved')).toBeVisible();
+  await other.getByRole('textbox',{name:'Headline',exact:true}).fill('An alternative');
+  await expect(other.getByRole('alert').filter({hasText:'newer version'})).toBeVisible();
+  await button(other,'Save as a copy').click();
+  await expect(other.getByLabel('Campaign name')).toHaveValue(title+' copy');
+  await expect(other.getByRole('textbox',{name:'Headline',exact:true})).toHaveValue('An alternative');
+  await page.reload();
+  await expect(page.getByRole('textbox',{name:'Headline',exact:true})).toHaveValue('Saved by the first tab');
+  await other.close();
+});
+
+test('a brief, brand direction and original image reach the script writer before any generation',async({page})=>{
+  const generation:string[]=[];
+  await page.route(/\/api\/(pipeline\/|campaigns\/generate)/,route=>{
+    generation.push(new URL(route.request().url()).pathname);
+    return route.abort();
+  });
+  await signIn(page,'editor',{campaigns:true});
+  await page.getByLabel('Campaign brief').fill('Sunrise retreat. Book a beach cottage for two.');
+  const upload=page.locator('input[type=file][aria-label="Attach media"]');
+  if (await upload.count()) await upload.setInputFiles('public/campaign/coast.webp');
+  else {
+    await button(page,'Attach media').click();
+    await page.locator('input[type=file][aria-label="Upload photos or clips"]').setInputFiles('public/campaign/coast.webp');
+  }
+  await expect(button(page,'Remove coast.webp')).toBeVisible();
+  await button(page,'Create ad').click();
+  await page.getByLabel('Brand name').fill('Sunrise');
+  await button(page,'Script & storyboard').click();
+  await expect(page.getByRole('dialog')).toContainText('Attach 1 uploaded visual');
+  await button(page,'Create production brief').click();
+  await expect(page).toHaveURL(/\/production/);
+  await expect(page.getByLabel('Script tuning notes')).toHaveValue(/Book a beach cottage for two/);
+  await expect(page.getByLabel('Script tuning notes')).toHaveValue(/Brand and product · Sunrise/);
+  await expect(page.getByText('coast.webp',{exact:true}).first()).toBeVisible();
+  await expect(button(page,'Write script').first()).toBeVisible();
+  expect(generation).toEqual([]);
+  await button(page,'Campaign workspace').click();
+  await expect(page.getByLabel('Campaign name')).toHaveValue(/Sunrise/);
+  await button(page,'Script & storyboard').click();
+  await expect(button(page,'Open linked production')).toBeVisible();
+});

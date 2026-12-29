@@ -39,6 +39,7 @@ export interface Creative {
   open: (project: Project) => void;
   create: (content: Campaign) => Promise<void>;
   saved: (project: Project) => void;
+  saveTemplate: (content: Campaign) => Promise<void>;
   saveKit: (content: BrandKit, previous?: Kit) => Promise<void>;
   remove: (doc: Kit | Project) => Promise<void>;
   addAsset: (asset: Asset) => void;

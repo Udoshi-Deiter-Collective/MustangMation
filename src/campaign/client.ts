@@ -82,12 +82,20 @@ export class CampaignClient {
     }
     return doc;
   }
+  async saveTemplate(content: Campaign): Promise<Project> {
+    const id=crypto.randomUUID();
+    if (this.signedIn) return studioRequest(docPath(id),'PUT',{kind:'template',content,revision:0});
+    const doc={id,content,revision:1,approved:null,updated:new Date().toISOString()};
+    this.scratch.templates=[doc,...this.scratch.templates];
+    return doc;
+  }
   async versions(id: string): Promise<Project[]> {
     return this.signedIn ? studioRequest(docPath(id) + '/versions') : this.past.get(id) ?? [];
   }
   async remove(doc: Project | Kit) {
     if (this.signedIn) return studioRequest<void>(docPath(doc.id), 'DELETE', { revision: doc.revision });
     this.scratch.campaigns = this.scratch.campaigns.filter(p => p.id !== doc.id);
+    this.scratch.templates = this.scratch.templates.filter(p=>p.id!==doc.id);
     this.scratch.brands = this.scratch.brands.filter(p => p.id !== doc.id);
     this.past.delete(doc.id);
   }
@@ -109,7 +117,7 @@ export class CampaignClient {
   }
   async removeAsset(id: string) {
     if (this.signedIn) return studioRequest<void>(prefix + '/assets/' + id, 'DELETE');
-    const docs = [...this.scratch.brands, ...this.scratch.campaigns, ...Array.from(this.past.values()).flat()];
+    const docs = [...this.scratch.brands, ...this.scratch.campaigns, ...this.scratch.templates, ...Array.from(this.past.values()).flat()];
     if (docs.some(d => projectAssets(d.content).includes(id))) throw new Error('This asset is used in a design or a saved version.');
     this.scratch.assets = this.scratch.assets.filter(a => a.id !== id);
     URL.revokeObjectURL(this.blobs.get(id) || '');

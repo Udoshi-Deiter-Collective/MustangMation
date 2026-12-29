@@ -5,6 +5,7 @@ import { type Asset, type Campaign, type Format, GOALS, type Kind, KINDS, kindNa
 import { catalog, fromBrief, fromDirection, industries, matchIndustry, type Direction } from './catalog';
 import { visualAccept } from './client';
 import { useCreative } from './studio';
+import { TemplateGrid } from './TemplateLibrary';
 import { ProjectGrid } from './Library';
 
 export function Create() {
@@ -184,7 +185,7 @@ export function TemplateTile({ item, onSelect, disabled }: { item: Direction; on
 }
 
 export function Templates({ home = false }: { home?: boolean }) {
-  const { go, create } = useCreative();
+  const { go, create, library } = useCreative();
   const [filter,setFilter] = useState<Kind|'all'>('all');
   const [industry, setIndustry] = useState('');
   const [query, setQuery] = useState('');
@@ -193,6 +194,9 @@ export function Templates({ home = false }: { home?: boolean }) {
   const items = [...order.map(index => catalog[index]), ...catalog.slice(order.length)].filter(item =>
     (!industry || item.industry === industry) && (filter === 'all' || item.kind === filter) &&
     [item.name,item.industry,item.search,item.brand,item.layout,item.headline].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  const mine=library.templates.filter(({content:c})=>
+    (!industry || c.industry===industry) && (filter==='all' || c.kind===filter) &&
+    [c.title,c.industry,c.brand.name,c.product,c.layout].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   const reset = () => { setIndustry(''); setFilter('all'); setQuery(''); };
   return <section className={home ? 'vc-section' : 'vc-page'}>
     <div className="vc-row">{home ? <h2>Explore templates</h2> : <h1>Templates</h1>}
@@ -211,7 +215,11 @@ export function Templates({ home = false }: { home?: boolean }) {
         options={[{id:'',name:'All industries'},...industries]}/>
     </div>
     <ErrorLine text={error}/>
-    {!items.length ? <Empty icon={Search} title="No matching templates" body="Try a different industry, type or search term.">
+    {mine.length>0 && <div className="vc-stack">
+      <h2>My templates</h2><TemplateGrid items={home ? mine.slice(0,4) : mine}/>
+      {!!items.length && <h2>Verio templates</h2>}
+    </div>}
+    {!mine.length && !items.length ? <Empty icon={Search} title="No matching templates" body="Try a different industry, type or search term.">
       <button type="button" className="vc-btn" onClick={reset}>Clear filters</button>
     </Empty> : <div className="vc-grid">
       {items.slice(0,home ? 8 : items.length).map(item => <TemplateTile item={item} key={item.name} disabled={busy}

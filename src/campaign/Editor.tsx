@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, AudioLines, ChevronLeft, ChevronRight, ChevronsLeft, Clapperboard, CloudCheck, Columns2, Copy, CopyPlus, Download, Expand, History, Image as ImageIcon, MoreHorizontal, Move, Paintbrush, Plus, Redo2, Scan, Send, ShieldCheck, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, AudioLines, ChevronLeft, ChevronRight, ChevronsLeft, Clapperboard, CloudCheck, Columns2, Copy, CopyPlus, Download, Expand, History, Image as ImageIcon, LayoutTemplate, MoreHorizontal, Move, Paintbrush, Plus, Redo2, Scan, Send, ShieldCheck, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react';
 import { type Project, type Campaign, type Shot, atTime, applyVariant, timeline, FORMATS, newShot } from './model';
 import { useCreative } from './studio';
 import { type SaveHook, useDocument } from './editorState';
@@ -12,6 +12,7 @@ import { MediaPanel } from './MediaPanel';
 import { AudioPanel } from './AudioPanel';
 import { Variants } from './Variants';
 import { copyCampaign } from './Library';
+import { SaveTemplate } from './TemplateLibrary';
 import { SaveGuest } from './Transfer';
 import { ExportDialog } from './ExportDialog';
 import { ProductionDialog, PublishDialog } from './Handoff';
@@ -21,7 +22,7 @@ const tools: Record<Section,LucideIcon> = {
   Audio:AudioLines, Variants:Columns2, Review:ShieldCheck,
 };
 const panels = { Copy:CopyPanel, Design:DesignPanel, Media:MediaPanel, Motion:MotionPanel, Audio:AudioPanel, Variants, Review:ReviewPanel };
-type Dialog = 'export'|'history'|'publish'|'production'|'preview'|'more'|'';
+type Dialog = 'export'|'history'|'publish'|'production'|'preview'|'more'|'template'|'';
 
 function HistoryList({ controls,close }: {controls: Controls;close:() => void}) {
   const { client,confirm } = useCreative();
@@ -230,6 +231,7 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
     {dialog === 'export' && <ExportDialog campaign={c} time={clock.time} variant={selected?.key ?? ''} close={close}/>}
     {dialog === 'production' && production && <ProductionDialog edit={edit} close={close}/>}
     {dialog === 'publish' && <PublishDialog controls={controls} close={close}/>}
+    {dialog === 'template' && <SaveTemplate campaign={c} close={close}/>}
     {dialog === 'more' && <Modal title="Campaign actions" onClose={close} compact>
       <div className="vc-stack">
         <div className="vc-options">
@@ -237,6 +239,7 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
           <button type="button" onClick={() => {close(); edit.redo();}} disabled={!edit.canRedo}><Redo2 size={17}/>Redo</button>
           <button type="button" onClick={() => show('history')}><History size={17}/>Version history</button>
           <button type="button" disabled={busy} onClick={() => void copy()}><CopyPlus size={17}/>Save as a copy</button>
+          <button type="button" onClick={()=>show('template')}><LayoutTemplate size={17}/>Save as template</button>
           {production && <button type="button" onClick={controls.openProduction}><Clapperboard size={17}/>Open in video studio</button>}
           <button type="button" onClick={() => show('publish')}><Send size={17}/>Publish video</button>
         </div>

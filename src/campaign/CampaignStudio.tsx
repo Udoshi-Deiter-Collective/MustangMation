@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Bell, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Check, ChevronRight, CircleHelp, Clapperboard, Command, FileVideo, FolderOpen, Images, LayoutGrid, LogIn, LogOut, MessageSquareText, PanelLeftClose, PanelLeftOpen, Radio, Search, Send, Settings2, ShieldCheck, Sparkles, Upload, UserCircle2, X, type LucideIcon } from 'lucide-react';
 import { CampaignClient, messageOf, noProviders, type Review } from './client';
-import { emptyLibrary, type Library, type Project, type Asset, type Campaign, campaignSchema, kitSchema, type Kit, type BrandKit } from './model';
+import { emptyLibrary, type Library, type Project, type Asset, type Campaign, campaignSchema, templateContent, kitSchema, type Kit, type BrandKit } from './model';
 import { type Creative, type Page, type Production, Studio, useCreative } from './studio';
 import { ErrorLine, IconButton, Modal, Spinner, useStudioTheme, Verio } from './common';
 import { Create, Templates } from './Create';
@@ -40,6 +40,7 @@ function Lookup({ close }: { close: () => void }) {
     ...(Object.entries(pages) as [Page, typeof pages[Page]][]).map(([id,p]) => ({ title:p.name,type:'Go to',icon:p.icon,action:() => go(id) })),
     { title:'Video production', type:'Open', icon:Clapperboard, action:() => production ? production.open('home') : signIn() },
     { title:'Upload a finished video', type:'Open', icon:Upload, action:() => production ? production.upload() : go('publish') },
+    ...library.templates.map(doc=>({title:doc.content.title,type:'My template',icon:LayoutGrid,action:()=>create(templateContent(doc.content))})),
     ...catalog.map(item => ({ title:item.name, type:item.industry, icon:LayoutGrid, action:() => create(fromDirection(item)) })),
   ].filter(item => (item.title + ' ' + item.type).toLowerCase().includes(search.trim().toLowerCase()));
   useEffect(() => { ref.current?.children[selected]?.scrollIntoView({block:'nearest'}); },[selected]);
@@ -214,20 +215,28 @@ export default function CampaignStudio({ production }: { production?: Production
     const doc = await client.save(crypto.randomUUID(),valid.data,0);
     saved(doc); open(doc);
   };
+  const saveTemplate = async (campaign:Campaign) => {
+    const content = templateContent(campaignSchema.parse(campaign));
+    if (!content.title) throw new Error('Give the template a name.');
+    const doc=await client.saveTemplate(content);
+    setLibrary(prev=>({...prev,templates:[doc,...prev.templates]}));
+    toast('Saved to My templates.');
+  };
   const saveKit = async (kit: BrandKit, previous?: Kit) => {
     const doc = await client.save(previous?.id ?? crypto.randomUUID(),kitSchema.parse(kit),previous?.revision ?? 0);
     setLibrary(prev => ({ ...prev, brands:[doc,...prev.brands.filter(k => k.id !== doc.id)] }));
     toast('Brand kit saved.');
   };
   const remove = async (doc: Project|Kit) => {
+    const template = library.templates.some(t=>t.id===doc.id);
     const campaign = 'title' in doc.content;
-    if (!await confirm({title:'Delete ' + (campaign ? 'campaign' : 'brand kit') + '?',yes:'Delete',danger:true,
-      body:campaign ? 'The design, its reviews and saved versions will be removed. Media, video productions and published posts stay intact.' :
+    if (!await confirm({title:'Delete ' + (template ? 'template' : campaign ? 'campaign' : 'brand kit') + '?',yes:'Delete',danger:true,
+      body:template?'Existing campaigns and media will stay in your library.':campaign ? 'The design, its reviews and saved versions will be removed. Media, video productions and published posts stay intact.' :
         'Existing campaigns will keep their brand settings.'})) return;
     await client.remove(doc);
-    setLibrary(prev => ({...prev, campaigns:prev.campaigns.filter(d => d.id !== doc.id),brands:prev.brands.filter(d => d.id !== doc.id)}));
+    setLibrary(prev => ({...prev, campaigns:prev.campaigns.filter(d => d.id !== doc.id),templates:prev.templates.filter(d=>d.id!==doc.id),brands:prev.brands.filter(d => d.id !== doc.id)}));
     setReviews(prev => prev.filter(r => r.documentId !== doc.id));
-    toast(campaign ? 'Campaign deleted.' : 'Brand kit deleted.');
+    toast(template?'Template deleted.':campaign ? 'Campaign deleted.' : 'Brand kit deleted.');
   };
   const addAsset = (item: Asset) => setLibrary(prev => ({ ...prev, assets:[item,...prev.assets.filter(a => a.id !== item.id)] }));
   const upload = async (files: File[]) => {
@@ -245,7 +254,7 @@ export default function CampaignStudio({ production }: { production?: Production
     toast('Media deleted.');
   };
   const signIn = async () => {
-    if ((library.campaigns.length || library.brands.length || library.assets.length) && !await confirm({ title:'Leave the guest workspace?',
+    if ((library.campaigns.length || library.templates.length || library.brands.length || library.assets.length) && !await confirm({ title:'Leave the guest workspace?',
       body:'Signing in clears temporary work in this tab. Download any designs you want to keep before leaving.',yes:'Continue to sign in'})) return;
     location.assign('/studio');
   };
@@ -253,7 +262,7 @@ export default function CampaignStudio({ production }: { production?: Production
   const views: Record<Page,ReactNode> = {create:<Create/>, campaigns:<Campaigns/>, media:<MediaLibrary/>, brands:<Brands/>, templates:<Templates/>,
     reviews:<Reviews/>,publish:<Distribution/>, help:<Guide/>};
   const loading = <div className="vc-loading"><Spinner label="Opening Verio…"/></div>;
-  return <Studio.Provider value={{ client, production, page, library, reviews, capabilities, go, open, create, saved, saveKit, remove,
+  return <Studio.Provider value={{ client, production, page, library, reviews, capabilities, go, open, create, saved, saveTemplate, saveKit, remove,
     addAsset, upload, removeAsset, refreshReviews, toast, signIn, confirm }}>
     <div className={'vc' + (dark ? ' vc-dark' : ' vc-light')}>
       {project && status === 'ready' ? <Suspense fallback={loading}><Editor key={project.id} project={project} flush={flush}/></Suspense> :

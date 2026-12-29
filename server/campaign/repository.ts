@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  assetUsesValid, campaignChecks, campaignSchema, kitSchema, projectAssets,
+  assetUsesValid, campaignChecks, campaignSchema, kitSchema, projectAssets, templateContent,
   type Asset, type BrandKit, type Campaign, type Project, type Kit,
 } from '../../src/campaign/model';
 import type { Sql, TxSql } from '../db/pool';
@@ -15,9 +15,10 @@ export function read<T>(schema: z.ZodType<T>, source: unknown): T {
 }
 const documentBody = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('campaign'), revision: z.number().int().nonnegative(), content: campaignSchema }).strict(),
+  z.object({ kind: z.literal('template'), revision:z.literal(0), content:campaignSchema.transform(templateContent).refine(c=>!!c.title) }).strict(),
   z.object({ kind: z.literal('brand'), revision: z.number().int().nonnegative(), content: kitSchema }).strict(),
 ]);
-type RecordRow = (Project & { kind:'campaign' }) | (Kit & { kind:'brand' });
+type RecordRow = (Project & { kind:'campaign' }) | (Project & { kind:'template' }) | (Kit & { kind:'brand' });
 const MAX_VERSIONS = 20;
 const MAX_MEDIA = 1024 * 1024 * 1024 * 2;
 const conflict = () => issue(409, 'A newer version exists. Reload or save your changes as a copy.');
@@ -36,7 +37,7 @@ export async function library(sql: Sql, owner: string) {
     sql<Asset[]>`select id, name, mime, origin, created_at as created, octet_length(payload) as bytes
       from studio.creative_assets where owner_id = ${owner} order by created_at desc`,
   ]);
-  return { campaigns: docs.filter(d => d.kind === 'campaign'), brands: docs.filter(d => d.kind === 'brand'), assets };
+  return { campaigns: docs.filter(d => d.kind === 'campaign'), templates:docs.filter(d=>d.kind==='template'), brands: docs.filter(d => d.kind === 'brand'), assets };
 }
 
 async function current(tx: TxSql, owner: string, id: string) {
@@ -127,6 +128,7 @@ export async function approve(sql: Sql, owner: string, id: string, revision: num
     await lock(tx, owner);
     const old = await current(tx, owner, id);
     if (!old || old.revision !== revision) return conflict();
+    if (old.kind !== 'campaign') issue(400, 'Choose a campaign.');
     requireApprovable(old.content);
     const [pending] = await tx`select id from studio.creative_reviews where owner_id = ${owner}
       and document_id = ${id} and revision = ${revision} and decision is distinct from 'approve' limit 1`;

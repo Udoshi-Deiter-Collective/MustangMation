@@ -90,9 +90,9 @@ export interface DocumentRecord<T> {
 export type Project = DocumentRecord<Campaign>;
 export type Kit = DocumentRecord<BrandKit>;
 export type Asset = { id: string; name: string; mime: string; bytes: number; created: string; origin: string };
-export interface Library { campaigns: Project[]; brands: Kit[]; assets: Asset[] }
+export interface Library { campaigns: Project[]; templates: Project[]; brands: Kit[]; assets: Asset[] }
 export interface Capabilities { image: boolean; copy: boolean; voice: boolean; localVoice: boolean }
-export const emptyLibrary = (): Library => ({ campaigns: [], brands: [], assets: [] });
+export const emptyLibrary = (): Library => ({ campaigns: [], templates: [], brands: [], assets: [] });
 export const mediaUrl = (key: string) => key === 'plain' || key === 'abstract' ? '' :
   (ART as readonly string[]).includes(key) ? '/campaign/' + key + '.webp' : '/api/campaigns/assets/' + key;
 export const mediaType = (mime: string) => mime.split('/')[0] as 'image' | 'video' | 'audio';
@@ -109,6 +109,9 @@ export const emptyCampaign = (): Campaign => ({
   duration: 15, voice: null, soundtrack: null, narration: '', captions: false, variants: [], results: [],
   notes: '', alt: '', stageTopic: null, textScale: 1, overlay: .76, align: 'auto', monochrome: false,
 });
+
+// A reusable template has no production, review or performance context.
+export const templateContent = (c: Campaign): Campaign => ({...c, title:c.title.trim(), notes:'', results:[], stageTopic:null});
 
 export function projectAssets(content: Campaign | BrandKit) {
   const ids = 'shots' in content ? [

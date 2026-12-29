@@ -234,3 +234,32 @@ test('generation uses the chosen reference and ratio, requires opt-in, checks wr
   assert.equal(voice.asset?.mime,'audio/wav');
   assert.equal((calls.at(-1) as {provider:string}).provider,'studio');
 }));
+
+test('template snapshots keep files private and cannot be approved, reviewed or mutated in place',()=>isolated(async(sql,owner)=>{
+  const {user}=await createTestUser(sql,{password:null});
+  const asset=await addAsset(sql,owner,'brand.webp','image/webp',await photo());
+  const content=vertical();
+  content.brand.logo=asset.id;
+  content.notes='Private notes';
+  content.stageTopic=13;
+  content.results=[{key:'Original',impressions:100,clicks:20,spend:10,conversions:5,revenue:50}];
+  const id=randomUUID();
+  const request={kind:'template',revision:0,content};
+  await saveDocument(sql,owner,id,request);
+  const own=await library(sql,owner);
+  assert.equal(own.templates.length,1);
+  const [snapshot]=own.templates;
+  assert.equal(snapshot.content.brand.logo,asset.id);
+  assert.equal(snapshot.content.notes,'');
+  assert.equal(snapshot.content.stageTopic,null);
+  assert.deepEqual(snapshot.content.results,[]);
+  assert.deepEqual(own.campaigns,[]);
+  assert.deepEqual((await library(sql,user.id)).templates,[]);
+  await assert.rejects(approve(sql,owner,id,1),status(400));
+  await assert.rejects(askForReview(sql,owner,id,1,user.email),status(409));
+  await assert.rejects(removeAsset(sql,owner,asset.id),status(409));
+  await assert.rejects(saveDocument(sql,owner,id,{...request,revision:1}),status(400));
+  await assert.rejects(saveDocument(sql,owner,id,document(content,1)),status(409));
+  await removeDocument(sql,owner,id,1);
+  await removeAsset(sql,owner,asset.id);
+}));
