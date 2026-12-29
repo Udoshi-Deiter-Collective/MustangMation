@@ -52,6 +52,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = [
   e('DELETE', '/api/campaigns/assets/:id', 'editor'),
   e('POST', '/api/campaigns/product', 'editor'),
   e('POST', '/api/campaigns/generate', 'editor'),
+  e('POST', '/api/campaigns/readthrough', 'editor'),
   e('POST', '/api/campaigns/encode', 'editor'),
   { method: 'GET', path: '/api/workspace', access: 'editor' },
   { method: 'PUT', path: '/api/workspace', access: 'editor' },
