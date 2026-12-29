@@ -367,3 +367,40 @@ test('trimmed footage loops its own spoken track and image together on export', 
     difference(pixels, 3000 * 10, 3000 * 25, 3000 * 10) * 0.7,
   );
 });
+
+test('a still exported from a later scene matches the frame preview and the package copy', async ({ page }, info) => {
+  await page.goto('/');
+  await page.getByTitle('Use Citrus splash template').click();
+  const last = page.getByRole('group', { name: 'Scene timeline' }).getByRole('button').nth(2);
+  await last.click();
+  await page.getByRole('textbox', { name: 'Headline', exact: true }).fill('Summer menu');
+  await page.getByLabel('Supporting text').fill('Try the summer selection.');
+  await button(page, 'Media').click();
+  await button(page, 'Use Solid color').click();
+  await button(page, 'Export').click();
+  await page.getByLabel('File format').selectOption('png');
+  await page.getByLabel('Export frame').fill('13.25');
+  await page.getByLabel('Package with copy and file details').check();
+  await button(page, 'Preview selected sizes').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('.vc-proof canvas')).toBeVisible();
+  await expect(dialog.locator('.vc-proof .vc-loading')).toHaveCount(0);
+  const pixel = await dialog.locator('.vc-proof canvas').evaluate((el: HTMLCanvasElement) => {
+    return [...el.getContext('2d')!.getImageData(1, 1, 1, 1).data];
+  });
+  const file = await download(page, info, 'ZIP');
+  const zip = await JSZip.loadAsync(await readFile(file));
+  const [row] = parseRows(await zip.file('manifest.csv')!.async('string'));
+  expect(row.scene).toBe('3');
+  expect(row.frame_seconds).toBe('13.25');
+  expect(row.headline).toBe('Summer menu');
+  expect(row.body).toBe('Try the summer selection.');
+  expect(row.social_copy).toContain('Summer menu');
+  expect(row.social_copy).not.toContain('Bright by nature');
+  const { loadImage, createCanvas } = await import('@napi-rs/canvas');
+  const img = await loadImage(await zip.file(row.filename)!.async('nodebuffer'));
+  const ctx = createCanvas(img.width, img.height).getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  const actual = ctx.getImageData(1, 1, 1, 1).data;
+  for (let i = 0; i < 4; i++) expect(Math.abs(actual[i] - pixel[i])).toBeLessThanOrEqual(2);
+});

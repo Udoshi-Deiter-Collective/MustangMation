@@ -142,3 +142,4 @@
 .vc-translation .vc-proof { height:156px; padding:6px; border:1px solid var(--v-line); background:var(--v-bg); border-radius:var(--v-radius); }
 .vc-translation p { white-space:pre-line; }
 .vc-variant-proof .vc-proof { height:190px; padding:9px; background:var(--v-bg); border-radius:var(--v-radius); }
+.vc-compare .vc-placement-alert { color:var(--v-link); font-weight:600; }

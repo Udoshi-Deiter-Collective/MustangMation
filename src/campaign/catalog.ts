@@ -32,7 +32,7 @@ function direction(
 }
 
 export const catalog: Direction[] = [
-  direction('Food & beverage', 'drink soda sparkling beverage coffee tea water juice can citrus cola', 'Citrus splash', 'Zest', 'citrus',
+  direction('Food & beverage', 'drink soda sparkling beverage coffee tea water juice can citrus cola seltzer lemonade chocolate snack cereal dairy bakery yoghurt', 'Citrus splash', 'Zest', 'citrus',
     'Bright by nature.', 'Blood orange with a little fizz.', 'Find a store', 'Sparkling drink fans', 'Sales',
     'Check ingredients, serving sizes and nutrition claims against the label.', '#fff1ce', '#691b09', 'video', 'Cover', 'Display'),
   direction('Beauty & personal care', 'fragrance perfume serum skincare beauty spa hair makeup cosmetics salon', 'Fragrance launch', 'Élan', 'atelier',
@@ -68,7 +68,7 @@ export const catalog: Direction[] = [
   direction('Software & SaaS', 'saas cloud platform tool software productivity crm ai app developer application', 'Product demo', 'Signal', 'platform',
     'One view of the work.', 'Plan, assign and review in a shared workspace.', 'See the demo', 'Teams evaluating new software', 'Leads',
     'Verify feature availability and plan limits. Use sample data in screenshots.', '#adf27c', '#18231e', 'animation', 'Center'),
-  direction('Retail & e-commerce', 'ecommerce retail product shop sale store drop discount ecommerce store online deal promotion', 'Weekend offer', 'Common Goods', 'couture',
+  direction('Retail & e-commerce', 'ecommerce retail shop sale store discount online deal promotion mall', 'Weekend offer', 'Common Goods', 'couture',
     'The weekend edit', 'A fresh selection from the shop floor.', 'Shop now', 'New and returning shoppers', 'Sales',
     'Verify discount math, eligible items, exclusions, stock and offer dates.', '#c2fa67', '#292044', 'animation', 'Poster', 'Display'),
   direction('Financial services', 'bank finance fintech banking money credit card loan investment mortgage financial payments', 'Account introduction', 'Northline', 'finance',
@@ -136,6 +136,21 @@ export function matchIndustry(brief: string): Direction {
   return best;
 }
 
+// Product facts outrank generic offers and actions such as “find a store”.
+// Do not use field names, links or internal instructions as category signals.
+export function briefDirection(parsed:ReturnType<typeof readBrief>,product?:string,headline?:string,offer?:string) {
+  if(parsed.industry){
+    const label=parsed.industry.toLowerCase();
+    const known=catalog.find(d=>d.industry.toLowerCase()===label);
+    if(known)return known;
+    const category=matchIndustry(label);
+    if(category.industry!=='Other')return category;
+  }
+  const primary=matchIndustry(product?.trim()||parsed.product);
+  if(primary.industry!=='Other')return primary;
+  return matchIndustry([headline||parsed.headline,offer||parsed.offer].filter(Boolean).join(' '));
+}
+
 export function storyFor(c: Campaign) {
   const start = c.shots[0];
   const subject = shortCopy(c.product || c.brand.name || c.title,120) || c.brand.name || start.headline;
@@ -175,7 +190,7 @@ export function fromBrief(input: {
   if(parsed.error)throw new Error(parsed.error);
   const product = input.product?.trim() || parsed.product || input.kit?.name || input.advertiser?.trim() || parsed.advertiser || parsed.headline || '';
   const name = shortCopy(product,130) || (input.url && urlAllowed(input.url)?new URL(input.url).hostname.replace(/^www\./,'').slice(0,110):'New campaign');
-  const match = input.industry ? byIndustry(input.industry) : matchIndustry([product,brief,input.offer].filter(Boolean).join(' '));
+  const match = input.industry ? byIndustry(input.industry) : briefDirection(parsed,input.product,input.headline,input.offer);
   const dir = !input.industry&&match.industry==='Other'&&input.look ? input.look:match;
   const draft = fromDirection(input.look??dir, input.kind, input.format);
   const intent=creativeIntent(brief);

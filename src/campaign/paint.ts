@@ -1,3 +1,4 @@
+import {drawProduct,photoArea} from './product';
 import {allowsInternalBreaks, breakRun, splitCaptions, textDirection, type CaptionCue} from './typography';
 import { atTime, cropFor, FORMATS, readableInk, type Campaign, type Shot } from './model';
 
@@ -179,14 +180,15 @@ export const framing = (w: number, h: number) => h / w >= 1.7 && w >= 720
   ? { x: w * .09, y: h * .146, w: w * .82, h: h * .50 }
   : { x: w * .065, y: h * .065, w: w * .87, h: h * .87 };
 
-function drawBanner(ctx: Context, c: Campaign, layers: Layers, shot: Shot, w: number, h: number, p: number, enter: number) {
+function drawBanner(ctx: Context, c: Campaign, layers: Layers, shot: Shot, w: number, h: number, p: number, enter: number, productTime:number) {
   const errors: string[] = [];
   const long = w / h > 5;
-  const photoWidth = w * (long ? .2 : .24);
+  const areaBox=photoArea(c,shot);
   const rtl=textDirection(shot.headline+' '+shot.body)==='rtl';
   const align=c.align==='auto'?(rtl?'right':'left'):c.align;
-  photo(ctx, { x:rtl?w-photoWidth:0, y:0, w:photoWidth, h }, shot, layers, c, p);
-  const margin = photoWidth + h * .14;
+  photo(ctx, areaBox, shot, layers, c, p);
+  drawProduct(ctx,c,shot,layers,productTime);
+  const margin = areaBox.w + h * .14;
   const actionWidth = w * (long ? .235 : .30);
   const area = w - margin - actionWidth - h * .14;
   const x=rtl?w-margin-area:margin;
@@ -209,7 +211,10 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
   const { w, h } = FORMATS[c.format];
   const { shot, progress, start, length } = atTime(c, time);
   const animate = !opts.hold && c.kind !== 'still' && shot.motion !== 'None';
-  const p = animate ? progress : 0;
+  // A still from a moving ad keeps the exact crop, subject pose and clip
+  // position. Hold suppresses the text entrance and full-screen wipe only.
+  const productTime=c.kind==='still'?0:progress;
+  const p = shot.motion==='None'?0:productTime;
   const enter = animate ? smooth((time - start + .08) / Math.min(.7, .38 * length)) : 1;
   const { base, accent, ink, face, disclosure } = c.brand;
   const errors: string[] = [];
@@ -220,6 +225,7 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
   ctx.fillRect(0,0,w,h);
   if (opts.clean) {
     photo(ctx, { x: 0, y: 0, w, h }, shot, layers, c, p);
+    drawProduct(ctx,c,shot,layers,productTime);
     if(opts.endCard) {
       // The advanced renderer adds its own title and caption tracks. Keep the
       // advertiser's sign-off between those bands in the 1080 x 1920 portrait.
@@ -236,7 +242,7 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
     return errors;
   }
   if (w / h > 3) {
-    const messages = drawBanner(ctx, c, layers, shot, w, h, p, enter);
+    const messages = drawBanner(ctx, c, layers, shot, w, h, p, enter,productTime);
     ctx.restore();
     return messages;
   }
@@ -252,11 +258,7 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
   const align: Align = c.align !== 'auto' ? c.align : c.layout === 'Center' || frame || c.layout === 'Editorial' ? 'center' : rtl?'right':'left';
   let safe = framing(w, h);
   const gap = u * .025;
-  const inset = c.layout === 'Editorial' ? .036 * u : 0;
-  const image: Rect = column ? { x:w * .5 + inset, y:inset, w:w * .5 - 2 * inset, h:h - 2 * inset }
-    : stacked ? { x:inset, y:inset, w:w - 2 * inset, h:h * (vertical ? .39 : .5) - 2 * inset }
-    : { x:0, y:0, w,h };
-  if(column&&rtl)image.x=inset;
+  const image=photoArea(c,shot);
   photo(ctx, image, shot, layers, c, p);
   if (!split) {
     const side=horizontal && align!=='center';
@@ -277,7 +279,7 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
     ctx.lineWidth = u * .005;
     ctx.strokeRect(.032 * u, .032 * u, w - .064 * u, h - .064 * u);
   }
-  if (animate && shot.motion === 'Pulse') {
+  if (c.kind!=='still' && shot.motion === 'Pulse') {
     const cycle = (p * 2) % 1;
     ctx.save();
     ctx.globalAlpha = .65 * (1 - cycle);
@@ -288,6 +290,9 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
     ctx.stroke();
     ctx.restore();
   }
+  // Tint, exposure, crop and monochrome affect the setting only. Preserve
+  // the customer's original product pixels over it and keep text above both.
+  drawProduct(ctx,c,shot,layers,productTime);
   if (column) safe.w = w * .5 - safe.x - .03 * u;
   else if (horizontal && align !== 'center') safe.w *= .72;
   if(column?rtl:horizontal&&align==='right')safe.x=w-safe.x-safe.w;

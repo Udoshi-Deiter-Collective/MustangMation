@@ -1,6 +1,9 @@
 import { GOALS, urlAllowed, type Kind, type Format } from './model';
 
 const fields = {
+  sector: 'industry',
+  industry: 'industry',
+  category: 'industry',
   product: 'product',
   service: 'product',
   advertiser: 'advertiser',
@@ -160,6 +163,7 @@ export function readBrief(raw: string) {
   return {
     product: supplied.product || title(subject),
     advertiser: supplied.advertiser,
+    industry: supplied.industry,
     headline: supplied.headline || ((quote?.[1].length ?? 0) <= 120 ? quote?.[1] : undefined),
     audience:
       supplied.audience || (audience && !/^(?:[\p{Sc}\d]|sale\b)/u.test(audience) ? plain(audience) : undefined),

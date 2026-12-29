@@ -58,7 +58,22 @@ const cropSchema = z.object({
 }).strict();
 export type Crop = z.infer<typeof cropSchema>;
 
+export const PACKSHOT_SAMPLE='zest-can';
+export const PRODUCT_MOTION=['Still','Lift','Push in','Sway'] as const;
+const productPoseSchema=z.object({
+  x:z.number().min(0).max(1).optional(),y:z.number().min(0).max(1).optional(),
+  size:z.number().min(.1).max(1.5).optional(),angle:z.number().min(-90).max(90).optional(),
+}).strict();
+const productLayerSchema=productPoseSchema.extend({
+  asset:z.union([z.uuid(),z.literal(PACKSHOT_SAMPLE)]),
+  shadow:z.number().min(0).max(1),motion:z.enum(PRODUCT_MOTION),
+  placements:z.partialRecord(z.enum(formats),productPoseSchema).optional(),
+}).strict();
+export type ProductLayer=z.infer<typeof productLayerSchema>;
+export type ProductPose=z.infer<typeof productPoseSchema>;
+
 export const shotSchema = cropSchema.extend({
+  productLayer:productLayerSchema.optional(),
   headline: z.string().max(120), body: z.string().max(280), media: assetKey,
   crops: z.partialRecord(z.enum(formats),cropSchema).optional(),
   exposure: z.number().min(-0.6).max(0.6),
@@ -130,7 +145,7 @@ export interface Library { campaigns: Project[]; templates: Project[]; brands: K
 export interface Capabilities { image: boolean; copy: boolean; voice: boolean; localVoice: boolean }
 export const emptyLibrary = (): Library => ({ campaigns: [], templates: [], brands: [], assets: [] });
 export const mediaUrl = (key: string) => key === 'plain' || key === 'abstract' ? '' :
-  (ART as readonly string[]).includes(key) ? '/campaign/' + key + '.webp' : '/api/campaigns/assets/' + key;
+  (key===PACKSHOT_SAMPLE || (ART as readonly string[]).includes(key)) ? '/campaign/' + key + '.webp' : '/api/campaigns/assets/' + key;
 export const mediaType = (mime: string) => mime.split('/')[0] as 'image' | 'video' | 'audio';
 export const defaultKit = (): BrandKit => ({
   name: '', accent: '#f1f2ee', base: '#131416', ink: '#ffffff', logo: null,
@@ -151,10 +166,10 @@ export const templateContent = (c: Campaign): Campaign => ({...c, title:c.title.
 
 export function projectAssets(content: Campaign | BrandKit) {
   const ids = 'shots' in content ? [
-    ...content.shots.map(s => s.media), ...content.variants.map(v => v.media),
+    ...content.shots.flatMap(s => [s.media,s.productLayer?.asset]), ...content.variants.map(v => v.media),
     content.brand.logo, content.voice?.id, content.soundtrack?.id,
   ] : [content.logo];
-  return [...new Set(ids.filter((id): id is string => Boolean(id) && !(ART as readonly unknown[]).includes(id)))];
+  return [...new Set(ids.filter((id): id is string => Boolean(id) && id!==PACKSHOT_SAMPLE && !(ART as readonly unknown[]).includes(id)))];
 }
 
 export function assetUsesValid(content: Campaign | BrandKit, assets: Pick<Asset, 'id' | 'mime'>[]) {
@@ -163,6 +178,7 @@ export function assetUsesValid(content: Campaign | BrandKit, assets: Pick<Asset,
   if (logo && !mime(logo).startsWith('image/')) return false;
   if (!('shots' in content)) return true;
   if ([content.voice, content.soundtrack].some(a => a && !mime(a.id).startsWith('audio/'))) return false;
+  if(content.shots.some(({productLayer:p})=>p && p.asset!==PACKSHOT_SAMPLE && !mime(p.asset).startsWith('image/')))return false;
   if (content.shots.some(s=>s.clipVolume && !mime(s.media).startsWith('video/'))) return false;
   const visuals = [...content.shots, ...content.variants];
   return visuals.every(v => !v.media || (ART as readonly string[]).includes(v.media) || /^(image|video)\//.test(mime(v.media)));

@@ -2,7 +2,7 @@ import { type Edit } from './editorState';
 import type { Playback } from './Preview';
 import { type Campaign } from './model';
 
-export type Section = 'Copy' | 'Design' | 'Media' | 'Motion' | 'Audio' | 'Variants' | 'Review';
+export type Section = 'Copy' | 'Design' | 'Media' | 'Product' | 'Motion' | 'Audio' | 'Variants' | 'Review';
 export interface Controls {
   edit: Edit;
   clock: Playback;

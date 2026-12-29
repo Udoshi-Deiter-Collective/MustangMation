@@ -34,7 +34,7 @@ import {
   useTask,
 } from './common';
 import { GOALS, type Kind, KINDS, kindName, mediaUrl, urlAllowed } from './model';
-import { catalog, industries, matchIndustry, type Direction } from './catalog';
+import { catalog, industries, briefDirection, type Direction } from './catalog';
 import { readBrief } from './brief';
 import { visualAccept } from './client';
 import { useCreative } from './studio';
@@ -97,8 +97,8 @@ export function Create() {
     setModal('');
     setError('');
   };
-  const suggested = matchIndustry([product, brief, offer].join(' '));
   const parsed = readBrief(brief);
+  const suggested = briefDirection(parsed, product, headline, offer);
   return (
     <div className="vc-create">
       <section

@@ -21,7 +21,7 @@ export class SceneMedia {
       signal.addEventListener('abort', onAbort, { once:true });
       media.unbind = () => signal.removeEventListener('abort',onAbort);
     }
-    const ids = [c.brand.logo, ...c.shots.map(shot => shot.media),
+    const ids = [c.brand.logo, ...c.shots.flatMap(shot => [shot.media,shot.productLayer?.asset]),
       ...(audio ? [c.voice?.id, c.soundtrack?.id] : [])].filter((s): s is string => !!s);
     try {
       await Promise.all([loadFonts(), ...[...new Set(ids)].map(async id => {

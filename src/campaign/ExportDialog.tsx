@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, FileArchive, FileText, FolderOpen, X } from 'lucide-react';
-import { ErrorLine, Modal, Note, Options, Toggle } from './common';
-import { applyVariant, type Campaign, FORMATS, formats, type Format, urlAllowed } from './model';
+import { ErrorLine, Modal, Note, Options, Toggle, Slider } from './common';
+import { applyVariant, atTime, type Campaign, FORMATS, formats, type Format, urlAllowed } from './model';
 import { outputs, exportSet, saveFile, type Output } from './export';
 import { isDisplay } from './display';
 import { packageCampaign } from './portable';
@@ -18,11 +18,25 @@ const tips: Record<Output, string> = {
   jpg: 'Full-size still. Small display placements use a 150 KB target.',
   png: 'Lossless still with text and brand graphics.',
   webp: 'Compressed web image with text and brand graphics.',
-  photo: 'Clean JPEG of the selected visual, without any ad copy, logo or overlays.',
+  photo: 'JPEG of the setting and product only. Excludes the added copy, logo and tint.',
   movie: '30 fps video with the selected audio tracks. Use a secure browser with video encoding support.',
   gif: 'Silent, single-play animation at 4 fps. Up to 30 seconds and 1920 pixels on the longest side.',
   html: 'Clickable, self-contained ZIP with scene images and CSS transitions. Motion ends within 30s. Check network-specific size and tracking requirements.',
 };
+
+function PlacementPreview({ campaign, frame, clean }: { campaign: Campaign; frame: number; clean: boolean }) {
+  const [issues, setIssues] = useState<string[]>([]);
+  const f = FORMATS[campaign.format];
+  return (
+    <div>
+      <Thumbnail campaign={campaign} frame={frame} clean={clean} onIssues={setIssues} />
+      <small>
+        {f.name} · {f.ratio}
+      </small>
+      {!!issues.length && <small className="vc-placement-alert">{issues[0]}</small>}
+    </div>
+  );
+}
 
 export function ExportDialog({
   campaign: c,
@@ -39,6 +53,8 @@ export function ExportDialog({
 }) {
   const { client, library } = useCreative();
   const [sizes, setSizes] = useState<Format[]>([c.format]);
+  const [position, setPosition] = useState(time);
+  const frame = c.kind === 'still' ? 0 : Math.max(0, Math.min(c.duration - 0.001, position));
   const [output, setOutput] = useState<Output>(c.kind === 'still' ? 'png' : 'movie');
   const [selection, setSelection] = useState<string[] | null>(null);
   const [active, setActive] = useState(variant);
@@ -91,7 +107,7 @@ export function ExportDialog({
       }
       const options = {
         campaign: c,
-        time,
+        time: frame,
         assets: library.assets,
         client,
         output,
@@ -201,7 +217,15 @@ export function ExportDialog({
                 </Note>
               )}
               {!moving && c.kind !== 'still' && (
-                <small>Exports a still frame from {time.toFixed(1)}s with the headline fully visible.</small>
+                <Slider
+                  label="Export frame"
+                  value={position}
+                  min={0}
+                  max={c.duration}
+                  step={0.01}
+                  onChange={setPosition}
+                  display={'Scene ' + (atTime(c, frame).index + 1) + ' · ' + position.toFixed(2) + 's'}
+                />
               )}
               {!!c.variants.length && (
                 <>
@@ -328,14 +352,25 @@ export function ExportDialog({
                     options={rows.map((v) => ({ id: v?.key ?? '', name: v?.key || 'Original' }))}
                   />
                 )}
+                {moving && c.kind !== 'still' && (
+                  <Slider
+                    label="Preview frame"
+                    value={position}
+                    min={0}
+                    max={c.duration}
+                    step={0.01}
+                    onChange={setPosition}
+                    display={'Scene ' + (atTime(c, frame).index + 1) + ' · ' + position.toFixed(2) + 's'}
+                  />
+                )}
                 <div className="vc-compare">
                   {sizes.map((format) => (
-                    <div key={format}>
-                      <Thumbnail campaign={{ ...applyVariant(c, current), format }} />
-                      <small>
-                        {FORMATS[format].name} · {FORMATS[format].ratio}
-                      </small>
-                    </div>
+                    <PlacementPreview
+                      key={format}
+                      campaign={{ ...applyVariant(c, current), format }}
+                      frame={frame}
+                      clean={output === 'photo'}
+                    />
                   ))}
                 </div>
               </>

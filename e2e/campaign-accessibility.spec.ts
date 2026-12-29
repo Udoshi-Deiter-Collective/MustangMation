@@ -51,7 +51,7 @@ for(const theme of ['light','dark'] as const){
     await activeNav(page,'Create').click();
     await page.getByTitle('Use Citrus splash template').click();
     await expect(page.locator('.vc-canvas canvas')).toBeVisible();
-    for(const name of ['Copy','Design','Media','Motion','Audio','Variants','Review']) {
+    for(const name of ['Copy','Design','Media','Product','Motion','Audio','Variants','Review']) {
       await button(page,name).click();
       await expect(button(page,name)).toHaveAttribute('aria-pressed','true');
       await scan(name.toLowerCase());

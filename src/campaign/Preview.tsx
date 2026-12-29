@@ -51,10 +51,10 @@ export function PlayerBar({ clock, duration }: { clock: Playback; duration: numb
   </div>;
 }
 
-export function Preview({ campaign: c, guide, clock, source, assets, resolution = 1080, quiet, thumbnail, onIssues, onClipDurations }: {
+export function Preview({ campaign: c, guide, clock, source, assets, frame, clean, resolution = 1080, quiet, thumbnail, onIssues, onClipDurations }: {
   campaign: Campaign; guide?: boolean; clock?: Playback; source?: Source; assets?: Asset[];
   onClipDurations?: (durations:Record<string,number>)=>void;
-  resolution?: number; quiet?: boolean; thumbnail?: boolean; onIssues?: (issues: string[]) => void;
+  frame?:number;clean?:boolean;resolution?: number; quiet?: boolean; thumbnail?: boolean; onIssues?: (issues: string[]) => void;
 }) {
   const { library, client } = useCreative();
   const ref = useRef<HTMLCanvasElement>(null);
@@ -62,11 +62,11 @@ export function Preview({ campaign: c, guide, clock, source, assets, resolution 
   const [error, setError] = useState('');
   const [issue, setIssue] = useState('');
   const playing = !!clock?.playing;
-  const time = clock?.time ?? 0;
+  const time = frame??clock?.time??0;
   const audio = !!clock && c.kind !== 'still';
   const src = source ?? client.source;
   const pool = assets ?? library.assets;
-  const ids = [c.brand.logo, ...c.shots.map(s => s.media), audio && c.voice?.id, audio && c.soundtrack?.id];
+  const ids = [c.brand.logo, ...c.shots.flatMap(s => [s.media,s.productLayer?.asset]), audio && c.voice?.id, audio && c.soundtrack?.id];
   const key = ids.map(id => id + ':' + (pool.find(a => a.id === id)?.mime || '')).join(',');
   const { w, h } = FORMATS[c.format];
   const scale = Math.min(1, resolution / Math.max(w,h));
@@ -90,7 +90,7 @@ export function Preview({ campaign: c, guide, clock, source, assets, resolution 
     const ctx = ref.current.getContext('2d');
     if (!ctx) { setError('Canvas is unavailable in this browser.'); return; }
     const render = () => {
-      const issues = paint(ctx, c, media.layers, time, { guide, hold:!playing && (!clock || time - atTime(c,time).start < .015) });
+      const issues = paint(ctx, c, media.layers, time, { guide, clean, hold:!playing && (!clock || time - atTime(c,time).start < .015) });
       setIssue(issues.join(' '));
     };
     const video = media.layers.get(atTime(c,time).shot.media);
@@ -98,7 +98,7 @@ export function Preview({ campaign: c, guide, clock, source, assets, resolution 
     media.sync(c, time, playing);
     render();
     return () => { if (video instanceof HTMLVideoElement) video.removeEventListener('seeked', render); };
-  }, [media, c, guide, time, playing, scale]);
+  }, [media, c, guide, clean, time, playing, scale]);
   const combined = error || issue;
   useEffect(() => { onIssues?.(combined ? [combined] : []); }, [combined, onIssues]);
   return <div className={'vc-preview' + (thumbnail ? ' vc-thumbnail' : '')} style={{ aspectRatio:w/h }}>
@@ -108,9 +108,9 @@ export function Preview({ campaign: c, guide, clock, source, assets, resolution 
   </div>;
 }
 
-export function Thumbnail({ campaign }: { campaign: Campaign }) {
+export function Thumbnail({ campaign,frame,clean,onIssues }: { campaign: Campaign;frame?:number;clean?:boolean;onIssues?:(issues:string[])=>void }) {
   const { ref, visible } = useInView<HTMLDivElement>();
   return <div className="vc-proof" ref={ref} aria-hidden="true">
-    {visible && <Preview campaign={campaign} thumbnail quiet resolution={500}/>}
+    {visible && <Preview campaign={campaign} frame={frame} clean={clean} onIssues={onIssues} thumbnail quiet resolution={500}/>}
   </div>;
 }

@@ -1,5 +1,5 @@
 import {
-  FORMATS, campaignCopy, urlAllowed, timeline, applyVariant, type Asset, type Campaign, type Format, type Variant,
+  FORMATS, campaignCopy, urlAllowed, timeline, atTime, applyVariant, type Asset, type Campaign, type Format, type Variant,
 } from './model';
 import { compactFrames, isDisplay, rasterTarget, sizeTarget } from './display';
 import { fileName, writeCsv } from './batch';
@@ -224,13 +224,16 @@ export async function exportSet(opts: RenderOpts, sizes: Format[], rows: (Varian
       if (!zip) return { file, name, oversized };
       zip.file(name, file);
       if (output === 'movie' && c.narration && includeCopy) zip.file(base + '.srt', subtitleFile(version));
-      manifest.push([key, row?.locale || c.market || '', name, w, h, file.size, version.shots[0].headline, version.shots[0].body,
-        version.cta, version.url, version.brand.disclosure, version.alt, campaignCopy(version),target || '',target ? (file.size > target ? 'over' : 'within') : '']);
+      const moving=['movie','gif','html'].includes(output);
+      const selected=atTime(version,moving?0:opts.time);
+      const copy=moving?campaignCopy(version):campaignCopy({...version,shots:[selected.shot]});
+      manifest.push([key, row?.locale || c.market || '', name, w, h, file.size, selected.shot.headline, selected.shot.body,
+        version.cta, version.url, version.brand.disclosure, version.alt, copy,target || '',target ? (file.size > target ? 'over' : 'within') : '',moving?'':selected.index+1,moving?'':opts.time]);
       n++;
     }
   }
   report(.98, 'Packaging files');
-  zip!.file('manifest.csv', writeCsv(['key','locale','filename','width','height','bytes','headline','body','cta','url','disclosure','alt','social_copy','target_bytes','size_check'], manifest));
+  zip!.file('manifest.csv', writeCsv(['key','locale','filename','width','height','bytes','headline','body','cta','url','disclosure','alt','social_copy','target_bytes','size_check','scene','frame_seconds'], manifest));
   const bundle = await zip!.generateAsync({ type:'blob' });
   signal.throwIfAborted();
   return { file:bundle, name:fileName(c.title) + '-campaign.zip', oversized };

@@ -2,7 +2,15 @@ import { detectMediaType } from './mediaType';
 import { z } from 'zod';
 import { fileName } from './batch';
 import { type CampaignClient, audioAccept, fetchFile, visualAccept } from './client';
-import { ART, assetUsesValid, campaignSchema, projectAssets, type Asset, type Campaign } from './model';
+import {
+  ART,
+  PACKSHOT_SAMPLE,
+  assetUsesValid,
+  campaignSchema,
+  projectAssets,
+  type Asset,
+  type Campaign,
+} from './model';
 
 // A .verio file is a bounded UTF-8 JSON header and the original media bytes,
 // in header order. No executable templates, remote URLs or archive extraction.
@@ -28,7 +36,7 @@ const mediaSchema = z
       .max(64 * 1024 * 1024),
   })
   .strict();
-const manifest = z.object({ campaign: campaignSchema, media: z.array(mediaSchema).max(115) }).strict();
+const manifest = z.object({ campaign: campaignSchema, media: z.array(mediaSchema).max(127) }).strict();
 type Manifest = z.infer<typeof manifest>;
 export interface EditableFile {
   campaign: Campaign;
@@ -112,7 +120,7 @@ export async function restoreCampaign(
   const files = new Map<string, Asset>();
   const c = draft.campaign;
   const resolve = (id: string) => {
-    if (ART.some((builtIn) => id === builtIn)) return id;
+    if (id === PACKSHOT_SAMPLE || ART.some((builtIn) => id === builtIn)) return id;
     const asset = files.get(id);
     if (!asset) throw invalid();
     return asset.id;
@@ -125,7 +133,11 @@ export async function restoreCampaign(
     const next = clean({
       ...c,
       brand: { ...c.brand, logo: c.brand.logo && resolve(c.brand.logo) },
-      shots: c.shots.map((s) => ({ ...s, media: resolve(s.media) })),
+      shots: c.shots.map((s) => ({
+        ...s,
+        media: resolve(s.media),
+        ...(s.productLayer && { productLayer: { ...s.productLayer, asset: resolve(s.productLayer.asset) } }),
+      })),
       variants: c.variants.map((v) => (v.media ? { ...v, media: resolve(v.media) } : v)),
       voice: c.voice && { ...c.voice, id: resolve(c.voice.id) },
       soundtrack: c.soundtrack && { ...c.soundtrack, id: resolve(c.soundtrack.id) },

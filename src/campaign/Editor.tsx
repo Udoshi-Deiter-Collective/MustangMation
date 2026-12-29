@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, AudioLines, ChevronLeft, ChevronRight, ChevronsLeft, Clapperboard, CloudCheck, Columns2, Copy, CopyPlus, Download, Expand, History, Image as ImageIcon, LayoutTemplate, MoreHorizontal, Move, Paintbrush, Plus, Redo2, Scan, Send, ShieldCheck, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, AudioLines, ChevronLeft, ChevronRight, ChevronsLeft, Clapperboard, CloudCheck, Columns2, Copy, CopyPlus, Download, Expand, History, Image as ImageIcon, LayoutTemplate, MoreHorizontal, Move, Package, Paintbrush, Plus, Redo2, Scan, Send, ShieldCheck, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react';
 import { type Project, type Campaign, type Shot, atTime, applyVariant, cropFor, cropPatch, timeline, FORMATS, newShot } from './model';
 import { useCreative } from './studio';
 import { type SaveHook, useDocument } from './editorState';
@@ -9,6 +9,8 @@ import { messageOf } from './client';
 import { type Section, type Controls } from './inspector';
 import { CopyPanel, DesignPanel, MotionPanel, ReviewPanel } from './Panels';
 import { MediaPanel } from './MediaPanel';
+import {ProductPanel} from './ProductPanel';
+import {photoArea,positionProduct,productPose} from './product';
 import { AudioPanel } from './AudioPanel';
 import { Variants } from './Variants';
 import { copyCampaign } from './Library';
@@ -18,10 +20,10 @@ import { ExportDialog } from './ExportDialog';
 import { ProductionDialog, PublishDialog, VariantHandoff } from './Handoff';
 
 const tools: Record<Section,LucideIcon> = {
-  Copy:Type, Design:Paintbrush, Media:ImageIcon, Motion:Clapperboard,
+  Copy:Type, Design:Paintbrush, Media:ImageIcon, Product:Package, Motion:Clapperboard,
   Audio:AudioLines, Variants:Columns2, Review:ShieldCheck,
 };
-const panels = { Copy:CopyPanel, Design:DesignPanel, Media:MediaPanel, Motion:MotionPanel, Audio:AudioPanel, Variants, Review:ReviewPanel };
+const panels = { Copy:CopyPanel, Design:DesignPanel, Media:MediaPanel, Product:ProductPanel, Motion:MotionPanel, Audio:AudioPanel, Variants, Review:ReviewPanel };
 type Dialog = 'export'|'history'|'publish'|'production'|'preview'|'more'|'template'|'';
 
 function HistoryList({ controls,close }: {controls: Controls;close:() => void}) {
@@ -75,7 +77,7 @@ function Sequence({ controls, current }: { controls: Controls; current: Campaign
   const insert = (copy: boolean) => {
     const shots = [...c.shots];
     const s = c.shots[index];
-    shots.splice(index + 1,0,copy ? {...s} : { ...newShot('','',s.media),x:s.x,y:s.y,fit:s.fit,zoom:s.zoom,crops:s.crops });
+    shots.splice(index + 1,0,copy ? {...s} : { ...newShot('','',s.media),x:s.x,y:s.y,fit:s.fit,zoom:s.zoom,crops:s.crops,productLayer:s.productLayer });
     update(shots,index+1);
     if (!copy) select('Copy');
   };
@@ -155,8 +157,9 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
     document.addEventListener('keydown',keys);
     return () => document.removeEventListener('keydown',keys);
   });
-  const drag = useRef<{left:number;top:number;x:number;y:number;index:number;scale:number} | null>(null);
-  const move = part === 'Media' && !clock.playing && !hide;
+  const drag = useRef<{left:number;top:number;x:number;y:number;index:number;scale:number;vertical:number} | null>(null);
+  const onProduct=part==='Product' && !!c.shots[index]?.productLayer;
+  const move = (part === 'Media'||onProduct) && !clock.playing && !hide;
   const state = edit.state === 'saving' ? 'Saving…' : edit.state === 'error' ? 'Save failed' :
     edit.state === 'changed' ? 'Unsaved changes' : !client.signedIn ? 'In this tab only' : edit.approved ? 'Approved' : 'Saved';
   return <main className={'vc-editor' + (hide ? ' vc-hide-inspector' : '')}>
@@ -207,20 +210,25 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
           onDoubleClick={() => select('Copy')}
           onPointerDown={e => {
             if (!move || e.button !== 0 || !(e.target instanceof HTMLCanvasElement)) return;
-            const s = cropFor(c.shots[index],c.format);
+            const s=onProduct?productPose(c,c.shots[index]):cropFor(c.shots[index],c.format);
             e.currentTarget.setPointerCapture(e.pointerId);
-            drag.current={left:e.clientX,top:e.clientY,index,x:s.x,y:s.y,scale:Math.max(60,e.target.clientWidth*.7)};
+            const area=photoArea(c,c.shots[index]);
+            const scale=onProduct?e.target.clientWidth*area.w/spec.w:Math.max(60,e.target.clientWidth*.7);
+            const vertical=onProduct?e.target.clientHeight*area.h/spec.h:scale;
+            drag.current={left:e.clientX,top:e.clientY,index,x:s.x,y:s.y,scale,vertical};
           }}
           onPointerMove={e => {
             const d = drag.current;
             if (!d || !move || d.index !== index) return;
-            const sign = cropFor(c.shots[index],c.format).fit === 'fill' ? -1 : 1;
-            const axis = (v:number,delta:number) => Math.max(0,Math.min(1,v+sign*delta/d.scale));
-            edit.shot(index,cropPatch(c.shots[index],c.format,{x:axis(d.x,e.clientX-d.left),y:axis(d.y,e.clientY-d.top)}));
+            const sign = !onProduct&&cropFor(c.shots[index],c.format).fit === 'fill' ? -1 : 1;
+            const axis = (v:number,delta:number,scale:number) => Math.max(0,Math.min(1,v+sign*delta/scale));
+            const patch={x:axis(d.x,e.clientX-d.left,d.scale),y:axis(d.y,e.clientY-d.top,d.vertical)};
+            const layer=c.shots[index].productLayer;
+            edit.shot(index,onProduct&&layer?{productLayer:positionProduct(layer,c.format,patch)}:cropPatch(c.shots[index],c.format,patch));
           }}
           onLostPointerCapture={() => {drag.current=null;}}>
           <Preview campaign={current} clock={clock} guide={guide} quiet onIssues={setIssues} onClipDurations={setDurations}/>
-          {move && <span className="vc-move-tip"><Move size={14}/>Drag to reposition</span>}
+          {move && <span className="vc-move-tip"><Move size={14}/>{onProduct?'Drag product':'Drag to reposition'}</span>}
           {selected && <span className="vc-variant-label">{selected.key}</span>}
         </div>
         {!!issues.length && <div className="vc-stage-alert"><ErrorLine text={issues[0]}/></div>}

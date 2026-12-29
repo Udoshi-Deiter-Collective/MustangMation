@@ -119,3 +119,14 @@ test('a long offer never breaks a price or its conditions across a scene', () =>
   assert.equal(c.shots[2].body, offer);
   assert.ok(campaignSchema.safeParse(c).success);
 });
+
+test('product and sector information outrank field names, links, action and style notes for category matching', () => {
+  const c = ad(
+    'Brand: Zest\nProduct: Sparkling blood orange\nHeadline: A splash of sun.\nOffer: Blood orange, ice cold.\nCTA: Find a store\nNotes: Use a car on the highway.',
+  );
+  assert.equal(c.industry, 'Food & beverage');
+  assert.equal(ad('Industry: Software & SaaS\nProduct: Atlas').industry, 'Software & SaaS');
+  assert.equal(ad('Sector: HVAC\nProduct: Atlas').industry, 'Construction & trades');
+  assert.equal(ad('Product: Atlas\nURL: https://example.test/hospital/medical-care').industry, 'Other');
+  assert.equal(ad('Product: Coffee\nOffer: Online store sale and promotion').industry, 'Food & beverage');
+});

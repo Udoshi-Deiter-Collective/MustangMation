@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Clapperboard, Download, ShieldCheck, Volume2 } from 'lucide-react';
 import { type PublishPlatformId } from '../types/admin';
 import { PLATFORM_LABELS } from '../components/PublishDestinations';
-import { referenceBytes } from '../utils/scriptReferences';
+import { referenceBytes, referenceCount } from '../utils/scriptReferences';
 import { useCreative } from './studio';
 import { campaignChecks, campaignCopy, type Variant, variantDraft, verticalDraft } from './model';
 import { Thumbnail } from './Preview';
@@ -22,9 +22,9 @@ export function ProductionDialog({ edit, close }: { edit: Controls['edit']; clos
   const { c, save, change } = edit;
   const [include, setInclude] = useState(true);
   const { busy, error, run } = useTask();
-  const ids = new Set([...c.shots.map((s) => s.media), c.brand.logo]);
-  const files = library.assets.filter((a) => ids.has(a.id));
-  const available = files.filter((a) => a.bytes <= referenceBytes);
+  const ids = new Set([c.brand.logo, ...c.shots.map(s=>s.productLayer?.asset), ...c.shots.map(s=>s.media)]);
+  const files = [...ids].flatMap(id=>library.assets.find(a=>a.id===id)??[]);
+  const available = files.filter((a) => a.bytes <= referenceBytes).slice(0,referenceCount);
   const [local, setLocal] = useState(false);
   const [format, setFormat] = useState<VideoFormat>(productionFormat(c));
   const [count, setCount] = useState(panelCount(c));
@@ -147,7 +147,7 @@ export function ProductionDialog({ edit, close }: { edit: Controls['edit']; clos
               />
             )}
             {files.length !== available.length && (
-              <Note>Reference files larger than 20 MiB stay in the media library.</Note>
+              <Note>Attach up to {referenceCount} references of 20 MiB each. The brand and product images come first. Extra files stay in the media library.</Note>
             )}
             <Note>
               Opening the script writer does not run a paid provider. Reference files are available for this session.

@@ -20,6 +20,8 @@ async function fixture() {
     c.results = [{ key: 'Original', impressions: 450, clicks: 67, spend: 1, conversions: 2, revenue: 5 }];
     c.brand.logo = logo.id;
     c.shots[0].media = photo.id;
+    c.shots[1].productLayer = { asset: photo.id, shadow: 0.42, motion: 'Sway', size: 0.5 };
+    c.shots[2].productLayer = { asset: 'zest-can', shadow: 0, motion: 'Still' };
     c.voice = { id: voice.id, volume: 0.7, start: 0, loop: false };
     c.variants = variantsFromCsv('key,headline,media\nété,Citron vert,citrus.webp', c, [photo]);
     const assetList = [logo, photo, voice];
@@ -51,6 +53,8 @@ test('editable drafts copy original media once, remap all uses and exclude appro
     );
     assert.ok(assets.every((a) => !projectAssets(c).includes(a.id)));
     assert.equal(saved.content.shots[0].media, saved.content.variants[0].media);
+    assert.equal(saved.content.shots[1].productLayer?.asset, saved.content.shots[0].media);
+    assert.equal(saved.content.shots[2].productLayer?.asset, 'zest-can');
     for (const a of assets) {
       const source = Array.from(opened.files.values()).find((f) => f.name === a.name)!;
       assert.deepEqual(await (await fetchFile(a, guest.source(a.id))).arrayBuffer(), await source.arrayBuffer());
