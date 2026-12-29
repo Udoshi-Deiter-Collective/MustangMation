@@ -1,3 +1,4 @@
+import { briefSummary } from '../campaign/direction';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Archive, ArrowUp, Calendar, Plus, Search, ArrowRight, Trash2, Upload, X } from 'lucide-react';
 import { STAGE_PAGE, StageActionBar } from './StageActionBar';
@@ -585,12 +586,12 @@ export function Stage1TopicList({
                           )}
                         </div>
                         <p
-                          title={topic.learningPearl}
+                          title={briefSummary(topic)}
                           className={`text-xs mt-0.5 leading-4 whitespace-normal text-[var(--color-on-surface-variant)] ${
                             isActive ? '' : 'line-clamp-2'
                           }`}
                         >
-                          {topic.learningPearl}
+                          {briefSummary(topic)}
                         </p>
                         {topic.bumpedReason && (
                           <p className="text-[11px] mt-0.5 leading-4 whitespace-normal text-[var(--color-on-warning-container)]">

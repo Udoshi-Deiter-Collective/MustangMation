@@ -46,7 +46,7 @@ export const catalog: Direction[] = [
   direction('Technology & electronics', 'headphone electronics laptop phone audio wireless earbud device camera speaker', 'Sound in motion', 'Forma', 'audio',
     'Turn the world down.', 'Wireless headphones for your quiet hours.', 'Explore the set', 'Commuters and creators', 'Traffic',
     'Confirm compatibility, battery tests, included accessories and model versions.', '#c9b6ff', '#1c1532', 'animation', 'Split'),
-  direction('Travel & hospitality', 'travel tour hotel holiday trip vacation escape resort rental island coast airbnb cruise beach', 'Coastal escape', 'Lido', 'coast',
+  direction('Travel & hospitality', 'travel tour hotel holiday trip vacation escape resort rental island coast airbnb cruise beach retreat vacation coastal cottage', 'Coastal escape', 'Lido', 'coast',
     'Take the long way.', 'A week of hidden coves on the coast of Sardinia.', 'Plan your stay', 'Travelers planning a break', 'Bookings',
     'Verify season, availability, mandatory fees and image locations.', '#fff3c8', '#083f44', 'video', 'Cover', 'Classic'),
   direction('Sports & fitness', 'sneaker shoes gear workout trainer fitness running gym sport race athletic shoe activewear', 'Race day', 'Stride', 'pace',

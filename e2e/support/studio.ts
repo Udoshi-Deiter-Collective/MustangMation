@@ -42,6 +42,10 @@ export async function signIn(
   await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
+  if (options?.keepOnboarding) {
+    await expect(page.getByRole('dialog', {name: 'Welcome to Verio'})).toBeVisible();
+    return;
+  }
   // The workspace restores the last-open stage, so the landing heading is not always Stage 1.
   await expect(page.getByRole('button', { name: /^Account: / })).toBeVisible();
 }

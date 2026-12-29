@@ -58,3 +58,12 @@ export function preserveDisclosure(pkg:import('../types/pipeline').PublishingPac
     facebookReels:{...pkg.facebookReels,caption:append(pkg.facebookReels.caption)},
   };
 }
+
+/** Keep the full production directions in the script writer. Lists show the campaign and objective. */
+export function briefSummary(topic:Pick<CreativeTopic,'learningPearl'>) {
+  const brief=advertisingBrief(topic);
+  if (!brief) return topic.learningPearl ?? '';
+  const [title,,...lines]=brief.split('\n');
+  const field=(key:string)=>lines.find(line=>line.startsWith(key+' · '))?.slice(key.length+3).trim();
+  return [title.slice(AD_BRIEF_PREFIX.length),field('Goal'),field('Action')].filter(Boolean).join(' · ');
+}

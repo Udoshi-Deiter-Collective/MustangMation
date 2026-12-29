@@ -1,3 +1,5 @@
+import { postIssue, publishText } from '../utils/platformCopy';
+import type { PublishingPackage } from '../types/pipeline';
 import { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileVideo, Loader2, Lock, Send, ShieldCheck, X } from 'lucide-react';
 import type { PublishPlatformId, PublishTransport } from '../types/admin';
@@ -50,6 +52,8 @@ interface PublishCheckpointDialogProps {
   masterFilename: string;
   durationSec?: number;
   platforms: PublishPlatformId[];
+  pkg?: PublishingPackage;
+  requiredWording?: string;
   publishDefaults?: PublishDefaults;
   transport?: PublishTransport;
   busy: boolean;
@@ -64,21 +68,27 @@ export function PublishCheckpointDialog({
   masterFilename,
   durationSec,
   platforms,
+  pkg,
+  requiredWording,
   publishDefaults,
   transport,
   busy,
   onConfirm,
   onClose,
 }: PublishCheckpointDialogProps) {
-  const [confirmed, setConfirmed] = useState(false);
+  // A change from another tab must invalidate the check, even between React effects.
+  const approval = JSON.stringify([topicCode, masterFilename, platforms, pkg, publishDefaults, transport, requiredWording]);
+  const [approved, setApproved] = useState('');
+  const confirmed = approved === approval;
+  const problems = pkg ? platforms.map(id => postIssue(pkg,id,requiredWording)).filter(Boolean) : ['Prepare the post copy first.'];
   const dialogRef = useRef<HTMLDivElement>(null);
   const checkboxRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const checkboxId = useId();
 
   useEffect(() => {
-    if (!open) setConfirmed(false);
-  }, [open]);
+    if (!open || (approved && approved !== approval)) setApproved('');
+  }, [open,approved,approval]);
 
   useFocusTrap({
     active: open,
@@ -109,7 +119,7 @@ export function PublishCheckpointDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid="publish-checkpoint-dialog"
-        className="ember-modal w-full max-w-[540px] space-y-5"
+        className="ember-modal w-full max-w-[600px] max-h-[90dvh] overflow-y-auto space-y-5"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -205,6 +215,20 @@ export function PublishCheckpointDialog({
           </ul>
         </div>
 
+        {pkg && <div className="space-y-2">
+          <p className="ember-overline text-[10px]">Post copy</p>
+          {platforms.map(id => (
+            <details key={id} open={platforms.length===1} className="rounded-lg p-2 border border-[var(--color-outline-variant)] text-sm">
+              <summary className="cursor-pointer font-semibold">{PLATFORM_SCOPE_INFO[id].label} · Preview post</summary>
+              {id==='youtube' && <p className="mt-2 font-semibold break-words" dir="auto">{pkg.youtubeShorts.title}</p>}
+              <p dir="auto" className="mt-1 whitespace-pre-line break-words">{publishText(pkg,id) || 'No description'}</p>
+            </details>
+          ))}
+        </div>}
+        {!!problems.length && <div role="alert" className="ember-alert ember-alert-error">
+          <div>{problems.map(problem=><p key={problem}>{problem}</p>)}<p>Go back to edit the channel copy.</p></div>
+        </div>}
+
         {/* Explicit Two-Step Confirmation */}
         <label
           htmlFor={checkboxId}
@@ -215,8 +239,8 @@ export function PublishCheckpointDialog({
             id={checkboxId}
             type="checkbox"
             checked={confirmed}
-            disabled={busy}
-            onChange={(e) => setConfirmed(e.target.checked)}
+            disabled={busy || !!problems.length}
+            onChange={(e) => setApproved(e.target.checked ? approval : '')}
             className="mt-0.5 size-4 accent-[var(--color-primary)] shrink-0"
           />
           <span className="text-xs leading-5 text-[var(--color-on-surface)]">
@@ -235,7 +259,7 @@ export function PublishCheckpointDialog({
           </button>
           <button
             type="button"
-            disabled={!confirmed || busy}
+            disabled={!confirmed || busy || !!problems.length}
             aria-busy={busy}
             onClick={onConfirm}
             data-testid="publish-checkpoint-confirm"

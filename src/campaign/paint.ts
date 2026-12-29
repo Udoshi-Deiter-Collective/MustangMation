@@ -195,7 +195,7 @@ function drawBanner(ctx: Context, c: Campaign, layers: Layers, shot: Shot, w: nu
 }
 
 /** The same painter drives the editor, proof sheets, animation, video and still exports. */
-export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, opts: { guide?: boolean; clean?: boolean; hold?: boolean } = {}) {
+export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, opts: { guide?: boolean; clean?: boolean; endCard?: boolean; hold?: boolean } = {}) {
   const { w, h } = FORMATS[c.format];
   const { shot, progress, start, length } = atTime(c, time);
   const animate = !opts.hold && c.kind !== 'still' && shot.motion !== 'None';
@@ -210,6 +210,18 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
   ctx.fillRect(0,0,w,h);
   if (opts.clean) {
     photo(ctx, { x: 0, y: 0, w, h }, shot, layers, c, p);
+    if(opts.endCard) {
+      // The advanced renderer adds its own title and caption tracks. Keep the
+      // advertiser's sign-off between those bands in the 1080 x 1920 portrait.
+      const note=fit(ctx,disclosure,760,125,30,23,sans,500,0,1.15);
+      const extra=disclosure ? note.height+16 : 0;
+      const y=908-212-extra;
+      rounded(ctx,{x:128,y,w:824,h:212+extra},28,base);
+      if(!brand(ctx,c,layers,{x:175,y:y+21,w:730,h:60},'center')) errors.push('Shorten the brand name for the final panel.');
+      if(!action(ctx,c.cta,{x:166,y:y+100,w:748,h:80},accent,'center',40)) errors.push('Shorten the final action.');
+      if(note.overflow) errors.push('The required wording needs more room on the final panel.');
+      if(disclosure) drawText(ctx,note,160,y+196,760,ink,'center');
+    }
     ctx.restore();
     return errors;
   }

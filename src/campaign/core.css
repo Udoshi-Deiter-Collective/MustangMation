@@ -139,3 +139,15 @@
 @media (prefers-reduced-motion:reduce) {
   .vc *, .vc *:before, .vc *:after { animation:none!important; transition:none!important; scroll-behavior:auto!important; }
 }
+
+.vc.vc-onboarding { display:contents; }
+.vc-welcome-card, .vc-guide-downloads a { display:flex; gap:12px; border:1px solid var(--v-line); border-radius:13px; padding:20px; text-align:left; }
+.vc-welcome-card { flex-direction:column; height:100%; background:var(--v-bg); }
+.vc-welcome-card svg,.vc-guide-downloads svg { color:var(--v-accent); }
+.vc-welcome-card b { display:flex; gap:9px; align-items:center; font-size:17px; }
+.vc-welcome-card span,.vc-guide-downloads small { color:var(--v-body); }
+.vc-guide-downloads,.vc-welcome-steps { display:grid; gap:10px; }
+.vc-welcome-steps { list-style:decimal; padding-left:21px; }
+.vc-guide-downloads a { align-items:center; text-decoration:none; padding:15px; }
+.vc-guide-downloads span { display:grid; gap:3px; flex:1; }
+.vc-welcome-card:hover,.vc-guide-downloads a:hover { background:var(--v-surface); border-color:var(--v-strong); }

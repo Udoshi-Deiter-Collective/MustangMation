@@ -1,3 +1,4 @@
+import { briefSummary } from '../campaign/direction';
 import { useMemo } from 'react';
 import {
   Activity,
@@ -299,7 +300,7 @@ export function StudioHomeView({
         tone: 'neutral',
         category: 'Up next in queue',
         title: `Start #${nextQueued.topicCode} · ${nextQueued.title}`,
-        detail: nextQueued.learningPearl,
+        detail: briefSummary(nextQueued),
         actionLabel: 'Pull seed',
         onAction: onPullNextQueued,
       });
@@ -594,7 +595,7 @@ export function StudioHomeView({
                   {activeTopic.title}
                 </h2>
                 <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
-                  {activeTopic.learningPearl}
+                  {briefSummary(activeTopic)}
                 </p>
               </div>
               <span className={`ember-badge shrink-0 ${STATUS_BADGE[activeTopic.status].cls}`}>

@@ -6,7 +6,7 @@ import { issue, read } from './repository';
 import type { CreativeMaster } from '../../src/types/media';
 
 export const masterTarget = z.object({
-  id: z.uuid(), revision:z.number().int().positive(), duration:z.number().int().min(3).max(90),
+  disclosure:z.string().max(220).optional(), id: z.uuid(), revision:z.number().int().positive(), duration:z.number().int().min(3).max(90),
 }).strict();
 
 export function campaignRequest(query: Record<string,unknown>) {
@@ -40,10 +40,11 @@ export async function verifyFinishedMaster(
   sql:Sql,owner:string,spec:Pick<CreativeMaster,'id'|'revision'>,file:string,
 ): Promise<CreativeMaster> {
   const digest = await fileDigest(file);
-  const [doc] = await sql`select id,revision,(content->>'duration')::int as duration from studio.creative_documents
+  const [doc] = await sql`select id,revision,(content->>'duration')::int as duration, content->'brand'->>'disclosure' as disclosure from studio.creative_documents
     where owner_id = ${owner} and id = ${spec.id} and revision = ${spec.revision}
       and approved_at is not null and kind='campaign' and content->>'kind' in ('animation','video')
       and content->>'format'='story' and master_digest = ${digest}`;
   if (!doc) issue(409,'The approved version or its finished file has changed. Prepare this master again.');
-  return read(masterTarget,doc);
+  const {disclosure,...target}=doc;
+  return read(masterTarget,disclosure?.trim() ? {...target,disclosure:disclosure.trim()} : target);
 }

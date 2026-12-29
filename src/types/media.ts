@@ -15,6 +15,7 @@ export interface QaCheck {
 }
 
 export interface CreativeMaster {
+  disclosure?: string;
   id: string;
   revision: number;
   duration: number;

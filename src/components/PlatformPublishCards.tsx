@@ -46,13 +46,13 @@ function platformCopy(pkg: PublishingPackage): PlatformCopy[] {
     {
       id: 'tiktok',
       fields: [{ label: 'Caption', text: tiktok.caption }, { label: 'Pinned comment', text: tiktok.pinnedComment }],
-      note: 'Pin the comment yourself after posting.',
-      clipboard: `${tiktok.caption}\n\nPinned comment: ${tiktok.pinnedComment}`,
+      note: tiktok.pinnedComment ? 'Pin the comment yourself after posting.' : '',
+      clipboard: !tiktok.pinnedComment ? tiktok.caption : `${tiktok.caption}\n\nPinned comment: ${tiktok.pinnedComment}`,
     },
     {
       id: 'youtube',
       fields: [{ label: 'Title', text: youtubeShorts.title }, { label: 'Description', text: youtubeShorts.description }],
-      note: `Related video: ${youtubeShorts.relatedVideoLink}`,
+      note: !youtubeShorts.relatedVideoLink ? '' : `Related video: ${youtubeShorts.relatedVideoLink}`,
       clipboard: `${youtubeShorts.title}\n\n${youtubeShorts.description}`,
     },
     {
@@ -146,10 +146,10 @@ export function PlatformPublishCards({ pkg, receipts, readiness, blockedReason, 
                 )}
               </div>
             )}
-            {fields.map((field) => (
+            {fields.filter(field=>field.text).map((field) => (
               <div key={field.label}>
                 <p className="text-xs font-semibold text-[var(--color-on-surface-variant)]">{field.label}</p>
-                <p className="mt-1 text-sm leading-5 text-[var(--color-on-surface)] break-words">{field.text}</p>
+                <p className="mt-1 text-sm leading-5 text-[var(--color-on-surface)] break-words whitespace-pre-line" dir="auto">{field.text}</p>
               </div>
             ))}
             <div className="mt-auto pt-3 border-t border-[var(--color-outline-variant)] flex flex-wrap items-center justify-between gap-2">

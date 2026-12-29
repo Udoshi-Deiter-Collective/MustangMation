@@ -1,4 +1,5 @@
 import { ArrowRight, CalendarDays, ChartNoAxesCombined, Check, Clapperboard, Film, Link2, Send, Upload } from 'lucide-react';
+import { GuideDownloads } from '../components/OnboardingModal';
 import { useCreative } from './studio';
 import { type PublishPlatformId } from '../types/admin';
 import { PLATFORM_LABELS } from '../components/PublishDestinations';
@@ -53,6 +54,7 @@ export function Guide() {
         <li><b>Write a brief.</b> Name your product, who it’s for and your offer. Put a preferred headline in quotation marks. Add a photo or a clip, or use a product page you own.</li>
         <li><b>Choose an output.</b> Stills use the first scene. Videos and animations use the whole timeline. Open a template to create your own copy.</li>
         <li><b>Make it yours.</b> Adjust the layout, upload a logo, add your disclosure and replace any example copy. Images in templates illustrate a style. Verify that the product and claims match your offer.</li>
+        <li><b>Adapt each placement.</b> Set your canvas size and open Media. Turn on Adjust only for that size to crop independently. For video clips, choose a trim and switch on the original audio if needed.</li>
         <li><b>Try alternatives.</b> In Variants, compare hooks or import a CSV. Export multiple sizes together for a ZIP with the copy and file details.</li>
         <li><b>Review the work.</b> Check the final art, licensing, captions and destination. Sign off, or request a review from a teammate who has a Verio account.</li>
         <li><b>Deliver.</b> Download media or prepare a vertical video for the Publisher. Choose a connected destination and confirm there. Check receipts in the Publisher.</li>
@@ -61,11 +63,16 @@ export function Guide() {
         <button className="vc-btn" onClick={() => go('publish')}>Publishing</button></div>
     </div>
     <div className="vc-panel">
+      <h2>Keep a working copy</h2>
+      <p>Use Export and Download editable file to keep the design and its source media together. Opening a .verio file creates a separate draft. Private notes, approvals and results stay with the original.</p>
+    </div>
+    {production && <div className="vc-panel"><h2>Download guides</h2><GuideDownloads/></div>}
+    <div className="vc-panel">
       <h2>Shortcuts</h2>
       {[['⌘ / Ctrl + K','Search workspaces and templates'],['⌘ / Ctrl + Enter','Create from a brief'],['⌘ / Ctrl + Z','Undo an edit'],['⌘ / Ctrl + Shift + Z','Redo an edit'],['Space','Play or pause when outside a field'],['Esc','Close a dialog']].map(([key, action]) =>
         <div className="vc-row" key={key}><span>{action}</span><kbd>{key}</kbd></div>)}
     </div>
     <Note>{production ? 'Your designs are private to your account. A reviewer can open the exact version you share, including the assets it uses. Editing the design ends access to that version.' :
-      'Guest designs live only in memory. Save downloads before refreshing or signing in. An account is required for persistent storage, provider calls and channel access.'}</Note>
+      'Guest designs live only in memory. Download your work before refreshing. Save to account lets you sign in and confirm an import. An account is required for persistent storage, provider calls and channel access.'}</Note>
   </section>;
 }

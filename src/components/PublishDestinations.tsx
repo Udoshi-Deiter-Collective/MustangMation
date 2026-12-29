@@ -1,11 +1,7 @@
 import type { PublishPlatformId } from '../types/admin';
 
-export const PLATFORM_LABELS: Record<PublishPlatformId, string> = {
-  youtube: 'YouTube Shorts',
-  tiktok: 'TikTok',
-  instagram: 'Instagram Reels',
-  facebook: 'Facebook Reels',
-};
+import { POST_LABELS as PLATFORM_LABELS } from '../utils/platformCopy';
+export { PLATFORM_LABELS };
 
 interface Props {
   readiness?: Record<PublishPlatformId, boolean>;

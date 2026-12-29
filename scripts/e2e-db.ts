@@ -1,3 +1,4 @@
+import { bootstrapStorage } from '../server/db/firstStart';
 import { bootstrapFixture } from '../server/testSupport/fixtureStart';
 import postgres from 'postgres';
 import { hashPassword } from '../server/auth/passwords';
@@ -12,9 +13,10 @@ if ((command !== 'prepare' && command !== 'drop') || !match || match[1] !== 'e2e
 }
 
 async function seedAccounts(dbName: string): Promise<void> {
+  const guide = process.env.VERIO_CAPTURE_GUIDES === '1';
   const accounts = [
-    { email: process.env.E2E_ADMIN_EMAIL, password: process.env.E2E_ADMIN_PASSWORD, displayName: 'E2E Admin', role: 'admin' as const },
-    { email: process.env.E2E_EDITOR_EMAIL, password: process.env.E2E_EDITOR_PASSWORD, displayName: 'E2E Editor', role: 'editor' as const },
+    { email: process.env.E2E_ADMIN_EMAIL, password: process.env.E2E_ADMIN_PASSWORD, displayName: guide ? 'Taylor Bailey' : 'E2E Admin', role: 'admin' as const },
+    { email: process.env.E2E_EDITOR_EMAIL, password: process.env.E2E_EDITOR_PASSWORD, displayName: guide ? 'Alex Morgan' : 'E2E Editor', role: 'editor' as const },
   ];
   if (accounts.some((a) => !a.email || !a.password)) {
     process.stderr.write('e2e-db prepare: E2E_ADMIN_EMAIL/PASSWORD and E2E_EDITOR_EMAIL/PASSWORD are required.\n');
@@ -25,7 +27,8 @@ async function seedAccounts(dbName: string): Promise<void> {
     if (!process.env.E2E_DATA_DIR || process.env.E2E_DATA_DIR !== process.env.DATA_DIR) {
       throw new Error('Specify the isolated E2E_DATA_DIR as DATA_DIR for fixture initialization.');
     }
-    await bootstrapFixture(sql, { dataDir: process.env.E2E_DATA_DIR });
+    const bootstrap = guide ? bootstrapStorage : bootstrapFixture;
+    await bootstrap(sql, { dataDir: process.env.E2E_DATA_DIR });
     for (const a of accounts) {
       await createUser(sql, {
         email: a.email as string,

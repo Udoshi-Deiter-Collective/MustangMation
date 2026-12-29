@@ -1453,6 +1453,9 @@ export function Stage4VideoProducer({
           )}
 
           {/* Automated QA Gate */}
+          {run?.videoStyle?.id === 'campaign-artwork' && (
+            <p className="ember-alert ember-alert-info">Review the opening shot, offer and required wording in the finished video. File checks cannot verify a product claim.</p>
+          )}
           {qaResult && (
             <section ref={qaSectionRef} className="ember-card p-6 space-y-4 scroll-mt-20">
               <div className="space-y-1.5">

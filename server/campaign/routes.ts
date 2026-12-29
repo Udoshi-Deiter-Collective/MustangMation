@@ -6,6 +6,7 @@ import type { Sql } from '../db/pool';
 import { idempotent } from '../idempotency';
 import { capabilities, generate } from './generate';
 import { extractProduct, fetchPage } from './landing';
+import { localReadthrough } from './readthrough';
 import { finishVideo } from './encode';
 import {
   addAsset, approve, askForReview, getAsset, issue, library, listReviews, read, removeAsset, removeDocument, respond,
@@ -96,6 +97,12 @@ export function registerCampaignRoutes(app: Express, sql: Sql) {
       }
     }
     res.json({ ...fields, asset });
+  }));
+  app.post('/api/campaigns/readthrough', route(async (req, res, user) => {
+    const controller = new AbortController();
+    res.once('close', () => controller.abort());
+    const wav = await localReadthrough(user, req.body, controller.signal);
+    res.set('Cache-Control','private, no-store').type('audio/wav').send(wav);
   }));
   app.post('/api/campaigns/generate', idempotent('campaign-generate'), route(async (req, res, user) => {
     if (!req.get('Idempotency-Key')) issue(400, 'Add a request ID before generating.');

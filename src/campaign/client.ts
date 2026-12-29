@@ -147,6 +147,12 @@ export class CampaignClient {
   async generateImage(instruction: string, format: Campaign['format'], reference: string | null) {
     return (await this.generate<{asset: Asset}>({ task: 'image', instruction, format, reference, confirmed: true })).asset;
   }
+  async previewSpeech(text: string, signal: AbortSignal) {
+    if (!this.signedIn) throw new Error('Sign in to preview the local voice.');
+    const body = new Blob([JSON.stringify({ text })], {type:'application/json'});
+    const result = await binary(prefix + '/readthrough', body, body.type, {}, signal);
+    return result.blob();
+  }
   async generateVoice(text: string, local: boolean, voice: string) {
     return (await this.generate<{asset: Asset}>({ task: 'voice', text, local, voice, confirmed: !local })).asset;
   }

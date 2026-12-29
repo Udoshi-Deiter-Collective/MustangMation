@@ -14,7 +14,11 @@
  * older masters fail closed, D-18), for uploads too. Phase 5 also required a claims sign-off (D-06, D-16); that was
  * removed on 2026-12-24.
  */
-import type { ProductionRun } from '../../src/types/pipeline';
+import type { ProductionRun, PublishingPackage, TopicItem } from '../../src/types/pipeline';
+import type { PublishPlatformId } from '../../src/types/admin';
+import { postIssue, POST_CHANNELS } from '../../src/utils/platformCopy';
+import { advertisingBrief, requiredLine } from '../../src/campaign/direction';
+import { masterTarget } from '../campaign/master';
 import type { Sql } from '../db/pool';
 import { workspaceId } from '../db/workspaceScope';
 import { readItem } from '../db/workspaceRepository';
@@ -54,9 +58,18 @@ function runClaimsUpload(run: ProductionRun): boolean {
   return run.origin === 'external' || run.stage4?.masterRender?.source === 'external-upload';
 }
 
+export interface MasterPublishInput {
+  topicCode: string;
+  filename: string;
+  topicId?: number;
+  dataDir?: string;
+  pkg?: PublishingPackage;
+  platforms?: readonly PublishPlatformId[];
+}
+
 /** Throws 409 unless `filename` is the topic's current, measured, passing master. Never calls a provider. */
 export async function assertMasterPublishable(
-  sql: Sql, input: { topicCode: string; filename: string; topicId?: number; dataDir?: string },
+  sql: Sql, input: MasterPublishInput,
 ): Promise<void> {
   const code = assertSafeTopicCode(input.topicCode);
   const filename = assertSafeFilename(input.filename);
@@ -93,5 +106,37 @@ export async function assertMasterPublishable(
   if (qaSchema !== MEASURED_QA_SCHEMA) {
     throw refuseWith(MASTER_QA_NOT_MEASURED_CODE,
       'This master was checked before measured QA. Run Re-run QA in Stage 4 (no render or provider cost), then publish.');
+  }
+
+  // A campaign can be edited or sent back to review after an approved upload but before
+  // the scheduled date. Check the version recorded by the server, even if the run was edited.
+  let required = '';
+  let commercial = false;
+  if (uploaded && active.details.campaign != null) {
+    const value = masterTarget.safeParse(active.details.campaign);
+    if (!value.success) throw refuse('Prepare this campaign master again.');
+    const [current] = await sql<{ disclosure: string | null }[]>`
+      select d.content->'brand'->>'disclosure' as disclosure
+        from studio.creative_documents d
+        join studio.account_workspaces a on a.user_id = d.owner_id
+       where a.workspace_id = ${workspaceId()} and d.id = ${value.data.id}
+         and d.kind = 'campaign' and d.revision = ${value.data.revision}
+         and d.approved_at is not null and d.master_digest is not null`;
+    if (!current) throw refuse('The campaign changed or is awaiting review. Prepare a new approved master in Campaigns.');
+    required = current.disclosure?.trim() ?? '';
+    commercial = true;
+  } else {
+    const topic = await readItem(sql, 'topic', topicId);
+    const brief = advertisingBrief(topic?.value as TopicItem | undefined);
+    commercial = !!brief;
+    required = requiredLine(brief);
+  }
+  if (commercial) {
+    const copy = input.pkg ?? run.stage5?.package;
+    if (!copy) throw refuse('Prepare captions for this campaign before publishing.');
+    for (const platform of input.platforms?.length ? input.platforms : POST_CHANNELS) {
+      const problem = postIssue(copy, platform, required);
+      if (problem) throw refuse(problem);
+    }
   }
 }

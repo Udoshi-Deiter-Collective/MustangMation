@@ -1,3 +1,6 @@
+import { PublishCopyEditor } from './PublishCopyEditor';
+import { advertisingBrief, requiredLine } from '../campaign/direction';
+import { postIssue } from '../utils/platformCopy';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
@@ -119,8 +122,11 @@ export function Stage5PublisherMonitor({
   onDeleteTopic,
 }: Stage5PublisherMonitorProps) {
   const stage5 = run?.stage5;
+  const required = run?.stage4?.masterRender?.report.campaign?.disclosure || requiredLine(advertisingBrief(topic));
   const [diskArtifacts, setDiskArtifacts] = useState<RenderArtifactInfo[]>([]);
   const [publishingPlatform, setPublishingPlatform] = useState<PublishPlatformId | 'all' | null>(null);
+  const editCopy = stage5 && onEditPackage && <PublishCopyEditor simple={simple} pkg={stage5.package} onEdit={onEditPackage}
+    required={required} busy={publishingPlatform !== null || isGeneratingPackage}/>;
   const [checkpointTarget, setCheckpointTarget] = useState<PublishPlatformId | 'all' | null>(null);
   const [publishFeedback, setPublishFeedback] = useState<{ message: string; error: boolean; correlationId?: string; pending?: PublishReceipt[] } | null>(null);
 
@@ -167,6 +173,12 @@ export function Stage5PublisherMonitor({
     ready: readyPlatforms,
     left: platformsToPublish,
   });
+  useEffect(() => {
+    if (!publishingPlatform && checkpointTarget && (!masterIsCurrent || !stage5 ||
+        (checkpointTarget === 'all' ? platformsToPublish.length === 0 : !readyPlatforms.includes(checkpointTarget)))) {
+      setCheckpointTarget(null);
+    }
+  }, [publishingPlatform, checkpointTarget, masterIsCurrent, stage5, platformsToPublish.length, readyPlatforms]);
   const runNext = () => {
     switch (next.kind) {
       case 'create-package': return onGeneratePackage();
@@ -358,6 +370,9 @@ export function Stage5PublisherMonitor({
           <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[56ch] mx-auto">
             TikTok, YouTube Shorts, Instagram Reels and Facebook Reels each get their own text. You can publish once it is written.
           </p>
+          {run?.stage2 && <button type="button" className="btn btn-outline mt-4" onClick={onInitializeManualStage5}>
+            Write my own captions
+          </button>}
         </div>
       )}
 
@@ -456,29 +471,19 @@ export function Stage5PublisherMonitor({
                   </div>
                 </div>}
                 <PublishDestinations readiness={platformReadiness} available={available} selected={selected} onChange={setSelected} />
-                <label className="block">YouTube title
-                  <input className="field-input" value={stage5.package.youtubeShorts.title}
-                    onChange={e => onEditPackage?.({...stage5.package, youtubeShorts:{...stage5.package.youtubeShorts,title:e.target.value}})} />
-                </label>
-                <label className="block">Description for all destinations
-                  <textarea className="field-textarea" value={stage5.package.youtubeShorts.description}
-                    onChange={e => {
-                      const caption = e.target.value;
-                      const pkg = stage5.package;
-                      onEditPackage?.({...pkg,youtubeShorts:{...pkg.youtubeShorts,description:caption},
-                        instagramReels:{...pkg.instagramReels,caption},facebookReels:{...pkg.facebookReels,caption},tiktok:{...pkg.tiktok,caption}});
-                    }} />
-                </label>
+                {editCopy}
                 {platformsToPublish.map(id => <p key={id} className="text-sm break-words"><strong>{PLATFORM_LABELS[id]} </strong>
                   {id === 'youtube' ? stage5.package.youtubeShorts.description : stage5.package[id === 'instagram' ? 'instagramReels' : id === 'facebook' ? 'facebookReels' : 'tiktok'].caption}</p>)}
                 <button type="button" className="btn btn-primary" disabled={!platformsToPublish.length || !masterMp4Filename || !masterIsCurrent}
                   onClick={() => setCheckpointTarget('all')}>Review &amp; publish ({platformsToPublish.length})</button>
                 {platformsToPublish.length > 0 && onSchedulePlatform && <div className="flex flex-wrap gap-2">
-                  {platformsToPublish.map(id=><button key={id} className="btn btn-outline btn-sm" disabled={!masterIsCurrent}
+                  {platformsToPublish.map(id=><button key={id} className="btn btn-outline btn-sm" disabled={!masterIsCurrent || !!postIssue(stage5.package,id,required)}
                     onClick={()=>onSchedulePlatform(id)}>Schedule {PLATFORM_LABELS[id]}</button>)}
                 </div>}
               </fieldset>
             ) : (
+            <>
+            {editCopy}
             <PlatformPublishCards
               pkg={stage5.package}
               receipts={stage5.receipts}
@@ -488,6 +493,7 @@ export function Stage5PublisherMonitor({
               onPublish={setCheckpointTarget}
               onConnect={onOpenPublishingAdmin}
             />
+            </>
             )}
 
             {/* Saved Platform Upload Receipts */}
@@ -815,7 +821,9 @@ export function Stage5PublisherMonitor({
       </StageActionBar>}
 
       <PublishCheckpointDialog
-        open={checkpointTarget !== null}
+        open={checkpointTarget !== null && masterIsCurrent}
+        pkg={stage5?.package}
+        requiredWording={required}
         topicCode={topic.topicCode}
         topicTitle={topic.title}
         masterFilename={masterMp4Filename ?? ''}
@@ -832,7 +840,9 @@ export function Stage5PublisherMonitor({
         busy={publishingPlatform !== null}
         onConfirm={() => {
           const target = checkpointTarget;
-          if (!target) return;
+          if (!target || !stage5 || !masterIsCurrent) return;
+          const channels = target === 'all' ? platformsToPublish : [target];
+          if (channels.some(id=>postIssue(stage5.package,id,required))) return;
           const runPublish = target === 'all' ? handlePublishAll() : handlePublishSingle(target);
           void runPublish.finally(() => setCheckpointTarget(null));
         }}

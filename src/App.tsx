@@ -1,3 +1,5 @@
+import { draftPosts } from './utils/platformCopy';
+import { advertisingBrief } from './campaign/direction';
 import CampaignStudio from './campaign/CampaignStudio';
 import { productionBrief, linkedMasters, prepareMaster } from './campaign/bridge';
 import type { Production } from './campaign/studio';
@@ -1250,30 +1252,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     }
   };
 
-  const buildManualStage5 = (title: string, pearl: string) => ({
-    generatedAt: new Date().toISOString(),
-    package: {
-      tiktok: {
-        caption: `${title} — ${pearl}`,
-        pinnedComment: 'Which part surprised you most? Drop your take below.',
-      },
-      youtubeShorts: {
-        title,
-        description: pearl,
-        relatedVideoLink: 'Playlist: Verio Shorts',
-      },
-      instagramReels: {
-        caption: `${title}. ${pearl} Send this to a friend who needs to see it.`,
-        coverFrameSpec: 'Centered 1:1 crop from opening hook frame.',
-      },
-      facebookReels: {
-        caption: `${title} — ${pearl}`,
-        fastTrackSlotDay: Math.min(30, (workspace.monetization.fbReelsPosted30d || 0) + 1),
-      },
-    },
-    telemetry: emptyTelemetry(),
-    feedbackActions: [],
-  });
+  const buildManualStage5 = (title: string, publicText: string, brief = '') =>
+    draftPosts(title, publicText, brief, (workspace.monetization.fbReelsPosted30d || 0) + 1);
 
   const handleExternalUploadComplete = (result: ExternalUploadCompletion) => {
     setWorkspace((prev) => {
@@ -1303,26 +1283,16 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         result.masterRender,
         existingRun?.stage4,
       );
+      const brief = advertisingBrief(targetTopic);
       const stage5 =
         existingRun?.stage5 ??
         (result.initTelemetry
           ? buildManualStage5(
-              targetTopic?.title ?? `Video #${result.topicCode}`,
-              targetTopic?.learningPearl ?? 'Externally produced video.',
+              targetTopic?.title ?? 'Uploaded video',
+              brief ? existingRun?.stage2?.payoffStatement ?? '' : targetTopic?.learningPearl ?? '',
+              brief,
             )
           : undefined);
-
-      if ((simpleUpload || result.masterRender.report.campaign) && stage5 && targetTopic) {
-        const caption = targetTopic.learningPearl || targetTopic.title;
-        stage5.package.tiktok = {caption, pinnedComment: ''};
-        stage5.package.instagramReels.caption = caption;
-        stage5.package.facebookReels.caption = caption;
-        stage5.package.youtubeShorts.relatedVideoLink = '';
-        if (result.masterRender.report.campaign) {
-          stage5.package.youtubeShorts.title = targetTopic.title.slice(0,100);
-          stage5.package.youtubeShorts.description = caption;
-        }
-      }
 
       const nextRun: ProductionRun = {
         ...existingRun,
@@ -1463,11 +1433,31 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       else handleSelectStage(stage);
       switchWorkspace(true);
     },
-    produce:async (campaign, files) => {
+    installBoard:async (topicId, {script,board,postCopy})=>{
+      setWorkspace(prev=>{
+        if (prev.runs[topicId]) throw new Error('This production already has a draft. Open it from the topic list.');
+        const topic=prev.topics.find(t=>t.id===topicId);
+        if (!topic) throw new Error('The production brief is no longer available.');
+        return {
+          ...prev,
+          topics:prev.topics.map(t=>t.id===topicId?{...t,status:'storyboard' as const}:t),
+          runs:{...prev.runs,[topicId]:{
+            topicId,format:script.format,stage2:script,stage3:board,
+            stage5:buildManualStage5(topic.title,postCopy,advertisingBrief(topic)),
+            videoStyle:{id:'campaign-artwork',name:'Campaign artwork',prompt:'Use the supplied campaign visuals. Keep the product, packaging and advertiser colors consistent'},
+            stage4:{...buildStage4FromStoryboard(topic.topicCode,board),visualSource:'studio',pictureKind:'drawn'},
+            updatedAt:new Date().toISOString(),
+          }},
+        };
+      });
+      setSelectedFormat(script.format);
+      await sync.flush();
+    },
+    produce:async (campaign, files, publicTitle) => {
       const { id } = await reserveWorkspaceId('topic');
       const { learningPearl,notes } = productionBrief(campaign);
       const input = {
-        pillarId:activePillar.id, title:campaign.title.trim() || 'Untitled campaign', learningPearl,
+        pillarId:activePillar.id, title:publicTitle || campaign.title.trim() || 'Untitled campaign', learningPearl,
         id, placement:'top' as const, makeActive:true,
       };
       setWorkspace(prev => {
@@ -1844,10 +1834,13 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                     format: effectiveFormat,
                     origin: 'external',
                   }),
-                  stage5: prev?.stage5 ?? buildManualStage5(activeTopic.title, activeTopic.learningPearl),
+                  stage5: prev?.stage5 ?? buildManualStage5(
+                    activeTopic.title, advertisingBrief(activeTopic) ? prev?.stage2?.payoffStatement ?? '' : activeTopic.learningPearl,
+                    advertisingBrief(activeTopic),
+                  ),
                   updatedAt: new Date().toISOString(),
                 }));
-                pushToast(`Initialized 48h analytics for #${activeTopic.topicCode}.`, 'success');
+                pushToast(`Prepared editable captions for #${activeTopic.topicCode}.`, 'success');
               }}
               onUpdateTelemetry={(telemetry) => handleUpdateTopicTelemetry(activeTopic.id, telemetry)}
               onAnalyzeTelemetry={() => void handleAnalyzeTelemetry()}
@@ -2049,6 +2042,10 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       <OnboardingModal
         open={advanced && onboardingOpen}
         onClose={closeOnboarding}
+        onOpenCampaigns={() => {
+          closeOnboarding();
+          switchWorkspace(false);
+        }}
         onOpenPillarsAdmin={() => {
           closeOnboarding();
           openAdmin('pillars-topics');

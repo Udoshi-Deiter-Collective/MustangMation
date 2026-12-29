@@ -77,6 +77,12 @@ export function evaluateQAGate(
   ].join(' ');
   const hasEarlyProofFlag = beats.some((b) => b.isProofShot && b.startSec < 5);
   const hasEarlyNumberOrResult = /\b\d+(?:[.,]\d+)?(?:%|x)?|\b(?:double|triple|half)\b/i.test(earlyText);
+  // A supplied product photograph cannot be tested for a chart or statistic.
+  // Match measured footage QA: require an opening visual in the approved board
+  // and ask the reviewer to inspect it. Never claim proof of a product benefit.
+  const openingPicture = run.videoStyle?.id === 'campaign-artwork' && scenes.some(s =>
+    s.startSec < 5 && s.pictorial && !!s.panel?.id,
+  );
   const proofBefore5sPass = hasEarlyProofFlag || hasEarlyNumberOrResult;
 
   // 4. Shot count & pacing (13-16 shots for 62-68s; 4-7 scenes for 30s rapid)
@@ -121,7 +127,14 @@ export function evaluateQAGate(
       passed: speechFrame1Pass,
       severity: 'hard',
     },
-    {
+    openingPicture ? {
+      id: 'qa-proof-5s',
+      label: 'Opening product visual',
+      requirement: 'An opening picture before 5 seconds. Check the offer and claims by eye.',
+      measured: 'Opening picture supplied. Verify the advertised product or service.',
+      passed: true,
+      severity: 'hard',
+    } : {
       id: 'qa-proof-5s',
       label: 'Proof Before 5.0 s',
       requirement: 'Result, number, or proof beat before 5.0 s (TikTok CRP gate)',

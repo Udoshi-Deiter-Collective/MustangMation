@@ -6,7 +6,8 @@
  * Registered in server/jobs/handlers/index.ts by 04-15.
  */
 import fs from 'node:fs';
-import { emptyTelemetry } from '../../../src/utils/telemetryRows';
+import { draftPosts } from '../../../src/utils/platformCopy';
+import { advertisingBrief } from '../../../src/campaign/direction';
 import type { ProductionRouting } from '../../../src/types/admin';
 import { JOB_STEPS } from '../../../src/types/jobs';
 import type { MasterRenderResult } from '../../../src/types/media';
@@ -62,7 +63,7 @@ export type RenderHandler = Omit<JobHandler, 'prepare'> & {
   prepare(input: JobSubmitInput, principal: JobPrincipal, opts?: RenderPrepareOptions): Promise<PreparedJob>;
 };
 
-interface Loaded { topicCode: string; title: string; run: ProductionRun; version: number }
+interface Loaded { topicCode: string; title: string; brief: string; run: ProductionRun; version: number }
 
 async function loadRun(sql: Sql, topicId: number): Promise<Loaded> {
   const [topic, run] = await Promise.all([readItem(sql, 'topic', topicId), readItem(sql, 'run', topicId)]).catch((err: unknown) => {
@@ -71,8 +72,8 @@ async function loadRun(sql: Sql, topicId: number): Promise<Loaded> {
   if (!topic?.value || topic.deleted || !run?.value || run.deleted) {
     throw jobError(404, 'VALIDATION', 'No production run found for this topic.');
   }
-  const t = topic.value as { topicCode: string; title: string };
-  return { topicCode: t.topicCode, title: t.title, run: run.value as ProductionRun, version: run.version };
+  const t = topic.value as { topicCode: string; title: string; learningPearl?:string };
+  return { topicCode: t.topicCode, title: t.title, brief: advertisingBrief(t), run: run.value as ProductionRun, version: run.version };
 }
 
 /** Removes `.render-*` directories a crashed render left behind. The serial key allows one render per topic, so none can be live. */
@@ -335,14 +336,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
         // A local draft costs nothing and preserves any copy the editor already wrote.
         if (passed && ctx.job.chainId && !latestRun.stage5) {
           const caption = latestRun.stage2?.payoffStatement || title;
-          next.stage5 = {
-            generatedAt:next.updatedAt, telemetry:emptyTelemetry(), feedbackActions:[],
-            package:{
-              youtubeShorts:{title,description:caption,relatedVideoLink:''},
-              tiktok:{caption,pinnedComment:''}, instagramReels:{caption,coverFrameSpec:'Opening frame'},
-              facebookReels:{caption,fastTrackSlotDay:1},
-            },
-          };
+          next.stage5 = draftPosts(title, caption, loaded.brief);
         }
         const base = fieldsOf('run', run.topicId, run);
         const response = await applyWriteBatch(sql, [{

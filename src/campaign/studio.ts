@@ -24,7 +24,8 @@ export interface Production {
   account: () => void;
   admin?: () => void;
   signOut: () => Promise<void>;
-  produce: (campaign: Campaign, media: File[]) => Promise<number>;
+  installBoard: (topic: number, draft:import('./storyPlan').StoryPlan)=>Promise<void>;
+  produce: (campaign: Campaign, media: File[], publicTitle?: string) => Promise<number>;
   masters: Record<string,{ topic:number; revision:number; passed:boolean }>;
   publish: (campaign: Project, file: File, platforms: PublishPlatformId[], signal:AbortSignal) => Promise<void>;
 }

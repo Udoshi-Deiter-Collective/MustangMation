@@ -82,6 +82,10 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
   }, 'Could not work out what the video needs.');
 
   // Entering from an approved board only requests a quote. Start is the sole purchase action.
+  // Rendering from the action bar or a second tab also invalidates a quote.
+  const masterFile = run?.stage4?.masterRender?.filename;
+  useEffect(() => { setPlan(null); }, [active?.id, masterFile, approved]);
+
   const reviewed = useRef(false);
   useEffect(()=>{
     if (!approved || !panels || reviewed.current || busy || active || run?.stage4?.masterRender || run?.stage4?.pictureKind!==picture || (picture==='presenter' && !image)) return;

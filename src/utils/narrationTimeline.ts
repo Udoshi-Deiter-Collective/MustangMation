@@ -79,6 +79,30 @@ function sceneStarts(scenes: readonly StoryboardScene[], tokenCounts: readonly n
 }
 
 /**
+ * Share the renderer's speed, duration and word-count advice with the script preview.
+ * The early preview uses the local read length. Only a timed take can establish the final clock.
+ */
+export function narrationFit(
+  lastEnd: number, wordCount: number, format: VideoFormat,
+): Pick<NarrationTimeline, 'speed' | 'durationSec'> | { problem: string } {
+  const { minSec, maxSec } = FORMAT_WINDOWS[format];
+  const rawSec = lastEnd + NARRATION_TAIL_SEC;
+  const wordsPerSec = lastEnd > 0 ? wordCount / lastEnd : 0;
+  const wordsFor = (seconds: number): number => Math.max(1, Math.ceil(seconds * wordsPerSec - EPSILON));
+  const runs = `The voiceover runs ${rawSec.toFixed(1)} seconds; this format`;
+
+  if (rawSec * MAX_NARRATION_SPEED < minSec - EPSILON) {
+    return { problem: `${runs} needs at least ${minSec}. Add about ${wordsFor(minSec - rawSec)} words to the script.` };
+  }
+  const speed = rawSec > maxSec ? rawSec / maxSec : Math.min(1, rawSec / minSec);
+  if (speed > MAX_NARRATION_SPEED + EPSILON) {
+    return { problem: `${runs} allows up to ${maxSec}. Cut about ${wordsFor(rawSec - maxSec)} words from the script.` };
+  }
+  const durationSec = speed > 1 ? maxSec : speed < 1 ? minSec : Math.max(minSec, Math.ceil(rawSec * FPS - EPSILON) / FPS);
+  return { speed, durationSec };
+}
+
+/**
  * `words` are lead-trimmed (first word near 0) and at speed 1; only the tempo is applied here. A `problem` is a
  * message for the editor: the take is still theirs, but this format cannot use it as it stands.
  */
@@ -91,21 +115,10 @@ export function narrationTimeline(
     return { problem: MISMATCH };
   }
 
-  const { minSec, maxSec } = FORMAT_WINDOWS[format];
   const lastEnd = words.reduce((max, word) => Math.max(max, word.end), 0);
-  const rawSec = lastEnd + NARRATION_TAIL_SEC;
-  const wordsPerSec = lastEnd > 0 ? words.length / lastEnd : 0;
-  const wordsFor = (seconds: number): number => Math.max(1, Math.ceil(seconds * wordsPerSec - EPSILON));
-  const runs = `The voiceover runs ${rawSec.toFixed(1)} seconds; this format`;
-
-  if (rawSec * MAX_NARRATION_SPEED < minSec - EPSILON) {
-    return { problem: `${runs} needs at least ${minSec}. Add about ${wordsFor(minSec - rawSec)} words to the script.` };
-  }
-  const speed = rawSec > maxSec ? rawSec / maxSec : Math.min(1, rawSec / minSec);
-  if (speed > MAX_NARRATION_SPEED + EPSILON) {
-    return { problem: `${runs} allows up to ${maxSec}. Cut about ${wordsFor(rawSec - maxSec)} words from the script.` };
-  }
-  const durationSec = speed > 1 ? maxSec : speed < 1 ? minSec : Math.max(minSec, Math.ceil(rawSec * FPS - EPSILON) / FPS);
+  const fit = narrationFit(lastEnd, words.length, format);
+  if ('problem' in fit) return fit;
+  const { speed, durationSec } = fit;
 
   const placed = words.map((word, i) => ({ text: script[i], start: ms(word.start / speed), end: ms(word.end / speed) }));
   const starts = sceneStarts(scenes, tokens.map((t) => t.length), placed, durationSec);
