@@ -92,7 +92,7 @@ export function UndoDeleteButton({
     <motion.div
       layout
       transition={pillTransition}
-      className={`inline-flex items-center overflow-hidden ${className}`}
+      className={`inline-flex items-center ${className}`}
     >
       <AnimatePresence initial={false} mode="popLayout">
         {state === 'default' && (
@@ -126,7 +126,7 @@ export function UndoDeleteButton({
             role="status"
             aria-live="polite"
             aria-label={`${label} will run in ${countdown} seconds. Press undo to cancel.`}
-            className={`inline-flex items-center gap-2 rounded-full border border-[var(--color-error)] bg-[var(--color-error-container)] text-[var(--color-on-error-container)] ${
+            className={`studio-well inline-flex items-center gap-2 rounded-full border border-[var(--color-error)] bg-[var(--color-error-container)] text-[var(--color-on-error-container)] ${
               isSm ? 'h-8 pl-1 pr-1.5 text-xs' : 'h-10 pl-1.5 pr-2 text-sm'
             }`}
           >

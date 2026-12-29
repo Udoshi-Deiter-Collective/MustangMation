@@ -3,7 +3,7 @@ version: alpha
 name: MustangMation Studio
 description: >-
   Design system for MustangMation Studio, applying Emberline to a five-stage
-  short-form educational video production studio. Warm neutrals, Inter
+  short-form educational video production studio. Neumorphic surfaces, Bricolage Grotesque headings and Inter
   typography on a 2px/4px rhythm, JetBrains Mono strictly for JSON and code
   blocks, soft elevation, and Ember Orange (#FF5C16) reserved for the single
   primary action per view. Ships accessible light and dark themes for the
@@ -14,7 +14,7 @@ colors:
   primary-hover: "#EE5410"
   primary-active: "#D94B0D"
   on-primary: "#1A0800"
-  primary-strong: "#B83F0A"
+  primary-strong: "#AA3907"
   primary-container: "#FFE8DC"
   on-primary-container: "#7A2A05"
   inverse-primary: "#FF8A50"
@@ -28,18 +28,18 @@ colors:
   tertiary-container: "#E0E8FF"
   on-tertiary-container: "#1E3A8A"
   # ── Neutrals & surfaces (light) ───────────────────────
-  neutral: "#F7F5F3"
-  background: "#F7F5F3"
-  on-background: "#1A1714"
-  surface: "#FFFFFF"
-  surface-container-low: "#FAF9F7"
-  surface-container: "#F4F2EF"
-  surface-container-high: "#ECE9E5"
-  on-surface: "#1A1714"
-  on-surface-variant: "#57514B"
-  on-surface-disabled: "#6B645E"
-  outline: "#857E77"
-  outline-variant: "#E3DFDA"
+  neutral: "#EBEDF1"
+  background: "#EBEDF1"
+  on-background: "#202631"
+  surface: "#EBEDF1"
+  surface-container-low: "#F0F2F6"
+  surface-container: "#E3E7ED"
+  surface-container-high: "#D9DEE7"
+  on-surface: "#202631"
+  on-surface-variant: "#4B5568"
+  on-surface-disabled: "#565F6F"
+  outline: "#737C8B"
+  outline-variant: "#CDD3DD"
   inverse-surface: "#26211E"
   inverse-on-surface: "#F7F5F3"
   scrim: "rgba(20, 16, 12, 0.56)"
@@ -49,22 +49,23 @@ colors:
   on-error: "#FFFFFF"
   error-container: "#FDE8E8"
   on-error-container: "#8A1414"
-  success: "#157F3D"
+  success: "#116B36"
   on-success: "#FFFFFF"
   success-container: "#E3F5EA"
   on-success-container: "#0E5A2B"
   warning-container: "#FEF3C7"
   on-warning-container: "#7A3E00"
   # ── Dark theme ────────────────────────────────────────
-  dark-background: "#121110"
-  dark-surface: "#1A1816"
-  dark-surface-container: "#221F1D"
-  dark-surface-container-high: "#2B2825"
-  dark-on-surface: "#F3F1EE"
-  dark-on-surface-variant: "#B5ADA6"
-  dark-on-surface-disabled: "#9C958F"
-  dark-outline: "#8C857E"
-  dark-outline-variant: "#3A3633"
+  dark-background: "#24272E"
+  dark-surface: "#24272E"
+  dark-surface-container: "#20232A"
+  dark-surface-container-high: "#353A44"
+  dark-on-surface: "#F4F5F9"
+  dark-on-surface-variant: "#C2C9D5"
+  dark-on-surface-disabled: "#A6AFBF"
+  dark-outline: "#929CAF"
+  dark-outline-variant: "#404651"
+  dark-primary-strong: "#FF915F"
   dark-primary: "#FF5C16"
   dark-primary-hover: "#FF7A3D"
   dark-primary-active: "#EE5410"
@@ -95,31 +96,31 @@ colors:
   dark-scrim: "rgba(0, 0, 0, 0.64)"
 typography:
   display-lg:
-    fontFamily: Inter
+    fontFamily: Bricolage Grotesque
     fontSize: 48px
     fontWeight: 700
     lineHeight: 56px
     letterSpacing: -0.02em
   headline-display:
-    fontFamily: Inter
+    fontFamily: Bricolage Grotesque
     fontSize: 40px
     fontWeight: 700
     lineHeight: 48px
     letterSpacing: -0.02em
   headline-lg:
-    fontFamily: Inter
+    fontFamily: Bricolage Grotesque
     fontSize: 32px
     fontWeight: 700
     lineHeight: 40px
     letterSpacing: -0.015em
   headline-md:
-    fontFamily: Inter
+    fontFamily: Bricolage Grotesque
     fontSize: 24px
     fontWeight: 600
     lineHeight: 32px
     letterSpacing: -0.01em
   headline-sm:
-    fontFamily: Inter
+    fontFamily: Bricolage Grotesque
     fontSize: 20px
     fontWeight: 600
     lineHeight: 28px
@@ -186,11 +187,11 @@ typography:
 rounded:
   none: 0px
   xs: 2px
-  sm: 4px
-  md: 6px
-  lg: 8px
-  xl: 12px
-  2xl: 16px
+  sm: 7px
+  md: 12px
+  lg: 16px
+  xl: 20px
+  2xl: 24px
   full: 9999px
 spacing:
   none: 0px
@@ -373,7 +374,7 @@ components:
   card:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.on-surface}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.xl}"
     padding: "{spacing.xl}"
   card-interactive-hover:
     backgroundColor: "{colors.surface-container-low}"
@@ -425,12 +426,12 @@ components:
     textColor: "{colors.dark-on-primary-container}"
   link-dark:
     backgroundColor: "{colors.dark-surface}"
-    textColor: "{colors.dark-primary}"
+    textColor: "{colors.dark-primary-strong}"
   # ── Dashboards ────────────────────────────────────────
   stat-card:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.on-surface}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.xl}"
     padding: "{spacing.xl}"
   stat-value:
     textColor: "{colors.on-surface}"
@@ -663,10 +664,8 @@ components:
 
 **MustangMation Studio** is a local desktop-class web studio for producing short-form educational videos across five stages: topic queueing (144 topics in 12 pillars), fact-checked scripting, 2.5D storyboarding with an AI Critic Gate, 1080×1920 MP4 mastering with measured FFprobe QA, and cross-platform distribution with a 48-hour telemetry feedback loop.
 
-Its Studio Web UI adopts the **Emberline** design system — **clean, modern, minimal and bold**. Production operators spend long sessions auditing scripts, storyboards, QA metrics, and telemetry; the interface stays calm and quiet so content, preview frames, and one confident primary action carry the focus.
+The Studio adapts [UI Neumorphism](https://github.com/AKAspanion/ui-neumorphism) to the existing Emberline components. Pearl grey and graphite surfaces share an upper-left light source. Production actions keep the Ember Orange accent. The [conversion checklist](docs/UI_CHECKLIST.md) maps the screens to their implementation and tests.
 
-- **Calm foundation, loud intent.** About 90% of any studio view is warm neutrals: off-white paper canvas, crisp white cards, and warm charcoal ink (or tonal warm-charcoal layers in dark mode). **Ember Orange (`#FF5C16`)** is the remaining 10%, reserved for the single next pipeline action, active selection, and brand moments.
-- **Clarity over decoration.** Hierarchy comes from Inter typography, strict 2px/4px spacing, and soft elevation — never decorative gradients, neon chrome, or extra colours.
 - **Dense but breathable.** Default density fits high-density tables (144-topic queue, 48h telemetry, QA audit rows) and multi-scene storyboard forms without visual crowding.
 - **Accessible by default.** Every text/background pair meets WCAG 2.2 AA (≥4.5:1). Light and dark themes are equal citizens, respecting `prefers-color-scheme` with a persisted manual override.
 - **Strict Media Surface Boundary.** Emberline governs **100% of the Studio Web UI** (`index.html`, `src/index.css`, `src/components/*`). The rendered 9:16 short-form video output (`src/utils/canvasRenderer.ts`, headless FFmpeg masters, and Stage 3 Brand Visual Bible swatches) uses an **isolated video Brand Visual Bible** (`#0E1117`, `#00F5A0`, `#FF4D6D`, `#FFFFFF`) so published TikTok, Shorts, and Reels masters remain visually unaffected by studio light/dark themes.
@@ -685,14 +684,14 @@ Its Studio Web UI adopts the **Emberline** design system — **clean, modern, mi
 
 ## Colors
 
-The Studio UI palette pairs one bold accent with warm, slightly earthy neutrals. Warm red-brown undertones let surfaces sit comfortably beside Ember Orange without looking clinical.
+Use the same base for the page and raised cards. Reserve stronger tonal changes for status, emphasis and interactive states.
 
 ### Brand
 
 - **Ember Orange, `primary` (#FF5C16):** brand accent and sole fill for the single primary CTA per view, checked controls, active switches, and active-topic highlights in the 12×12 matrix. It is a fill colour, not a text colour on light backgrounds.
 - **On Primary (#1A0800):** warm near-black ink placed on orange. **White text on `#FF5C16` is only 3.09:1 and fails WCAG AA**, so orange buttons always carry dark ink (6.30:1).
 - **Primary Hover (#EE5410) / Primary Active (#D94B0D):** progressively deeper orange on interaction, maintaining ≥4.6:1 contrast with `on-primary`.
-- **Primary Strong (#B83F0A):** burnt orange for orange *text* on light surfaces — links, ghost buttons, active stage overlines, and focus rings (5.59:1 on white).
+- **Primary Strong (#AA3907):** burnt orange for orange *text* on light surfaces — links, ghost buttons, active stage overlines and stage links.
 - **Primary Container (#FFE8DC) / On Primary Container (#7A2A05):** soft peach tint for active sidebar stages, selected queue rows, and brand badges (8.25:1).
 - **Inverse Primary (#FF8A50):** orange accent on dark inverse surfaces such as tooltips.
 
@@ -700,22 +699,22 @@ The Studio UI palette pairs one bold accent with warm, slightly earthy neutrals.
 
 - **Secondary, Charcoal (#26211E):** solid secondary buttons (`Prepare episode` in TopBar, `Open in Stage 2`, preview `Play`), inverse surfaces, and strong emphasis. `on-secondary` is `#F7F5F3` (14.64:1).
 - **Tertiary, Signal Blue (#1D4ED8):** informational states, in-progress pipeline badges, storyboard status indicators, and the second series in charts/timelines. Never used for primary actions.
-- **Neutral, Warm Paper (#F7F5F3):** main studio canvas behind cards (`background`).
+- **Neutral, Pearl (#EBEDF1):** main studio canvas behind cards (`background`).
 
 ### Surfaces and text (light theme)
 
 | Token | Hex | Role |
 |:--|:--|:--|
-| `background` | `#F7F5F3` | Studio canvas behind cards and panels |
-| `surface` | `#FFFFFF` | Cards, inputs, modals, top bar, active segmented pill |
-| `surface-container-low` | `#FAF9F7` | Sidebar, table header, hover rows, code blocks |
-| `surface-container` | `#F4F2EF` | Hovered nav items, disabled inputs, segmented control track |
-| `surface-container-high` | `#ECE9E5` | Neutral badges, disabled buttons, queued matrix cells |
-| `on-surface` | `#1A1714` | Primary text (17.85:1 on white) |
-| `on-surface-variant` | `#57514B` | Secondary text, helper copy, labels, icons (≥7:1) |
-| `on-surface-disabled` | `#6B645E` | Disabled text (kept ≥4.5:1 on purpose) |
-| `outline` | `#857E77` | Input, select, checkbox, and outline-button borders (4.0:1, exceeds 3:1 non-text) |
-| `outline-variant` | `#E3DFDA` | Dividers, card borders, table row separators (decorative) |
+| `background` | `#EBEDF1` | Studio canvas behind cards and panels |
+| `surface` | `#EBEDF1` | Cards, inputs, modals, top bar, active segmented pill |
+| `surface-container-low` | `#F0F2F6` | Sidebar, table header, hover rows, code blocks |
+| `surface-container` | `#E3E7ED` | Hovered nav items, disabled inputs, segmented control track |
+| `surface-container-high` | `#D9DEE7` | Neutral badges, disabled buttons, queued matrix cells |
+| `on-surface` | `#202631` | Primary text |
+| `on-surface-variant` | `#4B5568` | Secondary text, helper copy, labels, icons |
+| `on-surface-disabled` | `#565F6F` | Disabled text (kept ≥4.5:1 on purpose) |
+| `outline` | `#737C8B` | Input, select, checkbox, and outline-button borders |
+| `outline-variant` | `#CDD3DD` | Dividers, card borders, table row separators (decorative) |
 | `scrim` | `rgba(20, 16, 12, 0.56)` | Modal and mobile-drawer backdrop |
 
 ### Status
@@ -723,7 +722,7 @@ The Studio UI palette pairs one bold accent with warm, slightly earthy neutrals.
 | Role | Solid | Container / On-container | Studio usage |
 |:--|:--|:--|:--|
 | Error | `error` `#B91C1C` on white (6.47:1) | `#FDE8E8` / `#8A1414` | QA hard-check failures, unresolved critic flags, ban-list hits, API/import errors, destructive regenerate CTA |
-| Success | `success` `#157F3D` on white (5.08:1) | `#E3F5EA` / `#0E5A2B` | Passed QA checks, approved critic gate, published topics, eligible monetization gates, applied feedback |
+| Success | `success` `#116B36` on white | `#E3F5EA` / `#0E5A2B` | Passed QA checks, approved critic gate, published topics, eligible monetization gates, applied feedback |
 | Warning | none (warning is not a solid fill) | `#FEF3C7` / `#7A3E00` | Sync notices, missing API keys, telemetry-bumped queue tags, pending gates, scripting status |
 | Info | `tertiary` `#1D4ED8` on white (6.70:1) | `#E0E8FF` / `#1E3A8A` | Informational notices, storyboard/producing status, in-progress matrix cells |
 
@@ -731,25 +730,25 @@ Warning is deliberately amber/yellow, never orange, so it is never confused with
 
 ### Dark theme
 
-Dark mode uses warm near-black tonal layers where elevated surfaces get *lighter*, never darker. Each `dark-*` token replaces its light counterpart under `[data-theme="dark"]` (and OS dark preference when no explicit light override is saved):
+Dark mode uses graphite surfaces and a low-opacity highlight. Follow the system theme until the user selects a preference.
 
 | Light token | Dark token | Dark hex |
 |:--|:--|:--|
-| `background` | `dark-background` | `#121110` |
-| `surface` | `dark-surface` | `#1A1816` |
-| `surface-container` | `dark-surface-container` | `#221F1D` |
-| `surface-container-high` | `dark-surface-container-high` | `#2B2825` |
-| `on-surface` | `dark-on-surface` | `#F3F1EE` |
-| `on-surface-variant` | `dark-on-surface-variant` | `#B5ADA6` |
-| `on-surface-disabled` | `dark-on-surface-disabled` | `#9C958F` |
-| `outline` | `dark-outline` | `#8C857E` |
-| `outline-variant` | `dark-outline-variant` | `#3A3633` |
+| `background` | `dark-background` | `#24272E` |
+| `surface` | `dark-surface` | `#24272E` |
+| `surface-container` | `dark-surface-container` | `#20232A` |
+| `surface-container-high` | `dark-surface-container-high` | `#353A44` |
+| `on-surface` | `dark-on-surface` | `#F4F5F9` |
+| `on-surface-variant` | `dark-on-surface-variant` | `#C2C9D5` |
+| `on-surface-disabled` | `dark-on-surface-disabled` | `#A6AFBF` |
+| `outline` | `dark-outline` | `#929CAF` |
+| `outline-variant` | `dark-outline-variant` | `#404651` |
 | `primary` | `dark-primary` | `#FF5C16` (unchanged brand) |
 | `primary-hover` | `dark-primary-hover` | `#FF7A3D` (hover *lightens* in dark) |
 | `primary-active` | `dark-primary-active` | `#EE5410` |
 | `secondary` / `secondary-hover` | `dark-secondary` / `dark-secondary-hover` | `#F3F1EE` / `#D9D4CF`, text `dark-on-secondary` `#1A1816` |
 | `tertiary` | `dark-tertiary` | `#8AB4FF` / on `#14213D` |
-| `primary-strong` (orange text) | `dark-primary` | `#FF5C16` (5.73:1 on `dark-surface`) |
+| primary-strong | dark-primary-strong | #FF915F |
 | `primary-container` | `dark-primary-container` | `#4A1C06` / text `#FFD7C2` |
 | `error` / `error-hover` | `dark-error` / `dark-error-hover` | `#FF8A8A` / `#FFA3A3`, on `#3A1414` |
 | `success` | `dark-success` | `#4ADE80` / on `#0E2A18` |
@@ -775,17 +774,17 @@ These four hex values exist **exclusively** inside `<canvas>` frames, exported `
 
 ## Typography
 
-The Studio UI uses **Inter** (variable font, fallback `Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`) for all interface text, headings, controls, topic IDs, and tabular metrics, plus **JetBrains Mono** (`"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`) **strictly** for structured code and JSON blocks (`code-sm`).
+Use Bricolage Grotesque for Studio headings, Inter for body text and UI controls, and JetBrains Mono for structured code. The public showcase also uses DM Sans.
 
 Levels are named by **semantic role, not HTML tag**. An `<h3>` inside a card can use `headline-sm` or `title-md`. Pick the role, then the semantic HTML element.
 
 | Token | Family | Size / Line | Weight | Tracking | Studio use |
 |:--|:--|:--|:--|:--|:--|
-| `display-lg` | Inter | 48 / 56 | 700 | -0.02em | Empty-state hero (max 1 per page) |
-| `headline-display` | Inter | 40 / 48 | 700 | -0.02em | Sign-in hero / onboarding display |
-| `headline-lg` | Inter | 32 / 40 | 700 | -0.015em | Stage page titles, Admin title |
-| `headline-md` | Inter | 24 / 32 | 600 | -0.01em | Sign-in form heading, major section titles |
-| `headline-sm` | Inter | 20 / 28 | 600 | -0.005em | Card headers, modal titles, empty-state titles |
+| `display-lg` | Bricolage Grotesque | 48 / 56 | 700 | -0.02em | Empty-state hero (max 1 per page) |
+| `headline-display` | Bricolage Grotesque | 40 / 48 | 700 | -0.02em | Sign-in hero / onboarding display |
+| `headline-lg` | Bricolage Grotesque | 32 / 40 | 700 | -0.015em | Stage page titles, Admin title |
+| `headline-md` | Bricolage Grotesque | 24 / 32 | 600 | -0.01em | Sign-in form heading, major section titles |
+| `headline-sm` | Bricolage Grotesque | 20 / 28 | 600 | -0.005em | Card headers, modal titles, empty-state titles |
 | `title-md` | Inter | 16 / 24 | 600 | 0 | Sub-section headers, platform cards, scene titles |
 | `body-lg` | Inter | 18 / 28 | 400 | 0 | Lead descriptions, long-form reading |
 | `body-md` | Inter | 16 / 24 | 400 | 0 | Default body copy and standard input values |
@@ -851,16 +850,18 @@ Never use off-scale values (`10px`, `14px`, `20px` paddings).
 
 ## Elevation & Depth
 
-Depth is **soft and quiet**. Light-mode hierarchy comes primarily from **surface tone + a 1px `outline-variant` border**, with low-opacity warm-tinted shadows (derived from `#1A1714`, never pure black) adding subtle lift.
+Use the shared shadow properties in src/index.css. Each card casts a soft shadow down and right with a matching upper-left highlight. Leave room around controls for shadows and focus rings.
 
-| Level | Used for | CSS `box-shadow` (light) |
-|:--|:--|:--|
-| 0 Flat | Studio canvas, table rows, sidebar, embedded code blocks | `none` |
-| 1 Raised | Cards, stat cards, stage workstation panels, inputs on canvas | `0 1px 2px 0 rgba(26, 23, 20, 0.06), 0 1px 1px 0 rgba(26, 23, 20, 0.04)` |
-| 2 Floating | Dropdowns, hovered interactive cards (hook variants), sticky scrolled top bar | `0 4px 12px -2px rgba(26, 23, 20, 0.08), 0 2px 4px -1px rgba(26, 23, 20, 0.04)` |
-| 3 Overlay | Add Topic modal, mobile navigation drawer, 9:16 preview viewport frame, toasts | `0 16px 40px -8px rgba(26, 23, 20, 0.16), 0 4px 12px -4px rgba(26, 23, 20, 0.08)` |
+| Property | Use |
+| --- | --- |
+| --shadow-1 | Cards and panels |
+| --shadow-2 | Hovered cards and media frames |
+| --shadow-3 | Menus, dialogs and toasts |
+| --raised | Buttons, shortcuts and filter chips |
+| --recessed | Inputs, active navigation and pressed controls |
+| --groove | Progress tracks, nested panels and compact wells |
 
-**Dark theme:** shadows do not read cleanly on dark surfaces, so elevation uses **lighter tonal surface layers** (`dark-background` `#121110` → `dark-surface` `#1A1816` → `dark-surface-container` `#221F1D` → `dark-surface-container-high` `#2B2825`) plus a `1px` `dark-outline-variant` border. Level 2–3 overlays may add `0 8px 24px -4px rgba(0, 0, 0, 0.48)`.
+Use a label, icon, outline or native selection indicator alongside depth. Keep table rows flat. Use forced-colors outlines when shadows disappear.
 
 ### Borders
 
@@ -894,14 +895,14 @@ The shape language is **softly geometric**: consistent, tight radii that feel pr
 |:--|:--|:--|
 | `none` | 0px | Tables, full-bleed dividers, top bar, sidebar |
 | `xs` | 2px | Inline code spans, progress bar fills, matrix micro-bars |
-| `sm` | 4px | Checkboxes, tooltips, active segmented-control pills, 12×12 matrix cells |
-| `md` | 6px | **Buttons, inputs, selects, textareas, nav items, icon buttons, segmented tracks, code blocks** (default control radius) |
-| `lg` | 8px | **Cards, stat cards, alerts, storyboard scene cards, inline panels** |
-| `xl` | 12px | Modals, mobile drawer, 9:16 video preview frame, sign-in shell |
-| `2xl` | 16px | Brand emblem showcase block on Sign-In |
+| `sm` | 7px | Checkboxes, tooltips, active segmented-control pills, 12×12 matrix cells |
+| `md` | 12px | **Buttons, inputs, selects, textareas, nav items, icon buttons, segmented tracks, code blocks** (default control radius) |
+| `lg` | 16px | **Alerts, storyboard scene cards, inline panels** |
+| `xl` | 20px | Cards, stat cards, modals, mobile drawer, 9:16 video preview frame, sign-in shell |
+| `2xl` | 24px | Brand emblem showcase block on Sign-In |
 | `full` | 9999px | Status badges, QA/readiness pills, switches, radio buttons, status dots |
 
-**Nesting rule:** inner radius = outer radius − padding (minimum `xs`). Buttons and inputs inside `12px`-radius modals keep their `6px` (`md`) radius; segmented-control items inside a `6px` (`md`) track use `4px` (`sm`).
+Use smaller radii on controls inside cards. Keep marks and full-bleed media independent of the surrounding controls.
 
 Icons: Lucide 1.5px–2px stroke outline icons on a 24px grid, rendered at `16px` (`w-4 h-4`) in buttons/tables and `18px–20px` in navigation/headers, coloured with `currentColor`.
 
@@ -937,7 +938,7 @@ Every component below maps to YAML front-matter tokens. States that tokens canno
 
 ### Forms
 
-- **Text input / select / textarea:** `input` tokens (`40px` height; textarea min `80px`/`96px`), `12px` horizontal padding, `1px` `outline` border, `md` (`6px`) radius, `body-md` or `body-sm` dense editor text, placeholder in `on-surface-variant`.
+- **Text input / select / textarea:** `input` tokens (`40px` height; textarea min `80px`/`96px`), `12px` horizontal padding, `1px` `outline` border, `md` (`12px`) radius, `body-md` or `body-sm` dense editor text, placeholder in `on-surface-variant`.
 - **Anatomy:** `input-label` above field (`4px` gap) → field → `input-helper` or `input-error-message` below (`4px` gap). Never rely on placeholder text as the sole label.
 - **States:** Hover border `on-surface-variant`; Focus border `primary-strong` (`dark-primary`) + system focus ring; Error `1px` `error` border + `role="alert"` message linked with `aria-describedby` and `aria-invalid="true"`; Disabled `input-disabled`; Read-only `surface-container-low` fill.
 - **Checkbox / Switch / Range:** Checkboxes (`18px`, `sm` radius) and range timeline scrubbers use `accent-color: var(--color-primary)`.
@@ -945,7 +946,7 @@ Every component below maps to YAML front-matter tokens. States that tokens canno
 
 ### Cards
 
-- `card`: `surface` fill, `1px` `outline-variant` border, `lg` (`8px`) radius, `24px` padding, level-1 elevation (light) or tonal `dark-surface` + `dark-outline-variant` border with no shadow (dark).
+- Cards use the surface fill, a 20px radius and level 1 elevation. Nested panels use a shallow inset.
 - **Anatomy:** Header (`headline-sm` or `title-md` + optional `caption`/`body-sm` subtitle + right-aligned actions) → body → optional footer separated by a `1px` `divider`.
 - **Interactive cards** (Stage 2 Hook Variants, Admin API Credential tiles): hover transitions to `card-interactive-hover` + level-2 elevation; selected state displays a `2px` `primary` border and `primary-container` subtle header/badge highlight.
 
@@ -974,7 +975,7 @@ Every component below maps to YAML front-matter tokens. States that tokens canno
 
 ### Modals
 
-- **Modals & Drawers (`Stage1TopicList` Add Topic, `MonetizationProfileModal`, `UploadVideoModal`, `VideoCatalogue` MP4 Preview, `TopBar` Active-Work Sign-Out Confirmation, `Sidebar` Mobile Drawer):** `modal` (`440px`–`560px` wide, `max-w-[calc(100vw-32px)]`, `xl` `12px` radius, `24px` padding, level-3 elevation; dark: `modal-dark`).
+- **Modals & Drawers (`Stage1TopicList` Add Topic, `MonetizationProfileModal`, `UploadVideoModal`, `VideoCatalogue` MP4 Preview, `TopBar` Active-Work Sign-Out Confirmation, `Sidebar` Mobile Drawer):** `modal` (`440px`–`560px` wide, `max-w-[calc(100vw-32px)]`, `xl` `20px` radius, `24px` padding, level-3 elevation; dark: `modal-dark`).
 - **Backdrop:** `modal-scrim` / `modal-scrim-dark`.
 - **Anatomy:** `modal-title` (`headline-sm`) + close `icon-button` → single-column or grouped form (`16px` gaps) → right-aligned footer with `8px` gap (`Cancel` `button-outline` left, primary/destructive action right).
 - **Behaviour:** `role="dialog"` (or `role="alertdialog"` for destructive confirmation), `aria-modal="true"`, `aria-labelledby`, managed via the shared `useFocusTrap` hook (`src/utils/useFocusTrap.ts`): moves focus into the dialog on open, traps `Tab`/`Shift+Tab` cyclically, dismisses on `Esc`, locks body scroll, and restores focus to the triggering control on close.
@@ -984,13 +985,14 @@ Every component below maps to YAML front-matter tokens. States that tokens canno
 - **Badges:** `badge-neutral`, `badge-brand`, `badge-success`, `badge-warning`, `badge-error`, `badge-info` (and `-dark` counterparts): `24px` height, `full` radius, `label-sm`, `8px` horizontal padding, optional `8px` status dot. Used for Topic statuses (`Queued`, `Scripting`, `Storyboard`, `Producing`, `Published`), Critic Gate status, QA Gate pass/block counts, Monetization gates, and Sample/Bumped indicators.
 - **Inline Alerts & Banners:** `alert-info`, `alert-success`, `alert-warning`, `alert-error` (`lg` radius, `16px` padding, leading icon, `body-sm`). Used for server sync notices (`role="status"`), workspace import errors (`role="alert"`), stage generation errors (`role="alert"`), and Stage 4 export status notes.
 - **Toasts (`ToastRegion.tsx` / `toast.ts`):** `toast` / `toast-dark` (`inverse-surface` + `inverse-on-surface`, `body-sm`, `lg` radius, `12px 16px` padding, level-3 elevation), bottom-right, auto-dismisses after `5s` (never auto-dismisses errors), pauses on hover/focus. Triggered on copy, CSV/JSON export, feedback application, topic creation, and account-metric saves.
-- **Code / JSON Blocks (`code-block` / `code-block-dark`):** `surface-container-low` (dark: `dark-background`), `1px` `outline-variant` border, `md` (`6px`) radius, `16px` padding, `code-sm` (`JetBrains Mono` `12px/20px`). Used exclusively for Stage 4 Output Manifest and Playbook System Prompt / Docker / MCP snippets.
+- **Code / JSON Blocks (`code-block` / `code-block-dark`):** `surface-container-low` (dark: `dark-background`), `1px` `outline-variant` border, `md` (`12px`) radius, `16px` padding, `code-sm` (`JetBrains Mono` `12px/20px`). Used exclusively for Stage 4 Output Manifest and Playbook System Prompt / Docker / MCP snippets.
 - **Dividers:** `divider` / `divider-dark` (`1px`).
 
 ## Accessibility
 
-- **Contrast:** Every text/background pair meets WCAG 2.2 AA (≥4.5:1), and all non-text UI boundaries (inputs, icons, focus rings) meet ≥3:1. Verified key pairs: `on-primary` on `primary` 6.30:1 · `primary-strong` on white 5.59:1 · `on-surface-variant` on `surface-container` 7.00:1 · `dark-primary` on `dark-surface` 5.73:1 · `dark-on-surface-variant` on `dark-surface-container-high` 6.62:1.
-- **Never put white text on `#FF5C16`** (3.09:1). Never use `#FF5C16` as text on light backgrounds; use `primary-strong` (`#B83F0A`).
+- Target 4.5:1 text contrast and 3:1 for essential control boundaries. Test disabled, selected and hover states in both themes.
+
+- **Never put white text on `#FF5C16`** (3.09:1). Never use `#FF5C16` as text on light backgrounds; use `primary-strong` (`#AA3907`).
 - **Colour is never the only signal:** QA checks pair pass/fail icons + measured text; status badges carry explicit labels; matrix legend names every state; monetization badges state `Eligible` / `Below gate` / `Cleared`.
 - **Keyboard:** Every control is reachable by Tab in visual order and activatable via Enter/Space. A **"Skip to main content"** link is the first focusable element in the studio shell.
 - **Focus:** Always visible via `:focus-visible` with the system focus ring (`primary-strong` light / `dark-primary` dark); never suppressed.
@@ -1005,7 +1007,7 @@ Every component below maps to YAML front-matter tokens. States that tokens canno
 
 - Do use Ember Orange (`primary` `#FF5C16`) for **at most one** primary action per view and for active-selection emphasis.
 - Do put `on-primary` (`#1A0800`) ink on every Ember Orange fill.
-- Do use `primary-strong` (`#B83F0A`) for orange text, links, and focus rings on light surfaces, and `dark-primary` (`#FF5C16`) on dark surfaces.
+- Do use `primary-strong` (`#AA3907`) for orange text, links, and focus rings on light surfaces, and `dark-primary` (`#FF5C16`) on dark surfaces.
 - Do keep all Studio UI surfaces, controls, and status states on the YAML token set via CSS custom properties so Light and Dark themes switch seamlessly without component forks.
 - Do use Inter `data-md` / `data-display` (tabular numerals) for topic codes (`#013`), timecodes, WPM, QA metrics, and telemetry cells.
 - Do restrict `JetBrains Mono` (`code-sm`) strictly to JSON seeds, manifests, system prompt blocks, Docker/MCP snippets, model IDs, and revealed keys.
@@ -1043,104 +1045,7 @@ They stay inside Emberline:
 
 Tokens are exposed in `src/index.css` as CSS custom properties and Tailwind CSS v4 `@theme` variables, with CSP-safe theme persistence in `src/utils/theme.ts` initialized in `src/main.tsx`. You can also export tokens with `npx @google/design.md export --format css-tailwind DESIGN.md`.
 
-```css
-:root {
-  --color-primary: #FF5C16;
-  --color-primary-hover: #EE5410;
-  --color-primary-active: #D94B0D;
-  --color-on-primary: #1A0800;
-  --color-primary-strong: #B83F0A;
-  --color-primary-container: #FFE8DC;
-  --color-on-primary-container: #7A2A05;
-  --color-secondary: #26211E;
-  --color-secondary-hover: #38322E;
-  --color-on-secondary: #F7F5F3;
-  --color-tertiary: #1D4ED8;
-  --color-on-tertiary: #FFFFFF;
-  --color-tertiary-container: #E0E8FF;
-  --color-on-tertiary-container: #1E3A8A;
-  --color-background: #F7F5F3;
-  --color-surface: #FFFFFF;
-  --color-surface-container-low: #FAF9F7;
-  --color-surface-container: #F4F2EF;
-  --color-surface-container-high: #ECE9E5;
-  --color-on-surface: #1A1714;
-  --color-on-surface-variant: #57514B;
-  --color-on-surface-disabled: #6B645E;
-  --color-outline: #857E77;
-  --color-outline-variant: #E3DFDA;
-  --color-error: #B91C1C;
-  --color-error-hover: #A61B1B;
-  --color-on-error: #FFFFFF;
-  --color-error-container: #FDE8E8;
-  --color-on-error-container: #8A1414;
-  --color-success: #157F3D;
-  --color-on-success: #FFFFFF;
-  --color-success-container: #E3F5EA;
-  --color-on-success-container: #0E5A2B;
-  --color-warning-container: #FEF3C7;
-  --color-on-warning-container: #7A3E00;
-  --color-scrim: rgba(20, 16, 12, 0.56);
-  --focus-ring: #B83F0A;
-  --shadow-1: 0 1px 2px 0 rgba(26, 23, 20, 0.06), 0 1px 1px 0 rgba(26, 23, 20, 0.04);
-  --shadow-2: 0 4px 12px -2px rgba(26, 23, 20, 0.08), 0 2px 4px -1px rgba(26, 23, 20, 0.04);
-  --shadow-3: 0 16px 40px -8px rgba(26, 23, 20, 0.16), 0 4px 12px -4px rgba(26, 23, 20, 0.08);
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  color-scheme: light;
-}
-
-[data-theme="dark"] {
-  --color-primary: #FF5C16;
-  --color-primary-hover: #FF7A3D;
-  --color-primary-active: #EE5410;
-  --color-on-primary: #1A0800;
-  --color-primary-strong: #FF5C16;
-  --color-primary-container: #4A1C06;
-  --color-on-primary-container: #FFD7C2;
-  --color-secondary: #F3F1EE;
-  --color-secondary-hover: #D9D4CF;
-  --color-on-secondary: #1A1816;
-  --color-tertiary: #8AB4FF;
-  --color-on-tertiary: #14213D;
-  --color-tertiary-container: #14213D;
-  --color-on-tertiary-container: #8AB4FF;
-  --color-background: #121110;
-  --color-surface: #1A1816;
-  --color-surface-container-low: #121110;
-  --color-surface-container: #221F1D;
-  --color-surface-container-high: #2B2825;
-  --color-on-surface: #F3F1EE;
-  --color-on-surface-variant: #B5ADA6;
-  --color-on-surface-disabled: #9C958F;
-  --color-outline: #8C857E;
-  --color-outline-variant: #3A3633;
-  --color-error: #FF8A8A;
-  --color-error-hover: #FFA3A3;
-  --color-on-error: #3A1414;
-  --color-error-container: #3A1414;
-  --color-on-error-container: #FF8A8A;
-  --color-success: #4ADE80;
-  --color-on-success: #0E2A18;
-  --color-success-container: #0E2A18;
-  --color-on-success-container: #4ADE80;
-  --color-warning-container: #2E2104;
-  --color-on-warning-container: #FBBF24;
-  --color-scrim: rgba(0, 0, 0, 0.64);
-  --focus-ring: #FF5C16;
-  --shadow-1: none;
-  --shadow-2: 0 8px 24px -4px rgba(0, 0, 0, 0.48);
-  --shadow-3: 0 8px 24px -4px rgba(0, 0, 0, 0.48);
-  color-scheme: dark;
-}
-/* Repeat dark overrides inside @media (prefers-color-scheme: dark)
-   scoped to :root:not([data-theme="light"]) to honour the OS setting. */
-
-:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-```
+Use the declarations directly from [src/index.css](src/index.css) to keep theme values and depth in sync.
 
 Checklist before an agent considers a screen done:
 

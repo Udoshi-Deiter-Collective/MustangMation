@@ -1164,7 +1164,7 @@ export function AdminPillarsTopicsPanel({
           >
             <FolderKanban className="size-3.5" />
             Pillars
-            <span className="ember-data opacity-75">({workspace.pillars.length})</span>
+            <span className="ember-data">({workspace.pillars.length})</span>
           </button>
           <button
             type="button"
@@ -1176,7 +1176,7 @@ export function AdminPillarsTopicsPanel({
           >
             <ListOrdered className="size-3.5" />
             Topics
-            <span className="ember-data opacity-75">({workspace.topics.length})</span>
+            <span className="ember-data">({workspace.topics.length})</span>
           </button>
         </div>
 

@@ -55,7 +55,7 @@ export function VisualStylePicker({ library, value, onChange, locked }: VisualSt
       {error && <p role="alert" className="text-xs font-medium text-[var(--color-error)]">{error.message} <ErrorReference correlationId={error.correlationId} /></p>}
 
       {managing && styles !== null && (
-        <div data-testid="style-manager" className="rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] p-4 space-y-4">
+        <div data-testid="style-manager" className="studio-well rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] p-4 space-y-4">
           <ul className="divide-y divide-[var(--color-outline-variant)]">
             {list.map((s) => (
               <li key={s.id} className="py-3 first:pt-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2">

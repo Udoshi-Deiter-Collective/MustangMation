@@ -113,7 +113,7 @@ export function Sidebar({
   const completedStagesCount = Object.values(stageCompletion).filter(Boolean).length;
 
   const content = (
-    <div className="flex h-full flex-col bg-[var(--color-nav-sidebar)] border-r border-[var(--color-outline-variant)] w-[256px]">
+    <div className="studio-rail flex h-full flex-col bg-[var(--color-nav-sidebar)] border-r border-[var(--color-outline-variant)] w-[256px]">
       {/* Brand Header */}
       <div className="flex items-center justify-between px-4 h-16 border-b border-[var(--color-outline-variant)] shrink-0">
         <button
@@ -215,6 +215,13 @@ export function Sidebar({
             <p className="mt-1 text-xs text-[var(--color-on-surface-variant)] ember-data">
               {publishedCount}/{totalTopics} published · {activeRun?.format === 'rapid-30s' ? '30s Rapid' : '62–68s Master'}
             </p>
+            <span className="mt-2.5 flex gap-1" aria-hidden="true">
+              {STAGE_ITEMS.map(({ id }) => (
+                <span key={id} className={`studio-track h-1.5 flex-1 rounded-full ${
+                  typeof id === 'number' && stageCompletion[id] ? 'bg-[var(--color-success)]' : ''
+                }`} />
+              ))}
+            </span>
           </button>
 
           {pipelineExpanded && (

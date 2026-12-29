@@ -136,10 +136,10 @@ export const tokens = {
     shadowX:     '0px',
     shadowY:     '10px',
     shadowBlur:  '24px',
-    // The tier fallbacks repeat the four primitives above; change them together.
-    shadowSm: 'var(--andromeda-shadow-x, 0px) calc(var(--andromeda-shadow-y, 10px) * 0.4) calc(var(--andromeda-shadow-blur, 24px) * 0.4) var(--andromeda-shadow-color, var(--andromeda-theme-shadow-color, rgba(0, 0, 0, 0.45)))',
-    shadowMd: 'var(--andromeda-shadow-x, 0px) calc(var(--andromeda-shadow-y, 10px) * 0.8) calc(var(--andromeda-shadow-blur, 24px) * 0.9) var(--andromeda-shadow-color, var(--andromeda-theme-shadow-color, rgba(0, 0, 0, 0.45)))',
-    shadowLg: 'var(--andromeda-shadow-x, 0px) var(--andromeda-shadow-y, 10px) var(--andromeda-shadow-blur, 24px) var(--andromeda-shadow-color, var(--andromeda-theme-shadow-color, rgba(0, 0, 0, 0.45)))',
+    // The tiers follow the studio's shared depth tokens (src/index.css), not the four primitives above.
+    shadowSm: 'var(--raised)',
+    shadowMd: 'var(--shadow-1)',
+    shadowLg: 'var(--shadow-3)',
   },
   chart: {
     fillOpacity:      0.12,

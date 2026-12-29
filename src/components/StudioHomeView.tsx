@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -118,6 +118,7 @@ export function StudioHomeView({
   onOpenAdminPublishing,
 }: StudioHomeViewProps) {
   const user = useOptionalSessionUser();
+  const [showAllTasks, setShowAllTasks] = useState(false);
   const jobsState = useJobs();
 
   const activeTopics = useMemo(() => topics.filter((t) => !t.archived), [topics]);
@@ -364,16 +365,16 @@ export function StudioHomeView({
   return (
     <div className="space-y-8" data-testid="studio-home">
       {/* Header + Single Primary CTA */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-5">
         <div>
           <p className="ember-overline text-[var(--color-primary-strong)]">
-            MustangMation Studio · Command Center
+            Production overview
           </p>
-          <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+          <h1 className="studio-heading mt-1 font-bold text-[var(--color-on-surface)]">
             {greeting}
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Track pipeline progress across {activeTopics.length} active topics, clear open editorial approvals and job alerts, and jump straight back into production.
+            {activeTopics.length} active {activeTopics.length === 1 ? 'topic' : 'topics'} · {counts.queued} queued · {counts.published} published
           </p>
         </div>
 
@@ -409,15 +410,15 @@ export function StudioHomeView({
       </div>
 
       {/* 4-Up Executive KPI Strip */}
-      <section aria-label="Studio KPI summary" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <section aria-label="Studio KPI summary" className="studio-metrics grid grid-cols-1 min-[360px]:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-5">
         <button
           type="button"
           onClick={() => onSelectStage('catalogue')}
-          className="ember-card-interactive p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
+          className="ember-card-interactive p-3 sm:p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="ember-overline text-[var(--color-on-surface-variant)]">Episodes published</span>
-            <Clapperboard className="size-4 text-[var(--color-success)] shrink-0" aria-hidden="true" />
+            <Clapperboard className="text-[var(--color-success)] shrink-0" aria-hidden="true" />
           </div>
           <div>
             <p className="text-2xl font-bold ember-data text-[var(--color-on-surface)]">
@@ -435,14 +436,14 @@ export function StudioHomeView({
         <button
           type="button"
           onClick={() => onOpenTopicInStage(activeTopic.id, resumeStage)}
-          className="ember-card-interactive p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
+          className="ember-card-interactive p-3 sm:p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="ember-overline text-[var(--color-on-surface-variant)]">Active episode</span>
-            <Sparkles className="size-4 text-[var(--color-primary-strong)] shrink-0" aria-hidden="true" />
+            <Sparkles className="text-[var(--color-primary-strong)] shrink-0" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <p className="text-base font-bold text-[var(--color-on-surface)] truncate">
+            <p className="text-sm sm:text-base font-bold text-[var(--color-on-surface)] line-clamp-2 break-words">
               <span className="ember-data text-[var(--color-primary-strong)] mr-1.5">
                 #{activeTopic.topicCode}
               </span>
@@ -457,14 +458,14 @@ export function StudioHomeView({
         <button
           type="button"
           onClick={() => onOpenTopicInStage(activeTopic.id, 4)}
-          className="ember-card-interactive p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
+          className="ember-card-interactive p-3 sm:p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="ember-overline text-[var(--color-on-surface-variant)]">Background jobs</span>
             {attentionJobs.length > 0 ? (
-              <AlertTriangle className="size-4 text-[var(--color-error)] shrink-0" aria-hidden="true" />
+              <AlertTriangle className="text-[var(--color-error)] shrink-0" aria-hidden="true" />
             ) : (
-              <Activity className="size-4 text-[var(--color-tertiary)] shrink-0" aria-hidden="true" />
+              <Activity className="text-[var(--color-tertiary)] shrink-0" aria-hidden="true" />
             )}
           </div>
           <div>
@@ -489,11 +490,11 @@ export function StudioHomeView({
         <button
           type="button"
           onClick={() => onSelectStage(5)}
-          className="ember-card-interactive p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
+          className="ember-card-interactive p-3 sm:p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="ember-overline text-[var(--color-on-surface-variant)]">Publishing &amp; gates</span>
-            <TrendingUp className="size-4 text-[var(--color-primary-strong)] shrink-0" aria-hidden="true" />
+            <TrendingUp className="text-[var(--color-primary-strong)] shrink-0" aria-hidden="true" />
           </div>
           <div>
             <p className="text-2xl font-bold ember-data text-[var(--color-on-surface)]">
@@ -544,36 +545,45 @@ export function StudioHomeView({
                 </p>
               </div>
             ) : (
-              <ul className="divide-y divide-[var(--color-outline-variant)]">
-                {todos.map((item) => (
-                  <li
-                    key={item.id}
-                    className={`p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${todoAccent(item.tone)}`}
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className={`ember-badge min-h-[20px] px-1.5 text-[10px] ${todoBadgeClass(item.tone)}`}>
-                          {item.category}
-                        </span>
-                        <span className="text-sm font-semibold text-[var(--color-on-surface)] break-words">
-                          {item.title}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[var(--color-on-surface-variant)] leading-5">
-                        {item.detail}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={item.onAction}
-                      className="btn btn-outline btn-sm shrink-0 self-start sm:self-center"
+              <>
+                <ul id="home-task-list" className="divide-y divide-[var(--color-outline-variant)]">
+                  {todos.map((item, index) => (
+                    <li
+                      key={item.id}
+                      className={`${index >= 3 && !showAllTasks ? 'hidden sm:flex' : 'flex'} p-4 sm:px-6 flex-col sm:flex-row sm:items-center justify-between gap-3 ${todoAccent(item.tone)}`}
                     >
-                      {item.actionLabel}
-                      <ArrowRight className="size-3.5" aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`ember-badge min-h-[20px] px-1.5 text-[10px] ${todoBadgeClass(item.tone)}`}>
+                            {item.category}
+                          </span>
+                          <span className="text-sm font-semibold text-[var(--color-on-surface)] break-words">
+                            {item.title}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[var(--color-on-surface-variant)] leading-5">
+                          {item.detail}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={item.onAction}
+                        className="btn btn-outline btn-sm shrink-0 self-start sm:self-center"
+                      >
+                        {item.actionLabel}
+                        <ArrowRight className="size-3.5" aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {todos.length > 3 && (
+                  <button type="button" className="btn btn-ghost w-full sm:hidden"
+                    aria-expanded={showAllTasks} aria-controls="home-task-list"
+                    onClick={() => setShowAllTasks((value) => !value)}>
+                    {showAllTasks ? 'Show fewer tasks' : `Show all ${todos.length} tasks`}
+                  </button>
+                )}
+                </>
             )}
           </section>
 
@@ -731,7 +741,7 @@ export function StudioHomeView({
                         {bar.count} ({pct}%)
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-[var(--color-surface-container)] overflow-hidden">
+                    <div className="studio-track h-1.5 w-full rounded-full bg-[var(--color-surface-container)] overflow-hidden">
                       <div
                         className={`h-full rounded-full transition-all ${bar.color}`}
                         style={{ width: `${Math.max(bar.count > 0 ? 4 : 0, pct)}%` }}

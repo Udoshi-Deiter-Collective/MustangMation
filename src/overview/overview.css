@@ -526,3 +526,45 @@ html:has(.mm-viewer[open]) { overflow: hidden; }
   .mm-finale { background-position: center, 62% center; background-color: #1909048c; background-blend-mode: normal, multiply; }
   .mm-finale .mm-description { max-width: 360px; }
 }
+
+/* Keep the film and scroll artwork edge-to-edge. Give the surrounding
+   controls the same directional light as the studio on a warm dark base. */
+.overview {
+  --ink: #1c1516;
+  --relief: -4px -4px 9px #ffe4d414, 5px 6px 12px #05010299;
+  --well: inset 3px 3px 7px #060203a6, inset -3px -3px 7px #ffe6dc17;
+}
+
+.overview :is(.mm-primary, .mm-open, .mm-slides button, .mm-reel span, .mm-screen),
+.mm-viewer button, .mm-strip button, .mm-tabs button {
+  box-shadow: var(--relief);
+}
+
+.mm-tabs { gap: 12px; }
+.mm-tabs button, #faq details {
+  background: var(--ink);
+  border: 1px solid #ffffff0d;
+}
+.overview :is(.mm-primary, .mm-open, .mm-slides button, .mm-tabs button):active,
+#faq details[open] {
+  box-shadow: var(--well);
+}
+
+#faq details {
+  margin-block: 16px;
+  padding-inline: clamp(16px, 2vw, 32px);
+  border-radius: 22px;
+  box-shadow: var(--relief);
+}
+.mm-direction button {
+  padding-inline: 18px;
+  border-radius: 30px;
+  box-shadow: var(--relief);
+}
+.mm-direction button:active { box-shadow: var(--well); }
+
+.mm-hero nav.is-open {
+  border-radius: 20px;
+  background: var(--ink);
+  box-shadow: var(--relief);
+}
