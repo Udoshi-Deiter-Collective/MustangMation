@@ -31,6 +31,14 @@ for (const theme of ['light', 'dark'] as const) {
     };
     await page.goto('/studio');
     await expectDepth(page.locator('input[name="email"]'), true);
+    if (theme === 'light') {
+      const showcase = page.locator('.mm-auth-showcase');
+      for (const selector of ['.mm-auth-stage-chip', '.mm-auth-stage-chip__num', '.mm-auth-gallery-btn']) {
+        const control = showcase.locator(selector).first();
+        await expectDepth(control, selector.endsWith('__num'));
+        await expect(control).not.toHaveCSS('box-shadow', /rgba?\(255, 255, 255[,)]/);
+      }
+    }
     await capture('login');
     await page.setViewportSize({ width: 390, height: 844 });
     await capture('phone-login');
@@ -110,10 +118,36 @@ test('forced colors keep keyboard focus and the current destination visible', as
   await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
   await signIn(page);
   await openStage(page, 'The List');
-  const current = page.locator('.studio-rail [aria-current=page]:visible');
-  await expect(current).toHaveCSS('border-top-width', '2px');
+  // System colors vary with the active high-contrast palette.
+  const highlight = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'forced-color-adjust: none; color: Highlight';
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  async function expectSelection(control: Locator) {
+    await expect(control).toBeVisible();
+    await expect(control).not.toBeFocused();
+    await expect(control).toHaveCSS('outline-style', 'solid');
+    await expect(control).toHaveCSS('outline-width', '2px');
+    await expect(control).toHaveCSS('outline-color', highlight);
+    await expect(control).toHaveCSS('outline-offset', '-2px');
+  }
   const search = page.getByRole('searchbox', { name: 'Search topics' });
-  await page.keyboard.press('Tab');
   await search.focus();
+  await page.keyboard.press('Tab');
+  const filters = page.getByRole('group', { name: 'Filter by topic status' });
+  const button = filters.getByRole('button', { name: 'All', exact: true });
+  await expect(button).toBeFocused();
+  await expect(button).toHaveCSS('outline-style', 'solid');
+  await expect(button).toHaveCSS('outline-width', '4px');
+  await page.keyboard.press('Shift+Tab');
+  await expect(search).toBeFocused();
   await expect(search).toHaveCSS('outline-style', 'solid');
+  await expectSelection(page.locator('.studio-rail [aria-current=page]:visible'));
+  await expectSelection(filters.locator('.ember-segmented-btn-active'));
+  await page.getByRole('button', { name: 'Open onboarding guide' }).click();
+  await expectSelection(page.getByRole('tab', { selected: true }));
 });

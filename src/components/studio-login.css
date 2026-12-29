@@ -926,8 +926,11 @@ html:has(.mm-auth-viewer[open]) {
 }
 
 .mm-auth-showcase {
+  /* Resolve both shadows on this always-dark panel before descendants inherit them. */
   --glint: #ffe5d31f;
   --shade: #02010199;
+  --raised: -3px -3px 6px var(--glint), 3px 4px 7px var(--shade);
+  --groove: inset 2px 2px 3px var(--shade), inset -2px -2px 3px var(--glint);
 }
 
 .mm-auth-gallery-btn, .mm-auth-stage-chip {

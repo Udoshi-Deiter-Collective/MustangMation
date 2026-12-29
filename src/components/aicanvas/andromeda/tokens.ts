@@ -136,7 +136,7 @@ export const tokens = {
     shadowX:     '0px',
     shadowY:     '10px',
     shadowBlur:  '24px',
-    // The tier fallbacks repeat the four primitives above; change them together.
+    // The tiers follow the studio's shared depth tokens (src/index.css), not the four primitives above.
     shadowSm: 'var(--raised)',
     shadowMd: 'var(--shadow-1)',
     shadowLg: 'var(--shadow-3)',

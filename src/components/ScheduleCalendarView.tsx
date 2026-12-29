@@ -430,7 +430,7 @@ export function ScheduleCalendarView({
               aria-pressed={tab === id}
               className={`flex-auto justify-center px-3 py-2 rounded-[var(--radius-sm)] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                 tab === id
-                  ? 'bg-[var(--color-surface)] text-[var(--color-on-surface)] shadow-[var(--raised)]'
+                  ? 'bg-[var(--color-surface)] text-[var(--color-on-surface)]'
                   : 'text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]'
               }`}
             >

@@ -301,9 +301,8 @@ export function OnboardingModal({
         {/* Scrollable Body */}
         <div
           ref={bodyRef}
+          // Focusable so the keyboard can scroll it; the tabpanel inside carries the name.
           tabIndex={0}
-          role="region"
-          aria-labelledby={`onboarding-tab-${activeTab}`}
           className="flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5 space-y-5"
         >
           {activeTab === 'overview' && (
