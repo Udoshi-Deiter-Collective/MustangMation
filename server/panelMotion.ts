@@ -65,6 +65,8 @@ export async function animatePanels(
   content: VideoContent,
   client: VideoProviderClient,
   dataDir?: string,
+  /** Throws to stop a clip from being bought. Clips already bought are still collected. */
+  beforePurchase: () => Promise<void> = async () => undefined,
 ) {
   const code = ctx.job.topicCode;
   const problem = await panelProblem(code, run.stage3!.scenes, dataDir);
@@ -105,6 +107,7 @@ export async function animatePanels(
         let film;
         try {
           film = await client.make(child, async () => {
+            await beforePurchase();
             if (!(remaining >= s.seconds))
               throw jobError(
                 409,

@@ -88,7 +88,7 @@ function fromEnqueue(r: EnqueueResult): { job: JobRecord; deduplicated: JobSubmi
 
 export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry; config: JobConfig; dataDir?: string; plan?: Pick<PlanDeps, 'routing' | 'ready'> }): JobService {
   const { sql, handlers, config } = deps;
-  const planDeps: PlanDeps = { sql, dataDir: deps.dataDir, ...deps.plan };
+  const planDeps: PlanDeps = { sql, dataDir: deps.dataDir, renderEngine: config.renderEngine, ...deps.plan };
 
   const handlerFor = (kind: JobKind): JobHandler => {
     const h = handlers[kind];
@@ -172,7 +172,7 @@ export function createJobService(deps: { sql: Sql; handlers: JobHandlerRegistry;
       const { plan, topicCode, run } = await planGenerateVideo(planDeps, input);
       if (plan.problem) throw jobError(400, 'VALIDATION', plan.problem);
       if (picture === 'drawn' && config.renderEngine === 'canvas' && run.stage3?.scenes.some(s=>s.panel)) {
-        throw jobError(400, 'VALIDATION', 'Slideshow illustrations require Remotion. Ask an administrator to enable it before generating video.');
+        throw jobError(400, 'VALIDATION', 'The canvas renderer cannot show storyboard illustrations. Ask an administrator to remove RENDER_ENGINE=canvas.');
       }
       if (run.stage4?.pictureKind !== picture) throw jobError(409, 'RUN_CHANGED', 'The picture choice was not saved yet. Try again.');
       const costsMore = plan.maxUsd === null ? input.maxUsd !== null : input.maxUsd !== null && plan.maxUsd > input.maxUsd;

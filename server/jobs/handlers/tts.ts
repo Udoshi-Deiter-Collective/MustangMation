@@ -34,6 +34,7 @@ import { reconcileTranscript } from '../../wordTimings';
 import type { JobConfig } from '../config';
 import { jobError } from '../errors';
 import type { JobRecord } from '../repository';
+import { assertDrawableText } from '../textGuard';
 import { ttsFingerprintInputs, ttsJobFingerprint } from '../ttsFingerprint';
 import type { JobContext, JobHandler, JobHandlerResult, JobPrincipal, JobSubmitInput, PreparedJob, RecoveryDecision } from '../types';
 
@@ -110,6 +111,7 @@ export function createTtsHandler(deps: TtsHandlerDeps): JobHandler {
     const { run } = await load(sql, input.topicId);
     const topic = await readItem(sql, 'topic', input.topicId);
     narrationText(run);
+    await assertDrawableText(sql, deps.config.renderEngine, input.topicId, run);
     const scenes = run.stage3?.scenes ?? [];
     const base = settingsFor(run);
     const voice = input.voice && (VOICES as readonly string[]).includes(input.voice) ? input.voice : base.voice;
@@ -270,6 +272,9 @@ export function createTtsHandler(deps: TtsHandlerDeps): JobHandler {
     if (ttsJobFingerprint(job.topicCode, fingerprint, provider, captionsRoute) !== job.fingerprint) {
       throw jobError(409, 'NARRATION_STALE', INPUTS_CHANGED);
     }
+
+    // Again here: a retry copies the old job without preparing it, and the title is not part of the fingerprint.
+    await assertDrawableText(sql, deps.config.renderEngine, job.topicId, current);
 
     await ctx.setStep('synthesizing');
     const generated = await synthesize({ text, voice, style: settings.style, signal: ctx.signal, purpose: 'job', provider: settings.provider });

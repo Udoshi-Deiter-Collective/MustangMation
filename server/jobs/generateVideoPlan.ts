@@ -19,7 +19,9 @@ import { takeClock, videoContent, wholeVideo } from '../provenance/wholeVideo';
 import { assertSafeTopicCode } from '../storage';
 import { PANEL_MODEL, motionPlan, missingSeconds } from '../panelMotion';
 import { panelProblem } from '../panelAssets';
+import type { RenderEngine } from '../masterEncoder';
 import { jobError } from './errors';
+import { textProblem } from './textGuard';
 
 const requestSchema = z.object({
   topicId: z.number().int().min(0),
@@ -40,6 +42,7 @@ export const parseGenerateSubmit = (raw: unknown): GenerateVideoSubmit => parsed
 export interface PlanDeps {
   sql: Sql;
   dataDir?: string;
+  renderEngine: RenderEngine;
   /** Test seams; production reads the Admin settings and the saved keys. */
   routing?: () => Pick<ProductionRouting, 'voiceover' | 'sceneClips'>;
   ready?: () => VideoProviderReadiness;
@@ -63,7 +66,8 @@ export async function planGenerateVideo(deps: PlanDeps, request: GenerateVideoRe
   const totalSec = clock.timeline?.durationSec ?? FORMAT_WINDOWS[run.format].maxSec;
   const voiceover = { action: reuseTake ? 'reuse' as const : 'new' as const, provider: routing.voiceover };
   const base = { picture, voiceover, exact: reuseTake };
-  const approval = (await isStoryboardApproved(sql, topicId, run)) ? await panelProblem(topicCode, run.stage3.scenes, deps.dataDir) : 'Approve the storyboard to generate its video.';
+  const approval = await textProblem(sql, deps.renderEngine, topicId, run)
+    ?? ((await isStoryboardApproved(sql, topicId, run)) ? await panelProblem(topicCode, run.stage3.scenes, deps.dataDir) : 'Approve the storyboard to generate its video.');
 
   if (picture === 'drawn') {
     const plan: GenerateVideoPlan = { ...base, film: { action: 'none', model: null, seconds: null }, maxUsd: 0, problem: approval ?? takeProblem };

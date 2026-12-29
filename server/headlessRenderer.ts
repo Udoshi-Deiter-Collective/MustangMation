@@ -122,7 +122,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
   const { scenes, frameCount } = validateStoryboard(storyboard, format, timeline);
   const engine = options.engine ?? jobConfig().renderEngine;
   if (engine === 'canvas' && !options.videoPath && scenes.some(s=>s.panel)) {
-    throw renderError(400, 'Enable Remotion to render storyboard illustrations.');
+    throw renderError(400, 'The canvas renderer cannot show storyboard illustrations. Ask an administrator to remove RENDER_ENGINE=canvas.');
   }
   if (engine === 'compositor') {
     const undrawable = findUndrawableText({ title, scenes });

@@ -102,11 +102,12 @@ Compared with Remotion on the same inputs, for illustrated, drawn-card, comic, w
 2. **Scripts without a bundled font.** The image installs only DejaVu, which has no Chinese, Japanese or Korean. Proposal: refuse such text on topic videos with a clear message, instead of rendering empty boxes, until a font is chosen.
 3. **Campaign painter.** Confirm it stays separate, as above.
 
-## Added while building step 1
+## Added while building
 
 - `findUndrawableText({ title, scenes })` returns the first on-screen text in a script the fonts lack (Chinese, Japanese,
-  Korean, Thai, Devanagari and others), or null. It runs in a browser and in Node, so call it before any paid step. The
-  server calls it when a render is requested and again before buying narration or captions. Topic videos will support
+  Korean, Thai, Devanagari and others), or null. It runs in a browser and in Node, so call it before any paid step. With
+  `RENDER_ENGINE=compositor` the server calls it before every paid step of a topic video: illustrations, voiceovers, films,
+  animated panels and renders, including retries. Films already paid for are still collected. Uploads and campaigns are not checked. Topic videos will support
   these scripts in a later piece of work.
 - `src/video/layout.ts` now holds only the DOM measuring that the Remotion composition uses. The rules are in
   `src/video/compositor/layout.ts`.
