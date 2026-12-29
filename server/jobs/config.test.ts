@@ -42,9 +42,10 @@ test('worker flag and retention switch', () => {
 test('RENDER_ENGINE picks a known renderer or refuses to start', () => {
   assert.equal(jobConfig({ RENDER_ENGINE: 'remotion' }).renderEngine, 'remotion');
   assert.equal(jobConfig({ RENDER_ENGINE: 'canvas' }).renderEngine, 'canvas');
+  assert.equal(jobConfig({ RENDER_ENGINE: 'compositor' }).renderEngine, 'compositor');
   for (const value of ['', ' ']) assert.equal(jobConfig({ RENDER_ENGINE: value }).renderEngine, 'remotion');
   for (const value of ['Remotion', 'ffmpeg', 'true']) {
-    assert.throws(() => jobConfig({ RENDER_ENGINE: value }), { message: 'RENDER_ENGINE must be canvas or remotion.' });
+    assert.throws(() => jobConfig({ RENDER_ENGINE: value }), { message: 'RENDER_ENGINE must be one of: canvas, remotion, compositor.' });
   }
 });
 

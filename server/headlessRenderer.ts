@@ -17,7 +17,8 @@ import {
 } from './captionTimings';
 import { detectMediaBinaries, finalizeMasterArtifact } from './mediaEngine';
 import type { FontStatus } from './fileQa';
-import { FPS, abortError, assertEncoderReady, encoderFor, renderError, type RenderEngine } from './masterEncoder';
+import { findUndrawableText } from '../src/video/compositor';
+import { FPS, abortError, assertEncoderReady, encoderFor, isNarrationEngine, renderError, type RenderEngine } from './masterEncoder';
 import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath } from './storage';
 import { markIdempotencySpent } from './idempotencySpend';
 
@@ -123,6 +124,10 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
   if (engine === 'canvas' && !options.videoPath && scenes.some(s=>s.panel)) {
     throw renderError(400, 'Enable Remotion to render storyboard illustrations.');
   }
+  if (engine === 'compositor') {
+    const undrawable = findUndrawableText({ title, scenes });
+    if (undrawable) throw renderError(422, undrawable.message);
+  }
   // Before any narration or captions are bought: a master that cannot be encoded must not cost anything.
   await assertEncoderReady(engine, timeline ?? null);
   const code = assertSafeTopicCode(topicCode);
@@ -141,7 +146,7 @@ export async function renderHeadlessMaster(options: HeadlessRenderOptions): Prom
     await onStep?.('narration');
     const clips = options.clips ?? null;
     const videoPath = clips ? null : options.videoPath ?? null;
-    const footage = clips !== null || videoPath !== null || (engine === 'remotion' && scenes.every(s => s.panel));
+    const footage = clips !== null || videoPath !== null || (isNarrationEngine(engine) && scenes.every(s => s.panel));
     const savedVoiceover = clips ? undefined : options.voiceoverPath ?? undefined;
     const clipVersionIds = clips ? clips.map((c) => c.versionId) : null;
     const routing = options.routing ?? getProductionSettings().routing;

@@ -1,5 +1,5 @@
 import type { JobKind } from '../../src/types/jobs';
-import type { RenderEngine } from '../masterEncoder';
+import { RENDER_ENGINES, type RenderEngine } from '../masterEncoder';
 
 export type { JobKind };
 
@@ -34,8 +34,9 @@ function clampedInt(raw: string | undefined, fallback: number, min: number, max:
 /** A typing mistake must not quietly choose a renderer, so an unknown value stops the start. */
 function renderEngineFrom(raw: string | undefined): RenderEngine {
   const value = raw?.trim() || 'remotion';
-  if (value !== 'canvas' && value !== 'remotion') throw new Error('RENDER_ENGINE must be canvas or remotion.');
-  return value;
+  const engine = RENDER_ENGINES.find((name) => name === value);
+  if (!engine) throw new Error(`RENDER_ENGINE must be one of: ${RENDER_ENGINES.join(', ')}.`);
+  return engine;
 }
 
 /** Every job limit, interval, retry bound and retention period, env-tunable with a safe default and a clamp. */

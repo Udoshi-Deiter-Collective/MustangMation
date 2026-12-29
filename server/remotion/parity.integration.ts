@@ -95,7 +95,7 @@ for (const seconds of [30, 65, 'static'] as const)
       resolveArtifactFilePath(topicCode, voice.filename, dataDir),
       await synthesizeLocalSpeech(scenes.map((s) => s.voiceover).join(' ')),
     );
-    for (const engine of ['canvas', 'remotion'] as const) {
+    for (const engine of ['canvas', 'remotion', 'compositor'] as const) {
       if (engine === 'canvas' && seconds === 'static') continue;
       const config = { ...jobConfig({ RENDER_ENGINE: engine, RENDER_BROWSER_TABS: '2' }), pollIntervalMs: 100 };
       const handlers = createJobHandlers({ sql: db.sql, dataDir, config });
@@ -136,9 +136,9 @@ for (const seconds of [30, 65, 'static'] as const)
         );
         assert.ok(Number(v.bit_rate) >= 5000000);
         assert.ok(Math.abs(Number(info.duration) - totalSec) <= 1 / 30);
-        if (engine === 'remotion' && seconds !== 'static') {
+        if (engine !== 'canvas' && seconds !== 'static') {
           const { details } = (await activeVersion(db.sql, topicCode, 'master'))!;
-          assert.deepEqual([details.engine, details.clock], ['remotion', 'narration-1']);
+          assert.deepEqual([details.engine, details.clock], [engine, 'narration-1']);
           assert.ok((await computeProvenance(db.sql, topicId, { dataDir }))?.masterCurrent);
           await assertMasterPublishable(db.sql, { topicCode, topicId, filename: master.filename, dataDir });
           const app = express().use(express.json()).use(withPrincipal(SERVICE_PRINCIPAL));

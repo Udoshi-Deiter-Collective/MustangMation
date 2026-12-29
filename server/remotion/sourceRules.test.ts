@@ -26,7 +26,7 @@ function importsOf(source: string): string[] {
 const NODE_ONLY_REMOTION = /^@remotion\/(renderer|bundler)(\/|$)/;
 
 test('src/video uses only what both bundlers accept', () => {
-  const files = sourceFiles(path.join(SRC, 'video'));
+  const files = sourceFiles(path.join(SRC, 'video')).filter((file) => !file.endsWith('.test.ts'));
   assert.ok(files.length > 0, 'src/video has no source files');
   for (const file of files) {
     const source = readFileSync(file, 'utf8');
@@ -37,6 +37,15 @@ test('src/video uses only what both bundlers accept', () => {
       assert.ok(!specifier.startsWith('node:'), `${name}: no Node modules, got ${specifier}`);
       assert.ok(!/^\.\.?\/(.*\/)?server(\/|$)/.test(specifier), `${name}: no server code, got ${specifier}`);
       assert.doesNotMatch(specifier, NODE_ONLY_REMOTION, `${name}: ${specifier} is server-only`);
+    }
+  }
+});
+
+test('the compositor needs neither Remotion nor React', () => {
+  for (const file of sourceFiles(path.join(SRC, 'video/compositor'))) {
+    if (file.endsWith('.test.ts')) continue;
+    for (const specifier of importsOf(readFileSync(file, 'utf8'))) {
+      assert.match(specifier, /^\.\.?\//, `${path.relative(ROOT, file)}: only our own shared code, got ${specifier}`);
     }
   }
 });
