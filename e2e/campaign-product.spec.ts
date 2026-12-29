@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { readFile } from 'node:fs/promises';
 import { expectNoSeriousViolations } from './support/axe';
+import { guideCamera } from './support/verioCapture';
 import { signIn } from './support/studio';
 
 test.use({ actionTimeout: 11000 });
@@ -9,6 +10,8 @@ test('product layer moves independently for a placement, animates and keeps its 
   page,
 }, info) => {
   test.setTimeout(70000);
+  const camera = guideCamera(page, info);
+  await camera.prepare();
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.goto('/');
   await page
@@ -54,6 +57,7 @@ test('product layer moves independently for a placement, animates and keeps its 
   await expect(page.getByLabel('Product motion')).toHaveValue('Sway');
   await page.getByRole('group', { name: 'Scene timeline' }).getByRole('button').nth(0).click();
   await expectNoSeriousViolations(page, info, { label: 'product over setting' });
+  await camera.take('18-product');
   await page.screenshot({ path: info.outputPath('product-editor.png') });
   await button('Change background').click();
   await page.getByLabel('Black and white backgrounds').check();

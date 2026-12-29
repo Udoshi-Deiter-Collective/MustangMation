@@ -52,12 +52,13 @@ export function Guide() {
       <h2>Create your first ad</h2>
       <ol>
         <li><b>Write a brief.</b> Name your product, who it’s for and your offer. Put a preferred headline in quotation marks. Add a photo or a clip, or use a product page you own.</li>
-        <li><b>Choose an output.</b> Stills use the first scene. Videos and animations use the whole timeline. Open a template to create your own copy.</li>
+        <li><b>Choose an output.</b> Choose a still, animation or video. For a still from a video, move the playhead to the frame you want in Export. Templates can use the brief and media you have already added.</li>
         <li><b>Make it yours.</b> Adjust the layout, upload a logo, add your disclosure and replace any example copy. Images in templates illustrate a style. Verify that the product and claims match your offer.</li>
+        <li><b>Place the product.</b> In Product, add an image with a transparent or plain background. Drag the product, set its motion and apply it to one or all scenes.</li>
         <li><b>Adapt each placement.</b> Set your canvas size and open Media. Turn on Adjust only for that size to crop independently. For video clips, choose a trim and switch on the original audio if needed.</li>
-        <li><b>Try alternatives.</b> In Variants, compare hooks or import a CSV. Export multiple sizes together for a ZIP with the copy and file details.</li>
-        <li><b>Review the work.</b> Check the final art, licensing, captions and destination. Sign off, or request a review from a teammate who has a Verio account.</li>
-        <li><b>Deliver.</b> Download media or prepare a vertical video for the Publisher. Choose a connected destination and confirm there. Check receipts in the Publisher.</li>
+        <li><b>Try alternatives.</b> In Variants, test one opening or adapt the full ad. Import a catalog, map columns and preview each row. Check product labels and links before exporting.</li>
+        <li><b>Review the work.</b> Check the final art, licensing, captions and destination. Download a review PDF in Export, or ask a teammate with a Verio account to review this version.</li>
+        <li><b>Deliver.</b> Download media or prepare a vertical video for the Publisher. Choose one or more channels, review each post and confirm. Check the receipt for each channel. Draft and private uploads still need action.</li>
       </ol>
       <div className="vc-inline"><button className="vc-btn vc-primary" onClick={() => go('create')}>Create an ad</button>
         <button className="vc-btn" onClick={() => go('publish')}>Publishing</button></div>

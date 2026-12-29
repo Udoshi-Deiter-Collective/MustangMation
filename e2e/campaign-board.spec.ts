@@ -153,6 +153,11 @@ test('a local advertising storyboard keeps all six uploaded visuals, the script 
       await expect(card).toContainText('Not connected');
     }
     await expect(page.getByTestId('publish-blocker')).toHaveCount(0);
+    if (camera.capture) {
+      const preview = page.getByTestId('publish-preview').locator('video');
+      await preview.evaluate((player: HTMLVideoElement) => { player.currentTime = 2 });
+      await expect.poll(() => preview.evaluate((player: HTMLVideoElement) => !player.seeking && player.readyState >= 2)).toBe(true);
+    }
     await camera.take('07-stage5-publisher-monitor');
     await button('Edit channel copy').click();
     await page.getByRole('textbox', { name: 'TikTok caption', exact: true }).fill('A new weekend on the coast.');

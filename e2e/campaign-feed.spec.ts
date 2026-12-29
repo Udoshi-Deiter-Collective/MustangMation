@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { expect, test } from '@playwright/test';
 import { expectNoSeriousViolations } from './support/axe';
+import { guideCamera } from './support/verioCapture';
 import { signIn } from './support/studio';
 import { parseRows } from '../src/campaign/batch';
 
@@ -10,6 +11,8 @@ test('a catalog drives scene-specific offers, product images, links and transcri
 }, info) => {
   test.setTimeout(80000);
   page.setDefaultTimeout(11000);
+  const camera = guideCamera(page, info);
+  await camera.prepare();
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await signIn(page, 'editor', { campaigns: true });
   await page.getByTitle('Use Citrus splash template').click();
@@ -25,8 +28,8 @@ test('a catalog drives scene-specific offers, product images, links and transcri
   await button('Import catalog CSV').click();
   const csv =
     'sku,scope,product,headline,body,cta,product_image,scene_2_headline,scene_3_headline,url,narration\n' +
-    'jp,sequence,Orange,Orange days,On ice,Try one,zest-can.webp,Fruit and fizz,Find it in Tokyo,https://example.test/jp,Taste the orange.\n' +
-    'ca,sequence,Orange,Les vacances,Sur glace,Essayer,zest-can.webp,Un fruit pétillant,En ville,https://example.test/ca,Une pause au soleil.';
+    'jp,sequence,Orange,Orange days,On ice,Try one,zest-can.webp,Fruit and fizz,Find it in Tokyo,https://store.example/jp,Taste the orange.\n' +
+    'ca,sequence,Orange,Les vacances,Sur glace,Essayer,zest-can.webp,Un fruit pétillant,En ville,https://store.example/ca,Une pause au soleil.';
   await page
     .locator('input[type=file][aria-label="Choose CSV"]')
     .setInputFiles({ name: 'creative-catalog.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
@@ -34,9 +37,14 @@ test('a catalog drives scene-specific offers, product images, links and transcri
   const table = page.getByRole('region', { name: 'Catalog preview' });
   await button('Preview row jp').click();
   await expect(table.getByText('Find it in Tokyo')).toBeVisible();
-  await expect(table.getByText('https://example.test/jp')).toBeVisible();
+  await expect(table.getByText('https://store.example/jp')).toBeVisible();
   await expect(table.locator('.vc-proof')).toHaveCount(3);
   await expectNoSeriousViolations(page, info, { label: 'mapped ad sequences' });
+  if (camera.capture) {
+    await expect(table.locator('.vc-loading')).toHaveCount(0);
+    await table.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await camera.take('19-catalog');
+  }
   await button('Close preview for row jp').click();
   await button('Import 2 rows').click();
   await expect(page.getByLabel('Adapt the full ad')).toBeChecked();
@@ -64,8 +72,8 @@ test('a catalog drives scene-specific offers, product images, links and transcri
   const zip = await JSZip.loadAsync(await readFile(filename));
   const rows = parseRows(await zip.file('manifest.csv')!.async('string'));
   expect(rows.map((row) => [row.key, row.headline, row.url, row.scene])).toEqual([
-    ['jp', 'Tokyo on ice', 'https://example.test/jp', '3'],
-    ['ca', 'En ville', 'https://example.test/ca', '3'],
+    ['jp', 'Tokyo on ice', 'https://store.example/jp', '3'],
+    ['ca', 'En ville', 'https://store.example/ca', '3'],
   ]);
   expect(Object.keys(zip.files)).toHaveLength(3);
   await page.keyboard.press('Escape');

@@ -12,7 +12,7 @@ export function guideCamera(page: Page, info: TestInfo) {
     },
     take: async (name: string) => {
       if (!capture) return;
-      for (const button of await page.getByRole('button', { name: 'Dismiss notification' }).all()) {
+      for (const button of await page.getByRole('button', { name: /^Dismiss (message|notification)$/ }).all()) {
         if (await button.isVisible()) await button.click({ timeout: 800 }).catch(() => undefined);
       }
       await page.mouse.move(2, 2);
