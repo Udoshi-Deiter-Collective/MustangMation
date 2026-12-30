@@ -75,6 +75,15 @@ test('two placements share one playhead and one voice through expansion, resizin
   await modal.getByRole('button', { name: 'Play preview' }).click();
   await expect.poll(heard).toEqual([1, 1]);
   await expect.poll(async () => Number(await position.inputValue())).toBeGreaterThan(1.8);
+  // Simulate a late paint. The next frame must follow the real recording,
+  // without seeking the voice back to the last picture.
+  await page.evaluate(() => {
+    const { heard } = window as Window & { heard?: Set<HTMLMediaElement> };
+    const voice = Array.from(heard ?? []).find((item) => !item.paused);
+    if (!voice) throw new Error('The voice stopped during comparison.');
+    voice.currentTime = 9;
+  });
+  await expect.poll(async () => Number(await position.inputValue()), { timeout: 4000 }).toBeGreaterThanOrEqual(8.98);
   await modal.getByRole('button', { name: 'Pause preview' }).click();
   await expect.poll(heard).toEqual([1, 0]);
   await position.fill('6.8');

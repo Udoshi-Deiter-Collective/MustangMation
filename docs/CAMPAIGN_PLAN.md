@@ -115,6 +115,8 @@ The [creator guide](CAMPAIGN_GUIDE.md), [screen inventory](UI_CHECKLIST.md) and 
 
 ### Playback and export checks
 
+The campaign player follows the audible voice, or the soundtrack when there is no active voice. Without an active recording it advances on elapsed time. This keeps a delayed redraw from repeatedly seeking an uninterrupted take. A [browser regression check](../e2e/campaign-comparison.spec.ts) advances a real WAV track while comparing two sizes. [Timing checks](../src/utils/campaignPlayback.test.ts) cover trims, playback speed, a looping recording and the tail after speech.
+
 The packaged gallery contains a 28.7-second travel master with synthetic speech and music, a 6-second product spot with synthetic speech, and a 30-second external edit with synthetic narration. The latter two have no music. All 1,940 H.264 pictures and the AAC tracks decoded without errors. The compact GIF and HTML display examples are silent.
 
 The offline editor reopened the same editable still in desktop Chrome 159, Firefox 162 and WebKit 27.2 on Linux. Each produced a 1200 × 1200 PNG and played the narrated project with its waveform. A separate six-second video export in each browser produced 180 pictures at 1080 × 1920 and 48 kHz sound. These checks cover the engines and encoders on this host. A macOS Safari release and live platform uploads need their own tests.

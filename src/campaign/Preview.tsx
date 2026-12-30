@@ -6,12 +6,14 @@ import { ErrorLine, IconButton, Spinner, timeLabel, useInView } from './common';
 import { useCreative } from './studio';
 import { paint } from './paint';
 import { SceneMedia } from './media';
+import { advancePlayback, type SoundClock } from './playback';
 import { messageOf, type Source } from './client';
 
 export function usePlayback(c: Campaign) {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const current = useRef(time);
+  const sound = useRef<SoundClock | null>(null);
   current.current = time;
   const seek = (t: number) => {
     setPlaying(false);
@@ -25,12 +27,15 @@ export function usePlayback(c: Campaign) {
     if (c.kind === 'still') { setTime(0); setPlaying(false); return; }
     if (current.current > c.duration) setTime(c.duration);
     if (!playing) return;
-    const start = performance.now() - current.current * 1000;
+    let last = performance.now();
+    let position = current.current;
     let frame = 0;
     const tick = () => {
-      const elapsed = (performance.now() - start) / 1000;
-      setTime(Math.min(elapsed, c.duration));
-      if (elapsed >= c.duration) setPlaying(false);
+      const now = performance.now();
+      position = advancePlayback(position, (now - last) / 1000, sound.current);
+      last = now;
+      setTime(Math.min(position, c.duration));
+      if (position >= c.duration) setPlaying(false);
       else frame = requestAnimationFrame(tick);
     };
     const pause = () => { if (document.hidden) setPlaying(false); };
@@ -38,7 +43,7 @@ export function usePlayback(c: Campaign) {
     frame = requestAnimationFrame(tick);
     return () => { cancelAnimationFrame(frame); document.removeEventListener('visibilitychange', pause); };
   }, [c.duration, c.kind, playing]);
-  return { time, playing, seek, toggle, pause: () => setPlaying(false) };
+  return { time, playing, seek, toggle, pause: () => setPlaying(false), sound };
 }
 export type Playback = ReturnType<typeof usePlayback>;
 
@@ -77,6 +82,7 @@ export function usePreviewCanvases({
   const [issue, setIssue] = useState('');
   const [comparisonIssue, setComparisonIssue] = useState('');
   const playing = !!clock?.playing;
+  const sound = clock?.sound;
   const time = frame??clock?.time??0;
   const audio = !!clock && c.kind !== 'still';
   const src = source ?? client.source;
@@ -108,6 +114,7 @@ export function usePreviewCanvases({
     }).catch(()=>{ /* The timing strip and audio preview still work without a waveform. */ });
     return () => { alive = false; };
   },[media,c.voice?.id,onVoiceLevels]);
+  useLayoutEffect(() => () => { if (sound) sound.current = null; }, [media, sound]);
   useLayoutEffect(() => {
     if (!media || !ref.current) return;
     const ctx = ref.current.getContext('2d');
@@ -123,10 +130,11 @@ export function usePreviewCanvases({
     };
     const video = media.layers.get(shot.media);
     if (!playing && video instanceof HTMLVideoElement) video.addEventListener('seeked', render);
-    media.sync(c, time, playing);
+    const driver = media.sync(c, time, playing, sound?.current ?? null);
+    if (sound) sound.current = driver;
     render();
     return () => { if (video instanceof HTMLVideoElement) video.removeEventListener('seeked', render); };
-  }, [media, c, guide, clean, time, playing, resolution, compare]);
+  }, [media, c, guide, clean, time, playing, resolution, compare, sound]);
   const combined = error || issue;
   useEffect(() => { onIssues?.(combined ? [combined] : []); }, [combined, onIssues]);
   function surface(format: Format, target: typeof ref, warning: string) {

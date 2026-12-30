@@ -24,6 +24,50 @@ function measure(track: string, pcm: Buffer) {
   return { track, samples, peak, rms: Math.round(Math.sqrt(energy / samples)), marker };
 }
 
+test('campaign comparison plays one continuous recording through layout changes', async ({ page, monitor }, info) => {
+  test.setTimeout(90_000);
+  const voice = info.outputPath('level-check.wav');
+  execFileSync('ffmpeg', [
+    '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', `sine=frequency=${TONE}:sample_rate=${RATE}:duration=15`,
+    '-c:a', 'pcm_s16le', voice,
+  ]);
+  await page.goto('/');
+  await page.getByTitle('Use Citrus splash template').click();
+  const stage = page.getByRole('region', { name: 'Canvas', exact: true });
+  const modal = page.getByRole('dialog');
+  await expect(stage.getByRole('slider', { name: 'Preview position' })).toBeVisible();
+  await page.getByRole('button', { name: 'Audio', exact: true }).click();
+  await page.locator('input[type=file][aria-label="Upload voiceover"]').setInputFiles(voice);
+  await expect(page.getByRole('slider', { name: 'Voiceover volume' })).toHaveValue('1');
+  await expect(stage.locator('.vc-loading')).toHaveCount(0);
+  await stage.getByRole('button', { name: 'Play preview' }).click();
+  await expect.poll(async () => Number(await stage.getByLabel('Preview position').inputValue())).toBeGreaterThan(.8);
+
+  const readings: ReturnType<typeof measure>[] = [];
+  async function listen(name: string, change: () => Promise<unknown>) {
+    const start = monitor.size();
+    await change();
+    const after = monitor.size();
+    await expect.poll(() => monitor.size() - after).toBeGreaterThan(RATE * .5);
+    readings.push(measure(name, monitor.samples(start)));
+  }
+  await listen('compare', () => stage.getByRole('button', { name: 'Compare placements' }).click());
+  await listen('resize', () => modal.getByLabel('Comparison size').selectOption('wide'));
+  await listen('inline', () => page.keyboard.press('Escape'));
+  await listen('expand', () => stage.getByRole('button', { name: 'Large preview' }).click());
+  await modal.getByRole('button', { name: 'Pause preview' }).click();
+  await expect.poll(() => monitor.samples(monitor.size() - RATE / 10).every(n => n === 0)).toBe(true);
+  await writeFile(info.outputPath('placement-monitor.json'), JSON.stringify(readings, null, 2));
+  // One full-level test source has peak 4095, RMS 2896. Silence, two copies
+  // or repeated jumps through the tone change the level or its coherent amplitude.
+  for (const row of readings) {
+    expect(row.peak, row.track).toBeLessThan(4600);
+    expect(row.rms, row.track).toBeGreaterThan(2600);
+    expect(row.rms, row.track).toBeLessThan(3200);
+    expect(row.marker, row.track).toBeGreaterThan(3300);
+  }
+});
+
 test('muted starts are silent, only narration returns and the next player still has sound', async ({
   browser, page, monitor,
 }, info) => {

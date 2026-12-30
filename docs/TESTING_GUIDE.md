@@ -129,3 +129,5 @@ env -u E2E_BASE_URL -u RENDER_ENGINE VERIO_PREVIEW_AUDIO=1 npx playwright test -
 ```
 
 Read each browser's `monitor.json` in the test results. The first mute and voice measurements use the inline player. The next pair use the expanded view. Both muted sections must have a peak of zero, including startup. Both voice sections must contain speech without a sustained 1,900 Hz tone. A separate player must then reproduce that tone from the original film. This last check catches an inaudible test device or a volume setting that carries over into the next video.
+
+In the campaign editor, the same isolated output also measures a known WAV test signal during comparison, resizing, return to the editor and expansion. Inspect `placement-monitor.json` for the four readings. One recording should produce a peak near 4,095 and RMS near 2,896, then silence after pause. Listen to a spoken take as well. A delayed redraw must leave the words intact and bring both pictures to the recording's current position.

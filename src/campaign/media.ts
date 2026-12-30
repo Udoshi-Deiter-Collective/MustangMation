@@ -4,6 +4,7 @@ import { clipAudio, clipRange, clipTime } from './clip';
 import { mediaUrl, timeline, atTime, type Asset, type Campaign } from './model';
 import { fetchFile,type Source } from './client';
 import { loadFonts, type Layers } from './paint';
+import { sameSound, soundClock, type SoundClock } from './playback';
 
 export class SceneMedia {
   readonly layers: Layers = new Map();
@@ -137,8 +138,11 @@ export class SceneMedia {
     return this.ducking.points;
   }
 
-  sync(c: Campaign, time: number, playing: boolean) {
+  sync(c: Campaign, time: number, playing: boolean, previous: SoundClock | null) {
     const background = levelAt(this.gainLane(c), time);
+    const clockFor = (track: Campaign['voice']) =>
+      track && track.volume > 0 ? soundClock(track, this.tracks.get(track.id), time) : null;
+    const clock = playing ? clockFor(c.voice) ?? clockFor(c.soundtrack) : null;
     const { shot, start } = atTime(c, time);
     for (const [id, element] of this.layers) {
       if (!(element instanceof HTMLVideoElement)) continue;
@@ -161,12 +165,15 @@ export class SceneMedia {
       const seconds = time * rate + track.start;
       const target = track.loop ? seconds % el.duration : seconds;
       if (target >= el.duration) { el.pause(); continue; }
-      // Pause and seek accurately for short cue adjustments. Leave some
-      // tolerance while playback is advancing to avoid constant restarts.
+      // Repaint at the lead recording's own time. Repeated seeks here can
+      // otherwise interrupt speech while resizing or switching placements.
+      if (clock?.player === el && sameSound(previous, clock) && (!el.paused || el.ended)) continue;
       if (!playing) el.pause();
-      if (Math.abs(el.currentTime - target) > (playing && !el.paused ? .13 : .001)) el.currentTime = target;
+      const tolerance = playing && !el.paused && clock?.player !== el ? .13 : .001;
+      if (Math.abs(el.currentTime - target) > tolerance) el.currentTime = target;
       if (playing && el.paused) void el.play().catch(() => {});
     }
+    return clock;
   }
 
   /** A stem runs through the same trim, gain, ducking and fade path as the final mix.
