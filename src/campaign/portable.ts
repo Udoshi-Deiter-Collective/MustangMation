@@ -44,7 +44,7 @@ export interface EditableFile {
   size: number;
 }
 const clean = (c: Campaign): Campaign => ({ ...c, stageTopic: null, notes: '', results: [] });
-const invalid = () => new Error('Choose an intact Verio campaign file (.verio).');
+const invalid = () => new Error('Choose an intact Verio Forge campaign file (.verio).');
 const tooLarge = () =>
   new Error('A campaign file can contain up to 256 MiB. Remove large media or export a finished ad.');
 

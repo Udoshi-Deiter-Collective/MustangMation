@@ -12,7 +12,7 @@ test('the production welcome guide leads into campaigns, help and account setup'
     await camera.take('01-login');
   }
   await signIn(page, 'admin', { keepOnboarding: true });
-  const welcome = page.getByRole('dialog', { name: 'Welcome to Verio' });
+  const welcome = page.getByRole('dialog', { name: 'Welcome to Verio Forge' });
   await expect(welcome).toBeVisible();
   await camera.take('16-welcome');
   await welcome.getByRole('button', { name: 'Make a video', exact: true }).click();

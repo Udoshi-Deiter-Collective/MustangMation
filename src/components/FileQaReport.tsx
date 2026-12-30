@@ -133,7 +133,7 @@ export function FileQaReport({ topicId, report, versionLabel, onRequalified }: F
       {summary.manual.length>0 && <div data-testid="qa-manual-review" className="rounded-xl border border-[var(--color-outline-variant)] p-3 text-sm space-y-1">
         <strong>Check these in the video</strong>
         <p>{summary.manual.map(check=>check.label).join(' · ')}</p>
-        <p className="text-xs text-[var(--color-on-surface-variant)]">Verio can’t verify these details from this file. Watch the full edit and check captions and required wording before publishing.</p>
+        <p className="text-xs text-[var(--color-on-surface-variant)]">Verio Forge can’t verify these details from this file. Watch the full edit and check captions and required wording before publishing.</p>
       </div>}
       <div className="studio-qa-totals grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-3">
         <div className="flex items-center gap-3">

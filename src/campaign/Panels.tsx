@@ -166,7 +166,7 @@ export function ReviewPanel({ edit, showHistory, openExport }: Controls) {
       <hr/>
       <h3>Request a review</h3>
       <TextField label="Teammate’s account email" type="email" value={email} onChange={setEmail} max={254}/>
-      <small>Shares this revision, brief and used assets in Verio. Private notes and results stay private. Requesting a review clears sign-off.</small>
+      <small>Shares this revision, brief and used assets in Verio Forge. Private notes and results stay private. Requesting a review clears sign-off.</small>
       <button type="button" className="vc-btn" disabled={busy || !email.trim() || !!warnings.length} onClick={() => void request()}>Request review</button>
       {reviews.filter(r => r.outgoing && r.documentId === edit.id && r.revision === edit.revision).map(r =>
         <Note key={r.id}><b>{r.person}</b> · {r.decision === 'approve' ? 'Approved' : r.decision === 'changes' ? 'Changes requested' : 'Pending'}

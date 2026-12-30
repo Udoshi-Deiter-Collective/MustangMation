@@ -56,7 +56,7 @@ function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (page === 'reviews') void refreshReviews().catch(e => toast(messageOf(e),true));
     window.scrollTo(0,0);
-    document.title = pages[page].name + ' · Verio';
+    document.title = pages[page].name + ' · Verio Forge';
   },[page]);
   const link = (id: Page) => {
     const { name, icon:Icon } = pages[id];
@@ -67,7 +67,7 @@ function Shell({ children }: { children: ReactNode }) {
     <button type="button" className="vc-nav-item" aria-label={label} title={label} onClick={() => {action();}}>
       <Icon size={18}/><span>{label}</span>{more && <ChevronRight className="vc-end" size={15}/>}</button>;
   const sidebar = <div className="vc-nav-content">
-    <div className="vc-logobar"><button type="button" onClick={() => { go('create'); }} aria-label="Verio home"><Verio/></button></div>
+    <div className="vc-logobar"><button type="button" onClick={() => { go('create'); }} aria-label="Verio Forge home"><Verio/></button></div>
     <nav aria-label="Creative tools">
       <p>Workspace</p>
       {navigation.map(link)}
@@ -234,7 +234,7 @@ export default function CampaignStudio({ production }: { production?: Production
   const respond = (value: boolean) => { prompt?.resolve(value); setPrompt(undefined); };
   const views: Record<Page,ReactNode> = {create:<Create/>, campaigns:<Campaigns/>, media:<MediaLibrary/>, brands:<Brands/>, templates:<Templates/>,
     reviews:<Reviews/>,publish:<Distribution/>, help:<Guide/>};
-  const loading = <div className="vc-loading"><Spinner label="Opening Verio…"/></div>;
+  const loading = <div className="vc-loading"><Spinner label="Opening Verio Forge…"/></div>;
   return <Studio.Provider value={{ client, production, page, composer, library, reviews, capabilities, go, open, create, saved, saveTemplate, saveKit, remove,
     addAsset, upload, removeAsset, refreshReviews, toast, signIn, confirm }}>
     <div className={'vc' + (dark ? ' vc-dark' : ' vc-light')}>

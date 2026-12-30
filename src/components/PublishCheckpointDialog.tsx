@@ -148,7 +148,7 @@ export function PublishCheckpointDialog({
         <div className="ember-alert ember-alert-warning py-3">
           <AlertTriangle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
           <p className="text-xs leading-5">
-            This sends your rendered master over official external APIs. Once transmitted, posts cannot be automatically recalled from Verio.
+            This sends your rendered master over official external APIs. Once transmitted, posts cannot be automatically recalled from Verio Forge.
           </p>
         </div>
 

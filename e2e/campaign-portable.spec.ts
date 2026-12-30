@@ -50,7 +50,7 @@ test('guest media transfers only on account confirmation and editable files alwa
     mimeType: 'application/octet-stream',
     buffer: data.subarray(0, data.length - 1),
   });
-  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('intact Verio campaign');
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('intact Verio Forge campaign');
   await button('Cancel').click();
   await open.setInputFiles(path);
   await button('Open as new draft').click();

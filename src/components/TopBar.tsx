@@ -248,9 +248,9 @@ export function TopBar({
 
         <button
           type="button"
-          aria-label="Search Verio"
+          aria-label="Search Verio Forge"
           aria-keyshortcuts="Control+k Meta+k"
-          title="Search Verio (Ctrl or ⌘ + K)"
+          title="Search Verio Forge (Ctrl or ⌘ + K)"
           onClick={() => setSearch(true)}
           className="btn-icon border border-[var(--color-outline-variant)]"
         >

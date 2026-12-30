@@ -217,7 +217,7 @@ export function SearchDialog({
     }
   };
   return (
-    <Modal title="Search Verio" onClose={close} locked={busy}>
+    <Modal title="Search Verio Forge" onClose={close} locked={busy}>
       <div className="vc-stack">
         <label className="vc-search">
           <Search size={17} aria-hidden="true" />
@@ -231,7 +231,7 @@ export function SearchDialog({
             aria-activedescendant={active >= 0 ? id + '-' + active : undefined}
             value={search}
             placeholder={placeholder}
-            aria-label="Search Verio"
+            aria-label="Search Verio Forge"
             readOnly={busy}
             onChange={(e) => {
               setSearch(e.target.value);

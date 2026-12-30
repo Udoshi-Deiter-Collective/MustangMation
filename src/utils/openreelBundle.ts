@@ -121,7 +121,7 @@ export function wavStem(
 
 function instructions(p: EditPlan, tracks: Stem[]) {
   return [
-    'Verio  /  Editing kit',
+    'Verio Forge  /  Editing kit',
     p.info.title,
     '',
     '1. Unzip this folder. Create a project in OpenReel or another video editor.',
@@ -149,7 +149,7 @@ function instructions(p: EditPlan, tracks: Stem[]) {
     '   Verify all claims, rights, legibility, timing, and required wording in the finished video.',
     p.info.requiredWording ? '   Required wording · ' + p.info.requiredWording : '',
     '',
-    'Return to Verio',
+    'Return to Verio Forge',
     'For short-form publishing, export a finished portrait MP4 up to 250 MB at 1080 × 1920,',
     '30 fps with H.264 video at 5 Mbps or more and AAC audio. Burn in captions and disclosures.',
     'In OpenReel, check Project settings in Export. Some presets change the frame rate.',
@@ -157,7 +157,7 @@ function instructions(p: EditPlan, tracks: Stem[]) {
     'In Upload a finished video, choose the video. Optionally load manifest.json to restore the public copy.',
     'For 1080 × 1920 MP4 or WebM edits with audio up to 192 MiB, Optimize volume and bitrate',
     'prepares a copy at 30 fps targeting 7 Mbps and -14 LUFS. It cannot restore lost picture detail.',
-    'Verio measures the upload again. Inspect all 11 File QA checks and review visual details manually.',
+    'Verio Forge measures the upload again. Inspect all 11 File QA checks and review visual details manually.',
     'This package contains media and an edit list. No channel connections or approvals are transferred.',
     '',
   ].join('\n');

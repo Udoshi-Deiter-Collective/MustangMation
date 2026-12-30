@@ -33,7 +33,7 @@ export function EditReturnFields({ selected, apply, clear, tool, changeTool, dis
       const info = await readEditReturn(file);
       if (generation.current === current) setPending(info);
     } catch (e) {
-      if (generation.current === current) setError(e instanceof Error ? e.message : 'Choose a Verio editing manifest.');
+      if (generation.current === current) setError(e instanceof Error ? e.message : 'Choose a Verio Forge editing manifest.');
     } finally {
       if (generation.current === current) setLoading(false);
     }
@@ -73,7 +73,7 @@ export function EditReturnFields({ selected, apply, clear, tool, changeTool, dis
               <strong>Required wording</strong>
               <br />
               <bdi>{selected.requiredWording}</bdi>
-              <span className="block mt-1 text-xs">Check it in the video. Verio keeps this line in each post.</span>
+              <span className="block mt-1 text-xs">Check it in the video. Verio Forge keeps this line in each post.</span>
             </p>
           ) : (
             <p>Watch the edit and check captions before publishing.</p>

@@ -586,7 +586,7 @@ export function Templates({ home = false, disabled }: { home?: boolean; disabled
       </div>
       {composer.hasContent && (
         <p>
-          Choose a Verio template to use its layout with your brief, brand and media.
+          Choose a Verio Forge template to use its layout with your brief, brand and media.
           {mine.length ? ' Saved templates open separately.' : ''}
         </p>
       )}
@@ -631,7 +631,7 @@ export function Templates({ home = false, disabled }: { home?: boolean; disabled
         <div className="vc-stack">
           <h2>My templates</h2>
           <TemplateGrid items={short ? mine.slice(0, 4) : mine} />
-          {!!items.length && <h2>Verio templates</h2>}
+          {!!items.length && <h2>Verio Forge templates</h2>}
         </div>
       )}
       {!mine.length && !items.length ? (
