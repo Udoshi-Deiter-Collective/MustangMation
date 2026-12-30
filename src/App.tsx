@@ -1742,7 +1742,6 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onDismissCriticReceipt={() => setCriticReceipt(null)}
               provenance={topicProvenance.provenance}
               approving={storyboardApproving}
-              onPictureChoice={choosePicture}
               onApproveStoryboard={approveStoryboard}
               onDecideClaims={decideClaims}
               onUpdateStoryboard={(storyboard) => {

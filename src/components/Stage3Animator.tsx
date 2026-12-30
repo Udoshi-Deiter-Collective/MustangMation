@@ -1,5 +1,4 @@
 import { findUndrawableText } from '../video/compositor';
-import {PICTURES} from './GenerateVideoPanel';
 import {artDirection} from '../utils/artDirection';
 import { convertStoryboard } from '../utils/convertStoryboard';
 import { ClaimsCheck } from './ClaimsCheck';
@@ -37,7 +36,6 @@ interface Stage3AnimatorProps {
   onDecideClaims: (decision: ClaimsDecision, revision: string) => Promise<void>;
   approving?: boolean;
   onUpdateStoryboard: (storyboard: Stage3StoryboardOutput) => void;
-  onPictureChoice: (kind:import('../types/pipeline').PictureKind)=>void;
   onProceedToStage4: () => void;
   onEditTheme: () => void;
   onBack: () => void;
@@ -97,7 +95,6 @@ export function Stage3Animator({
   onDecideClaims,
   approving = false,
   onUpdateStoryboard,
-  onPictureChoice,
   onProceedToStage4,
   onEditTheme,
   onBack,
@@ -387,14 +384,6 @@ export function Stage3Animator({
             </section>
           </div>
 
-          <fieldset className="ember-card p-5 grid gap-3 md:grid-cols-3" disabled={busy || illustrating || approving}>
-            <legend className="field-label">How should the storyboard play?</legend>
-            {PICTURES.map(option=><label key={option.id} className="studio-option flex items-start gap-2 text-sm">
-              <input type="radio" name="production-mode" checked={option.id===(run?.stage4?.pictureKind ?? (storyboard.scenes.some(s=>s.pictorial || s.panel)?'illustrated':'drawn'))}
-                onChange={()=>onPictureChoice(option.id)} />
-              <span><strong className="block">{option.label}</strong>{option.help}</span>
-            </label>)}
-          </fieldset>
           <ClaimsCheck claims={provenance?.claims} onDecide={onDecideClaims} />
         </>
       )}
@@ -411,7 +400,7 @@ export function Stage3Animator({
           aria-busy={next.kind === 'busy' || approving}
           className={next.quiet ? 'btn btn-outline' : 'btn btn-primary'}
         >
-          {incomplete && !illustrating ? 'Illustrate missing panels' : next.kind==='approve-continue' || next.kind==='approve' ? 'Approve & review generation' : next.label}
+          {incomplete && !illustrating ? 'Illustrate missing panels' : next.label}
           {['write-script', 'create', 'approve-continue', 'continue'].includes(next.kind) && <ArrowRight className="size-4" aria-hidden="true" />}
         </StageActionButton>
       </StageActionBar>

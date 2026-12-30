@@ -212,7 +212,6 @@ export function Stage2ScriptWriter({
 
           <StageMenu
             items={[
-              ...(script ? [{label:'Export manifest',icon:FileText,testId:'stage2-export-manifest',onSelect:()=>setManifestModalOpen(true)}] : []),
               ...(onDeleteTopic ? [{ label: 'Delete topic', icon: Trash2, onSelect: () => onDeleteTopic(topic), disabled: isGenerating, destructive: true }] : []),
             ]}
           />
@@ -272,8 +271,6 @@ export function Stage2ScriptWriter({
             disabled={isGenerating}
             hasScript={false}
           />
-          <button className="btn btn-primary" type="button" onClick={onGenerateScript}>Write script</button>
-
         </section>
       )}
 
@@ -585,7 +582,7 @@ export function Stage2ScriptWriter({
         </>
       )}
 
-      {(script || isGenerating) && <StageActionBar
+      <StageActionBar
         testId="stage2-next-bar"
         back={{ label: 'Topics', onClick: onBack }}
         tone={isGenerating ? 'busy' : script && bannedHits.length === 0 ? 'ready' : 'todo'}
@@ -600,6 +597,12 @@ export function Stage2ScriptWriter({
           <span className="ember-data">{metrics.totalWords} words · about {metrics.spokenDurationSec}s spoken · {metrics.timelineDurationSec}s timeline</span>
         )}
       >
+        {script && !isGenerating && (
+          <button type="button" data-testid="stage2-export-manifest" onClick={() => setManifestModalOpen(true)} className="btn btn-outline">
+            <FileText className="size-4" aria-hidden="true" />
+            Export script
+          </button>
+        )}
         <StageActionButton
           onClick={script ? onProceedToStage3 : onGenerateScript}
           disabled={isGenerating}
@@ -609,7 +612,7 @@ export function Stage2ScriptWriter({
           {isGenerating ? 'Writing…' : script ? (run?.stage3 ? 'Review storyboard' : 'Approve script & create storyboard') : 'Write script'}
           {!isGenerating && <ArrowRight className="size-4" aria-hidden="true" />}
         </StageActionButton>
-      </StageActionBar>}
+      </StageActionBar>
     </div>
   );
 }

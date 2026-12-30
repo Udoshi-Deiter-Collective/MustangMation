@@ -698,9 +698,10 @@ export function Stage1TopicList({
                         <button
                           type="button"
                           onClick={() => onSelectTopic(topic.id, true)}
+                          aria-label={`Open Topic #${topic.topicCode}`}
                           className="btn btn-outline btn-sm px-2.5 shrink-0"
                         >
-                          Produce
+                          Open
                         </button>
                         {onDeleteTopic && (
                           <button

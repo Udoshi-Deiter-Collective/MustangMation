@@ -131,14 +131,14 @@ for (const theme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Cancel' }).click();
 
       // 19. Sign-out confirm. It only opens while work is running, so hold the script request open with a route
-      // stub (browser context only; the server never sees it) and sign out while "Regenerate script" is pending.
+      // stub (browser context only; the server never sees it) and sign out while "Rewrite script" is pending.
       let releaseScript!: () => void;
       const scriptHeld = new Promise<void>((resolve) => { releaseScript = resolve; });
       await page.route('**/api/pipeline/script', async (route) => {
         await scriptHeld;
         await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Held and refused by the a11y test.' }) });
       });
-      await page.getByRole('button', { name: 'Regenerate script' }).click();
+      await page.getByRole('button', { name: 'Rewrite script' }).click();
       await signOutFromMenu(page);
       const logout = page.getByRole('alertdialog', { name: 'Sign out during active work?' });
       await expect(logout).toBeVisible();

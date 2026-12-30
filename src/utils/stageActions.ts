@@ -97,7 +97,7 @@ export function stage4Action(input: Stage4ActionInput): StageAction<Stage4Kind> 
     const cost = input.paidVoiceProvider ? ` Regenerating uses ${input.paidVoiceProvider} credits.` : '';
     return todo('regenerate-narration', 'Regenerate voiceover, then render', `Narration is out of date.${cost}`);
   }
-  if (!master) return todo('render', 'Render video', 'Ready to render.');
+  if (!master) return todo('render', 'Generate video', 'Ready to generate the video.');
   if (master.current === false) return todo('render', 'Render again', 'Something changed since the last render.');
   if (!master.passes) return todo('render', 'Render again', 'The video failed a file check. See File QA.');
   if (!master.measured) return recheck;

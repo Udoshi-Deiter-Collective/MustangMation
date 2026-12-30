@@ -45,7 +45,6 @@ test('approve a pictorial storyboard and render its actual images with Slideshow
   await expect(page.getByText('0 of 6 illustrations ready')).toBeVisible();
   const approve = page.getByTestId('stage3-next-bar').getByRole('button', { name: /Approve/ });
   await expect(approve).toHaveCount(0);
-  await expect(page.getByRole('radio',{name: /Animated Video/})).toBeChecked();
   for (let i = 0; i < 6; i++) {
     const canvas = createCanvas(270, 480);
     const ctx = canvas.getContext('2d');
@@ -81,7 +80,6 @@ test('approve a pictorial storyboard and render its actual images with Slideshow
   await page.reload();
   await openStage(page, 'AI Animator');
   await expect(page.getByText('6 of 6 illustrations ready')).toBeVisible();
-  await expect(page.getByRole('radio', {name: /Animated Video/})).toBeChecked();
   await approve.click();
   const panel = page.getByTestId('generate-video');
   await expect(panel).toBeVisible();

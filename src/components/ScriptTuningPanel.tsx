@@ -899,7 +899,7 @@ export function ScriptTuningPanel({
                 className="btn btn-outline btn-sm"
               >
                 <RefreshCw className="size-3.5" aria-hidden="true" />
-                {hasTuning ? 'Regenerate with tuning' : 'Regenerate script'}
+                {hasTuning ? 'Rewrite with tuning' : 'Rewrite script'}
               </button>
             )}
           </div>
