@@ -17,7 +17,7 @@ const campaign = {
       section: 'Workspace',
       title: 'Start with the offer',
       image: '12-create',
-      lead: 'Open Verio in a desktop browser. Choose Create or Templates. Press Control or Command with K to find designs, briefs and workspaces.',
+      lead: 'Open Verio Forge in a desktop browser. In the Workspace section of the sidebar, choose Create to write a brief or Templates to start from a design.',
       steps: [
         [
           'Pick your workspace',
@@ -296,7 +296,7 @@ const campaign = {
         ],
         [
           'Ask a teammate',
-          'Open Review and enter the email of another Verio account. The request appears in their Reviews inbox. They can preview this revision and its attached media, then approve it or describe changes.',
+          'Open Review and enter the email of another Verio Forge account. The request appears in their Reviews inbox. They can preview this revision and its media, then approve it or suggest changes.',
         ],
         [
           'Resolve feedback',
@@ -328,7 +328,7 @@ const campaign = {
         ],
         [
           'Use my script and visuals',
-          'Choose six to eight panels. Put one spoken line per panel, or let Verio split the script. Check timing with local voice to hear a temporary read. Another narrator may speak at a different pace.',
+          'Choose six to eight panels. Put one spoken line per panel or let Verio Forge split the script. Choose Check timing with local voice to hear a temporary read. Another narrator may speak at a different pace.',
         ],
         [
           'Inspect the transfer',
@@ -453,7 +453,7 @@ const campaign = {
       section: 'Delivery',
       title: 'Bring the edit back',
       image: '23-return-edit',
-      lead: 'Use Upload finished edit in the kit or Upload video under Publish. Your source design stays intact. Verio creates a new video.',
+      lead: 'Use Upload finished edit in the kit or Upload video under Publish. Verio Forge creates a new video and keeps your source design intact.',
       steps: [
         [
           'Choose the finished video',
@@ -524,10 +524,10 @@ const campaign = {
     {
       section: 'Reference',
       title: 'Find your way back',
-      lead: 'Use the sidebar to return to Campaigns or Video studio. Campaigns hold the source design. The List and Video Catalogue hold production work.',
+      lead: 'Find the source design in Workspace → Campaigns. Under Production, open Video studio or Video catalogue. The next section, Distribution, contains Publish, Schedule and Analytics.',
       columns: ['Shortcut', 'Action'],
       rows: [
-        ['Ctrl or ⌘ + K', 'Search the workspace and templates.'],
+        ['Ctrl or ⌘ + K', 'Open “Search Verio Forge” to find designs, templates and tools.'],
         ['Ctrl or ⌘ + Enter', 'Create from the brief.'],
         ['Ctrl or ⌘ + Z', 'Undo in the editor.'],
         ['Ctrl or ⌘ + Shift + Z', 'Redo an edit.'],
@@ -550,7 +550,7 @@ const campaign = {
       ],
       tip: [
         'Get the other guides',
-        'Open Help & shortcuts in a signed-in account. The production header also opens Welcome to Verio. Choose Guides to download a copy.',
+        'Open Help & shortcuts in a signed-in account. In Video studio, select the question mark in the toolbar. In “Welcome to Verio Forge”, choose Guides.',
       ],
     },
   ],

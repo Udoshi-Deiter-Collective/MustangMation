@@ -1,6 +1,8 @@
-# Make and deliver an ad in Verio
+# Make and deliver an ad in Verio Forge
 
 Open **Create** on a desktop browser. Start with the offer, a page you own, an existing design or a product shot. The first editable version can be made locally. Sign in to retain work across sessions, share a review, use configured services or prepare a master for publishing.
+
+In the sidebar, **Workspace → Campaigns** holds your designs. Under **Production**, choose **Video studio** to work on a storyboard or **Video catalogue** to find a finished video. **Distribution** follows with **Publish**, **Schedule** and **Analytics**.
 
 ## First campaign
 
@@ -64,7 +66,7 @@ Choose **Edit timing or import SRT**. Use a plain UTF-8 SRT file with ordered ti
 1. In **Variants**, test a single opening or choose **Adapt full ad**. An opening test retains the rest of the original. A full version can change the product, repeated wording, individual scene elements, market, transcript and destination. Original spoken and clip audio are muted for a full adaptation. Make a separate draft to record its own voice.
 2. Import CSV or tab-separated rows with a stable key for each product or market. Map custom headings. Use the impact preview to distinguish added, updated and unchanged versions. Partial imports retain unrelated work. Confirm replacement only when the import is the complete set.
 3. For another language, use **Adapt for a market**. Compare source and target, check numbers and units, inspect each scene and review locked wording. The original stays available. Check new speech, character support and line wrapping before preparing production.
-4. Under **Review**, check all issues and the actual destination. A teammate with a Verio account can review a saved revision. A new edit requires fresh approval. A PDF is useful for someone without an account. Share the video separately for timing and sound.
+4. Under **Review**, check all issues and the actual destination. A teammate with a Verio Forge account can review a saved revision. A new edit requires fresh approval. A PDF is useful for someone without an account. Share the video separately for timing and sound.
 5. Associate performance results with the correct version key. Compare real observations under similar conditions. Preserve the previous work by copying the version before revising it.
 
 ### Example catalog
@@ -91,7 +93,7 @@ home,Slow mornings,Ground coffee,Explore,en-US,https://example.com/home,Coffee o
 
 The editor accepts up to 12 scenes and 100 variant rows per campaign. Video lengths run from 3 to 90 seconds. Each campaign media upload is limited to 64 MiB. Detailed script references have a separate limit of 16 files up to 20 MiB each.
 
-## Edit outside Verio
+## Edit outside Verio Forge
 
 For one video or animation, choose **Export → Editing kit**. Select the creative and placement. Choose **Include transparent titles** for a designed picture with matching PNG overlays. Leave it off for full-frame clean footage. The storyboard and producer monitors have a kit for the current 9:16 production. **Download draft** is a separate 540 × 960 review file.
 

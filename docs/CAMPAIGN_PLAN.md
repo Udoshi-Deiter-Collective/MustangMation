@@ -1,10 +1,10 @@
-# Verio | Advertising studio
+# Verio Forge | Advertising studio
 
 ## Product decision
 
 A creator should be able to bring a product shot or a short brief, see an editable ad, adapt it for multiple placements, and take a usable file away in one sitting. Moving from that file to scheduled, confirmed distribution is a first-class path. Existing users retain detailed video creation, the full editor, uploads, account settings, history, analytics, calendar, provider controls and multi-platform receipts.
 
-**Baseline** • The working branch starts from the shipped commit `94bc5ed`. New creative work opens in an empty campaign library. Keep saved account data, connectors, provider settings, migrations, queue, renderer and delivery safeguards. Remove old animation examples from the normal user experience and new account provisioning. Do not migrate or erase production data during development. Claude supplied the Verio naming changes and the folded Tangerine V identity. This branch integrates both. The client is desktop web only. Vertical video and mobile-sized ad placements remain available.
+**Baseline** • The working branch starts from the shipped commit `94bc5ed`. New creative work opens in an empty campaign library. Keep saved account data, connectors, provider settings, migrations, queue, renderer and delivery safeguards. Remove old animation examples from the normal user experience and new account provisioning. Do not migrate or erase production data during development. The web app is called Verio Forge. Keep Verio as the project and repository name, retain the .verio file extension and preserve the calendar and MCP identifiers. The app uses the folded Tangerine V identity. The client is desktop web only. Vertical video and mobile-sized ad placements remain available.
 
 ## What the market offers
 
@@ -36,12 +36,12 @@ Reviewed on 29 December 2026. These sources describe vendor capabilities. We hav
 
 ### Desktop editing and delivery benchmarks
 
-| Product and primary evidence | Capability observed | How to test Verio |
+| Product and primary evidence | Capability observed | How to test Verio Forge |
 | --- | --- | --- |
 | [Creatomate](https://creatomate.com/docs/api/preview-sdk/rendering-the-final-video) | The interactive preview and the server render share a video definition and engine. | After a late edit, compare the actual browser canvas, downloaded draft and decoded master at the same frame numbers. Include long headlines close to a line break. |
 | [Adobe Express](https://helpx.adobe.com/express/web/publish-and-share/share-to-social-media/optimize-your-design-for-social-media-using-social-safezones.html) | Placement guides help align content during editing and disappear on export. | Enable guides, step to a cut, save a picture and inspect the exported frame. Confirm the overlay is absent and check the offer against the actual placement. |
 | [CapCut](https://www.capcut.com/resource/import-and-edit-an-srt-file-in-capcut-then-export-it-back-as-srt) | Desktop imports timed SRT cues as editable captions. The web editor also exports corrected SRT files. | Change one cue at a cut. Export and reopen the SRT, then compare speech, wording and frame timing. Verify that switching off visible captions keeps the SRT. |
-| [Descript](https://help.descript.com/export-and-share/timeline-exports) | Its timeline export preserves media, edit decisions and source timecode for compatible editors. | Compare time to rebuild and adjust six cuts. Verio supplies numbered clips, separate audio, SRT and a cut list. A native editor timeline with original source timecode remains a gap. |
+| [Descript](https://help.descript.com/export-and-share/timeline-exports) | Its timeline export preserves media, edit decisions and source timecode for compatible editors. | Compare time to rebuild and adjust six cuts. Verio Forge supplies numbered clips, separate audio, SRT and a cut list. A native editor timeline with original source timecode remains a gap. |
 
 ## Distribution evidence
 
@@ -156,7 +156,7 @@ The earlier comparison below used an archive of application commit `f0568c6a830b
 | Unit and integration checks in `npm test` | 1,680 passed, zero skipped. |
 | Render suite | 104 passed, zero skipped. Includes recovery after interruption, safe-zone compression, the two engine comparisons at 30 and 65 seconds, and the generated-film path. |
 | Chromium desktop suite | 123 passed in 18.6 minutes, including both keyboard journeys and all three preview parity tests. The automated accessibility scans reported no findings. There are no axe waivers. Human review remains separate. |
-| OpenReel upload replay | Verio blocked both original edits, clean and layered, for bitrate and loudness. Both optimized copies passed all eight measurements. Three visual checks stayed visible for review. The four platform drafts retained the supplied copy and required wording. |
+| OpenReel upload replay | Verio Forge blocked both original edits, clean and layered, for bitrate and loudness. Both optimized copies passed all eight measurements. Three visual checks stayed visible for review. The four platform drafts retained the supplied copy and required wording. |
 | Offline delivery | Extracted and verified 68 preview entries and 59 industry entries. Reopened all 28 packaged projects. Gallery and editor checks completed without external requests. |
 
 Vite warns about the signed-in app bundle at 1.71 MB before transfer compression, about 456 kB with gzip. The sign-in page loads that bundle on demand. The [testing guide](TESTING_GUIDE.md#reproduce-a-desktop-verification-run) covers the browser environment and the difference between the standard external-edit test and a real OpenReel file.

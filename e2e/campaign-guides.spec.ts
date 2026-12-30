@@ -12,7 +12,7 @@ test('the production welcome guide leads into campaigns, help and account setup'
     await camera.take('01-login');
   }
   await signIn(page, 'admin', { keepOnboarding: true });
-  const welcome = page.getByRole('dialog', { name: 'Welcome to Verio Forge' });
+  const welcome = page.getByRole('dialog', { name: 'Welcome to Verio Forge', exact: true });
   await expect(welcome).toBeVisible();
   await camera.take('16-welcome');
   await welcome.getByRole('button', { name: 'Make a video', exact: true }).click();
@@ -27,6 +27,9 @@ test('the production welcome guide leads into campaigns, help and account setup'
   await welcome.getByRole('button', { name: 'Start here', exact: true }).click();
   await welcome.getByRole('button', { name: /Campaign workspace/ }).click();
   await expect(welcome).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Verio Forge home', exact: true })).toBeVisible();
+  const sidebar = page.getByRole('navigation', { name: 'Creative tools' });
+  await expect(sidebar.locator('p')).toHaveText(['Workspace', 'Production', 'Distribution']);
   await page.getByRole('button', { name: 'Help & shortcuts' }).click();
   await expect(page.getByRole('heading', { name: 'Download guides' })).toBeVisible();
   for (const guide of guides) {
@@ -43,7 +46,7 @@ test('the production welcome guide leads into campaigns, help and account setup'
   await camera.take('11-admin');
 });
 
-test('the Verio PDF guides and earlier bookmarks give the same downloads', async ({ page }) => {
+test('the Verio Forge PDF guides and earlier bookmarks give the same downloads', async ({ page }) => {
   await signIn(page, 'editor', { campaigns: true });
   for (const guide of guides) {
     const url = '/api/docs/' + guide.filename;

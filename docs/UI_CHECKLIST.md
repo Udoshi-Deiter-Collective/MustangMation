@@ -1,4 +1,4 @@
-# Verio desktop coverage
+# Verio Forge desktop coverage
 
 Each check identifies implemented interface states. The test map below identifies which flows have automated coverage. Use the [tester guide](TESTING_GUIDE.md) for hands-on acceptance.
 
@@ -7,7 +7,7 @@ Each check identifies implemented interface states. The test map below identifie
 - [x] Desktop Create landing page, theme choice, guest workspace, empty states, sign-in and draft transfer
 - [x] Sign-in, SSO, reduced motion, access help, invitation and password reset with expired, used and invalid links
 - [x] Access denied, session ended, disabled account, development sign-in, active work on sign-out, loading, retry and conflict drafts
-- [x] Expanded and collapsed navigation, campaign and production switch, help, Control or Command with K, keyboard result selection, empty search and focus return
+- [x] Expanded and collapsed navigation, sidebar order (Workspace, Production, Distribution), campaign and production switch, help, Control or Command with K, keyboard result selection, empty search and focus return
 - [x] One desktop layout from 1024 px wide, including 1024 × 768 and 1440 × 900. Vertical and small display ad outputs remain selectable.
 
 ## Campaign workspace

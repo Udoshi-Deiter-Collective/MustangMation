@@ -24,7 +24,7 @@ execFileSync(
     'e2e/campaign-captions.spec.ts',
     'e2e/openreel-roundtrip.spec.ts',
     '--grep-invert',
-    'Verio PDF|translator requires|a cutout becomes|two placements share one playhead',
+    'PDF guides and earlier bookmarks|translator requires|a cutout becomes|two placements share one playhead',
     '--output',
     out,
     '--reporter=list',
@@ -80,4 +80,4 @@ const ready = names.map((name) => {
 const target = path.join(root, 'docs', 'screenshots');
 fs.mkdirSync(target, { recursive: true });
 for (const [file, data] of ready) fs.writeFileSync(path.join(target, file), data);
-console.log('Captured ' + ready.length + ' Verio guide images.');
+console.log('Captured ' + ready.length + ' Verio Forge guide images.');

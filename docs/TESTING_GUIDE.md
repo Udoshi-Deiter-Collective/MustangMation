@@ -1,6 +1,8 @@
-# Try Verio on desktop
+# Try Verio Forge on desktop
 
 Use an isolated local server or a test workspace. Start with a fresh browser profile and a 1024 × 768 or larger window. The first exercise works without an account. The remaining exercises use two invited editors, locally generated speech, your own media and disconnected or simulated channels. Leave live provider purchases, external uploads to social networks and real schedules off.
+
+Check the sidebar in both themes. **Workspace** comes first, followed by **Production** and **Distribution**. Press Control or Command with K to open **Search Verio Forge**. Press Escape to return.
 
 ## 1. Make a first ad
 
