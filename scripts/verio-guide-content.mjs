@@ -318,26 +318,50 @@ const campaign = {
     },
     {
       section: 'Production',
-      title: 'Check the master',
+      title: 'Review the storyboard',
       image: '05-stage3-animator',
-      lead: 'A storyboard draft requires review before rendering. Inspect every picture, line, cut and caption. Verify the opening visual and the final offer.',
+      lead: 'In AI Animator, check that every picture supports the spoken line. Before you have a voice take, the preview uses the planned timing.',
       steps: [
         [
-          'Approve the board',
-          'Resolve feedback and approve only the reviewed version. Editing a panel, narration or production setting can require a new approval, take or render.',
+          'Start with the opening',
+          'Play the first few seconds. Check the product and the main claim. See whether you can follow the story with the sound off.',
+        ],
+        [
+          'Check each panel',
+          'Select a panel and review its image, narration, on-screen words and camera movement. Look for a crop that cuts off the label or a number that changes between scenes.',
         ],
         [
           'Choose a picture source',
-          'Slideshow animates the pictures with camera moves. Animated Video and Presenter depend on configured services. Read the cost review before starting a paid task.',
-        ],
-        [
-          'Render and inspect',
-          'In Video Producer, switch between Preview and Master. Use Inspect frame to step through text and save a PNG. Watch the full MP4 and check sound, file checks and any unassessed visuals.',
+          'In Video Producer, Slideshow animates the pictures with camera moves. Animated Video and Presenter use configured services. Read the cost review before starting a paid task.',
         ],
       ],
       tip: [
         'Looking for a job?',
         'Open Jobs in the production account menu. Check whether work is running or completed before starting another take. Video Catalogue collects playable masters.',
+      ],
+    },
+    {
+      section: 'Production',
+      title: 'Preview a scene',
+      image: '25-expanded-preview',
+      lead: 'Choose Expand beside the preview timeline in AI Animator or Video Producer. Press Escape to return to the same playhead.',
+      steps: [
+        [
+          'Check a cut',
+          'Use Jump to scene. Step one frame back to see the outgoing picture. Step forward to check the incoming picture and its first caption.',
+        ],
+        [
+          'Read the offer',
+          'Show the safe zone and caption band. Compare the disclosure in the picture with the required wording from the brief. The reference beside the picture stays out of the video.',
+        ],
+        [
+          'Approve and render',
+          'Resolve feedback and approve the board. In Video Producer, render the master. Watch the entire file with sound and read File QA. After an edit, check whether you need a new approval or take.',
+        ],
+      ],
+      tip: [
+        'Keep review marks separate',
+        'With guides on, Save clean frame gives you a plain PNG. Save with guides adds the outlines and ends the filename in -guides.png. Both are 1080 × 1920.',
       ],
     },
     {

@@ -96,6 +96,8 @@ Follow the [repository checks](../README.md#checks) with a disposable PostgreSQL
 
 On Linux, choose a short temporary directory on a volume where test programs can run. A long `TMPDIR` can make child processes collide on the local `tsx` socket and report `EADDRINUSE` on a `.pipe` path. A volume mounted with `noexec` prevents the OpenArt and FFprobe test doubles from starting. A short private directory on an executable volume resolves both cases without changing application permissions or test thresholds.
 
+To refresh the guides, run `npm run guides:screenshots` on that same local setup. The capture command uses the test runner's temporary directory and copies only the 25 named demonstration screens after all workflows pass. Check the storyboard, the expanded preview and the delivered master, then run `npm run guides` to build the PDFs. The layout check also runs separately with `npm run guides -- --check-layout`.
+
 ### Check the preview in three browser engines
 
 The [desktop preview suite](../e2e/desktop-preview.config.ts) uses the same disposable database and local server as the main suite. Set `TEST_DATABASE_ADMIN_URL` as described in the [repository checks](../README.md#checks). Use FFmpeg with the Flite speech filter, VP9 and Opus encoders, and install the Playwright browsers and their system dependencies.
@@ -105,7 +107,7 @@ npx playwright install chromium firefox webkit
 env -u E2E_BASE_URL -u RENDER_ENGINE VERIO_RENDER_BOARD=1 npx playwright test --config=e2e/desktop-preview.config.ts
 ```
 
-Use `--project=webkit` to isolate one engine. The suite covers campaign typography, keyboard and audio controls, scrubbing, saving a picture, local drafts and editing kits. At 1024 × 720, 1024 × 768, 1280 × 800 and 1440 × 900 it checks that **Play**, **Mute**, **Expand** and **Inspect frame** receive clicks above the persistent action bar without scrolling. It also checks that the expanded picture at 1024 × 720 matches the inline picture pixel for pixel. To save each view by browser, set `PREVIEW_SHOTS_DIR` to an empty local directory.
+Use `--project=webkit` to isolate one engine. The suite covers campaign typography, keyboard and audio controls, scrubbing, saving a picture, local drafts and editing kits. It checks the planned storyboard, the narrated storyboard and the producer at 1024 × 720, 1024 × 768, 1280 × 720, 1280 × 800, 1440 × 900 and 1600 × 1100. **Play**, **Expand**, **Inspect frame** and, when present, **Mute** must receive clicks above the persistent action bar without scrolling. The expanded picture at 1024 × 720 must match the inline picture pixel for pixel. To save each view by browser, set `PREVIEW_SHOTS_DIR` to an empty local directory.
 
 For each narrated comparison the test writes `preview-over-master.png` and `preview-over-draft.png` beside the corresponding frame metrics. The top row is the live canvas. The bottom row is decoded video. Each pair is compared at 270 × 480. The mean absolute difference must be under 5 levels per RGB channel. Fewer than 2% of pixels may differ by more than 48 levels in any channel. These comparisons supplement File QA. Listen on the intended device and check macOS Safari separately before a Safari release.
 
@@ -117,4 +119,4 @@ On Linux, use the same test setup with `pulseaudio`, `pactl`, `pacat` and `parec
 env -u E2E_BASE_URL -u RENDER_ENGINE VERIO_PREVIEW_AUDIO=1 npx playwright test --config=e2e/desktop-preview.config.ts
 ```
 
-Read each browser's `monitor.json` in the test results. Both muted sections must have a peak of zero, including startup. Both voice sections must contain speech without a sustained 1,900 Hz tone. A separate player must then reproduce that tone from the original film. This last check catches an inaudible test device or a volume setting that carries over into the next video.
+Read each browser's `monitor.json` in the test results. The first mute and voice measurements use the inline player. The next pair use the expanded view. Both muted sections must have a peak of zero, including startup. Both voice sections must contain speech without a sustained 1,900 Hz tone. A separate player must then reproduce that tone from the original film. This last check catches an inaudible test device or a volume setting that carries over into the next video.

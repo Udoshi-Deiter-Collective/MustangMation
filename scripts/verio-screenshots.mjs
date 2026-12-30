@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'build', 'guide-capture');
-const temp = path.join(root, 'build', 'temp');
 assert(!process.env.E2E_BASE_URL, 'Capture only on the isolated test server.');
-fs.mkdirSync(temp, { recursive: true });
+// Use the same temporary directory as the rest of Playwright. A nested checkout
+// can exceed the Unix socket path limit before tsx appends its process ID.
 execFileSync(
   process.execPath,
   [
@@ -30,7 +30,7 @@ execFileSync(
   ],
   {
     cwd: root,
-    env: { ...process.env, TMPDIR: temp, VERIO_CAPTURE_GUIDES: '1', VERIO_RENDER_BOARD: '1' },
+    env: { ...process.env, VERIO_CAPTURE_GUIDES: '1', VERIO_RENDER_BOARD: '1' },
     stdio: 'inherit',
   },
 );
@@ -61,6 +61,7 @@ const names = [
   '22-editing-kit',
   '23-return-edit',
   '24-review-frames',
+  '25-expanded-preview',
 ];
 const ready = names.map((name) => {
   const file = name + '.png';

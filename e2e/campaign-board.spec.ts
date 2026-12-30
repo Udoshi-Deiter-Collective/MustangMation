@@ -127,6 +127,16 @@ test('a local advertising storyboard keeps all six uploaded visuals, the script 
   await review.getByLabel('Jump to scene').selectOption('6');
   await expect(review.getByLabel('Jump to scene')).toHaveValue('6');
   await expect(wording).toBeVisible();
+  if (camera.capture) {
+    const frame = review.getByLabel('Preview frame');
+    const finalCard = String(Number(await frame.getAttribute('max')) - 30);
+    await frame.fill(finalCard);
+    await expect(review.locator('canvas')).toHaveAttribute('data-frame', finalCard);
+    const guides = review.getByLabel('Show safe zone and caption band');
+    await guides.check();
+    await camera.take('25-expanded-preview');
+    await guides.uncheck();
+  }
   await page.keyboard.press('Escape');
   await expect(expand).toBeFocused();
   await panel.click();

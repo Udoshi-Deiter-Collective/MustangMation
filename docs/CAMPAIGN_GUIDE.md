@@ -101,6 +101,8 @@ Choose **Inspect frames** under a finished video to [check the actual cuts](OPEN
 
 **Review a disclosure.** If the campaign brief includes required wording, the expanded view keeps it beside the picture as a reference across scenes. Go to the scene with the disclosure and compare every word. Check its size, contrast and time on screen in the finished file before approval. The reference itself stays out of the artwork.
 
+![The last scene of a travel campaign showing the disclosure, safe zone, caption band and required wording from the brief](screenshots/25-expanded-preview.png)
+
 **Publisher.** Review the current file, hard checks, destination accounts, post text, required wording, visibility, channel mode and time. Confirm only the selected channels. Check each outcome for YouTube Shorts, TikTok, Instagram Reels and Facebook Reels. A draft, queued upload, private post and public post need different follow-up. On a partial failure, check receipts before retrying only the failed destinations. Revisit **Schedule & Calendar**, **Video Catalogue** and **Analytics** for the result.
 
 ## Recovery
