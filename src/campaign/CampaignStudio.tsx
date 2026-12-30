@@ -71,13 +71,13 @@ function Shell({ children }: { children: ReactNode }) {
     <nav aria-label="Creative tools">
       <p>Workspace</p>
       {navigation.map(link)}
+      <p>Production</p>
+      {extra(Clapperboard,'Video studio',() => setVideo(true),true)}
+      {extra(FileVideo,'Video catalogue',() => production ? production.open('catalogue') : go('publish'))}
       <p>Distribution</p>
       {link('publish')}
       {extra(CalendarDays,'Schedule',() => production ? production.open('calendar') : go('publish'))}
       {extra(ChartNoAxesCombined,'Analytics',() => production ? production.open('analytics') : go('publish'))}
-      <p>Production</p>
-      {extra(Clapperboard,'Video studio',() => setVideo(true),true)}
-      {extra(FileVideo,'Video catalogue',() => production ? production.open('catalogue') : go('publish'))}
     </nav>
     <div className="vc-nav-bottom">
       {link('help')}
