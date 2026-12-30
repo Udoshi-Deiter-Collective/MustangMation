@@ -295,7 +295,7 @@ test.describe('keyboard-only operation', () => {
       await scriptHeld;
       await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Held and refused by the keyboard test.' }) });
     });
-    await activate(page, page.getByRole('button', { name: 'Regenerate script' }));
+    await activate(page, page.getByRole('button', { name: 'Rewrite script' }));
     await chooseFromAccountMenu(page, page.getByRole('menuitem', { name: /^Sign out$/ }));
     const logout = page.getByRole('alertdialog', { name: 'Sign out during active work?' });
     await expect(logout).toBeVisible();

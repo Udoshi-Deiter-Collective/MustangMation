@@ -37,7 +37,7 @@ test('stage 4 offers the first thing that has to happen next', () => {
   const needs = { state: 'needs_reapproval' as const, canApprove: true, blockedReason: null };
   assert.equal(stage4Action({ ...four, storyboard: needs, narrationStale: true }).kind, 'approve');
   assert.equal(stage4Action({ ...four, narrationStale: true, master: { ...good, current: false } }).kind, 'regenerate-narration');
-  assert.equal(stage4Action(four).label, 'Render video');
+  assert.equal(stage4Action(four).label, 'Generate video');
   assert.equal(stage4Action({ ...four, master: { ...good, current: false } }).label, 'Render again');
   assert.equal(stage4Action({ ...four, master: { ...good, passes: false } }).kind, 'render');
   assert.equal(stage4Action({ ...four, master: { ...good, measured: false } }).kind, 'recheck');

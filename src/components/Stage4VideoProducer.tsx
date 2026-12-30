@@ -834,8 +834,14 @@ export function Stage4VideoProducer({
   // independent of buying new footage. Route paid work through the cost review.
   const needsTake = !provenance?.narration.activeVoiceoverVersionId || provenance.narration.legacy;
   const useCostReview = voiceProvider !== 'studio';
-  const reviewGeneration = showGenerate && (
+  const makesVideo = next.kind === 'render' || next.kind === 'regenerate-narration';
+  // What Generate video shows as selected. Anything but Slideshow buys footage, so the bar must not render stills
+  // while the panel beside it says Animated Video or Presenter.
+  const picture = stage4.pictureKind ?? (scenes.some((s) => s.panel) ? 'illustrated' : 'drawn');
+  const buysPicture = makesVideo && picture !== 'drawn' && !hasWholeVideo;
+  const reviewGeneration = showGenerate && !lettering && (
     ((next.kind === 'regenerate-narration' || (next.kind === 'render' && needsTake)) && useCostReview)
+    || buysPicture
     || (next.kind === 'open-stage3' && isApproved && Boolean(visuals?.blockedReason)));
   const renderMaster = () => {
     if (needsTake) {
@@ -846,9 +852,13 @@ export function Stage4VideoProducer({
   };
   const runNext = () => {
     if (reviewGeneration) {
+      // The bar and the panel are one action: this asks for the price, and Start in the panel is the only purchase.
       const generate = document.querySelector<HTMLElement>('[data-testid="generate-video"]');
       generate?.scrollIntoView({block:'center'});
-      generate?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+      const quote = generate?.querySelector<HTMLButtonElement>('[data-action="quote"]:not(:disabled)');
+      if (quote) quote.click();
+      (generate?.querySelector<HTMLButtonElement>('[data-action="start"]:not(:disabled)') ?? quote
+        ?? generate?.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled)'))?.focus();
       return;
     }
     switch (next.kind) {
@@ -899,7 +909,7 @@ export function Stage4VideoProducer({
         className="btn btn-primary"
       >
         {nextBusy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-        {reviewGeneration ? 'Review generation options' : next.kind === 'render' && needsTake ? 'Make voiceover and render' : next.label}
+        {reviewGeneration || (next.kind === 'render' && needsTake) ? 'Generate video' : next.label}
         {next.kind === 'continue' && <ArrowRight className="size-4" aria-hidden="true" />}
       </StageActionButton>
     </StageActionBar>
@@ -1032,14 +1042,14 @@ export function Stage4VideoProducer({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
           <p className="ember-overline text-[var(--color-primary-strong)]">
-            Stage 4 · AI Video Producer & Automated QA Gate
+            Stage 4 · Video and file checks
           </p>
           <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
             <span className="ember-data mr-2">#{topic.topicCode}</span>
-            9:16 Master Assembly
+            Video
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Check the picture, voice and captions before rendering.
+            Generate the video, then check the picture, voice and captions before publishing.
           </p>
         </div>
 

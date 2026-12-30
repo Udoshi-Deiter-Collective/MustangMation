@@ -170,7 +170,7 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
             {price(plan)}
           </p>
           <div className="flex gap-2">
-            <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !approved} aria-busy={busy} onClick={() => void confirm(plan)}>
+            <button type="button" data-action="start" className="btn btn-secondary btn-sm" disabled={busy || !approved} aria-busy={busy} onClick={() => void confirm(plan)}>
               {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
               Start
             </button>
@@ -178,7 +178,7 @@ export function GenerateVideoPanel({ topicId, topicCode, run, providers, approve
           </div>
         </div>
       ) : active === null && (
-        <button type="button" className="btn btn-secondary" disabled={!approved || busy || (picture === 'presenter' && (!presenterReady || !image))} aria-busy={busy} onClick={() => void check()}>
+        <button type="button" data-action="quote" className="btn btn-secondary" disabled={!approved || busy || (picture === 'presenter' && (!presenterReady || !image))} aria-busy={busy} onClick={() => void check()}>
           {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Clapperboard className="size-4" aria-hidden="true" />}
           Generate video
         </button>
