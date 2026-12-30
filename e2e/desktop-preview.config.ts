@@ -16,7 +16,10 @@ export default defineConfig({
   testDir: import.meta.dirname,
   testMatch: measureSound
     ? ['**/preview-output.ts']
-    : ['**/campaign-typography.spec.ts', '**/openreel-qa.spec.ts', '**/preview.spec.ts', '**/preview-parity.spec.ts'],
+    : [
+        '**/campaign-comparison.spec.ts', '**/campaign-typography.spec.ts', '**/openreel-qa.spec.ts',
+        '**/preview.spec.ts', '**/preview-parity.spec.ts',
+      ],
   globalTeardown: path.join(import.meta.dirname, 'global-teardown.ts'),
   webServer: servers.map((server) => ({ ...server, cwd: root })),
   projects: [

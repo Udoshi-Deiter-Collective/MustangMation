@@ -1,7 +1,7 @@
 import type { VoiceLevels } from './mix';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CircleAlert, Pause, Play, RotateCcw } from 'lucide-react';
-import { type Asset, type Campaign, FORMATS, atTime } from './model';
+import { type Asset, type Campaign, type Format, FORMATS, atTime } from './model';
 import { ErrorLine, IconButton, Spinner, timeLabel, useInView } from './common';
 import { useCreative } from './studio';
 import { paint } from './paint';
@@ -52,17 +52,30 @@ export function PlayerBar({ clock, duration, scrubber }: { clock: Playback; dura
   </div>;
 }
 
-export function Preview({ campaign: c, guide, clock, source, assets, frame, clean, resolution = 1080, quiet, thumbnail, onIssues, onClipDurations, onVoiceLevels }: {
+interface PreviewProps {
   campaign: Campaign; guide?: boolean; clock?: Playback; source?: Source; assets?: Asset[];
   onVoiceLevels?: (levels?: VoiceLevels) => void;
   onClipDurations?: (durations:Record<string,number>)=>void;
   frame?:number;clean?:boolean;resolution?: number; quiet?: boolean; thumbnail?: boolean; onIssues?: (issues: string[]) => void;
-}) {
+}
+
+export function Preview(props: PreviewProps) {
+  return usePreviewCanvases(props).primary;
+}
+
+/** Keep one set of decoded media and one audio mix when the editor expands
+ * or shows a second placement. Only the layout is specific to each canvas. */
+export function usePreviewCanvases({
+  campaign: c, guide, clock, source, assets, frame, clean, resolution = 1080, quiet, thumbnail,
+  onIssues, onClipDurations, onVoiceLevels,
+}: PreviewProps, compare?: Format) {
   const { library, client } = useCreative();
   const ref = useRef<HTMLCanvasElement>(null);
+  const other = useRef<HTMLCanvasElement>(null);
   const [media, setMedia] = useState<SceneMedia>();
   const [error, setError] = useState('');
   const [issue, setIssue] = useState('');
+  const [comparisonIssue, setComparisonIssue] = useState('');
   const playing = !!clock?.playing;
   const time = frame??clock?.time??0;
   const audio = !!clock && c.kind !== 'still';
@@ -70,8 +83,6 @@ export function Preview({ campaign: c, guide, clock, source, assets, frame, clea
   const pool = assets ?? library.assets;
   const ids = [c.brand.logo, ...c.shots.flatMap(s => [s.media,s.productLayer?.asset]), audio && c.voice?.id, audio && c.soundtrack?.id];
   const key = (audio && c.voice && c.duckingDb ? 'duck:' : '') + ids.map(id => id + ':' + (pool.find(a => a.id === id)?.mime || '')).join(',');
-  const { w, h } = FORMATS[c.format];
-  const scale = Math.min(1, resolution / Math.max(w,h));
   useEffect(() => {
     const controller = new AbortController();
     setError(''); setMedia(undefined);
@@ -100,24 +111,39 @@ export function Preview({ campaign: c, guide, clock, source, assets, frame, clea
   useLayoutEffect(() => {
     if (!media || !ref.current) return;
     const ctx = ref.current.getContext('2d');
-    if (!ctx) { setError('Canvas is unavailable in this browser.'); return; }
+    const second = compare && other.current?.getContext('2d');
+    if (!ctx || (compare && !second)) { setError('Canvas is unavailable in this browser.'); return; }
+    const { shot, start } = atTime(c, time);
+    const options = { guide, clean, hold: !playing && (!clock || time - start < .015) };
     const render = () => {
-      const issues = paint(ctx, c, media.layers, time, { guide, clean, hold:!playing && (!clock || time - atTime(c,time).start < .015) });
-      setIssue(issues.join(' '));
+      setIssue(paint(ctx, c, media.layers, time, options).join(' '));
+      if (second && compare) {
+        setComparisonIssue(paint(second, { ...c, format: compare }, media.layers, time, options).join(' '));
+      }
     };
-    const video = media.layers.get(atTime(c,time).shot.media);
+    const video = media.layers.get(shot.media);
     if (!playing && video instanceof HTMLVideoElement) video.addEventListener('seeked', render);
     media.sync(c, time, playing);
     render();
     return () => { if (video instanceof HTMLVideoElement) video.removeEventListener('seeked', render); };
-  }, [media, c, guide, clean, time, playing, scale]);
+  }, [media, c, guide, clean, time, playing, resolution, compare]);
   const combined = error || issue;
   useEffect(() => { onIssues?.(combined ? [combined] : []); }, [combined, onIssues]);
-  return <div className={'vc-preview' + (thumbnail ? ' vc-thumbnail' : '')} style={{ aspectRatio:w/h }}>
-    <canvas aria-label={c.alt || c.title} role="img" width={Math.round(w * scale)} height={Math.round(h * scale)} ref={ref}/>
-    {!media && <div className="vc-loading">{error ? <CircleAlert size={22}/> : <Spinner/>}</div>}
-    {combined && !quiet && <ErrorLine text={combined}/>}
-  </div>;
+  function surface(format: Format, target: typeof ref, warning: string) {
+    const { name, w, h } = FORMATS[format];
+    const scale = Math.min(1, resolution / Math.max(w, h));
+    const label = c.alt || c.title;
+    return <div className={'vc-preview' + (thumbnail ? ' vc-thumbnail' : '')} style={{ aspectRatio: w / h }}>
+      <canvas aria-label={compare ? name + ' · ' + label : label} role="img"
+        width={Math.round(w * scale)} height={Math.round(h * scale)} ref={target}/>
+      {!media && <div className="vc-loading">{error ? <CircleAlert size={22}/> : <Spinner/>}</div>}
+      {!quiet && <ErrorLine text={warning}/>}
+    </div>;
+  }
+  return {
+    primary: surface(c.format, ref, combined),
+    secondary: compare && surface(compare, other, error || comparisonIssue),
+  };
 }
 
 export function Thumbnail({ campaign,frame,clean,onIssues }: { campaign: Campaign;frame?:number;clean?:boolean;onIssues?:(issues:string[])=>void }) {
