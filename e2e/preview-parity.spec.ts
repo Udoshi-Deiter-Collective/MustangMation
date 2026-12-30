@@ -146,6 +146,52 @@ test('seek a decoded film forward and back, step in frames and save the displaye
     await inspect(0, false);
     await inspect(20, true);
     await inspect(2, false);
+    // Expanding the film must reuse the same muted decoder, including on WebKit.
+    await panel.getByRole('button', { name: 'Expand preview' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Expanded preview' });
+    const large = dialog.locator('canvas');
+    await expect(film).toHaveCount(1);
+    await expect(large).toHaveAttribute('data-frame', '60');
+    await dialog.getByLabel('Preview frame').fill('600');
+    await expect(large).toHaveAttribute('data-frame', '600');
+    const blue = await large.evaluate((el: HTMLCanvasElement) => el.getContext('2d')!.getImageData(15, 1600, 1, 1).data[2]);
+    expect(blue).toBeGreaterThan(190);
+    const saving = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Save frame' }).click();
+    const picture = await saving;
+    expect(picture.suggestedFilename()).toBe('verio-preview-frame-0600.png');
+    const png = test.info().outputPath(picture.suggestedFilename());
+    await picture.saveAs(png);
+    const pixelBlue = execFileSync('ffmpeg', [
+      '-v', 'error', '-i', png, '-frames:v', '1', '-vf', 'crop=2:2:14:1600', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-',
+    ]);
+    expect(pixelBlue[2] - pixelBlue[0]).toBeGreaterThan(190);
+    const guides = dialog.getByLabel('Show safe zone and caption band');
+    await guides.check();
+    await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(async () => Number(await large.getAttribute('data-frame'))).toBeGreaterThan(605);
+    const cleanDownload = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Save clean frame' }).click();
+    const clean = await cleanDownload;
+    await expect(film).toHaveJSProperty('paused', true);
+    await expect(guides).toBeChecked();
+    const frozen = await dialog.getByLabel('Preview frame').inputValue();
+    expect(clean.suggestedFilename()).toBe(`verio-preview-frame-${frozen.padStart(4, '0')}.png`);
+    await guides.uncheck();
+    const matches = await large.evaluate(async (c: HTMLCanvasElement, png: string) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + png;
+      await img.decode();
+      const copy = document.createElement('canvas');
+      copy.width = img.naturalWidth;
+      copy.height = img.naturalHeight;
+      copy.getContext('2d')!.drawImage(img, 0, 0);
+      return copy.toDataURL() === c.toDataURL();
+    }, (await readFile(await clean.path())).toString('base64'));
+    expect(matches).toBe(true);
+    await dialog.getByRole('button', { name: 'Close dialog' }).click();
+    await expect(canvas).toHaveAttribute('data-frame', frozen);
+    await inspect(2, false);
     await panel.getByText(/Inspect frame 60/).click();
     await panel.getByRole('button', { name: 'Next frame' }).click();
     await expect(canvas).toHaveAttribute('data-frame', '61');

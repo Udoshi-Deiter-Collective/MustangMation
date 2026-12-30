@@ -1,13 +1,23 @@
 /** Desktop monitor for the same measured frames the server encodes. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
-import { Download, StepBack, StepForward } from 'lucide-react';
+import { Download, Maximize2, Pause, Play, StepBack, StepForward, Volume2, VolumeX } from 'lucide-react';
+import { Modal } from '../campaign/common';
+import { saveFile } from '../campaign/export';
 import { PreviewDownload } from '../components/PreviewDownload';
 import { FPS } from '../utils/narrationTimeline';
 import { frameCount, preparePreview, PreviewPlayback } from '../utils/previewPlayback';
 import { FRAME_SIZE, measureLayout, renderFrame } from './compositor';
 import type { MasterInput, ResolvedLayout } from './props';
 
-type Props = { captionTiming?:string; requiredWording?:string; input: MasterInput; narrationSpeed: number; narrationLeadSec: number; label: string };
+type Props = {
+  captionTiming?: string;
+  requiredWording?: string;
+  input: MasterInput;
+  narrationSpeed: number;
+  narrationLeadSec: number;
+  label: string;
+  onGuidesChange: (enabled: boolean) => void;
+};
 type Prepared = Awaited<ReturnType<typeof preparePreview>>;
 const FRAME: CSSProperties = {
   // Keep the controls full width as the picture shrinks for short desktops.
@@ -34,7 +44,6 @@ const BUTTON: CSSProperties = {
   fontWeight: 600,
   cursor: 'pointer',
 };
-const icon = { ...BUTTON, minWidth: 36, padding: '4px 8px', display: 'inline-grid', placeItems: 'center' };
 
 function releaseMedia(el: HTMLMediaElement | null) {
   if (!el) return;
@@ -87,8 +96,12 @@ export function PreviewPlayer(props: Props) {
   return <CanvasPreview key={key} {...props} retry={() => setAttempt((n) => n + 1)} />;
 }
 
-function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, captionTiming, requiredWording }: Props & { retry: () => void }) {
+function CanvasPreview({
+  input, narrationSpeed, narrationLeadSec, label, retry, captionTiming, requiredWording, onGuidesChange,
+}: Props & { retry: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const largeCanvas = useRef<HTMLCanvasElement>(null);
+  const [expanded, setExpanded] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
   const film = useRef<HTMLVideoElement>(null);
   const session = useRef<PreviewPlayback | null>(null);
@@ -96,6 +109,7 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, 
   const model = useRef<{ input: MasterInput; layout: ResolvedLayout } | null>(null);
   const [ready, setReady] = useState<Prepared>();
   const [problem, setProblem] = useState('');
+  const [snapshotError, setSnapshotError] = useState('');
   const [muted, setMuted] = useState(false);
   const unmuteOnResume = useRef(false);
   const [{ frame, playing, seeking }, setPosition] = useState({ frame: 0, playing: false, seeking: false });
@@ -147,11 +161,14 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, 
   useLayoutEffect(() => {
     if (!ready || !model.current || problem) return;
     const surface = canvas.current!;
-    const context = surface.getContext('2d')!;
     const draw = (next: number) => {
+      // The two views share a decoder and an audio clock. Paint just the visible surface.
+      const target = largeCanvas.current ?? surface;
+      const context = target.getContext('2d');
+      if (!context) throw new Error('This browser could not open the preview canvas.');
       const current = model.current!;
       renderFrame(context, { ...current, media: ready.media, frame: next, background: 'scene' });
-      surface.dataset.frame = String(next);
+      target.dataset.frame = String(next);
     };
     try {
       const playback = new PreviewPlayback(
@@ -176,17 +193,22 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, 
     }
   }, [ready, initial, narrationLeadSec, narrationSpeed, total, problem]);
 
+  // Repaint even if the user changed views on a paused frame. Do not seek or restart the take.
+  useLayoutEffect(() => {
+    session.current?.repaint();
+  }, [expanded]);
+
   const caption = layout?.captions
     .find((c) => seconds >= c.startSec && seconds < c.endSec)
     ?.lines.map((l) => l.text)
     .join(' ');
-  const window = input.timeline.scenes.find((s) => seconds >= s.startSec && seconds < s.endSec);
-  const overlays = layout
-    ? [...layout.texts, ...layout.stats].filter((t) => seconds >= t.showFromSec && seconds < t.hideAtSec)
-    : [];
-  const step = (by: number) => {
+  const scene = input.timeline.scenes.find((s) => seconds >= s.startSec && seconds < s.endSec);
+  const visible = (t: { showFromSec: number; hideAtSec: number }) => seconds >= t.showFromSec && seconds < t.hideAtSec;
+  const text = layout?.texts.filter(visible) ?? [];
+  const lines = (kind: (typeof text)[number]['kind']) => text.filter((t) => t.kind === kind).map((t) => t.text);
+  const goToFrame = (index: number) => {
     session.current?.pause();
-    session.current?.seek(frame + by);
+    session.current?.seek(index);
   };
   const togglePlayback = () => {
     if (!playing) {
@@ -206,19 +228,91 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, 
     unmuteOnResume.current = false;
     if (!muted && audio.current?.muted) audio.current.muted = false;
   };
-  const downloadFrame = () => {
-    if (!canvas.current || seeking) return;
+  const downloadFrame = (withGuides: boolean) => {
+    const target = largeCanvas.current ?? canvas.current;
+    const current = model.current;
+    const number = target?.dataset.frame;
+    if (!target || !number || seeking || film.current?.seeking || !current || !ready) return;
     session.current?.pause();
-    canvas.current.toBlob((blob) => {
-      if (!blob) return;
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `verio-preview-frame-${String(frame).padStart(4, '0')}.png`;
-      a.click();
-      globalThis.setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    }, 'image/png');
+    // A playing film can advance between animation ticks. Freeze it before drawing
+    // the marked and clean versions so both show the same decoded picture.
+    if (playing && film.current && current.input.guides) session.current?.repaint();
+    setSnapshotError('');
+    const failed = () => setSnapshotError('The frame could not be saved. Try again.');
+    try {
+      // Keep the guides on the monitor while the plain copy is drawn offscreen.
+      let source = target;
+      if (current.input.guides && !withGuides) {
+        source = document.createElement('canvas');
+        source.width = target.width;
+        source.height = target.height;
+        const ctx = source.getContext('2d');
+        if (!ctx) return failed();
+        renderFrame(ctx, {
+          input: { ...current.input, guides: false },
+          layout: current.layout,
+          media: ready.media,
+          frame: Number(number),
+          background: 'scene',
+        });
+      }
+      const file = `verio-preview-frame-${number.padStart(4, '0')}${withGuides ? '-guides' : ''}.png`;
+      source.toBlob((blob) => blob ? saveFile(blob, file) : failed(), 'image/png');
+    } catch {
+      failed();
+    }
   };
+  const saveButtons = (style: string) => (
+    <>
+      <button type="button" className={style} disabled={seeking} onClick={() => downloadFrame(false)}>
+        <Download size={15} /> {input.guides ? 'Save clean frame' : 'Save frame'}
+      </button>
+      {input.guides && (
+        <button type="button" className={style} disabled={seeking} onClick={() => downloadFrame(true)}>
+          <Download size={15} /> Save with guides
+        </button>
+      )}
+      {snapshotError && <p role="alert">{snapshotError}</p>}
+    </>
+  );
+  const frameSteps = (large: boolean) => (
+    <>
+      {([-1, 1] as const).map((by) => {
+        const name = by === -1 ? 'Previous frame' : 'Next frame';
+        return (
+          <button
+            type="button"
+            key={name}
+            className={large ? 'vc-btn vm-step' : 'btn btn-outline btn-sm'}
+            aria-label={name}
+            title={name}
+            disabled={frame + by < 0 || frame + by >= frames}
+            onClick={() => goToFrame(frame + by)}
+          >
+            {by === -1 ? <StepBack size={16} /> : <StepForward size={16} />}
+          </button>
+        );
+      })}
+    </>
+  );
   const fontWarning = ready && Object.values(ready.fonts).some((loaded) => !loaded);
+  const contentType = input.picture ? 'Film' : ready?.media.panels.size ? 'Illustrations' : 'Graphics';
+  const fields: [string, string | undefined][] = [
+    ['Caption', caption],
+    ['Title', lines('title').join(' ')],
+    ['Headline', lines('kinetic').join(' ')],
+    ['Labels', lines('label').join(' · ')],
+    ['Figures', layout?.stats.filter(visible).map((t) => t.text).join(' · ')],
+    ['Notes', lines('note').join(' · ')],
+  ];
+  const frameText = (
+    <ul className="vm-preview-copy">
+      {fields.map(([name, value]) => value && (
+        <li key={name}><b>{name}</b><bdi>{value}</bdi></li>
+      ))}
+      {input.includeBrandMark && <li>Verio emblem enabled</li>}
+    </ul>
+  );
   return (
     <div role="group" aria-label={label} style={{ display: 'grid', gap: 10 }}>
       {input.assets.audio && <audio hidden ref={audio} muted={muted} onPlaying={resumeAudio} />}
@@ -284,17 +378,21 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, 
       </div>
       {ready && !problem && (
         <>
-          <input
-            type="range"
-            min={0}
-            max={total}
-            step={0.1}
-            value={seconds}
-            aria-label="Preview position"
-            aria-valuetext={`${seconds.toFixed(1)} of ${total.toFixed(1)} seconds`}
-            style={{ width: '100%', cursor: 'pointer' }}
-            onChange={(event) => session.current?.seek(Number(event.target.value) * FPS)}
-          />
+          <div className="vm-preview-seek">
+            <input
+              type="range"
+              min={0}
+              max={total}
+              step={0.1}
+              value={seconds}
+              aria-label="Preview position"
+              aria-valuetext={`${seconds.toFixed(1)} of ${total.toFixed(1)} seconds`}
+              onChange={(event) => session.current?.seek(Number(event.target.value) * FPS)}
+            />
+            <button type="button" aria-label="Expand preview" aria-haspopup="dialog" onClick={() => setExpanded(true)}>
+              <Maximize2 size={14} /> Expand
+            </button>
+          </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" style={BUTTON} onClick={togglePlayback}>
               {playing ? 'Pause' : 'Play'}
@@ -334,56 +432,104 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, 
           <details>
             <summary style={{ fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
               Inspect frame {frame}
-              {window && ' · Scene ' + window.sceneNumber}
+              {scene && ' · Scene ' + scene.sceneNumber}
             </summary>
             <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <button
-                type="button"
-                style={icon}
-                aria-label="Previous frame"
-                disabled={frame === 0}
-                onClick={() => step(-1)}
-              >
-                <StepBack size={16} />
-              </button>
-              <button
-                type="button"
-                style={icon}
-                aria-label="Next frame"
-                disabled={frame === frames - 1}
-                onClick={() => step(1)}
-              >
-                <StepForward size={16} />
-              </button>
-              <button
-                type="button"
-                style={{ ...BUTTON, display: 'inline-flex', gap: 6, alignItems: 'center' }}
-                disabled={seeking}
-                onClick={downloadFrame}
-              >
-                <Download size={15} />
-                Save frame
-              </button>
+              {frameSteps(false)}
+              {saveButtons('btn btn-outline btn-sm')}
             </div>
             <p style={{ marginTop: 8, fontSize: 12 }}>
-              1080 × 1920 · {FPS} fps ·{' '}
-              {input.picture ? 'Film' : ready.media.panels.size ? 'Illustrations' : 'Graphics'}
+              1080 × 1920 · {FPS} fps · {contentType}
             </p>
-            <ul style={{ marginTop: 8, fontSize: 12, display: 'grid', gap: 4 }}>
-              {caption && (
-                <li>
-                  <b>Caption</b> · <bdi>{caption}</bdi>
-                </li>
-              )}
-              {overlays.map((o, i) => (
-                <li key={i}>
-                  <b>{'kind' in o ? String(o.kind) : 'figure'}</b> · <bdi>{o.text}</bdi>
-                </li>
-              ))}
-              {input.includeBrandMark && <li>Verio emblem enabled</li>}
-              {input.guides && <li>Guides appear in this snapshot only.</li>}
-            </ul>
+            {frameText}
           </details>
+          {expanded && (
+            <div className="vc contents">
+              <Modal wide title="Expanded preview" onClose={() => setExpanded(false)}>
+                <div className="vm-inspection vm-large-preview">
+                  <div className="vm-viewer" aria-busy={seeking}>
+                    <div>
+                      <canvas
+                        ref={largeCanvas}
+                        width={FRAME_SIZE.width}
+                        height={FRAME_SIZE.height}
+                        role="img"
+                        aria-label={input.title + ' · expanded video frame'}
+                      />
+                      <button
+                        type="button"
+                        aria-label="Toggle video"
+                        aria-pressed={playing}
+                        onClick={togglePlayback}
+                      />
+                    </div>
+                  </div>
+                  <div className="vm-controls">
+                    <div>
+                      <p className="ember-overline">{contentType} · 1080 × 1920 · {FPS} fps</p>
+                      <h3 dir="auto" title={input.title}>{input.title}</h3>
+                    </div>
+                    <label className="vc-field">
+                      <span>Jump to scene</span>
+                      <select
+                        value={scene?.sceneNumber ?? ''}
+                        onChange={(event) => {
+                          const next = input.timeline.scenes.find((s) => s.sceneNumber === Number(event.target.value));
+                          if (next) goToFrame(Math.ceil(next.startSec * FPS - 1e-7));
+                        }}
+                      >
+                        {!scene && <option value="" disabled>Between scenes</option>}
+                        {input.timeline.scenes.map((s) => (
+                          <option key={s.sceneNumber} value={s.sceneNumber}>
+                            Scene {s.sceneNumber} · starts at {s.startSec.toFixed(1)} s
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div>
+                      <div className="vm-row">
+                        <strong>Frame {frame}</strong>
+                        <span>{seconds.toFixed(2)} / {total.toFixed(2)} s</span>
+                      </div>
+                      <input
+                        className="vm-timeline"
+                        type="range"
+                        min={0}
+                        max={frames - 1}
+                        step={1}
+                        value={frame}
+                        aria-label="Preview frame"
+                        aria-valuetext={`Frame ${frame}, ${seconds.toFixed(2)} seconds`}
+                        onChange={(event) => goToFrame(event.target.valueAsNumber)}
+                      />
+                      <div className="vm-row">
+                        <button type="button" className="vc-btn vc-primary" data-initial-focus onClick={togglePlayback}>
+                          {playing ? <Pause size={16} /> : <Play size={16} />}
+                          {playing ? 'Pause' : 'Play'}
+                        </button>
+                        {input.audio && (
+                          <button type="button" className="vc-btn" onClick={toggleMute}>
+                            {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                            {muted ? 'Unmute' : 'Mute'}
+                          </button>
+                        )}
+                        {frameSteps(true)}
+                      </div>
+                    </div>
+                    <div className="vc-note vm-preview-notes">
+                      <label>
+                        <input type="checkbox" checked={!!input.guides} onChange={(e) => onGuidesChange(e.target.checked)} />
+                        Show safe zone and caption band
+                      </label>
+                      {frameText}
+                      {fontWarning && <p role="status">Some fonts did not load. Reload before checking the final layout.</p>}
+                    </div>
+                    <div className="vm-row vm-snapshots">{saveButtons('vc-btn')}</div>
+                  </div>
+                </div>
+              </Modal>
+            </div>
+          )}
           {layout && !fontWarning && (
             <PreviewDownload
               source={{

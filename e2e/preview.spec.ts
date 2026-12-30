@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type Response } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { scanAccessibility } from './support/axe';
 import { expectFocusVisible, pressUntilFocused } from './support/keyboard';
 import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/sampleTopic';
@@ -64,11 +65,25 @@ const narration = (page: Page) => page.evaluate(() => {
 });
 
 test('planned preview before narration', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   const { violations } = await open(page, 'AI Animator');
   await expect(panelOf(page)).toContainText('No voiceover yet. These are the storyboard\'s planned timings.');
   await expect(page.getByTestId('preview-length')).toHaveText('Length: 30.0 s (planned)');
   await playerOf(page).getByRole('button', { name: 'Play' }).click();
   await expect.poll(() => position(page)).toBeGreaterThan(1);
+  const elapsed = await position(page);
+  await playerOf(page).getByRole('button', { name: 'Expand preview' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Expanded preview' });
+  await expect(dialog.getByRole('button', { name: 'Pause', exact: true })).toBeFocused();
+  await expect.poll(async () => Number(await dialog.getByLabel('Preview frame').inputValue()))
+    .toBeGreaterThan((elapsed + 0.5) * 30);
+  await expect(dialog.getByRole('button', { name: 'Mute' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Pause', exact: true }).click();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${test.info().project.name}/expanded-planned.png` });
+  expect(await scanAccessibility(page, { label: 'Expanded storyboard', include: 'dialog[open]' })).toEqual([]);
+  await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Close dialog' }).click();
+  await expect.poll(() => position(page)).toBeGreaterThan(elapsed + 0.5);
   await playerOf(page).getByRole('button', { name: 'Pause' }).click();
   expect(violations).toEqual([]);
 });
@@ -175,11 +190,32 @@ test('guides', async ({ page }) => {
   await playerOf(page).getByLabel('Preview position').fill('9.6');
   const canvas = playerOf(page).getByTestId('preview-canvas');
   await expect(canvas).toHaveAttribute('data-frame', '288');
+  await playerOf(page).locator('summary').filter({ hasText: /^Inspect frame/ }).click();
+  const save = async (name: string, suffix = '') => {
+    const requested = page.waitForEvent('download');
+    await playerOf(page).getByRole('button', { name, exact: true }).click();
+    const download = await requested;
+    expect(download.suggestedFilename()).toBe(`verio-preview-frame-0288${suffix}.png`);
+    const pixels = execFileSync('ffmpeg', [
+      '-nostdin', '-v', 'error', '-xerror', '-i', await download.path(), '-frames:v', '1',
+      '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-',
+    ], { maxBuffer: 8_000_000 });
+    expect(pixels.byteLength).toBe(1080 * 1920 * 3);
+    return pixels;
+  };
+  const original = await save('Save frame');
   await expect(playerOf(page).getByText('Safe zone')).toHaveCount(0);
   await guides.check();
   await expect(canvas).toHaveAttribute('data-frame', '288');
   await expect(playerOf(page).getByText('Safe zone')).toBeVisible();
   await expect(playerOf(page).getByText('Caption band')).toBeVisible();
+  expect((await save('Save clean frame')).equals(original)).toBe(true);
+  const marked = await save('Save with guides', '-guides');
+  // The dashed safe-zone outline starts at x 90, y 270. Its first stroke covers this pixel.
+  const start = (271 * 1080 + 93) * 3;
+  expect(marked.subarray(start, start + 3).equals(original.subarray(start, start + 3))).toBe(false);
+  await expect(guides).toBeChecked();
+  await expect(canvas).toHaveAttribute('data-frame', '288');
   await guides.uncheck();
   await expect(playerOf(page).getByText('Safe zone')).toHaveCount(0);
   await expect(playerOf(page).getByText('Caption band')).toHaveCount(0);
@@ -240,6 +276,7 @@ test('Stage 4 shows the preview and the narration length', async ({ page }) => {
   const controls = [
     ['Play', playerOf(page).getByRole('button', { name: 'Play', exact: true })],
     ['Mute', playerOf(page).getByRole('button', { name: 'Mute', exact: true })],
+    ['Expand', playerOf(page).getByRole('button', { name: 'Expand preview' })],
     ['Inspect frame', playerOf(page).locator('summary').filter({ hasText: /^Inspect frame/ })],
   ] as const;
   const dock = page.getByTestId('stage4-next-bar');
@@ -266,5 +303,55 @@ test('Stage 4 shows the preview and the narration length', async ({ page }) => {
     if (shots) await page.screenshot({ path: `${shots}/monitor-${width}x${height}.png` });
   }
   if (shots) await panelOf(page).screenshot({ path: `${shots}/preview-stage4.png` });
+  await expandedPreview(page, shots);
   expect(violations).toEqual([]);
 });
+
+async function expandedPreview(page: Page, shots?: string) {
+  const player = playerOf(page);
+  const expand = player.getByRole('button', { name: 'Expand preview' });
+  const compact = player.getByTestId('preview-canvas');
+  const dialog = page.getByRole('dialog', { name: 'Expanded preview' });
+  const large = dialog.locator('canvas');
+  const frame = dialog.getByLabel('Preview frame');
+  const action = (name: string) => dialog.getByRole('button', { name, exact: true });
+  const guides = 'Show safe zone and caption band';
+  await player.getByLabel('Preview position').fill('6.2');
+  await expect(compact).toHaveAttribute('data-frame', '186');
+  await expand.focus();
+  await page.keyboard.press('Enter');
+  await expect(action('Play')).toBeFocused();
+  await expect(large).toHaveAttribute('data-frame', '186');
+  const width = (c: Locator) => c.evaluate((el) => el.getBoundingClientRect().width);
+  expect(await width(large)).toBeGreaterThan(1.75 * await width(compact));
+  expect(await dialog.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  expect(await large.evaluate((canvas: HTMLCanvasElement) => {
+    const small = document.querySelector<HTMLCanvasElement>('[data-testid="preview-canvas"]')!;
+    return canvas.toDataURL() === small.toDataURL();
+  })).toBe(true);
+  if (shots) await page.screenshot({ path: `${shots}/expanded-preview.png` });
+  expect(await scanAccessibility(page, { label: 'Expanded preview', include: 'dialog[open]' })).toEqual([]);
+  await action('Mute').click();
+  await dialog.getByLabel(guides).check();
+  await expect(action('Save clean frame')).toBeVisible();
+  await expect(action('Save with guides')).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/expanded-with-guides.png` });
+  await frame.press('ArrowRight');
+  await expect(large).toHaveAttribute('data-frame', '187');
+  await action('Previous frame').click();
+  await expect(large).toHaveAttribute('data-frame', '186');
+  await dialog.getByLabel('Jump to scene').selectOption({ index: 2 });
+  await expect(dialog.getByLabel('Jump to scene')).toHaveValue('3');
+  await action('Play').click();
+  const playingFrom = Number(await frame.inputValue());
+  await expect.poll(async () => Number(await frame.inputValue())).toBeGreaterThan(playingFrom + 5);
+  await action('Pause').click();
+  const end = await frame.inputValue();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(expand).toBeFocused();
+  await expect(compact).toHaveAttribute('data-frame', end);
+  await expect(player.getByRole('button', { name: 'Unmute' })).toBeVisible();
+  await expect(panelOf(page).getByLabel(guides)).toBeChecked();
+  await expect(player.locator('audio')).toHaveCount(1);
+}

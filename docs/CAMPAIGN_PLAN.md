@@ -130,6 +130,8 @@ The initial WebKit export repeated audio timestamps and placed speech about 85 m
 
 ### Signed-in desktop preview
 
+In AI Animator and Video Producer, **Expand** opens a larger picture with scene selection, single-frame seeking, captions and on-screen text. Both views share the same media and playhead. Editors can save the clean 1080 × 1920 frame with guides still visible in the editor. The separately marked review PNG ends in `-guides.png`. Drafts and masters omit the guides.
+
 The [three-browser check](TESTING_GUIDE.md#check-the-preview-in-three-browser-engines) exercises a two-color film with an embedded voice. It checks the opening picture, seeks in both directions, a saved PNG, a silent draft and the separate clips in an editing kit. The narrated case compares the live preview with a checked 1080 × 1920 master and a 540 × 960 draft at five points each. FFmpeg supplies raw RGBA samples to keep a tagged intermediate PNG from applying another color conversion.
 
 In a separate [Linux playback test](TESTING_GUIDE.md#measure-the-sound-coming-out-of-the-browser), an isolated audio output recorded local narration over a film with a 1,900 Hz test signal. In Chromium, Firefox and WebKit, every sample in both muted intervals was zero. The selected narration returned twice. A second player then reproduced the test signal from the same film. This checks the next video's sound when the system remembers volume across players.

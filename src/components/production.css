@@ -197,3 +197,45 @@
 .vm-controls .vc-note > * + * { margin-top: 7px; }
 .vm-controls .vc-note input { width: 16px; height: 16px; flex: none; }
 .vm-controls [role=alert] { margin-top: 8px; color: var(--v-alert); }
+
+.vm-preview-seek { display: flex; align-items: center; gap: 10px; margin-block: -6px; }
+.vm-preview-seek input { flex: 1; min-width: 0; cursor: pointer; }
+.vm-preview-seek button {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  height: 30px;
+  border-radius: 6px;
+  color: var(--v-link);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.vm-preview-seek button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.vm-preview-copy { margin-top: 8px; font-size: 12px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.vm-preview-copy:empty { display: none; }
+.vm-preview-copy b { display: inline-block; min-width: 5.2em; margin-right: 6px; }
+.vm-large-preview .vm-viewer > div { width: min(100%, calc(var(--vm-height) * 9 / 16)); aspect-ratio: 9 / 16; }
+.vm-large-preview .vm-viewer button { position: absolute; inset: 0; width: 100%; background: transparent; }
+/* Keep the playhead and frame controls stationary when the caption or overlay list changes. */
+.vm-large-preview .vm-controls {
+  height: var(--vm-height);
+  grid-template-rows: auto auto auto minmax(94px, 1fr) auto;
+  gap: clamp(10px, 2.1vh, 24px);
+  font-variant-numeric: tabular-nums;
+}
+.vm-large-preview .vm-controls h3 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+.vm-large-preview .vc-field { align-items: stretch; gap: 6px; }
+.vm-large-preview .vm-row .vc-btn { flex: 1; }
+.vm-large-preview .vm-row .vm-step { flex: none; }
+.vm-snapshots { flex-wrap: wrap; }
+.vm-snapshots [role=alert] { flex-basis: 100%; }
+.vm-preview-notes { overflow-y: auto; scrollbar-width: thin; }
+.vm-preview-notes .vm-preview-copy { margin-top: 12px; font-size: 13.5px; }
+.vm-preview-notes .vm-preview-copy li:has(b) { display: flex; }

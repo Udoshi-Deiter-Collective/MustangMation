@@ -146,7 +146,8 @@ export function VideoPreviewPanel({ topicCode, requiredWording, run, title, refr
           <div className="studio-monitor mx-auto w-full max-w-[316px]">
             <Suspense fallback={<p className="text-sm text-[var(--color-on-surface-variant)]">Loading preview…</p>}>
               <PreviewPlayer input={preview.input} narrationSpeed={preview.narrationSpeed} narrationLeadSec={preview.narrationLeadSec} label="Video preview"
-                requiredWording={requiredWording} captionTiming={preview.mode === 'planned' ? 'planned storyboard' : corrected ? 'edited cues' : response?.timingSource ?? 'voiceover'} />
+                onGuidesChange={setGuides} requiredWording={requiredWording}
+                captionTiming={preview.mode === 'planned' ? 'planned storyboard' : corrected ? 'edited cues' : response?.timingSource ?? 'voiceover'} />
             </Suspense>
           </div>
           <p data-testid="preview-length" className="text-xs text-center text-[var(--color-on-surface-variant)]">

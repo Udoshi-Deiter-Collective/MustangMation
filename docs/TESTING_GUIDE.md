@@ -67,7 +67,7 @@ The check runs the browser encoder offline with a small diagnostic canvas, a 65-
 
 In the production preview, use a film with recognizable sound of its own and a different voice take.
 
-1. Check the first picture before playing. Seek forward, return to an earlier scene, step one frame each way and save a PNG. The saved picture should match the paused preview.
+1. Check the first picture before playing. Choose **Expand**, jump to a scene and step one frame each way. Turn on guides. **Save clean frame** should match the picture with guides off. Only **Save with guides** should include both outlines and add `-guides` to the PNG name. Press Escape and verify focus returns to **Expand** on the same frame.
 2. Mute before pressing **Play**. Pause, select **Unmute**, select **Mute** again and resume. Playback should remain silent, including the first instant.
 3. Unmute while paused and resume. You should hear only the selected narration at the previous volume. Pause the preview and play a finished video with sound. Check that it has its own sound, including on desktops that remember application volume.
 4. Check the downloaded draft and the editing kit separately. A production without a voice take should yield a silent draft and no narration stem, even if the source film has its own soundtrack.
@@ -105,7 +105,7 @@ npx playwright install chromium firefox webkit
 env -u E2E_BASE_URL -u RENDER_ENGINE VERIO_RENDER_BOARD=1 npx playwright test --config=e2e/desktop-preview.config.ts
 ```
 
-Use `--project=webkit` to isolate one engine. The suite covers campaign typography, keyboard and audio controls, scrubbing, saving a picture, local drafts and editing kits. At 1024 × 720, 1024 × 768, 1280 × 800 and 1440 × 900 it checks that **Play**, **Mute** and **Inspect frame** receive clicks above the persistent action bar without scrolling. To save each view by browser, set `PREVIEW_SHOTS_DIR` to an empty local directory.
+Use `--project=webkit` to isolate one engine. The suite covers campaign typography, keyboard and audio controls, scrubbing, saving a picture, local drafts and editing kits. At 1024 × 720, 1024 × 768, 1280 × 800 and 1440 × 900 it checks that **Play**, **Mute**, **Expand** and **Inspect frame** receive clicks above the persistent action bar without scrolling. It also checks that the expanded picture at 1024 × 720 matches the inline picture pixel for pixel. To save each view by browser, set `PREVIEW_SHOTS_DIR` to an empty local directory.
 
 For each narrated comparison the test writes `preview-over-master.png` and `preview-over-draft.png` beside the corresponding frame metrics. The top row is the live canvas. The bottom row is decoded video. Each pair is compared at 270 × 480. The mean absolute difference must be under 5 levels per RGB channel. Fewer than 2% of pixels may differ by more than 48 levels in any channel. These comparisons supplement File QA. Listen on the intended device and check macOS Safari separately before a Safari release.
 

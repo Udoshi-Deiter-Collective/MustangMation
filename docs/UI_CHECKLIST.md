@@ -50,6 +50,7 @@ Each check identifies implemented interface states. The test map below identifie
 - [x] Producer, illustrated, presenter and drawn picture choices, model, image upload, price confirmation, blocked state and job controls
 - [x] Stored file inspection for uploaded and rendered masters, presentation timestamps, first and last frame, opening proof, arrow keys, adjacent frames, safe area, caption band, unmarked PNG, return focus and unchanged QA
 - [x] One monitor for Master, Preview and Storyboard tools where available. Frame stepping, PNG snapshot, overlays, guides, voice, stale narration, corrected word timing, caption editing, opt-in emblem, assembly, external upload, versions, restore alert and file QA
+- [x] Expand a paused or playing preview, jump to a scene, check the copy and return to the same playhead. Keyboard focus, mute and guide settings carry across both views.
 - [x] Actual video, download, destination cards, captions, visibility, claims, checkpoint, unlisted verification, per-channel schedule, consent, receipts, failures, partial retries and feedback
 
 ## Library and planning
@@ -95,6 +96,7 @@ The named specs live under [e2e](../e2e/). Each local browser run creates dispos
 - `e2e/openreel-roundtrip.spec.ts` and `e2e/openreel-qa.spec.ts` cover extraction, subtitles, reassembly, returned uploads, repair and fresh independent drafts.
 - `e2e/openreel-audio.spec.ts` checks separate voice, soundtrack and clip WAV files, looping and the lower music level during speech.
 - `e2e/preview-parity.spec.ts` checks film seeking, silent clean clips, narrated production kits and decoded master comparisons.
+- `e2e/preview-output.ts` measures narration, muted startup and a second player's sound using the [optional Linux audio test](TESTING_GUIDE.md#measure-the-sound-coming-out-of-the-browser).
 
 ## Evidence still needed outside the local run
 
