@@ -6,15 +6,16 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'build', 'guide-capture');
-const temp = path.join(root, 'build', 'temp');
 assert(!process.env.E2E_BASE_URL, 'Capture only on the isolated test server.');
-fs.mkdirSync(temp, { recursive: true });
+// Use the same temporary directory as the rest of Playwright. A nested checkout
+// can exceed the Unix socket path limit before tsx appends its process ID.
 execFileSync(
   process.execPath,
   [
     path.join(root, 'node_modules', '@playwright', 'test', 'cli.js'),
     'test',
     'e2e/campaign-board.spec.ts',
+    'e2e/campaign-comparison.spec.ts',
     'e2e/campaign-guides.spec.ts',
     'e2e/campaign-localization.spec.ts',
     'e2e/campaign-product.spec.ts',
@@ -23,14 +24,14 @@ execFileSync(
     'e2e/campaign-captions.spec.ts',
     'e2e/openreel-roundtrip.spec.ts',
     '--grep-invert',
-    'Verio PDF|translator requires|a cutout becomes',
+    'PDF guides and earlier bookmarks|translator requires|a cutout becomes|two placements share one playhead',
     '--output',
     out,
     '--reporter=list',
   ],
   {
     cwd: root,
-    env: { ...process.env, TMPDIR: temp, VERIO_CAPTURE_GUIDES: '1', VERIO_RENDER_BOARD: '1' },
+    env: { ...process.env, VERIO_CAPTURE_GUIDES: '1', VERIO_RENDER_BOARD: '1' },
     stdio: 'inherit',
   },
 );
@@ -61,6 +62,8 @@ const names = [
   '22-editing-kit',
   '23-return-edit',
   '24-review-frames',
+  '25-expanded-preview',
+  '26-compare-placements',
 ];
 const ready = names.map((name) => {
   const file = name + '.png';
@@ -77,4 +80,4 @@ const ready = names.map((name) => {
 const target = path.join(root, 'docs', 'screenshots');
 fs.mkdirSync(target, { recursive: true });
 for (const [file, data] of ready) fs.writeFileSync(path.join(target, file), data);
-console.log('Captured ' + ready.length + ' Verio guide images.');
+console.log('Captured ' + ready.length + ' Verio Forge guide images.');

@@ -56,6 +56,7 @@
 .vc-stage-bar .vc-choice { font-size:12.5px; min-height:34px; padding:7px 10px; }
 .vc-stage-bar .vc-size { font-size:12px; color:var(--v-dim); margin-left:6px; }
 .vc-stage-bar .vc-right { gap:2px; flex-wrap:nowrap; }
+.vc-stage-bar .vc-compare-placements { margin:0 5px; padding:6px 10px; min-height:34px; font-size:12.5px; }
 .vc-canvas { position:relative; flex:1; min-height:0; min-width:0; display:grid; grid-template-columns:100%; grid-template-rows:100%; place-items:center; padding:clamp(24px,3vw,66px); container-type:size; background:radial-gradient(var(--v-line) .75px,transparent .85px) 50% / 17px 17px; }
 .vc-dark .vc-canvas { background-color:#111114; }
 .vc-canvas.vc-move canvas { cursor:grab; touch-action:none; }
@@ -70,6 +71,25 @@
 .vc-proof { width:100%; height:100%; container-type:size; display:grid; grid-template-columns:100%; grid-template-rows:100%; place-items:center; }
 .vc-proof .vc-preview { height:100%; }
 .vc-full-preview { height:min(68vh,740px); display:grid; place-items:center; padding:12px; container-type:size; }
+.vc-modal.vc-wide:has(.vc-placements) { max-width:min(94vw,1320px); max-height:94dvh; }
+.vc-modal:has(.vc-placements) > div { height:min(93dvh,1080px); display:flex; flex-direction:column; }
+.vc-modal:has(.vc-placements) .vc-modal-heading h2 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.vc-placements { min-height:0; flex:1; display:flex; flex-direction:column; }
+.vc-placement-tools { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+.vc-placement-copy { margin-right:auto; color:var(--v-body); overflow-wrap:anywhere; font-size:14px; padding-right:12px; }
+.vc-placement-copy b, .vc-placement-copy strong { font-size:13px; color:var(--v-on); font-weight:650; margin-right:10px; }
+.vc-placement-copy strong { display:block; color:var(--v-link); }
+.vc-placement-tools .vc-btn { flex:none; min-height:34px; padding:6px 12px; }
+.vc-placement-tools .vc-btn[aria-pressed=true] { background:var(--v-on); color:var(--v-bg); border-color:var(--v-on); }
+.vc-placement-tools .vc-btn[aria-pressed=true]:hover { background:var(--v-body); }
+.vc-placement-grid { display:flex; flex:1; min-height:225px; border:1px solid var(--v-line); border-radius:12px; overflow:hidden; background:var(--v-bg); }
+.vc-placement-grid section { min-width:0; flex:1; display:flex; flex-direction:column; }
+.vc-placement-grid section + section { border-left:1px solid var(--v-line); }
+.vc-placement-label { height:49px; display:flex; align-items:center; justify-content:center; font-weight:600; color:var(--v-body); font-size:13px; }
+.vc-placement-label .vc-choice { padding:6px 12px; min-height:32px; font-size:13px; }
+.vc-placement-art { display:grid; place-items:center; container-type:size; padding:4px 20px 20px; flex:1; min-height:0; }
+.vc-placement-art .vc-preview { box-shadow:0 7px 29px #0002; }
+.vc-placements .vc-playback { margin:6px auto -8px; width:min(100%,850px); }
 .vc-playback { display:flex; align-items:center; gap:10px; font-size:12px; font-variant-numeric:tabular-nums; padding:8px 0; }
 .vc-stage .vc-playback { padding:8px 24px 2px 16px; background:var(--v-sidebar); border-top:1px solid var(--v-line); }
 .vc-playback .vc-icon { color:var(--v-on); }

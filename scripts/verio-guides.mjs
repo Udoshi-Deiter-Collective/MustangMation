@@ -8,6 +8,7 @@ import { books } from './verio-guide-content.mjs';
 import { guides } from '../src/data/guides.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const appName = 'Verio Forge';
 const layoutOnly = process.argv.includes('--check-layout');
 const file = (name) => path.join(root, name);
 const n = (value) => String(value).padStart(2, '0');
@@ -46,16 +47,19 @@ body,h1,h2,p,figure,ol{margin:0;padding:0}
 body{background:white;color:var(--v-on);font:400 16px/1.44 "DM Sans";-webkit-print-color-adjust:exact;print-color-adjust:exact}
 article{width:816px;height:1056px;break-after:page;position:relative;overflow:hidden;background:white;padding:43px 52px 44px}
 article:last-child{break-after:auto}
-h1,h2{font:700 42px/1 "Bricolage Grotesque";letter-spacing:-.04em;text-wrap:balance}
+/* Keep the space at a line break in Chromium's PDF bookmarks. */
+h1,h2{font:700 42px/1 "Bricolage Grotesque";letter-spacing:-.04em;white-space:pre-wrap;text-wrap:balance}
 header,footer{display:flex;justify-content:space-between;align-items:center}
 header{height:40px;margin-bottom:28px}
-header img{width:112px}
+header img{height:34px;width:auto}
 .tag,header div,footer,.cover-label,th{font-weight:700;letter-spacing:.085em;text-transform:uppercase;font-size:12px}
 header div{color:var(--v-muted)}
 footer{position:absolute;bottom:34px;left:52px;right:52px;padding-top:15px;border-top:1px solid var(--v-line);font-size:11px;color:var(--v-muted)}
+footer span{font-size:12px;letter-spacing:normal;text-transform:none}
+footer a{margin-left:auto;margin-right:24px;color:var(--v-link);font-size:13px;letter-spacing:normal;text-transform:none;text-underline-offset:3px}
 footer b{color:var(--v-on)}
 .cover{background:var(--verio-ink);color:white;padding:0}
-.cover img.logo{width:154px}
+.cover img.logo{height:48px}
 .cover .photo{width:100%;height:506px;object-fit:cover;object-position:center 44%;display:block}
 .cover .edge{height:11px;background:var(--v-accent)}
 .cover header{position:absolute;z-index:2;left:0;right:0;top:0;height:163px;padding:47px 52px 0;align-items:start;background:linear-gradient(#0a0a0cd9,transparent)}
@@ -99,29 +103,23 @@ th:not(:first-child){white-space:nowrap}
 .toc .list{margin-top:27px}
 .toc .list:has(a:nth-child(13)) a{padding:9px 0}
 .toc .list:has(a:nth-child(16)) a{padding:6px 0}
+.toc .list:has(a:nth-child(20)) a{padding:4px 0}
 .toc .note{margin-top:25px}
 `;
 
 function pageHeader(book) {
-  return '<header><img src="' + logo + '" alt="Verio"><div>' + escape(book.label) + '</div></header>';
+  return `<header><img src="${logo}" alt="${appName}"><div>${escape(book.label)}</div></header>`;
 }
 function pageFooter(index, total) {
-  return (
-    '<footer><span>Verio &nbsp; / &nbsp; Desktop web</span><b>' +
-    n(index + 1) +
-    ' &nbsp; / &nbsp; ' +
-    n(total) +
-    '</b></footer>'
-  );
+  const back = index > 1 ? '<a href="#contents">Back to contents</a>' : '';
+  return `<footer><span>${appName} &nbsp; / &nbsp; Desktop web</span>${back}<b>${n(index + 1)} &nbsp; / &nbsp; ${n(total)}</b></footer>`;
 }
 const note = ([title, body]) => '<aside class="note"><b>' + escape(title) + '</b>' + escape(body) + '</aside>';
 
 function makeBook(book) {
   const total = book.chapters.length + 2;
   const cover =
-    '<article class="cover"><header><img class="logo" src="' +
-    negative +
-    '" alt="Verio"><div>Desktop web</div></header>' +
+    `<article class="cover"><header><img class="logo" src="${negative}" alt="${appName}"><div>Desktop web</div></header>` +
     '<img class="photo" alt="" src="' +
     data('public/campaign/' + book.cover + '.webp', 'image/webp') +
     '"><div class="edge"></div><div class="intro"><div class="cover-label">' +
@@ -135,7 +133,7 @@ function makeBook(book) {
     pageFooter(0, total) +
     '</article>';
   const contents =
-    '<article>' +
+    '<article id="contents">' +
     pageHeader(book) +
     '<div class="flow toc"><div class="tag"><span></span>Contents</div><h2>Inside this guide</h2><div class="list">' +
     book.chapters
@@ -177,7 +175,7 @@ function makeBook(book) {
         '<figure>' +
         (layoutOnly
           ? '<div></div>'
-          : '<img alt="' + escape(ch.title) + ' in Verio" src="' + data(src, 'image/png') + '">') +
+          : `<img alt="${escape(ch.title)} in ${appName}" src="${data(src, 'image/png')}">`) +
         '</figure>';
     }
     if (ch.rows) {
@@ -215,9 +213,7 @@ function makeBook(book) {
     );
   });
   return (
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Verio | ' +
-    escape(book.title) +
-    '</title><style>' +
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${appName} | ${escape(book.title)}</title><style>` +
     css +
     '</style></head><body>' +
     cover +
@@ -257,8 +253,15 @@ try {
     if (!layoutOnly) {
       const buffer = await page.pdf({ preferCSSPageSize: true, printBackground: true, outline: true, tagged: true });
       const info = execFileSync('pdfinfo', ['-'], { input: buffer, encoding: 'utf8' });
+      assert.equal(info.match(/^Title:\s+(.+)$/m)?.[1], appName + ' | ' + book.title);
       assert.equal(Number(info.match(/Pages:\s+(\d+)/)?.[1]), book.chapters.length + 2);
-      const text = execFileSync('pdftotext', ['-', '-'], { input: buffer, encoding: 'utf8' }).replace(/\s+/g, ' ');
+      const raw = execFileSync('pdftotext', ['-', '-'], { input: buffer, encoding: 'utf8' });
+      const pages = raw.trim().split('\f');
+      assert.equal(pages.length, book.chapters.length + 2);
+      pages.forEach((page, index) => {
+        assert.ok(page.replace(/\s+/g, ' ').includes(appName + ' / Desktop web'), 'Missing footer on page ' + (index + 1));
+      });
+      const text = raw.replace(/\s+/g, ' ');
       for (const ch of book.chapters) assert.ok(text.includes(ch.title), 'Missing heading ' + ch.title);
       assert.doesNotMatch(text, /MustangMation Studio|@example\.test|E2E (?:Admin|Editor)/i);
       ready.push([file('docs/' + guides[i].filename), buffer]);

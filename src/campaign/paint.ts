@@ -174,6 +174,24 @@ export const framing = (w: number, h: number) => h / w >= 1.7 && w >= 720
   ? { x: w * .09, y: h * .146, w: w * .82, h: h * .50 }
   : { x: w * .065, y: h * .065, w: w * .87, h: h * .87 };
 
+function drawGuide(ctx: Context, w: number, h: number) {
+  // Banners reserve space relative to their short edge. A percentage of
+  // their full width would put the line through the call to action.
+  const r = w / h > 3
+    ? { x: h * .14, y: h * .04, w: w - h * .28, h: h * .92 }
+    : framing(w, h);
+  const unit = Math.min(w, h);
+  // A dark edge keeps the guide distinct on pale product photography.
+  const weight = Math.max(1, unit * .003);
+  ctx.strokeStyle = 'rgba(0,0,0,.65)';
+  ctx.lineWidth = weight * 2;
+  ctx.setLineDash([Math.max(3, unit * .01), Math.max(2, unit * .007)]);
+  ctx.strokeRect(r.x, r.y, r.w, r.h);
+  ctx.strokeStyle = '#4affd7';
+  ctx.lineWidth = weight;
+  ctx.strokeRect(r.x, r.y, r.w, r.h);
+}
+
 type MotionTime = { motion:NonNullable<Shot['textMotion']>; elapsed:number; length:number };
 type TextBox = ReturnType<typeof fit>;
 
@@ -346,6 +364,7 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
   }
   if (w / h > 3) {
     const messages = drawBanner(ctx, c, layers, shot, w, h, p, enter,productTime,time,timing,opts.layer);
+    if (opts.guide) drawGuide(ctx, w, h);
     ctx.restore();
     return messages;
   }
@@ -460,13 +479,7 @@ export function paint(ctx: Context, c: Campaign, layers: Layers, time: number, o
     ctx.fillStyle = accent;
     ctx.fillRect(rtl?0:w * enter, 0, w * (1 - enter), h);
   }
-  if (opts.guide) {
-    const r = framing(w,h);
-    ctx.strokeStyle = '#4affd7';
-    ctx.lineWidth = Math.max(1, u * .003);
-    ctx.setLineDash([u * .01, u * .007]);
-    ctx.strokeRect(r.x,r.y,r.w,r.h);
-  }
+  if (opts.guide) drawGuide(ctx, w, h);
   ctx.restore();
   return errors;
 }

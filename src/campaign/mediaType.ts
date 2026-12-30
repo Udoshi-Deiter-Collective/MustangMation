@@ -1,3 +1,10 @@
+// The same recording can come back from a desktop file picker with any
+// of these labels. WebKit on Linux reports audio/vnd.wave.
+export const wavTypes = ['audio/wav', 'audio/x-wav', 'audio/vnd.wave', 'audio/wave'];
+export function canonicalMediaType(mime: string) {
+  return wavTypes.includes(mime) ? 'audio/wav' : mime;
+}
+
 // Gate uploads and portable files with the same container signatures.
 // Audio and video share MP4 and WebM containers. Decoders validate the tracks.
 export function detectMediaType(data: Uint8Array, mime: string) {

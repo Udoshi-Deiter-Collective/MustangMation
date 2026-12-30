@@ -1,4 +1,5 @@
 import { translationInput, type LocalCopy } from './localization';
+import { canonicalMediaType, detectMediaType, wavTypes } from './mediaType';
 import { studioRequest, studioUserHeaders, notifySessionEvents, newIdempotencyKey } from '../utils/studioRequest';
 import {
   emptyLibrary, mediaUrl, type Asset, type BrandKit, type Campaign, type Capabilities, type DocumentRecord,
@@ -29,7 +30,7 @@ export async function fetchFile(asset:Asset, url:string, signal?:AbortSignal) {
 }
 
 export const visualAccept = 'image/jpeg,image/png,image/webp,video/mp4,video/webm';
-export const audioAccept = 'audio/wav,audio/x-wav,audio/mpeg,audio/mp4,audio/webm,audio/ogg';
+export const audioAccept = [...wavTypes, 'audio/mpeg', 'audio/mp4', 'audio/webm', 'audio/ogg'].join(',');
 export const logoAccept = 'image/jpeg,image/png,image/webp';
 export const noProviders: Capabilities = { copy: false, voice: false, image: false, localVoice: false };
 export const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Please retry this operation.';
@@ -103,6 +104,12 @@ export class CampaignClient {
   async upload(file: File): Promise<Asset> {
     if (!file.size || file.size > 64 * 1024 * 1024) throw new Error('Choose a non-empty file up to 64 MiB.');
     if (![...visualAccept.split(','), ...audioAccept.split(',')].includes(file.type)) throw new Error('Choose a supported photo, video or audio file.');
+    const type = canonicalMediaType(file.type);
+    if (type === 'audio/wav') {
+      const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+      if (detectMediaType(header, file.type) !== type) throw new Error('Choose a valid WAV recording.');
+      if (type !== file.type) file = new File([file], file.name, { type, lastModified: file.lastModified });
+    }
     if (this.signedIn) {
       const url = prefix + '/assets?name=' + encodeURIComponent(file.name);
       const response = await binary(url, file, 'application/octet-stream', { 'X-Asset-Type': file.type });

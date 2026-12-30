@@ -1,4 +1,4 @@
-# Verio desktop coverage
+# Verio Forge desktop coverage
 
 Each check identifies implemented interface states. The test map below identifies which flows have automated coverage. Use the [tester guide](TESTING_GUIDE.md) for hands-on acceptance.
 
@@ -7,7 +7,7 @@ Each check identifies implemented interface states. The test map below identifie
 - [x] Desktop Create landing page, theme choice, guest workspace, empty states, sign-in and draft transfer
 - [x] Sign-in, SSO, reduced motion, access help, invitation and password reset with expired, used and invalid links
 - [x] Access denied, session ended, disabled account, development sign-in, active work on sign-out, loading, retry and conflict drafts
-- [x] Expanded and collapsed navigation, campaign and production switch, help, Control or Command with K, keyboard result selection, empty search and focus return
+- [x] Expanded and collapsed navigation, sidebar order (Workspace, Production, Distribution), campaign and production switch, help, Control or Command with K, keyboard result selection, empty search and focus return
 - [x] One desktop layout from 1024 px wide, including 1024 × 768 and 1440 × 900. Vertical and small display ad outputs remain selectable.
 
 ## Campaign workspace
@@ -23,6 +23,8 @@ Each check identifies implemented interface states. The test map below identifie
 ## Editor
 
 - [x] Document name, changing, saving, saved, conflict, retry, save a copy, version list and restore, undo and redo, additional actions, collapsible inspector, full preview
+- [x] Compare placements, select a second size, inspect required wording, toggle both sets of guides including narrow banners, keep one playhead and one audio mix, close by keyboard and preserve approval
+- [x] Import a desktop WAV recording, verify the file header and reopen the same audio from an editable campaign
 - [x] Copy, offer, supporting text, action, brand, destination, audience, industry, writing alternatives and explicit provider confirmation
 - [x] Design, layouts, typography, size, alignment, overlay, logo, palette, required wording and brand kit
 - [x] Media, original and generated assets, per-placement framing, relink, drag and numeric controls, replace all, clip trim, repeat, volume and image issue
@@ -35,7 +37,7 @@ Each check identifies implemented interface states. The test map below identifie
 - [x] Export, later frame and clean photo, stills, GIF size checks, HTML package, video, row and size selection, ZIP manifest, captions, proof PDF, cancellation and errors
 - [x] Preparation for production, chosen script, line-per-panel mapping, local timing read, final card, confirmation and separate draft. Preparation for publishing, portrait version, revision check, channel choice and file measurement
 - [x] Editing kit for one selected creative and placement. Check clean scene clips, transparent titles, manifest, canceled export, recovered focus and the size of the downloaded file.
-- [x] Upload video with optional editing manifest, explicit apply and removal, original file preservation, portrait finishing and separate measurement and visual review results.
+- [x] Upload video with optional editing manifest, explicit apply and removal, original file preservation, portrait finishing, keyboard retry after interrupted optimization and separate measurement and visual review results.
 
 ## Production workspace
 - [x] Sidebar, stage disclosure, project transfer, campaign workspace link, search, breadcrumb, help, theme and user menu
@@ -50,6 +52,7 @@ Each check identifies implemented interface states. The test map below identifie
 - [x] Producer, illustrated, presenter and drawn picture choices, model, image upload, price confirmation, blocked state and job controls
 - [x] Stored file inspection for uploaded and rendered masters, presentation timestamps, first and last frame, opening proof, arrow keys, adjacent frames, safe area, caption band, unmarked PNG, return focus and unchanged QA
 - [x] One monitor for Master, Preview and Storyboard tools where available. Frame stepping, PNG snapshot, overlays, guides, voice, stale narration, corrected word timing, caption editing, opt-in emblem, assembly, external upload, versions, restore alert and file QA
+- [x] Expand a paused or playing preview, jump to a scene, compare disclosures with the brief and return to the same playhead. Keyboard focus, mute and guide settings carry across both views.
 - [x] Actual video, download, destination cards, captions, visibility, claims, checkpoint, unlisted verification, per-channel schedule, consent, receipts, failures, partial retries and feedback
 
 ## Library and planning
@@ -95,6 +98,7 @@ The named specs live under [e2e](../e2e/). Each local browser run creates dispos
 - `e2e/openreel-roundtrip.spec.ts` and `e2e/openreel-qa.spec.ts` cover extraction, subtitles, reassembly, returned uploads, repair and fresh independent drafts.
 - `e2e/openreel-audio.spec.ts` checks separate voice, soundtrack and clip WAV files, looping and the lower music level during speech.
 - `e2e/preview-parity.spec.ts` checks film seeking, silent clean clips, narrated production kits and decoded master comparisons.
+- `e2e/preview-output.ts` measures narration, muted startup and a second player's sound using the [optional Linux audio test](TESTING_GUIDE.md#measure-the-sound-coming-out-of-the-browser).
 
 ## Evidence still needed outside the local run
 

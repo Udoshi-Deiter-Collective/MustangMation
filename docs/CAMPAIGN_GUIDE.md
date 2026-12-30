@@ -1,6 +1,8 @@
-# Make and deliver an ad in Verio
+# Make and deliver an ad in Verio Forge
 
 Open **Create** on a desktop browser. Start with the offer, a page you own, an existing design or a product shot. The first editable version can be made locally. Sign in to retain work across sessions, share a review, use configured services or prepare a master for publishing.
+
+In the sidebar, **Workspace → Campaigns** holds your designs. Under **Production**, choose **Video studio** to work on a storyboard or **Video catalogue** to find a finished video. **Distribution** follows with **Publish**, **Schedule** and **Analytics**.
 
 ## First campaign
 
@@ -32,6 +34,14 @@ Open **Create** on a desktop browser. Start with the offer, a page you own, an e
 
 Review each placement. Device and channel overlays can change. Safety guides are approximate. A small display layout reserves room for the brand, action and disclosure, and may show required wording in place of supporting text.
 
+### Compare two placements
+
+Choose a size in the editor and select **Compare** above the canvas. The left side keeps your current size. Pick any of the other eleven sizes on the right. Switch on **Safe area** to check both crops. Compare the wording above the pictures with what appears in each ad.
+
+![A portrait fragrance ad beside its taller Story version, with required wording above both](screenshots/26-compare-placements.png)
+
+For motion, play or scrub once to see the same instant in both sizes and hear one audio mix. Press **Escape** to return at the current position. The comparison leaves your campaign, working size and approval unchanged. To correct one crop, select that size in the editor and use its placement override in **Media**.
+
 ## Animate the ad and mix the audio
 
 In **Motion**, set the full length and each scene's share. Use the timeline to add or reorder shots. For separate text movement, select a preset or **Keyframes**. Move the playhead and choose **Add keyframe**. Set the opacity, scale and vertical position, then choose the easing between points. Positions are percentages of the selected scene. The first and last positions stay anchored.
@@ -56,7 +66,7 @@ Choose **Edit timing or import SRT**. Use a plain UTF-8 SRT file with ordered ti
 1. In **Variants**, test a single opening or choose **Adapt full ad**. An opening test retains the rest of the original. A full version can change the product, repeated wording, individual scene elements, market, transcript and destination. Original spoken and clip audio are muted for a full adaptation. Make a separate draft to record its own voice.
 2. Import CSV or tab-separated rows with a stable key for each product or market. Map custom headings. Use the impact preview to distinguish added, updated and unchanged versions. Partial imports retain unrelated work. Confirm replacement only when the import is the complete set.
 3. For another language, use **Adapt for a market**. Compare source and target, check numbers and units, inspect each scene and review locked wording. The original stays available. Check new speech, character support and line wrapping before preparing production.
-4. Under **Review**, check all issues and the actual destination. A teammate with a Verio account can review a saved revision. A new edit requires fresh approval. A PDF is useful for someone without an account. Share the video separately for timing and sound.
+4. Under **Review**, check all issues and the actual destination. A teammate with a Verio Forge account can review a saved revision. A new edit requires fresh approval. A PDF is useful for someone without an account. Share the video separately for timing and sound.
 5. Associate performance results with the correct version key. Compare real observations under similar conditions. Preserve the previous work by copying the version before revising it.
 
 ### Example catalog
@@ -83,7 +93,7 @@ home,Slow mornings,Ground coffee,Explore,en-US,https://example.com/home,Coffee o
 
 The editor accepts up to 12 scenes and 100 variant rows per campaign. Video lengths run from 3 to 90 seconds. Each campaign media upload is limited to 64 MiB. Detailed script references have a separate limit of 16 files up to 20 MiB each.
 
-## Edit outside Verio
+## Edit outside Verio Forge
 
 For one video or animation, choose **Export → Editing kit**. Select the creative and placement. Choose **Include transparent titles** for a designed picture with matching PNG overlays. Leave it off for full-frame clean footage. The storyboard and producer monitors have a kit for the current 9:16 production. **Download draft** is a separate 540 × 960 review file.
 
@@ -96,6 +106,12 @@ Choose **Inspect frames** under a finished video to [check the actual cuts](OPEN
 **Campaign.** Choose a ready version. For a still or a wide canvas, use **Make a vertical copy** and check the new crop and timing. Provide audio. Review and approve the saved version. Choose destinations or prepare the file first. **Prepare and check master** produces a file for review. The channel confirmation follows separately.
 
 **Storyboard.** Choose **Use my script and visuals** for a local 30 or 65 second draft with six to eight panels. One spoken line per panel sets the breaks. Clips provide still panels. The campaign's audio remains with the original ad. Check the local read, picture choices and the closing card. Approve the storyboard. Use a slideshow for a local assembly where available. Read any provider price before choosing a paid option. Compare the measured preview with the actual master. Check caption timing and the opening image. New ads leave the Verio emblem off.
+
+**Check the preview.** In AI Animator or Video Producer, choose **Expand** beside the timeline. Select a scene, then use the left or right arrow on the frame slider to check a cut. Read the caption and on-screen text beside the picture. With guides on, choose **Save clean frame** for artwork or **Save with guides** for a marked review copy. Both are 1080 × 1920 PNGs. Press Escape to return to the same preview.
+
+**Review a disclosure.** If the campaign brief includes required wording, the expanded view keeps it beside the picture as a reference across scenes. Go to the scene with the disclosure and compare every word. Check its size, contrast and time on screen in the finished file before approval. The reference itself stays out of the artwork.
+
+![The last scene of a travel campaign showing the disclosure, safe zone, caption band and required wording from the brief](screenshots/25-expanded-preview.png)
 
 **Publisher.** Review the current file, hard checks, destination accounts, post text, required wording, visibility, channel mode and time. Confirm only the selected channels. Check each outcome for YouTube Shorts, TikTok, Instagram Reels and Facebook Reels. A draft, queued upload, private post and public post need different follow-up. On a partial failure, check receipts before retrying only the failed destinations. Revisit **Schedule & Calendar**, **Video Catalogue** and **Analytics** for the result.
 

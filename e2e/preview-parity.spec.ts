@@ -6,7 +6,7 @@ import { ensureStoryboardApproved, openStoryboardPanel, openStage, signIn } from
 import { kitDownload } from './support/openreel';
 import { parseSrt } from '../src/campaign/captions';
 import { join } from 'node:path';
-import { compareMaster } from './support/previewParity';
+import { compareMaster, previewFilm } from './support/previewParity';
 
 async function downloadDraft(page: Page, info: TestInfo, narrated: boolean, seconds: number) {
   const panel = page.getByTestId('video-preview');
@@ -85,8 +85,8 @@ test('seek a decoded film forward and back, step in frames and save the displaye
 }) => {
   test.setTimeout(155000);
   await withBoard(browser, page, async (code) => {
-    // A silent two-colour film of known length. No provider requests.
-    const moviePath = test.info().outputPath('silent-colours.webm');
+    // The source's own speech must stay muted and out of the draft and editing kit.
+    const moviePath = test.info().outputPath('colours-with-speech.webm');
     execFileSync('ffmpeg', [
       '-nostdin',
       '-loglevel',
@@ -99,8 +99,16 @@ test('seek a decoded film forward and back, step in frames and save the displaye
       'lavfi',
       '-i',
       'color=blue:s=180x320:r=10:d=12',
+      '-f',
+      'lavfi',
+      '-i',
+      'flite=text=Embedded speech from the original film must stay silent during review.:voice=slt',
       '-filter_complex',
-      '[0:v][1:v]concat=n=2:v=1:a=0',
+      '[0:v][1:v]concat=n=2:v=1:a=0[picture]',
+      '-map',
+      '[picture]',
+      '-map',
+      '2:a',
       '-c:v',
       'libvpx-vp9',
       '-g',
@@ -109,35 +117,13 @@ test('seek a decoded film forward and back, step in frames and save the displaye
       '2',
       '-speed',
       '7',
-      '-an',
+      '-c:a',
+      'libopus',
       '-f',
       'webm',
       moviePath,
     ]);
-    const movie = await readFile(moviePath);
-    await page.route(`**/api/media/timeline/${code}`, async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
-      await route.fulfill({
-        response,
-        json: {
-          ...body,
-          picture: { filename: 'verified-film.webm', versionId: 9, filmSec: 24, sync: { inSync: true, reason: null } },
-        },
-      });
-    });
-    await page.route(`**/api/media/download/${code}/verified-film.webm`, (route) => {
-      const match = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? '');
-      if (!match) return route.fulfill({ contentType: 'video/webm', body: movie });
-      const start = Number(match[1]),
-        end = Math.min(movie.length - 1, Number(match[2] || movie.length - 1));
-      return route.fulfill({
-        status: 206,
-        contentType: 'video/webm',
-        headers: { 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${movie.length}` },
-        body: movie.subarray(start, end + 1),
-      });
-    });
+    await previewFilm(page, code, await readFile(moviePath), 24);
     await openStage(page, 'AI Animator');
     const panel = page.getByTestId('video-preview');
     const slider = panel.getByLabel('Preview position');
@@ -153,7 +139,58 @@ test('seek a decoded film forward and back, step in frames and save the displaye
       expect(blue ? b - r : r - b).toBeGreaterThan(190);
       expect(await film.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeCloseTo(seconds * 0.8, 2);
     };
+    await expect(film).toHaveAttribute('aria-hidden', 'true');
+    await expect(film).toHaveCSS('pointer-events', 'none');
+    await expect(film).toHaveJSProperty('muted', true);
+    const filmVolume = await film.evaluate((video: HTMLVideoElement) => video.volume);
+    await inspect(0, false);
     await inspect(20, true);
+    await inspect(2, false);
+    // Expanding the film must reuse the same muted decoder, including on WebKit.
+    await panel.getByRole('button', { name: 'Expand preview' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Expanded preview' });
+    const large = dialog.locator('canvas');
+    await expect(film).toHaveCount(1);
+    await expect(large).toHaveAttribute('data-frame', '60');
+    await dialog.getByLabel('Preview frame').fill('600');
+    await expect(large).toHaveAttribute('data-frame', '600');
+    const blue = await large.evaluate((el: HTMLCanvasElement) => el.getContext('2d')!.getImageData(15, 1600, 1, 1).data[2]);
+    expect(blue).toBeGreaterThan(190);
+    const saving = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Save frame' }).click();
+    const picture = await saving;
+    expect(picture.suggestedFilename()).toBe('verio-preview-frame-0600.png');
+    const png = test.info().outputPath(picture.suggestedFilename());
+    await picture.saveAs(png);
+    const pixelBlue = execFileSync('ffmpeg', [
+      '-v', 'error', '-i', png, '-frames:v', '1', '-vf', 'crop=2:2:14:1600', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-',
+    ]);
+    expect(pixelBlue[2] - pixelBlue[0]).toBeGreaterThan(190);
+    const guides = dialog.getByLabel('Show safe zone and caption band');
+    await guides.check();
+    await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(async () => Number(await large.getAttribute('data-frame'))).toBeGreaterThan(605);
+    const cleanDownload = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Save clean frame' }).click();
+    const clean = await cleanDownload;
+    await expect(film).toHaveJSProperty('paused', true);
+    await expect(guides).toBeChecked();
+    const frozen = await dialog.getByLabel('Preview frame').inputValue();
+    expect(clean.suggestedFilename()).toBe(`verio-preview-frame-${frozen.padStart(4, '0')}.png`);
+    await guides.uncheck();
+    const matches = await large.evaluate(async (c: HTMLCanvasElement, png: string) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + png;
+      await img.decode();
+      const copy = document.createElement('canvas');
+      copy.width = img.naturalWidth;
+      copy.height = img.naturalHeight;
+      copy.getContext('2d')!.drawImage(img, 0, 0);
+      return copy.toDataURL() === c.toDataURL();
+    }, (await readFile(await clean.path())).toString('base64'));
+    expect(matches).toBe(true);
+    await dialog.getByRole('button', { name: 'Close dialog' }).click();
+    await expect(canvas).toHaveAttribute('data-frame', frozen);
     await inspect(2, false);
     await panel.getByText(/Inspect frame 60/).click();
     await panel.getByRole('button', { name: 'Next frame' }).click();
@@ -165,11 +202,19 @@ test('seek a decoded film forward and back, step in frames and save the displaye
     const download = await save;
     expect(download.suggestedFilename()).toBe('verio-preview-frame-0060.png');
     expect(await download.failure()).toBeNull();
+    const snapshot = test.info().outputPath(download.suggestedFilename());
+    await download.saveAs(snapshot);
+    const pixel = execFileSync('ffmpeg', [
+      '-v', 'error', '-i', snapshot, '-frames:v', '1', '-vf', 'crop=2:2:14:1600', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-',
+    ]);
+    expect(pixel[0] - pixel[2]).toBeGreaterThan(190);
     await panel.getByRole('button', { name: 'Play', exact: true }).click();
     await expect.poll(() => film.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(2);
-    expect(await film.evaluate((video: HTMLVideoElement) => [video.muted, video.playbackRate])).toEqual([true, 0.8]);
+    expect(await film.evaluate((video: HTMLVideoElement) => [video.muted, video.volume, video.playbackRate]))
+      .toEqual([true, 0, 0.8]);
     await panel.getByRole('button', { name: 'Pause', exact: true }).click();
     await expect.poll(() => film.evaluate((video: HTMLVideoElement) => video.paused)).toBe(true);
+    await expect(film).toHaveJSProperty('volume', filmVolume);
     const path = await downloadDraft(page, test.info(), false, 30);
     for (const time of [14, 16]) {
       const color = execFileSync('ffmpeg', [

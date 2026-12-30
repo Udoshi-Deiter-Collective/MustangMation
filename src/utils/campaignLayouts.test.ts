@@ -39,6 +39,23 @@ test('every industry has its own working image and the complete story fits all p
   assert.deepEqual(issues, []);
 });
 
+test('the safe area changes every preview, including narrow banners, and never persists on a clean redraw', () => {
+  for (const format of formats) {
+    const { w, h } = FORMATS[format];
+    const scale = Math.min(1, 640 / Math.max(w, h));
+    const surface = createCanvas(Math.round(w * scale), Math.round(h * scale));
+    const ctx = surface.getContext('2d') as unknown as CanvasRenderingContext2D;
+    const design = fromDirection(catalog[0], 'still', format);
+    const pixels = (guide = false) => {
+      paint(ctx, design, new Map(), 0, { guide });
+      return ctx.getImageData(0, 0, surface.width, surface.height).data;
+    };
+    const clean = pixels();
+    assert.ok(pixels(true).some((channel, i) => clean[i] !== channel), format);
+    assert.ok(pixels().every((channel, i) => clean[i] === channel), format);
+  }
+});
+
 // Catch a starter headline landing on a bright sky, a face or a product mark.
 // This samples the built-in artwork at a single moment in each layout.
 test('starter lettering stays distinct from the picture on four common placements', async () => {

@@ -154,6 +154,35 @@ const CAPTION_TIMINGS: Record<TimingSource, string> = {
   estimated: 'estimated word timings',
 };
 
+function voiceoverBlob(data: string, type = 'audio/wav') {
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
+
+// Keep one decoder source per take. Swapping a live download for a multi-megabyte
+// data URL interrupts playback and can close WebKit's media process.
+function useRecordingSource(data: string | undefined, type: string | undefined, fallback: string | undefined) {
+  const [local, setLocal] = useState<{ data: string; url?: string }>();
+  useEffect(() => {
+    if (!data) {
+      setLocal(undefined);
+      return;
+    }
+    try {
+      const url = URL.createObjectURL(voiceoverBlob(data, type));
+      setLocal({ data, url });
+      return () => URL.revokeObjectURL(url);
+    } catch {
+      // A malformed local copy must not prevent playback from the saved recording.
+      setLocal({ data });
+    }
+  }, [data, type]);
+  if (!data) return fallback;
+  return local?.data === data ? local.url ?? fallback : undefined;
+}
+
 function QaCheckList({ checks }: { checks: QAGateCheck[] }) {
   return (
     <div className="divide-y divide-[var(--color-outline-variant)]">
@@ -272,7 +301,7 @@ export function Stage4VideoProducer({
   const [renderDedup, setRenderDedup] = useState<'running' | 'succeeded' | null>(null);
   const [focusRenderPanel, setFocusRenderPanel] = useState(false);
   // Keyed by the take's download URL, so a new take never plays or exports the previous take's audio (P3 WR-05).
-  const [lazyAudio, setLazyAudio] = useState<{ url: string; data: string } | null>(null);
+  const [lazyAudio, setLazyAudio] = useState<{ url: string; data?: string } | null>(null);
   const [submittingTts, setSubmittingTts] = useState(false);
   const renderJob = useControlJob({ topicId: topic.id, kind: 'render' });
   const ttsJob = useControlJob({ topicId: topic.id, kind: 'tts' });
@@ -310,21 +339,31 @@ export function Stage4VideoProducer({
   const voiceoverUrl = stage4.ttsGeneratedAt
     ? `/api/media/download/${encodeURIComponent(topic.topicCode)}/${encodeURIComponent(voiceoverFile)}?v=${encodeURIComponent(stage4.ttsGeneratedAt)}`
     : undefined;
-  const audioBase64 = stage4.ttsAudioBase64 ?? (lazyAudio !== null && lazyAudio.url === voiceoverUrl ? lazyAudio.data : undefined);
-  const voiceoverSrc = audioBase64
-    ? `data:${stage4.ttsMimeType || 'audio/wav'};base64,${audioBase64}`
-    : voiceoverUrl;
+  const cached = lazyAudio?.url === voiceoverUrl ? lazyAudio : null;
+  const audioBase64 = stage4.ttsAudioBase64 ?? cached?.data;
+  const hasVoiceover = Boolean(audioBase64 || voiceoverUrl);
+  const waitingForAudio = !audioBase64 && !cached;
+  const voiceoverSrc = useRecordingSource(audioBase64, stage4.ttsMimeType, waitingForAudio ? undefined : voiceoverUrl);
 
-  // The preview audio is local-only (stripped from sync); reload it from the confined download route after a reload.
+  // The workspace omits local audio on sync. Keep a completed take through
+  // that refresh so the native player never restarts mid-listen.
   useEffect(() => {
-    setLazyAudio((cached) => (cached !== null && cached.url === voiceoverUrl ? cached : null));
-    if (stage4.ttsAudioBase64 || !voiceoverUrl) return;
+    if (!voiceoverUrl) {
+      setLazyAudio(null);
+      return;
+    }
+    if (stage4.ttsAudioBase64) {
+      if (cached?.data !== stage4.ttsAudioBase64) setLazyAudio({ url: voiceoverUrl, data: stage4.ttsAudioBase64 });
+      return;
+    }
+    if (cached) return;
     let active = true;
     void fetchArtifactBase64(voiceoverUrl)
       .then((data) => { if (active) setLazyAudio({ url: voiceoverUrl, data }); })
-      .catch(() => {});
+      // Let the native control try the authenticated file if the local copy failed.
+      .catch(() => { if (active) setLazyAudio({ url: voiceoverUrl }); });
     return () => { active = false; };
-  }, [stage4.ttsAudioBase64, voiceoverUrl]);
+  }, [stage4.ttsAudioBase64, voiceoverUrl, cached]);
 
   const masterVersions = (provenance?.versions ?? []).filter((v) => v.kind === 'master');
   /** Changes when a version's file is removed, so the preview never falls back to a deleted file. */
@@ -602,20 +641,12 @@ export function Stage4VideoProducer({
   };
 
   const handleDownloadWav = () => {
-    if (!audioBase64) {
-      if (voiceoverUrl) window.location.assign(voiceoverUrl);
-      return;
-    }
-    const binary = atob(audioBase64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    const blob = new Blob([bytes], { type: 'audio/wav' });
-    const url = URL.createObjectURL(blob);
+    const src = voiceoverSrc ?? voiceoverUrl;
+    if (!src) return;
     const a = document.createElement('a');
-    a.href = url;
+    a.href = src;
     a.download = `${stage4.manifest.asset_id}_voiceover.wav`;
     a.click();
-    URL.revokeObjectURL(url);
   };
 
   const captureCleanMasterBlob = async (): Promise<Blob> => {
@@ -1378,7 +1409,7 @@ export function Stage4VideoProducer({
                   ) : (
                     <Mic className="size-4 text-[var(--color-primary-strong)]" />
                   )}
-                  {voiceoverSrc ? 'Regenerate voiceover' : 'Generate voiceover'}
+                  {hasVoiceover ? 'Regenerate voiceover' : 'Generate voiceover'}
                 </button>}
               </div>
             </div>
@@ -1404,7 +1435,7 @@ export function Stage4VideoProducer({
               />
             )}
 
-            {voiceoverSrc && (
+            {hasVoiceover && (
               <div className="space-y-2.5 p-3 rounded-[var(--radius-md)] bg-[var(--color-surface-container-low)] border border-[var(--color-outline-variant)]">
                 <div className="rounded-[var(--radius-sm)] bg-[var(--color-surface)] border border-[var(--color-outline-variant)] px-2.5 py-1.5">
                   <Waveform
@@ -1425,7 +1456,10 @@ export function Stage4VideoProducer({
                     </span>
                   )}
                   <audio
+                    key={voiceoverUrl}
                     controls
+                    aria-label="Voiceover recording"
+                    aria-busy={!voiceoverSrc}
                     src={voiceoverSrc}
                     onPlay={() => setVoiceoverPlaying(true)}
                     onPause={() => setVoiceoverPlaying(false)}

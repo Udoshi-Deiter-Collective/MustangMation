@@ -7,6 +7,31 @@ import { projectAssets } from '../campaign/model';
 import { variantsFromCsv } from '../campaign/batch';
 
 const makePhoto = (name: string) => new File(['RIFF1234WEBP', name], name, { type: 'image/webp' });
+test('desktop WAV labels round-trip as audio/wav without changing the recording', async () => {
+  const guest = new CampaignClient(false);
+  try {
+    for (const type of ['audio/wav', 'audio/x-wav', 'audio/vnd.wave', 'audio/wave']) {
+      await assert.rejects(guest.upload(new File(['RIFF1234WEBP'], 'fake.wav', { type })), /valid WAV/);
+      const original = new File(['RIFF1234WAVE recording'], 'Voice take.wav', { type, lastModified: 1234 });
+      const asset = await guest.upload(original);
+      assert.equal(asset.mime, 'audio/wav');
+      const source = await fetchFile(asset, guest.source(asset.id));
+      assert.equal(source.lastModified, original.lastModified);
+      const c = fromDirection(catalog[0], 'video', 'story');
+      c.voice = { id: asset.id, volume: 1, start: 0, loop: false };
+      // Also accept an earlier portable file that kept the browser's label.
+      asset.mime = type;
+      const opened = await readCampaign(await packageCampaign(c, [asset], guest));
+      const restored = opened.files.get(asset.id)!;
+      assert.equal(restored.name, original.name);
+      assert.equal(restored.type, 'audio/wav');
+      assert.deepEqual(await restored.arrayBuffer(), await original.arrayBuffer());
+    }
+  } finally {
+    guest.dispose();
+  }
+});
+
 async function fixture() {
   const guest = new CampaignClient(false);
   try {

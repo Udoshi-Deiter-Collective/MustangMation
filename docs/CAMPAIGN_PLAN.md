@@ -1,14 +1,14 @@
-# Verio | Advertising studio
+# Verio Forge | Advertising studio
 
 ## Product decision
 
 A creator should be able to bring a product shot or a short brief, see an editable ad, adapt it for multiple placements, and take a usable file away in one sitting. Moving from that file to scheduled, confirmed distribution is a first-class path. Existing users retain detailed video creation, the full editor, uploads, account settings, history, analytics, calendar, provider controls and multi-platform receipts.
 
-**Baseline** • The working branch starts from the shipped commit `94bc5ed`. New creative work opens in an empty campaign library. Keep saved account data, connectors, provider settings, migrations, queue, renderer and delivery safeguards. Remove old animation examples from the normal user experience and new account provisioning. Do not migrate or erase production data during development. Claude supplied the Verio naming changes and the folded Tangerine V identity. This branch integrates both. The client is desktop web only. Vertical video and mobile-sized ad placements remain available.
+**Baseline** • The working branch starts from the shipped commit `94bc5ed`. New creative work opens in an empty campaign library. Keep saved account data, connectors, provider settings, migrations, queue, renderer and delivery safeguards. Remove old animation examples from the normal user experience and new account provisioning. Do not migrate or erase production data during development. The web app is called Verio Forge. Keep Verio as the project and repository name, retain the .verio file extension and preserve the calendar and MCP identifiers. The app uses the folded Tangerine V identity. The client is desktop web only. Vertical video and mobile-sized ad placements remain available.
 
 ## What the market offers
 
-Review on 29 December 2026. These are vendor descriptions and help pages. No paid account bake-off or comparison of return on spend has been run. Each row identifies a product decision or a benchmark still open for evaluation.
+Reviewed on 29 December 2026. These sources describe vendor capabilities. We have not compared paid accounts or return on spend on the same briefs. Each row identifies a product decision or a benchmark still open for evaluation.
 
 | Product and primary evidence | Capability observed | Implication for this build |
 | --- | --- | --- |
@@ -33,6 +33,15 @@ Review on 29 December 2026. These are vendor descriptions and help pages. No pai
 | [Pippit](https://www.pippit.ai/tools/one-click-video-solution) | Product links and uploaded media to social videos, product linking in publishing | Carry the destination with the product across sizes, ZIP manifests and post previews. Shopping platform tags require a connector. |
 | [Amazon Ads](https://advertising.amazon.com/generative-ai-ad-solutions) | Product-led visual and video generation | Offer an original asset, a separate generated take and a clean photography export. Preserve labelled product packaging by reusing the uploaded original. |
 | [Buffer](https://support.buffer.com/en-us/articles/managing-and-approving-draft-posts-57li7M8tDA) | Drafts, requests for review and permissions by channel | Make approvals revision-specific. Ask for channel consent against the reviewed version and keep a record of each posting outcome. |
+
+### Desktop editing and delivery benchmarks
+
+| Product and primary evidence | Capability observed | How to test Verio Forge |
+| --- | --- | --- |
+| [Creatomate](https://creatomate.com/docs/api/preview-sdk/rendering-the-final-video) | The interactive preview and the server render share a video definition and engine. | After a late edit, compare the actual browser canvas, downloaded draft and decoded master at the same frame numbers. Include long headlines close to a line break. |
+| [Adobe Express](https://helpx.adobe.com/express/web/publish-and-share/share-to-social-media/optimize-your-design-for-social-media-using-social-safezones.html) | Placement guides help align content during editing and disappear on export. | Enable guides, step to a cut, save a picture and inspect the exported frame. Confirm the overlay is absent and check the offer against the actual placement. |
+| [CapCut](https://www.capcut.com/resource/import-and-edit-an-srt-file-in-capcut-then-export-it-back-as-srt) | Desktop imports timed SRT cues as editable captions. The web editor also exports corrected SRT files. | Change one cue at a cut. Export and reopen the SRT, then compare speech, wording and frame timing. Verify that switching off visible captions keeps the SRT. |
+| [Descript](https://help.descript.com/export-and-share/timeline-exports) | Its timeline export preserves media, edit decisions and source timecode for compatible editors. | Compare time to rebuild and adjust six cuts. Verio Forge supplies numbered clips, separate audio, SRT and a cut list. A native editor timeline with original source timecode remains a gap. |
 
 ## Distribution evidence
 
@@ -90,6 +99,8 @@ The [creator guide](CAMPAIGN_GUIDE.md), [screen inventory](UI_CHECKLIST.md) and 
 
 | Exercise | Observed result | Scope of the evidence |
 | --- | --- | --- |
+| Compare placements | Two placements shared one playhead and one voice. An approved still kept its size and approval with no campaign write. | [Desktop comparison](../e2e/campaign-comparison.spec.ts) in Chromium, Firefox and WebKit. A 1,440,078-byte WAV came back unchanged after saving and reopening a local campaign in each browser. |
+| Colour in the frame inspector | On a BT.601 upload, WebKit's error at frame 656 fell from 4.43 to 2.27 levels per channel against FFmpeg. | The [inspection check](../e2e/support/masterReview.ts) requires less than 4 at 180 × 320. This comparison covers the saved picture. Check the native player separately. |
 | First ad from a typed offer | Three fresh guest sessions produced editable coffee ads in 0.43–0.63 s and downloaded 1200 × 1200 PNGs in 1.70–2.04 s. | Local scripted Chromium, 1024 × 720, from pressing **Create ad** after entering the brief. Includes the scripted export clicks. Excludes page load, human decisions, network latency and paid generation. |
 | Coverage | 28 named industries plus Other, three media types and twelve placements give 1,044 combinations. | [Layout test](../src/utils/campaignLayouts.test.ts) draws the midpoint of every scene and checks the layout. New copy, photographs and claims still need review. |
 | Industry collection | In the offline editor, 11 still designs, 9 animations and 8 silent video projects were exported as editable drafts. Each produced a 1080 × 1350 PNG. | Opened each draft in a fresh tab and compared a second PNG byte for byte. Motion examples were played and captured at 1.5 seconds. All 28 matched. |
@@ -104,6 +115,8 @@ The [creator guide](CAMPAIGN_GUIDE.md), [screen inventory](UI_CHECKLIST.md) and 
 
 ### Playback and export checks
 
+The campaign player follows the audible voice, or the soundtrack when there is no active voice. Without an active recording it advances on elapsed time. This keeps a delayed redraw from repeatedly seeking an uninterrupted take. A [browser regression check](../e2e/campaign-comparison.spec.ts) advances a real WAV track while comparing two sizes. [Timing checks](../src/utils/campaignPlayback.test.ts) cover trims, playback speed, a looping recording and the tail after speech.
+
 The packaged gallery contains a 28.7-second travel master with synthetic speech and music, a 6-second product spot with synthetic speech, and a 30-second external edit with synthetic narration. The latter two have no music. All 1,940 H.264 pictures and the AAC tracks decoded without errors. The compact GIF and HTML display examples are silent.
 
 The offline editor reopened the same editable still in desktop Chrome 159, Firefox 162 and WebKit 27.2 on Linux. Each produced a 1200 × 1200 PNG and played the narrated project with its waveform. A separate six-second video export in each browser produced 180 pictures at 1080 × 1920 and 48 kHz sound. These checks cover the engines and encoders on this host. A macOS Safari release and live platform uploads need their own tests.
@@ -115,21 +128,35 @@ The offline editor reopened the same editable still in desktop Chrome 159, Firef
 | WebKit MP4, H.264 and AAC | Complete | Complete | Complete |
 | Server MP4, H.264 and AAC | Complete | Complete | Complete |
 
-All twelve playbacks reached the end with sound enabled. FFmpeg reported an Opus packet header warning at end of input for WebM on this host. Both WebM files yielded all 180 video frames and 301 audio frames. Check downloaded files in the intended player.
+All twelve playbacks reached the end with sound enabled. FFmpeg reported an Opus packet header warning at end of input for WebM on this host. The same warning appeared on a six-second silent WebM made entirely by FFmpeg 8.0.1, which decoded to exactly 288,000 audio samples per channel. Both browser WebM files yielded all 180 video frames and 301 audio frames. Check downloaded files in the intended player.
 
 The initial WebKit export repeated audio timestamps and placed speech about 85 ms late. The [browser exporter](../src/campaign/exportAudio.ts) now supplies one codec frame per input buffer. When an AAC track starts late, it measures the offset with a local test signal and compensates for leading and trailing samples. Five timing markers, including one at 2.99 seconds in a three-second file, landed on their original samples after decoding both mono and stereo AAC. Chrome and Firefox retained identical decoded sound to their respective earlier exports. The [longer timing check](../e2e/check-export-audio.mjs) passed in Chromium 160, Chrome 159, Firefox 162 and WebKit 27.2. In each engine, all ten markers landed at the intended samples in both the 65-second mono and the 90-second stereo file. See the [desktop test procedure](TESTING_GUIDE.md#check-the-downloaded-recording).
 
+### Signed-in desktop preview
+
+In AI Animator and Video Producer, **Expand** opens a larger picture with scene selection, single-frame seeking, captions and on-screen text. Both views share the same media and playhead. Editors can save the clean 1080 × 1920 frame with guides still visible in the editor. The separately marked review PNG ends in `-guides.png`. Drafts and masters omit the guides.
+
+The [three-browser check](TESTING_GUIDE.md#check-the-preview-in-three-browser-engines) exercises a two-color film with an embedded voice. It checks the opening picture, seeks in both directions, a saved PNG, a silent draft and the separate clips in an editing kit. The narrated case compares the live preview with a checked 1080 × 1920 master and a 540 × 960 draft at five points each. FFmpeg supplies raw RGBA samples to keep a tagged intermediate PNG from applying another color conversion.
+
+In a separate [Linux playback test](TESTING_GUIDE.md#measure-the-sound-coming-out-of-the-browser), an isolated audio output recorded local narration over a film with a 1,900 Hz test signal. In Chromium, Firefox and WebKit, every sample in both muted intervals was zero. The selected narration returned twice. A second player then reproduced the test signal from the same film. This checks the next video's sound when the system remembers volume across players.
+
 ### Local build and delivery limits
 
-The release checks use an archive of application commit `f0568c6a830b`, isolated PostgreSQL 17 databases, local test accounts and `RENDER_ENGINE` unset. The [default compositor](../server/jobs/config.ts) shares its drawing code with the production preview. The legacy renderer is still packaged for rollback and comparison. Removing it is a separate release decision.
+The [default compositor](../server/jobs/config.ts) shares its drawing code with the production preview. The release merged in PR #50 at `c17d13827160` has the same tree as the tested candidate `879b8ea32be1`. It removed the Remotion runtime and build dependencies. Install from its lockfile and leave `RENDER_ENGINE` unset. An explicit `RENDER_ENGINE=remotion` now stops startup with a configuration error. Previously approved masters keep their recorded engine and [remain eligible for publishing](../server/provenance/chain.test.ts) while their source revisions and checks remain current.
 
-| Verification on 29 December 2026 | Result |
+The renderer handoff recorded a passing build, 1,654 unit and integration checks and 123 Chromium tests in three isolated groups. A separate clean install verified startup, the earlier engine metadata, the Presenter-to-jobs path and both real OpenReel returns. Each returned edit still needed a new File QA report. No live channels were used.
+
+**Release recovery.** Campaigns and creative templates use migrations `0015` and `0016`. The [startup check](../server/db/migrate.ts) refuses databases with unknown migrations. The [deployment script](../scripts/deploy.sh) switches application files back on failure, but the database keeps any applied migrations. For future schema changes, test recovery with a build that recognizes the migrated database before switching production.
+
+The earlier comparison below used an archive of application commit `f0568c6a830b`, isolated PostgreSQL 17 databases, local test accounts and `RENDER_ENGINE` unset. Both renderers were packaged at that point, so the counts include tests that required the retired engine.
+
+| Verification before renderer removal on 29 December 2026 | Result |
 | --- | --- |
 | Type check and production build | Both passed. Compared the local web assets and standalone editor byte for byte with the archive build. |
 | Unit and integration checks in `npm test` | 1,680 passed, zero skipped. |
 | Render suite | 104 passed, zero skipped. Includes recovery after interruption, safe-zone compression, the two engine comparisons at 30 and 65 seconds, and the generated-film path. |
 | Chromium desktop suite | 123 passed in 18.6 minutes, including both keyboard journeys and all three preview parity tests. The automated accessibility scans reported no findings. There are no axe waivers. Human review remains separate. |
-| OpenReel upload replay | Verio blocked both original edits, clean and layered, for bitrate and loudness. Both optimized copies passed all eight measurements. Three visual checks stayed visible for review. The four platform drafts retained the supplied copy and required wording. |
+| OpenReel upload replay | Verio Forge blocked both original edits, clean and layered, for bitrate and loudness. Both optimized copies passed all eight measurements. Three visual checks stayed visible for review. The four platform drafts retained the supplied copy and required wording. |
 | Offline delivery | Extracted and verified 68 preview entries and 59 industry entries. Reopened all 28 packaged projects. Gallery and editor checks completed without external requests. |
 
 Vite warns about the signed-in app bundle at 1.71 MB before transfer compression, about 456 kB with gzip. The sign-in page loads that bundle on demand. The [testing guide](TESTING_GUIDE.md#reproduce-a-desktop-verification-run) covers the browser environment and the difference between the standard external-edit test and a real OpenReel file.

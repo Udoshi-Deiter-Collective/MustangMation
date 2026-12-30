@@ -192,9 +192,9 @@ export function Stage3Animator({
   ];
 
   return (
-    <div className={STAGE_PAGE}>
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
-        <div>
+    <div className={`${STAGE_PAGE} studio-storyboard`}>
+      <div className="studio-board-heading flex items-center justify-between gap-4 border-b border-[var(--color-outline-variant)]">
+        <div className="min-w-0">
           <p className="ember-overline text-[var(--color-primary-strong)]">Stage 3 · Visual direction</p>
           <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
             <span className="ember-data mr-2">#{topic.topicCode}</span>
@@ -218,7 +218,6 @@ export function Stage3Animator({
                     ? 'Critic notes open'
                     : 'Draft, awaiting approval'}
               </span>
-              {isApproved && provenance && <StoryboardApprovalSummary provenance={provenance} />}
             </div>
           ) : (
             <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
@@ -227,12 +226,7 @@ export function Stage3Animator({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <StageMenu items={menuItems} />
-        </div>
-      </div>
-
-      <div className="flex flex-wrap gap-3 items-center">
+        <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
           {hasScript && (
             <label className="flex gap-2 items-center text-sm">Panels
               <select className="field-select" value={count ?? ''} onChange={(e) => setCount(Number(e.target.value) || undefined)} disabled={illustrating || busy}>
@@ -253,6 +247,8 @@ export function Stage3Animator({
               Rewrite storyboard
             </button>
           )}
+          <StageMenu items={menuItems} />
+        </div>
       </div>
       {error && (
         <div role="alert" data-testid="stage-error" className="ember-alert ember-alert-error">
@@ -312,23 +308,8 @@ export function Stage3Animator({
             />
           )}
 
-          {!currentFormat && (
-            <div className="ember-alert ember-alert-warning flex-wrap items-center">
-              <span className="flex-1 min-w-0">This board has {sceneCount} panels. A video needs six to eight.</span>
-              {conversion && (
-                <button type="button" className="btn btn-outline" disabled={illustrating}
-                  onClick={() => {
-                    if (!window.confirm('Replace this board with a new draft? This keeps the narration, resets approval and clears old review flags.')) return;
-                    onUpdateStoryboard({ ...storyboard, generatedAt: new Date().toISOString(), verificationStatus: 'draft', scenes: conversion, criticFlags: [] });
-                  }}>
-                  Convert to {conversion.length} panels for free
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="grid gap-6 items-start lg:grid-cols-[minmax(0,364px)_minmax(0,1fr)]">
-            <div className="lg:sticky lg:top-[80px] max-h-[calc(100dvh-164px)] overflow-y-auto">
+          <div className="grid gap-6 items-start grid-cols-[minmax(0,364px)_minmax(0,1fr)]">
+            <div className="sticky top-[80px] max-h-[calc(100dvh-164px)] overflow-y-auto">
               <VideoPreviewPanel key={topic.id} requiredWording={requiredLine(advertisingBrief(topic))} topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} />
             </div>
 
@@ -337,10 +318,25 @@ export function Stage3Animator({
                 <h2 id="storyboard-panels-heading" className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
                   {sceneCount} panels
                 </h2>
+                {isApproved && provenance && <StoryboardApprovalSummary provenance={provenance} />}
                 <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
                   Select a panel to change its image, narration, on-screen text or camera movement.
                 </p>
               </div>
+              {!currentFormat && (
+                <div className="ember-alert ember-alert-warning flex-wrap items-center">
+                  <span className="grow basis-[210px]">This board has {sceneCount} panels. A video needs six to eight.</span>
+                  {conversion && (
+                    <button type="button" className="btn btn-outline" disabled={illustrating}
+                      onClick={() => {
+                        if (!window.confirm('Replace this board with a new draft? This keeps the narration, resets approval and clears old review flags.')) return;
+                        onUpdateStoryboard({ ...storyboard, generatedAt: new Date().toISOString(), verificationStatus: 'draft', scenes: conversion, criticFlags: [] });
+                      }}>
+                      Convert to {conversion.length} panels for free
+                    </button>
+                  )}
+                </div>
+              )}
               <div data-testid="stage3-video-style" className="flex flex-wrap items-center gap-3">
                 <strong>{runVideoStyle(run)?.name ?? 'Visual theme'}</strong>
                 <p className="text-xs">{artDirection(runVideoStyle(run))}</p>

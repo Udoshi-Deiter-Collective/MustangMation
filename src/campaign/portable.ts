@@ -1,4 +1,4 @@
-import { detectMediaType } from './mediaType';
+import { canonicalMediaType, detectMediaType } from './mediaType';
 import { z } from 'zod';
 import { fileName } from './batch';
 import { type CampaignClient, audioAccept, fetchFile, visualAccept } from './client';
@@ -102,8 +102,8 @@ export async function readCampaign(file: Blob): Promise<EditableFile> {
     if (!ids.delete(entry.id) || pos + entry.bytes > file.size) throw invalid();
     const part = file.slice(pos, pos + entry.bytes, entry.mime);
     const detected = detectMediaType(new Uint8Array(await part.slice(0, 12).arrayBuffer()), entry.mime);
-    if (detected !== (entry.mime === 'audio/x-wav' ? 'audio/wav' : entry.mime)) throw invalid();
-    files.set(entry.id, new File([part], entry.name, { type: entry.mime }));
+    if (detected !== canonicalMediaType(entry.mime)) throw invalid();
+    files.set(entry.id, new File([part], entry.name, { type: detected }));
     pos += entry.bytes;
   }
   if (pos !== file.size) throw invalid();

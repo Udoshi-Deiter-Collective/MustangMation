@@ -1,6 +1,6 @@
-# Edit outside Verio
+# Edit outside Verio Forge
 
-Use an editing kit to move one cut into [OpenReel](https://github.com/Augani/openreel-video) or another desktop video editor. The ZIP contains standard media and a cut list. It does not install software, sign in to an editor or send that editor your files. Keep your Verio campaign or storyboard for source edits.
+Use an editing kit to move one cut into [OpenReel](https://github.com/Augani/openreel-video) or another desktop video editor. The ZIP contains standard media and a cut list. It does not install software, sign in to an editor or send that editor your files. Keep your Verio Forge campaign or storyboard for source edits.
 
 ## 1. Choose the cut
 
@@ -19,7 +19,7 @@ Use an editing kit to move one cut into [OpenReel](https://github.com/Augani/ope
 
 ## 2. Assemble the edit
 
-Unzip before importing. Create a project with the size listed in README.txt and **30 fps**. For a return to Verio social publishing, use 1080 × 1920. Other placements remain available for external delivery.
+Unzip before importing. Create a project with the size listed in README.txt and **30 fps**. For a return to Verio Forge social publishing, use 1080 × 1920. Other placements remain available for external delivery.
 
 | File | How to use it |
 | --- | --- |
@@ -41,18 +41,20 @@ Do not copy lines from spreadsheets into a sponsored post without checking punct
 ## 3. Bring back a finished video
 
 1. In your editor, check the **project settings** at export. A preset may change the frame rate. Include the mixed audio and burn in the subtitles and required wording. Export a full-frame H.264 MP4 with AAC, 1080 × 1920, 30 fps and at least 5 Mbps video. For this external upload path use **27–32 seconds** or **62–68 seconds**. The approved native campaign path also supports other durations.
-2. In Verio choose **Upload finished edit** from the kit, or **Publish → Upload video**. Choose the finished video, up to the studio upload limit. A ZIP, SRT or JSON alone is not a video.
+2. In Verio Forge choose **Upload finished edit** from the kit, or **Publish → Upload video**. Choose the finished video, up to the studio upload limit. A ZIP, SRT or JSON alone is not a video.
 3. If you returned through Publish, expand **Bringing back an edit** and select the extracted `manifest.json`. Read the preview before choosing **Use this title and copy**. Review the restored title, description and required wording. **Remove kit copy** restores the previous text. The optional editor name is saved as the source tool.
 4. For a 1080 × 1920 MP4 or WebM with one video stream and one audio mix, up to 192 MiB and 90 seconds, **Optimize volume and bitrate** requests a separate server-finished MP4 targeting 30 fps, 7 Mbps and −14 LUFS. It preserves the source file. A higher output rate cannot recover lost picture detail. For a different frame size or a MOV or MKV, **Normalize** fits the file to the portrait format. Use one option at a time.
 5. Choose **Upload & check edit**. A fresh production and measured file report are created. A manifest cannot set an account, approval, topic, audience, destination or delivery time. Existing campaign approvals and past file checks never transfer.
 6. Review all eleven checks. A flattened upload can pass eight measurements. **First proof figure**, **Safe zones** and **Brand fonts loaded** require your visual review. Watch the full video with sound. Check the first claim and proof, captions, actual brand lettering, key visuals and exact required wording. If a silent stretch exceeds half a second, adjust the mix or cut. Volume optimization cannot fill a gap.
 7. For a rejected edit, choose **Replace video** on that production and recheck. For a passing edit, continue to the Publisher. Verify the post copy, channel accounts and visibility, then explicitly confirm any delivery. An exported ZIP, upload or successful file report does not publish anything.
 
+If the connection drops during optimization, keep the dialog open. It retains your chosen file and settings. Once the connection returns, choose **Retry optimization & upload**. Verio Forge requests a new copy only when you retry. The existing production keeps its previous file and checks until the replacement arrives.
+
 ![Upload dialog with the kit title, public copy and required wording ready for review](screenshots/23-return-edit.png)
 
 ## Inspect a cut on the finished file
 
-In **Video Producer**, pause the uploaded or rendered master and choose **Inspect frames** below its player. Verio reads the picture timestamps from the stored file. Time is shown in minutes, seconds and milliseconds. The first picture is frame **0**.
+In **Video Producer**, pause the uploaded or rendered master and choose **Inspect frames** below its player. Verio Forge reads the picture timestamps from the stored file. Time is shown in minutes, seconds and milliseconds. The first picture is frame **0**.
 
 1. Choose **Opening** and **Before 5 s** to check the first proof figure. The latter opens the last picture that starts before five seconds.
 2. Enter a start frame from `cuts.csv`, then use **Previous frame** and **Next frame**. The slider also accepts arrow keys. If your editor changed the frame rate or trimmed the start, compare by time.
@@ -63,7 +65,7 @@ In **Video Producer**, pause the uploaded or rendered master and choose **Inspec
 
 ## What the return test measured
 
-One local OpenReel trial used three silent clips, a separate 48 kHz narration track and six timed subtitles. It exported 900 frames at 30 fps. The first upload failed two checks. Verio finished a new copy and measured it again.
+One local OpenReel trial used three silent clips, a separate 48 kHz narration track and six timed subtitles. It exported 900 frames at 30 fps. The first upload failed two checks. Verio Forge finished a new copy and measured it again.
 
 | Measured on the returned file | Editor export | Finished copy |
 | --- | ---: | ---: |
@@ -83,4 +85,4 @@ In a second trial we added all three transparent title cards, the call to action
 
 The manifest contains public-facing information. Source filenames may still be visible inside a shot or in wording you provide. Treat the package as client media and share it only with an authorized editor. The kit leaves out unused variants, results, review comments, private campaign notes, studio media paths, account identifiers and credentials. Normal signed-in asset downloads use your existing workspace access.
 
-OpenReel and Verio keep separate projects. Verio checks the returned flattened video. For further changes to external tracks, keep your editor project and the original ZIP.
+OpenReel and Verio Forge keep separate projects. Verio Forge checks the returned flattened video. For further changes to external tracks, keep your editor project and the original ZIP.

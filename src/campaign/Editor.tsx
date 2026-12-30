@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, AudioLines, ChevronLeft, ChevronRight, ChevronsLeft, Clapperboard, CloudCheck, Columns2, Copy, CopyPlus, Download, Expand, History, Image as ImageIcon, LayoutTemplate, MoreHorizontal, Move, Package, Paintbrush, Plus, Redo2, Scan, Send, ShieldCheck, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react';
-import { type Project, type Campaign, type Shot, atTime, applyVariant, cropFor, cropPatch, timeline, FORMATS, newShot } from './model';
+import { type Project, type Campaign, type Format, type Shot, atTime, applyVariant, cropFor, cropPatch, timeline, FORMATS, newShot } from './model';
 import { useCreative } from './studio';
 import { type SaveHook, useDocument } from './editorState';
-import { Preview, PlayerBar, Thumbnail, usePlayback } from './Preview';
+import { PlayerBar, Thumbnail, usePlayback, usePreviewCanvases } from './Preview';
+import { PlacementPreview, comparisonSize } from './PlacementPreview';
 import { ErrorLine, IconButton, KindSelect, Modal, Note, Spinner, FormatSelect, dateLabel, useStudioTheme, useTask } from './common';
 import { messageOf } from './client';
 import { type Section, type Controls } from './inspector';
@@ -45,14 +46,6 @@ function HistoryList({ controls,close }: {controls: Controls;close:() => void}) 
         edit.restore(doc.content);clock.seek(0);controls.select('Copy');close();
       }}><Thumbnail campaign={doc.content}/><b>Version {doc.revision}</b><small>{dateLabel(doc.updated)} · Restore</small></button>)}</div>
     </div>
-  </Modal>;
-}
-
-function FullPreview({ c, close }: { c:Campaign;close:() => void }) {
-  const clock = usePlayback(c);
-  return <Modal title={c.title || 'Preview'} wide onClose={close}>
-    <div className="vc-full-preview"><Preview campaign={c} clock={clock} resolution={1920}/></div>
-    {c.kind !== 'still' && <PlayerBar clock={clock} duration={c.duration}/>}
   </Modal>;
 }
 
@@ -120,6 +113,7 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
   const {index} = atTime(c,clock.time);
   const [part,setPart] = useState<Section>('Copy');
   const [dialog,setDialog] = useState<Dialog>('');
+  const [comparison, setComparison] = useState<Format>();
   const [guide,setGuide] = useState(false);
   const [variant,setVariant] = useState('');
   const [durations,setDurations] = useState<Record<string,number>>({});
@@ -131,6 +125,15 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
   const current = applyVariant(c,selected);
   const spec = FORMATS[c.format];
   const animated = c.kind !== 'still';
+  const expanded = dialog === 'preview';
+  const openPreview = (compare = false) => {
+    setComparison(compare ? comparisonSize(current.format) : undefined);
+    setDialog('preview');
+  };
+  const pictures = usePreviewCanvases({
+    campaign: current, clock, guide, quiet: !expanded, resolution: expanded ? 1920 : 1080,
+    onIssues: setIssues, onClipDurations: setDurations,
+  }, expanded ? comparison : undefined);
   const show = (next: Dialog) => { clock.pause();setDialog(next); };
   const close = () => setDialog('');
   const select = (section: Section) => { clock.pause();setHide(false);setPart(section); };
@@ -203,7 +206,11 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
           <span className="vc-size">{spec.w} × {spec.h} px</span>
           <div className="vc-right">
             <IconButton icon={Scan} label="Safe area" active={guide} onClick={() => setGuide(!guide)}/>
-            <IconButton icon={Expand} label="Large preview" onClick={() => show('preview')}/>
+            <button type="button" className="vc-btn vc-compare-placements" aria-label="Compare placements"
+              aria-haspopup="dialog" title="Compare placements" onClick={() => openPreview(true)}>
+              <Columns2 size={16}/> Compare
+            </button>
+            <IconButton icon={Expand} label="Large preview" onClick={() => openPreview()}/>
           </div>
         </div>
         <div className={'vc-canvas' + (move ? ' vc-move' : '')}
@@ -227,7 +234,7 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
             edit.shot(index,onProduct&&layer?{productLayer:positionProduct(layer,c.format,patch)}:cropPatch(c.shots[index],c.format,patch));
           }}
           onLostPointerCapture={() => {drag.current=null;}}>
-          <Preview campaign={current} clock={clock} guide={guide} quiet onIssues={setIssues} onClipDurations={setDurations}/>
+          {!expanded && pictures.primary}
           {move && <span className="vc-move-tip"><Move size={14}/>{onProduct?'Drag product':'Drag to reposition'}</span>}
           {selected && <span className="vc-variant-label">{selected.key}</span>}
         </div>
@@ -235,7 +242,8 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
         {animated && <><PlayerBar clock={clock} duration={c.duration}/><Sequence current={current} controls={controls}/></>}
       </section>
     </div>
-    {dialog === 'preview' && <FullPreview c={current} close={close}/>}
+    {expanded && <PlacementPreview campaign={current} clock={clock} pictures={pictures} variant={selected?.key}
+      guide={guide} toggleGuide={() => setGuide(!guide)} comparison={comparison} setComparison={setComparison} close={close}/>}
     {dialog === 'history' && <HistoryList controls={controls} close={close}/>}
     {dialog === 'export' && <ExportDialog campaign={c} edition={edit.state==='saved' ? 'Version '+edit.revision : 'Working draft'} time={clock.time} variant={selected?.key ?? ''} close={close}/>}
     {selected && (dialog === 'publish' || dialog === 'production') &&

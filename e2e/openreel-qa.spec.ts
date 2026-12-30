@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { createHash } from 'node:crypto';
+import { expectNoSeriousViolations } from './support/axe';
 import { inspectReturnedFrames } from './support/masterReview';
 import { signIn } from './support/studio';
 import { voiceAndCues } from './support/openreel';
@@ -58,6 +60,10 @@ test('a low-bitrate edit stays blocked until an optimized copy passes File QA', 
       .update(await readFile(file))
       .digest('hex');
   const before = await hash();
+  let attempts = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/campaigns/encode') attempts++;
+  });
   const encode: string[] = [],
     uploads: string[] = [],
     rejected: string[] = [];
@@ -112,7 +118,41 @@ test('a low-bitrate edit stays blocked until an optimized copy passes File QA', 
   await normalize.check();
   await optimize.check();
   await expect(normalize).not.toBeChecked();
-  await button('Upload & audit video').click();
+  // A dropped response must leave the original, its failed checks and the
+  // destination intact. Only the explicit retry is allowed to upload a copy.
+  const target = await replace.getByLabel('Target topic').inputValue();
+  await page.route('**/api/campaigns/encode', (route) => route.abort('connectionreset'), { times: 1 });
+  await button('Upload & audit video').press('Enter');
+  const retry = replace.getByRole('button', { name: 'Retry optimization & upload' });
+  const notice = replace.getByRole('alert');
+  await expect(notice).toContainText('Your file and settings are still selected.');
+  await expect(retry).toBeFocused();
+  await expect(replace.getByText(basename(file), { exact: true })).toBeVisible();
+  await expect(replace.getByLabel('Target topic')).toHaveValue(target);
+  await expect(replace.getByLabel('Created with (optional)')).toHaveValue(actual ? 'OpenReel' : 'External editor');
+  await expect(optimize).toBeChecked();
+  await expect(normalize).not.toBeChecked();
+  await expect(page.getByTestId('proceed-to-publish-button')).toHaveCount(0);
+  await expect(bitrate).toHaveAttribute('data-passed', 'false');
+  await expect(loudness).toHaveAttribute('data-passed', 'false');
+  expect(uploads).toHaveLength(1);
+  expect(encode).toEqual([]);
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  // The previous upload notification can still be on screen. A box inside
+  // the viewport can have its right edge covered by that notification.
+  expect(await notice.evaluate((el) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return [0.1, 0.5, 0.9].every((x) => el.contains(document.elementFromPoint(left + x * width, top + height / 2)));
+  })).toBe(true);
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  await retry.click({ trial: true });
+  await page.screenshot({ path: info.outputPath('interrupted-optimization.png') });
+  await expectNoSeriousViolations(page, info, { label: 'interrupted optimization' });
+  expect(attempts).toBe(1);
+  await page.setViewportSize(viewport);
+  await retry.press('Enter');
   await expect(replace.getByText('Optimizing a copy', { exact: false })).toBeVisible();
   await expect(replace).toBeHidden({ timeout: 110000 });
   await expect(bitrate).toHaveAttribute('data-passed', 'true');
@@ -127,6 +167,7 @@ test('a low-bitrate edit stays blocked until an optimized copy passes File QA', 
     previous + '\n\nOptimized\n' + (await page.getByTestId('file-checks').innerText()),
   );
   await page.screenshot({ path: info.outputPath('optimized-upload.png') });
+  expect(attempts).toBe(2);
   expect(encode).toEqual(['']);
   expect(uploads).toHaveLength(2);
   expect(uploads[1]).toContain('optimized.mp4');

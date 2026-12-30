@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clockLabel, frameAtTime, presentationTimes } from './masterFrames';
+import { VideoSample } from 'mediabunny';
+import { clockLabel, frameAtTime, presentationTimes, reviewCopy } from './masterFrames';
 
 test('review uses presentation order and actual timestamps, including B-frames and variable durations', () => {
   const t = presentationTimes([0, 0.213, -0.03, 0.045, 0.102, 0.244]);
@@ -21,4 +22,45 @@ test('review never adds a frame for an audio tail or guesses between duplicate t
   assert.equal(frameAtTime(times, 656 / 30), 656);
   for (const bad of [[], [0, Infinity], [0, NaN], [0, 0.03, 0.03]])
     assert.throws(() => presentationTimes(bad), /timeline/);
+});
+
+test('BT.601 review preserves decoded planes, levels, presentation time and orientation', async () => {
+  const bytes = Uint8Array.of(16, 70, 180, 235, 93, 127, 54, 95, 170, 192, 64, 88);
+  const init = {
+    format: 'I420', codedWidth: 4, codedHeight: 2, rotation: 90, flip: true, timestamp: 21.866, duration: 1 / 30,
+  } as const;
+  for (const fullRange of [false, true]) {
+    const sample = new VideoSample(bytes, {
+      ...init, colorSpace: { matrix: 'bt470bg', fullRange, primaries: 'bt709', transfer: 'bt709' },
+    });
+    const copy = await reviewCopy(sample);
+    try {
+      assert.ok(copy);
+      assert.deepEqual(copy.colorSpace.toJSON(), { ...sample.colorSpace.toJSON(), matrix: 'smpte170m' });
+      assert.equal(sample.colorSpace.matrix, 'bt470bg');
+      for (const key of ['displayWidth', 'displayHeight', 'flip', 'rotation', 'timestamp', 'duration'] as const)
+        assert.equal(copy[key], sample[key]);
+      const planes = new Uint8Array(copy.allocationSize());
+      await copy.copyTo(planes);
+      assert.deepEqual(planes, bytes);
+      assert.equal(await reviewCopy(copy), null);
+    } finally {
+      copy?.close();
+      sample.close();
+    }
+  }
+});
+
+test('BT.709 and preconverted RGB pictures take the native path without a copy', async () => {
+  for (const format of ['I420', 'BGRX'] as const) {
+    const sample = new VideoSample(new Uint8Array(16), {
+      format, codedWidth: 2, codedHeight: 2, timestamp: 0,
+      colorSpace: { matrix: format === 'I420' ? 'bt709' : 'bt470bg' },
+    });
+    try {
+      assert.equal(await reviewCopy(sample), null);
+    } finally {
+      sample.close();
+    }
+  }
 });
