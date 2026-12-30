@@ -36,7 +36,7 @@ function HistoryList({ controls,close }: {controls: Controls;close:() => void}) 
   },[client,edit.id]);
   return <Modal title="Version history" onClose={close} wide>
     <div className="vc-stack">
-      <p>Verio keeps the last 20 saves. Restoring a design creates a new draft and clears approval.</p>
+      <p>Verio Forge keeps the last 20 saves. Restoring a design creates a new draft and clears approval.</p>
       <ErrorLine text={error}/>
       {!list && !error && <Spinner label="Loading versions…"/>}
       {list?.length === 0 && <Note>Previous versions appear here after you edit a saved design.</Note>}
@@ -144,7 +144,7 @@ export default function Editor({project,flush}: {project:Project;flush:SaveHook}
     if (!edit.error) await edit.save();
     await create(content);
   });
-  useEffect(() => { document.title=(c.title || 'Campaign') + ' · Verio'; },[c.title]);
+  useEffect(() => { document.title=(c.title || 'Campaign') + ' · Verio Forge'; },[c.title]);
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if (document.querySelector('dialog[open]') || (e.target as Element)?.closest('input,textarea,select,[contenteditable="true"]')) return;

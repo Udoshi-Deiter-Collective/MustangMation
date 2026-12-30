@@ -16,7 +16,7 @@ export function AuthCardShell({ children }: { children: ReactNode }) {
   const [help, setHelp] = useState(false);
   const current = scenes[index];
   return <main className={'vc mm-auth-page ' + (dark ? 'vc-dark' : 'vc-light')}>
-    <header className="mm-auth-top"><a aria-label="Verio home" href="/"><Verio/></a>{switcher}</header>
+    <header className="mm-auth-top"><a aria-label="Verio Forge home" href="/"><Verio/></a>{switcher}</header>
     <div className="mm-auth-area">
       <div className="mm-auth-card">
         {children}
@@ -24,7 +24,7 @@ export function AuthCardShell({ children }: { children: ReactNode }) {
           <button type="button" className="vc-link" aria-expanded={help} onClick={() => setHelp(!help)}>Need access?</button>
           <a href="/" className="vc-link">Explore as guest <ArrowUpRight size={15}/></a>
         </div>
-        {help && <p className="vc-note">Ask your Verio administrator for a personal invitation or password reset link. You can also try the editor as a guest.</p>}
+        {help && <p className="vc-note">Ask your Verio Forge administrator for a personal invitation or password reset link. You can also try the editor as a guest.</p>}
       </div>
     </div>
     <section className="mm-auth-showcase" aria-label="Creative formats">

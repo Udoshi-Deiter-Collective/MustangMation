@@ -113,7 +113,7 @@ export function ProductionDialog({ edit, close }: { edit: Controls['edit']; clos
               format={format}
               disabled={busy}
             />
-            <small>Use one line per panel to set the breaks yourself, or let Verio divide the script.</small>
+            <small>Use one line per panel to set the breaks yourself, or let Verio Forge divide the script.</small>
             {lines.length ? (
               <ol className="vc-board-read">
                 {lines.map((line, i) => (

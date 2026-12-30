@@ -494,7 +494,7 @@ export function AdminCalendarSection({
                 Timeliness rules, cadence &amp; sync policies
               </h2>
               <p className="text-xs text-[var(--color-on-surface-variant)]">
-                Controls how Verio grades Early / On-Time / Late publications, background calendar sync, and Apple/iCal feed access.
+                Controls how Verio Forge grades Early / On-Time / Late publications, background calendar sync, and Apple/iCal feed access.
               </p>
             </div>
           </div>
@@ -696,7 +696,7 @@ export function AdminCalendarSection({
               >
                 <option value="flag_conflict">Flag conflict for manual review (recommended)</option>
                 <option value="calendar_wins">External calendar wins (apply remote move automatically)</option>
-                <option value="studio_wins">Verio wins (restore studio time on sync)</option>
+                <option value="studio_wins">Verio Forge wins (restore studio time on sync)</option>
               </select>
             </div>
           </div>

@@ -34,7 +34,7 @@ export function parseEditReturn(text: string): EditReturn {
   try {
     return editSchema.parse(JSON.parse(text.replace(/^\uFEFF/, '')));
   } catch {
-    throw new Error('Select the original manifest.json from a Verio editing kit.');
+    throw new Error('Select the original manifest.json from a Verio Forge editing kit.');
   }
 }
 

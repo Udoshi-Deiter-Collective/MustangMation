@@ -166,7 +166,7 @@ export function EditBundle({
           </ul>
           <small>Built in this browser. The ZIP leaves out unused assets, private notes and results.</small>
           {(version.duration < 27 || version.duration > 68 || (version.duration > 32 && version.duration < 62)) && (
-            <small>Returning to Verio? Finish at 27–32 or 62–68 seconds for short-form File QA.</small>
+            <small>Returning to Verio Forge? Finish at 27–32 or 62–68 seconds for short-form File QA.</small>
           )}
         </div>
         <div className="vc-stack">
@@ -219,7 +219,7 @@ export function EditBundle({
               <div role="status" className="vc-stack">
                 <strong>Editing kit ready · {(done.file.size / 1e6).toFixed(1)} MB</strong>
                 <p>
-                  Bring the finished portrait video back to Verio for 11 File QA checks. You can load manifest.json to
+                  Bring the finished portrait video back to Verio Forge for 11 File QA checks. You can load manifest.json to
                   restore this copy.
                 </p>
               </div>

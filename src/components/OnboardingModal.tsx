@@ -82,7 +82,7 @@ function Welcome({ onClose, onOpenCampaigns, onOpenPillarsAdmin, onOpenTopics, o
   ];
   return (
     <div className="vc vc-onboarding" data-testid="onboarding-modal">
-      <Modal title="Welcome to Verio" wide onClose={onClose}>
+      <Modal title="Welcome to Verio Forge" wide onClose={onClose}>
         <div className="vc-stack">
           <div className="vc-inline">
             <img width="28" height="28" src="/brand/mark.svg" alt="" />

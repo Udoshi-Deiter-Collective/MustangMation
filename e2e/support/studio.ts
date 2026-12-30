@@ -43,7 +43,7 @@ export async function signIn(
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   if (options?.keepOnboarding) {
-    await expect(page.getByRole('dialog', {name: 'Welcome to Verio'})).toBeVisible();
+    await expect(page.getByRole('dialog', {name: 'Welcome to Verio Forge'})).toBeVisible();
     return;
   }
   // The workspace restores the last-open stage, so the landing heading is not always Stage 1.

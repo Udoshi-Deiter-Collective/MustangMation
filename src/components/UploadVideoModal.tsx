@@ -331,7 +331,7 @@ export function UploadVideoModal({
               {simple ? 'Upload a finished video' : 'Upload external video'}
             </h2>
             <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
-              {edit ? 'Verio saves this edit as a new video. Your original project stays unchanged.' : simple ? 'We’ll check your video and save it to your catalogue. Choose destinations and confirm before posting.' : 'Bring in finished videos for QA, catalogue playback and publishing.'}
+              {edit ? 'Verio Forge saves this edit as a new video. Your original project stays unchanged.' : simple ? 'We’ll check your video and save it to your catalogue. Choose destinations and confirm before posting.' : 'Bring in finished videos for QA, catalogue playback and publishing.'}
             </p>
           </div>
           <button

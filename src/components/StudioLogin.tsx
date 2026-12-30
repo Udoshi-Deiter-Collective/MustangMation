@@ -176,7 +176,7 @@ export function StudioLogin() {
   useEffect(() => {
     if (showingSignIn) {
       document.title = showOverview && !banner
-        ? 'Verio · Advertising studio'
+        ? 'Verio Forge · Advertising studio'
         : SIGN_IN_TITLE;
     }
   }, [showingSignIn, showOverview, banner]);
@@ -254,7 +254,7 @@ export function StudioLogin() {
   }
 
   if (showOverview && !banner) {
-    const loading = <p role="status" className="p-6">Loading Verio…</p>;
+    const loading = <p role="status" className="p-6">Loading Verio Forge…</p>;
     return session ? (
       <Suspense fallback={loading}>
         <DraftTransfer.Provider value={transfer}><Overview /></DraftTransfer.Provider>

@@ -1218,7 +1218,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<PipelineWorkspaceState>;
         if (!parsed || !Array.isArray(parsed.topics) || !parsed.topics.length) {
-          setImportNotice({ message: 'Imported file is not a valid Verio project bundle.' });
+          setImportNotice({ message: 'Imported file is not a valid Verio Forge project bundle.' });
           return;
         }
         setImportNotice(null);

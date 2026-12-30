@@ -82,7 +82,7 @@ test('rejects partial, padded, malformed, wrongly typed and duplicate entries be
     new Blob([badMedia, 'HTML', file.slice(start + 4)]),
     new Blob([file.slice(0, 8), length, doubles, file.slice(start)]),
   ])
-    await assert.rejects(readCampaign(blob), /intact Verio/);
+    await assert.rejects(readCampaign(blob), /intact Verio Forge/);
 });
 
 test('a failed import removes only its own uploads', async () => {

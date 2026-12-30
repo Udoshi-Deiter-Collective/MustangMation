@@ -9,7 +9,7 @@ test('jump from campaigns to a specific production, across stages and back by ke
 }, info) => {
   test.setTimeout(175_000);
   const code = await createSampleCopyTopic(browser, 'Maré summer');
-  const search = page.getByRole('combobox', { name: 'Search Verio' });
+  const search = page.getByRole('combobox', { name: 'Search Verio Forge' });
   const result = page.getByRole('listbox', { name: 'Search results' }).getByRole('option', { selected: true });
   const open = async (query: string) => {
     await page.keyboard.press('ControlOrMeta+k');
@@ -31,7 +31,7 @@ test('jump from campaigns to a specific production, across stages and back by ke
     await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Maré summer');
     await expect(page.locator('#stage-heading')).toBeFocused();
     await expect(page.locator('#stage-heading')).toContainText('Storyboard');
-    const trigger = page.getByRole('button', { name: 'Search Verio' });
+    const trigger = page.getByRole('button', { name: 'Search Verio Forge' });
     await trigger.click();
     await expect(search).toBeFocused();
     await search.fill('zz no such video');
@@ -90,7 +90,7 @@ test('an earlier search check cannot move the highlighted or clicked project pas
       await route.fulfill({ json: data }).catch(() => undefined);
     });
     await page.keyboard.press('ControlOrMeta+k');
-    const search = page.getByRole('combobox', { name: 'Search Verio' });
+    const search = page.getByRole('combobox', { name: 'Search Verio Forge' });
     const selected = page.getByRole('option', { selected: true });
     await search.fill('Cove series dawn');
     await pending;

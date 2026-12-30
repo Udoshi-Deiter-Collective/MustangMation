@@ -98,7 +98,7 @@ export function PreviewDownload({ source, pause }: { source: DraftSource; pause:
             {ready && (
               <p role="status">
                 Kit ready. Unzip it and import the files into your editor. Use Upload a finished video to check the new
-                edit in Verio.
+                edit in Verio Forge.
               </p>
             )}
           </div>

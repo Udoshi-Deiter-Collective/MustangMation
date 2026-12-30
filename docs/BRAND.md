@@ -15,7 +15,8 @@ A folded V in one bright orange, on charcoal. Product photography does most of t
 | Name alone | `wordmark.svg`, `wordmark-white.svg` |
 | Link previews | `social.png` |
 
-- The name is drawn as outlines, so it needs no font. Use the logo files instead of typing "Verio" beside the mark.
+- The web app is called Verio Forge, and the logo, wordmark and link preview say so. The project, repository and runtime names stay Verio.
+- The name is drawn as outlines, so it needs no font: DM Sans Bold at 40 units, with -2.2 letter spacing. Use the logo files instead of typing "Verio Forge" beside the mark.
 - Leave clear space of a quarter of the mark's height. Keep the mark at 16 px or larger, and the full logo at 20 px high or larger.
 - Do not stretch or tilt the V, remove its fold, add shadows or gradients, or recolour it outside the palette.
 

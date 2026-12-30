@@ -293,7 +293,7 @@ export function CalendarConnectionsDrawer({
                     </span>
                   </div>
                   <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
-                    Push Verio slots to Google Calendar and overlay your Google events with two-way sync.
+                    Push Verio Forge slots to Google Calendar and overlay your Google events with two-way sync.
                   </p>
                 </div>
                 {providerReadiness.google ? (

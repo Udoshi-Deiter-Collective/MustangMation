@@ -42,7 +42,7 @@ for(const theme of ['light','dark'] as const){
     await button(page,'Help & shortcuts').click();
     await scan('help');
     await page.keyboard.press('Control+k');
-    const search=page.getByRole('combobox',{name:'Search Verio'});
+    const search=page.getByRole('combobox',{name:'Search Verio Forge'});
     await expect(search).toBeFocused();
     await search.fill('Citrus splash');
     await scan('search');
