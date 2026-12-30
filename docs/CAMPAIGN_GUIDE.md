@@ -32,6 +32,14 @@ Open **Create** on a desktop browser. Start with the offer, a page you own, an e
 
 Review each placement. Device and channel overlays can change. Safety guides are approximate. A small display layout reserves room for the brand, action and disclosure, and may show required wording in place of supporting text.
 
+### Compare two placements
+
+Choose a size in the editor and select **Compare** above the canvas. The left side keeps your current size. Pick any of the other eleven sizes on the right. Switch on **Safe area** to check both crops. Compare the wording above the pictures with what appears in each ad.
+
+![A portrait fragrance ad beside its taller Story version, with required wording above both](screenshots/26-compare-placements.png)
+
+For motion, play or scrub once to see the same instant in both sizes and hear one audio mix. Press **Escape** to return at the current position. The comparison leaves your campaign, working size and approval unchanged. To correct one crop, select that size in the editor and use its placement override in **Media**.
+
 ## Animate the ad and mix the audio
 
 In **Motion**, set the full length and each scene's share. Use the timeline to add or reorder shots. For separate text movement, select a preset or **Keyframes**. Move the playhead and choose **Add keyframe**. Set the opacity, scale and vertical position, then choose the easing between points. Positions are percentages of the selected scene. The first and last positions stay anchored.

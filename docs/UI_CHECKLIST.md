@@ -23,6 +23,8 @@ Each check identifies implemented interface states. The test map below identifie
 ## Editor
 
 - [x] Document name, changing, saving, saved, conflict, retry, save a copy, version list and restore, undo and redo, additional actions, collapsible inspector, full preview
+- [x] Compare placements, select a second size, inspect required wording, toggle both sets of guides including narrow banners, keep one playhead and one audio mix, close by keyboard and preserve approval
+- [x] Import a desktop WAV recording, verify the file header and reopen the same audio from an editable campaign
 - [x] Copy, offer, supporting text, action, brand, destination, audience, industry, writing alternatives and explicit provider confirmation
 - [x] Design, layouts, typography, size, alignment, overlay, logo, palette, required wording and brand kit
 - [x] Media, original and generated assets, per-placement framing, relink, drag and numeric controls, replace all, clip trim, repeat, volume and image issue

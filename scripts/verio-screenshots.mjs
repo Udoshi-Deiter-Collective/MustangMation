@@ -15,6 +15,7 @@ execFileSync(
     path.join(root, 'node_modules', '@playwright', 'test', 'cli.js'),
     'test',
     'e2e/campaign-board.spec.ts',
+    'e2e/campaign-comparison.spec.ts',
     'e2e/campaign-guides.spec.ts',
     'e2e/campaign-localization.spec.ts',
     'e2e/campaign-product.spec.ts',
@@ -23,7 +24,7 @@ execFileSync(
     'e2e/campaign-captions.spec.ts',
     'e2e/openreel-roundtrip.spec.ts',
     '--grep-invert',
-    'Verio PDF|translator requires|a cutout becomes',
+    'Verio PDF|translator requires|a cutout becomes|two placements share one playhead',
     '--output',
     out,
     '--reporter=list',
@@ -62,6 +63,7 @@ const names = [
   '23-return-edit',
   '24-review-frames',
   '25-expanded-preview',
+  '26-compare-placements',
 ];
 const ready = names.map((name) => {
   const file = name + '.png';

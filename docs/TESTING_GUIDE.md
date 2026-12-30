@@ -97,7 +97,7 @@ Follow the [repository checks](../README.md#checks) with a disposable PostgreSQL
 
 On Linux, choose a short temporary directory on a volume where test programs can run. A long `TMPDIR` can make child processes collide on the local `tsx` socket and report `EADDRINUSE` on a `.pipe` path. A volume mounted with `noexec` prevents the OpenArt and FFprobe test doubles from starting. A short private directory on an executable volume resolves both cases without changing application permissions or test thresholds.
 
-To refresh the guides, run `npm run guides:screenshots` on that same local setup. The capture command uses the test runner's temporary directory and copies only the 25 named demonstration screens after all workflows pass. Check the storyboard, the expanded preview and the delivered master, then run `npm run guides` to build the PDFs. The layout check also runs separately with `npm run guides -- --check-layout`.
+To refresh the guides, run `npm run guides:screenshots` on that same local setup. The capture command uses the test runner's temporary directory and copies only the 26 named demonstration screens after all workflows pass. Check the placement comparison, storyboard, expanded preview and delivered master, then run `npm run guides` to build the PDFs. The layout check also runs separately with `npm run guides -- --check-layout`.
 
 ### Check the preview in three browser engines
 
@@ -110,11 +110,15 @@ env -u E2E_BASE_URL -u RENDER_ENGINE VERIO_RENDER_BOARD=1 npx playwright test --
 
 Use `--project=webkit` to isolate one engine. The suite covers campaign typography, keyboard and audio controls, scrubbing, saving a picture, local drafts and editing kits. To test just the returned edit, interruption and repair across all three browsers, append `e2e/openreel-qa.spec.ts` to the command. The retry message and button must fit at 1024 × 720.
 
+Append `e2e/campaign-comparison.spec.ts` to check **Compare placements**. Start a clip with a WAV recording. Compare two sizes, switch the right size while playing, toggle the guides and close the view. Check that both pictures follow one playhead and that the same audio element plays once. Repeat with an approved still. Its working size, approval and required wording must survive the comparison without a campaign write.
+
 The suite checks the planned storyboard, the narrated storyboard and the producer at 1024 × 720, 1024 × 768, 1280 × 720, 1280 × 800, 1440 × 900 and 1600 × 1100. **Play**, **Expand**, **Inspect frame** and, when present, **Mute** must receive clicks above the persistent action bar without scrolling. The expanded picture at 1024 × 720 must match the inline picture pixel for pixel. To save each view by browser, set `PREVIEW_SHOTS_DIR` to an empty local directory.
 
 For each narrated comparison the test writes `preview-over-master.png` and `preview-over-draft.png` beside the corresponding frame metrics. The top row is the live canvas. The bottom row is decoded video. Each pair is compared at 270 × 480. The mean absolute difference must be under 5 levels per RGB channel. Fewer than 2% of pixels may differ by more than 48 levels in any channel. These comparisons supplement File QA. Listen on the intended device and check macOS Safari separately before a Safari release.
 
 **Check the native player too.** In Video Producer, pause the finished MP4, choose **Inspect frames** and compare the picture with the player and a saved PNG. A successful seek can still show a solid color. On one Linux Playwright WebKit host, native H.264 playback through GStreamer showed green at all six scene samples. The same file matched FFmpeg at all six positions when that browser process ran with `WEBKIT_GST_DISABLE_GL_SINK=1 WEBKIT_GST_DMABUF_SINK_DISABLED=1`. Use those settings only for a diagnostic comparison on an affected runner. Record the default result as well.
+
+**Check the saved picture.** In the returned-edit test, compare the PNG of frame 656 to the decoded picture from FFmpeg at 180 × 320. The mean absolute RGB difference must stay below 4 levels. The low-bitrate fixture uses the BT.470 BG matrix. When a decoder supplies those YUV planes, the inspector uses the equivalent SMPTE 170M matrix for the canvas. Verify the stored MP4 is unchanged. Test the real external edit separately with the [OpenReel procedure](OPENREEL.md).
 
 ### Measure the sound coming out of the browser
 

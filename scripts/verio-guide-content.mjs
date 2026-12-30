@@ -176,6 +176,30 @@ const campaign = {
       ],
     },
     {
+      section: 'Adaptation',
+      title: 'Compare two placements',
+      lead: 'See how the same ad looks in two sizes before export. Both views use the same creative, scene and playback position.',
+      image: '26-compare-placements',
+      steps: [
+        [
+          'Start at the scene you want',
+          'Choose a size in the editor. For a video or animation, move to the part you want to check. Select Compare above the canvas.',
+        ],
+        [
+          'Check a second size',
+          'Pick another size above the right picture. Check the product crop, action and required wording. Turn on Safe area for guides on both sides. Play to check motion with one audio mix.',
+        ],
+        [
+          'Return to the editor',
+          'Press Escape. Your original size and current position stay selected. To fix one crop, switch to that size in the editor and use its placement override in Media.',
+        ],
+      ],
+      tip: [
+        'Review without changing approval',
+        'Comparing sizes leaves the saved version and its approval intact. Check the exported files too, especially small print and platform overlays.',
+      ],
+    },
+    {
       section: 'Variants',
       title: 'Work from a spreadsheet',
       lead: 'Use Variants for a controlled comparison or a product list. Keep a stable key for every version so its exported files and results match.',

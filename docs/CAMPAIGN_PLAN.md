@@ -99,6 +99,8 @@ The [creator guide](CAMPAIGN_GUIDE.md), [screen inventory](UI_CHECKLIST.md) and 
 
 | Exercise | Observed result | Scope of the evidence |
 | --- | --- | --- |
+| Compare placements | Two placements shared one playhead and one voice. An approved still kept its size and approval with no campaign write. | [Desktop comparison](../e2e/campaign-comparison.spec.ts) in Chromium, Firefox and WebKit. A 1,440,078-byte WAV came back unchanged after saving and reopening a local campaign in each browser. |
+| Colour in the frame inspector | On a BT.601 upload, WebKit's error at frame 656 fell from 4.43 to 2.27 levels per channel against FFmpeg. | The [inspection check](../e2e/support/masterReview.ts) requires less than 4 at 180 × 320. This comparison covers the saved picture. Check the native player separately. |
 | First ad from a typed offer | Three fresh guest sessions produced editable coffee ads in 0.43–0.63 s and downloaded 1200 × 1200 PNGs in 1.70–2.04 s. | Local scripted Chromium, 1024 × 720, from pressing **Create ad** after entering the brief. Includes the scripted export clicks. Excludes page load, human decisions, network latency and paid generation. |
 | Coverage | 28 named industries plus Other, three media types and twelve placements give 1,044 combinations. | [Layout test](../src/utils/campaignLayouts.test.ts) draws the midpoint of every scene and checks the layout. New copy, photographs and claims still need review. |
 | Industry collection | In the offline editor, 11 still designs, 9 animations and 8 silent video projects were exported as editable drafts. Each produced a 1080 × 1350 PNG. | Opened each draft in a fresh tab and compared a second PNG byte for byte. Motion examples were played and captured at 1.5 seconds. All 28 matched. |
