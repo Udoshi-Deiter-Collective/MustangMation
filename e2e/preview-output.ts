@@ -50,13 +50,21 @@ test('muted starts are silent, only narration returns and the next player still 
     ]);
     await previewFilm(page, code, await readFile(movie), 27);
     await openStage(page, 'AI Animator');
-    const panel = page.getByTestId('video-preview').getByRole('group', { name: 'Video preview' });
-    const button = (name: string) => panel.getByRole('button', { name, exact: true });
-    const position = async () => Number(await panel.getByLabel('Preview position').inputValue());
-    await expect(button('Play')).toBeVisible();
+    const panel = page.getByTestId('video-preview');
+    const inline = panel.getByRole('group', { name: 'Video preview' });
+    const dialog = page.getByRole('dialog', { name: 'Expanded preview' });
+    await expect(inline.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
     await expect(panel.locator('video')).toHaveCount(1);
     const readings = [];
     for (const track of ['muted start', 'selected voice', 'muted resume', 'voice again']) {
+      // Switch surfaces on the same take. A second player would leak into the silent sections.
+      if (track === 'muted resume') await inline.getByRole('button', { name: 'Expand preview' }).click();
+      const expanded = track === 'muted resume' || track === 'voice again';
+      const viewer = expanded ? dialog : inline;
+      const button = (name: string) => viewer.getByRole('button', { name, exact: true });
+      const position = async () => expanded
+        ? Number(await dialog.getByLabel('Preview frame').inputValue()) / 30
+        : Number(await inline.getByLabel('Preview position').inputValue());
       const muted = track.startsWith('muted');
       await button(muted ? 'Mute' : 'Unmute').click();
       const time = await position();
@@ -72,6 +80,8 @@ test('muted starts are silent, only narration returns and the next player still 
       await expect.poll(() => monitor.samples(monitor.size() - RATE / 10).every((n) => n === 0)).toBe(true);
       readings.push(measure(track, monitor.samples(start)));
     }
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
 
     // Positive control. If the virtual output or the source itself is silent, this must fail.
     await panel.locator('video').evaluate((film: HTMLVideoElement) => {

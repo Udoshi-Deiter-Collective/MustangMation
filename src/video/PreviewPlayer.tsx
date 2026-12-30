@@ -22,7 +22,7 @@ type Prepared = Awaited<ReturnType<typeof preparePreview>>;
 const FRAME: CSSProperties = {
   // Keep the controls full width as the picture shrinks for short desktops.
   justifySelf: 'center',
-  width: 'min(100%, clamp(154px, calc((100dvh - 496px) * 9 / 16), 300px))',
+  width: 'min(100%, var(--vm-inline-width, clamp(154px, calc((100dvh - 496px) * 9 / 16), 300px)))',
   aspectRatio: '9 / 16',
   overflow: 'hidden',
   borderRadius: 'var(--radius-xl)',

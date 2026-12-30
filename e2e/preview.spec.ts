@@ -67,8 +67,9 @@ const narration = (page: Page) => page.evaluate(() => {
 test('planned preview before narration', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   const { violations } = await open(page, 'AI Animator');
-  await expect(panelOf(page)).toContainText('No voiceover yet. These are the storyboard\'s planned timings.');
+  await expect(panelOf(page)).toContainText('No voiceover yet. Using storyboard timing.');
   await expect(page.getByTestId('preview-length')).toHaveText('Length: 30.0 s (planned)');
+  await checkInlineControls(page, 'planned');
   await playerOf(page).getByRole('button', { name: 'Play' }).click();
   await expect.poll(() => position(page)).toBeGreaterThan(1);
   const elapsed = await position(page);
@@ -106,6 +107,7 @@ test('narration preview', async ({ page }) => {
   await openStage(page, 'AI Animator');
   await expect(page.getByTestId('preview-length')).toHaveText('Length: 27.0 s (from the voiceover)');
   await expect(panelOf(page)).not.toContainText('No voiceover yet');
+  await checkInlineControls(page, 'narrated');
   const control = (name: string) => playerOf(page).getByRole('button', { name, exact: true });
   const take = playerOf(page).locator('audio');
   // Restore the actual level, even when it differs from the browser default.
@@ -274,22 +276,41 @@ test('Stage 4 shows the preview and the narration length', async ({ page }) => {
   await playerOf(page).getByRole('button', { name: 'Play' }).click();
   await expect.poll(() => position(page), { timeout: 20_000 }).toBeGreaterThan(5);
   await playerOf(page).getByRole('button', { name: 'Pause' }).click();
-  const controls = [
+  await checkInlineControls(page, 'producer');
+  const shots = SHOTS && `${SHOTS}/${test.info().project.name}`;
+  if (shots) await panelOf(page).screenshot({ path: `${shots}/preview-stage4.png` });
+  await expandedPreview(page, shots);
+  expect(violations).toEqual([]);
+});
+
+async function checkInlineControls(page: Page, view: 'planned' | 'narrated' | 'producer') {
+  const controls: [string, Locator][] = [
     ['Play', playerOf(page).getByRole('button', { name: 'Play', exact: true })],
-    ['Mute', playerOf(page).getByRole('button', { name: 'Mute', exact: true })],
     ['Expand', playerOf(page).getByRole('button', { name: 'Expand preview' })],
     ['Inspect frame', playerOf(page).locator('summary').filter({ hasText: /^Inspect frame/ })],
-  ] as const;
-  const dock = page.getByTestId('stage4-next-bar');
+  ];
+  if (view !== 'planned') controls.push(['Mute', playerOf(page).getByRole('button', { name: 'Mute', exact: true })]);
+  const dock = page.getByTestId(view === 'producer' ? 'stage4-next-bar' : 'stage3-next-bar');
   const shots = SHOTS && `${SHOTS}/${test.info().project.name}`;
-  for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768], [1024, 720]]) {
+  const original = page.viewportSize();
+  for (const [width, height] of [[1600, 1100], [1440, 900], [1280, 800], [1280, 720], [1024, 768], [1024, 720]]) {
     await page.setViewportSize({ width, height });
     await expect.poll(() => page.evaluate(() => {
       const { scrollWidth, clientWidth } = document.documentElement;
       return scrollWidth - clientWidth;
     }), { message: `No horizontal scroll at ${width}×${height}` }).toBeLessThanOrEqual(1);
     await expect(playerOf(page).getByTestId('preview-canvas')).toBeVisible();
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await panelOf(page).evaluate((panel) => {
+      window.scrollTo(0, 0);
+      panel.parentElement?.scrollTo(0, 0);
+    });
+    // A native scrollbar can take a 1024px window below the CSS large-screen breakpoint.
+    if (view !== 'producer') {
+      const heading = page.locator('#storyboard-panels-heading');
+      await expect(heading).toBeInViewport();
+      const preview = (await panelOf(page).boundingBox())!;
+      expect((await heading.boundingBox())!.x).toBeGreaterThanOrEqual(preview.x + preview.width);
+    }
     // A trial click would auto-scroll, masking a button hidden behind the fixed dock.
     for (const [label, control] of controls) {
       await expect.poll(async () => {
@@ -299,14 +320,13 @@ test('Stage 4 shows the preview and the narration length', async ({ page }) => {
           const { x, y, width, height, bottom } = button.getBoundingClientRect();
           return bottom <= dockTop && button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
         }, bar.y);
-      }, { message: `${label} receives clicks above actions at ${width}×${height}` }).toBe(true);
+      }, { message: `${view} · ${label} receives clicks above actions at ${width}×${height}` }).toBe(true);
     }
-    if (shots) await page.screenshot({ path: `${shots}/monitor-${width}x${height}.png` });
+    if (shots) await page.screenshot({ path: `${shots}/${view}-${width}x${height}.png` });
   }
-  if (shots) await panelOf(page).screenshot({ path: `${shots}/preview-stage4.png` });
-  await expandedPreview(page, shots);
-  expect(violations).toEqual([]);
-});
+  // Leave Video Producer at the smallest size for the expanded-view checks.
+  if (view !== 'producer' && original) await page.setViewportSize(original);
+}
 
 async function expandedPreview(page: Page, shots?: string) {
   const player = playerOf(page);

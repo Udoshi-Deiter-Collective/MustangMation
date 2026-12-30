@@ -34,6 +34,18 @@
   .verio-production .studio-rail nav button[aria-current=page] { outline:2px solid Highlight; outline-offset:-2px; }
 }
 
+/* Keep the planned shot, playhead and inspector above the sticky approval bar. */
+.verio-production .studio-storyboard { gap: 16px; }
+.studio-board-heading { padding-bottom: 14px; }
+.studio-board-heading > :last-child { max-width: 65%; }
+.studio-board-preview > :first-child label { font-size: 12px; }
+.studio-board-preview .studio-monitor {
+  --vm-inline-width: clamp(138px, calc((100dvh - 514px) * 9 / 16), 300px);
+  padding: 0 4px 4px;
+}
+@media (max-width: 1279px) {
+  .studio-board-heading h1 { font-size: 28px; line-height: 34px; }
+}
 .verio-production .studio-production-monitor {
   display: grid;
   grid-template-columns: clamp(288px, 27vw, 390px) minmax(0, 1fr);

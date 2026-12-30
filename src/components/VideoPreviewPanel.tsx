@@ -104,12 +104,20 @@ export function VideoPreviewPanel({ topicCode, requiredWording, run, title, refr
 
   if (!active || !scenes?.length) return null;
   const outOfSync = useFilm && response?.picture?.sync?.inSync === false ? response.picture.sync.reason : null;
+  const guideChoice = preview?.input && (
+    <label className="inline-flex items-center gap-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
+      <input type="checkbox" className="size-[18px]" checked={guides} onChange={(e) => setGuides(e.target.checked)} />
+      Show safe zone and caption band
+    </label>
+  );
   return (
     <section data-testid="video-preview" aria-labelledby="video-preview-heading"
-      className={embedded ? 'w-full space-y-2' : 'ember-card p-4 space-y-3'}>
-      <div className={embedded ? 'sr-only' : 'flex flex-wrap items-center justify-between gap-2'}>
-        <h2 id="video-preview-heading" className="text-[20px] leading-[28px] font-semibold text-[var(--color-on-surface)]">Preview</h2>
-        <p className="text-xs text-[var(--color-on-surface-variant)]">Free playback</p>
+      className={embedded ? 'w-full space-y-2' : 'ember-card studio-board-preview p-4 space-y-2'}>
+      <div className={embedded ? 'sr-only' : 'flex items-center justify-between gap-2'}>
+        <h2 id="video-preview-heading" className="text-base font-semibold text-[var(--color-on-surface)]">
+          {embedded ? 'Preview' : 'Free preview'}
+        </h2>
+        {!embedded && guideChoice}
       </div>
 
       {error && (
@@ -125,13 +133,11 @@ export function VideoPreviewPanel({ topicCode, requiredWording, run, title, refr
       {unsaved && <Notice tone="info">The preview appears once the storyboard is saved.</Notice>}
 
       {preview?.mode === 'problem' && <Notice tone="warning">{preview.problem}</Notice>}
-      {preview?.mode === 'planned' && (
-        <Notice tone="info">
-          {response?.voiceover
-            ? 'This voiceover has no word timings, so these are the storyboard\'s planned timings. Generate the voiceover again to hear it here.'
-            : 'No voiceover yet. These are the storyboard\'s planned timings.'}
-        </Notice>
-      )}
+      {preview?.mode === 'planned' && (response?.voiceover ? (
+        <Notice tone="info">This voiceover has no word timings, so these are the storyboard's planned timings. Generate the voiceover again to hear it here.</Notice>
+      ) : (
+        <p className="text-xs text-[var(--color-on-surface-variant)]">No voiceover yet. Using storyboard timing.</p>
+      ))}
       {preview?.mode !== 'problem' && preview?.estimated && !corrected && (
         <Notice tone="warning">Caption timings are estimated for this voice. They may be off by a second or more.</Notice>
       )}
@@ -139,10 +145,7 @@ export function VideoPreviewPanel({ topicCode, requiredWording, run, title, refr
 
       {preview?.input && (
         <>
-          <label className="inline-flex items-center gap-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
-            <input type="checkbox" className="size-[18px]" checked={guides} onChange={(e) => setGuides(e.target.checked)} />
-            Show safe zone and caption band
-          </label>
+          {embedded && guideChoice}
           <div className="studio-monitor mx-auto w-full max-w-[316px]">
             <Suspense fallback={<p className="text-sm text-[var(--color-on-surface-variant)]">Loading preview…</p>}>
               <PreviewPlayer input={preview.input} narrationSpeed={preview.narrationSpeed} narrationLeadSec={preview.narrationLeadSec} label="Video preview"
