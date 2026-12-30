@@ -1,5 +1,5 @@
 /** Desktop monitor for the same measured frames the server encodes. */
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { Download, StepBack, StepForward } from 'lucide-react';
 import { PreviewDownload } from '../components/PreviewDownload';
 import { FPS } from '../utils/narrationTimeline';
@@ -43,6 +43,32 @@ function releaseMedia(el: HTMLMediaElement | null) {
   el.load();
 }
 
+// WebKit can clear mute when opening its output device. Silence the track
+// before play(), then restore its level on pause. Some desktop audio systems
+// use that last level as the starting volume of the next video.
+function useMuteGuard(ref: RefObject<HTMLMediaElement | null>, muted: boolean, playing: boolean) {
+  const level = useRef<number | null>(null);
+  const silence = useCallback(() => {
+    const media = ref.current;
+    if (!media || !muted) return;
+    level.current ??= media.volume;
+    if (media.volume !== 0) media.volume = 0;
+    if (!media.muted) media.muted = true;
+  }, [ref, muted]);
+  useLayoutEffect(() => {
+    const media = ref.current;
+    if (!media || !muted || !playing) return;
+    silence();
+    media.addEventListener('volumechange', silence);
+    return () => {
+      media.removeEventListener('volumechange', silence);
+      if (level.current !== null) media.volume = level.current;
+      level.current = null;
+    };
+  }, [ref, muted, playing, silence]);
+  return silence;
+}
+
 /** A guide, text or camera edit keeps the current frame. A new source or timebase
  * gets a fresh transport, so a pending decode cannot revive the previous take. */
 export function PreviewPlayer(props: Props) {
@@ -71,10 +97,14 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, 
   const [ready, setReady] = useState<Prepared>();
   const [problem, setProblem] = useState('');
   const [muted, setMuted] = useState(false);
+  const unmuteOnResume = useRef(false);
   const [{ frame, playing, seeking }, setPosition] = useState({ frame: 0, playing: false, seeking: false });
   const total = initial.timeline.durationSec;
   const frames = frameCount(total);
   const seconds = frame / FPS;
+
+  const silenceFilm = useMuteGuard(film, true, playing);
+  const silenceNarration = useMuteGuard(audio, muted, playing);
 
   useEffect(() => {
     const control = new AbortController();
@@ -158,6 +188,24 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, 
     session.current?.pause();
     session.current?.seek(frame + by);
   };
+  const togglePlayback = () => {
+    if (!playing) {
+      silenceFilm();
+      silenceNarration();
+    }
+    session.current?.toggle();
+  };
+  const toggleMute = () => {
+    // WebKit can keep a paused media element muted after an explicit unmute.
+    // Retry that choice once on playback. A later Mute cancels the retry.
+    unmuteOnResume.current = muted && !!audio.current?.paused;
+    setMuted(!muted);
+  };
+  const resumeAudio = () => {
+    if (!unmuteOnResume.current) return;
+    unmuteOnResume.current = false;
+    if (!muted && audio.current?.muted) audio.current.muted = false;
+  };
   const downloadFrame = () => {
     if (!canvas.current || seeking) return;
     session.current?.pause();
@@ -173,8 +221,7 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, 
   const fontWarning = ready && Object.values(ready.fonts).some((loaded) => !loaded);
   return (
     <div role="group" aria-label={label} style={{ display: 'grid', gap: 10 }}>
-      {input.assets.audio && <audio hidden ref={audio} muted={muted} />}
-      {input.assets.picture && <video hidden ref={film} muted playsInline />}
+      {input.assets.audio && <audio hidden ref={audio} muted={muted} onPlaying={resumeAudio} />}
       {fontWarning && (
         <p role="status" style={NOTE}>
           Some brand fonts did not load, so the preview may not match the rendered video. Reload the page.
@@ -200,6 +247,18 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, 
         </div>
       )}
       <div style={{ ...FRAME, display: problem ? 'none' : 'grid' }} aria-busy={!ready || seeking}>
+        {/* WebKit needs a video in the layout to copy its decoded pixels into a canvas. */}
+        {input.assets.picture && (
+          <video
+            ref={film}
+            muted
+            playsInline
+            disablePictureInPicture
+            aria-hidden="true"
+            tabIndex={-1}
+            style={{ position: 'absolute', inset: 0, width: 1, height: 1, opacity: 0, pointerEvents: 'none' }}
+          />
+        )}
         <canvas
           ref={canvas}
           width={FRAME_SIZE.width}
@@ -215,7 +274,7 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, 
             aria-label="Toggle video"
             aria-pressed={playing}
             style={{ position: 'absolute', inset: 0, width: '100%', cursor: 'pointer', background: 'transparent' }}
-            onClick={() => session.current?.toggle()}
+            onClick={togglePlayback}
           />
         ) : (
           <span role="status" style={{ ...NOTE, position: 'absolute', color: '#CBD5E1' }}>
@@ -237,11 +296,11 @@ function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, 
             onChange={(event) => session.current?.seek(Number(event.target.value) * FPS)}
           />
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={BUTTON} onClick={() => session.current?.toggle()}>
+            <button type="button" style={BUTTON} onClick={togglePlayback}>
               {playing ? 'Pause' : 'Play'}
             </button>
             {input.audio && (
-              <button type="button" style={BUTTON} onClick={() => setMuted((v) => !v)}>
+              <button type="button" style={BUTTON} onClick={toggleMute}>
                 {muted ? 'Unmute' : 'Mute'}
               </button>
             )}

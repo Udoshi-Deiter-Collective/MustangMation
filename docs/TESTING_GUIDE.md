@@ -65,6 +65,13 @@ The check runs the browser encoder offline with a small diagnostic canvas, a 65-
 - **Make a narrated production.** Choose **Script & storyboard** and **Use my script and visuals**. Give each of six panels a line. Use **Check timing with local voice**. Create a draft, inspect each panel and approve the correct version. Choose **Slideshow** with a local voice where available. Check that new work starts with the corner emblem off. Review the actual output in **Master** and use **Preview** to check the same frames, safety guides and captions. Confirm the final panel contains the action and disclosure.
 - **Bring a finished file.** In Campaigns, choose **Publish → Upload video**. In the Video studio sidebar, choose **Upload & publish**. Try both with an isolated 1080 × 1920 test MP4. An unsuitable file must explain what failed. Verify a valid master has measurable file checks and a separate publishing review. A disabled or disconnected destination should say how to connect it.
 
+In the production preview, use a film with recognizable sound of its own and a different voice take.
+
+1. Check the first picture before playing. Seek forward, return to an earlier scene, step one frame each way and save a PNG. The saved picture should match the paused preview.
+2. Mute before pressing **Play**. Pause, select **Unmute**, select **Mute** again and resume. Playback should remain silent, including the first instant.
+3. Unmute while paused and resume. You should hear only the selected narration at the previous volume. Pause the preview and play a finished video with sound. Check that it has its own sound, including on desktops that remember application volume.
+4. Check the downloaded draft and the editing kit separately. A production without a voice take should yield a silent draft and no narration stem, even if the source film has its own soundtrack.
+
 Test retry, scheduled publishing, partial failure and duplicate prevention only with the local integration fixtures. Keep real channels disconnected throughout this exercise.
 
 ## 5. Round-trip through an editor
@@ -88,3 +95,26 @@ Report the page, project or test topic, revision, role, browser, window size, st
 Follow the [repository checks](../README.md#checks) with a disposable PostgreSQL instance and no external test URL. Leave `RENDER_ENGINE` unset and run the suites one at a time. After a successful production build, use `E2E_SKIP_BUILD=1 VERIO_RENDER_BOARD=1 npm run test:e2e` in that same checkout. This exercises the complete storyboard on the default compositor. Rebuild if you change the application.
 
 On Linux, choose a short temporary directory on a volume where test programs can run. A long `TMPDIR` can make child processes collide on the local `tsx` socket and report `EADDRINUSE` on a `.pipe` path. A volume mounted with `noexec` prevents the OpenArt and FFprobe test doubles from starting. A short private directory on an executable volume resolves both cases without changing application permissions or test thresholds.
+
+### Check the preview in three browser engines
+
+The [desktop preview suite](../e2e/desktop-preview.config.ts) uses the same disposable database and local server as the main suite. Set `TEST_DATABASE_ADMIN_URL` as described in the [repository checks](../README.md#checks). Use FFmpeg with the Flite speech filter, VP9 and Opus encoders, and install the Playwright browsers and their system dependencies.
+
+```sh
+npx playwright install chromium firefox webkit
+env -u E2E_BASE_URL -u RENDER_ENGINE VERIO_RENDER_BOARD=1 npx playwright test --config=e2e/desktop-preview.config.ts
+```
+
+Use `--project=webkit` to isolate one engine. The suite covers campaign typography, keyboard and audio controls, scrubbing, saving a picture, local drafts and editing kits. At 1024 × 720, 1024 × 768, 1280 × 800 and 1440 × 900 it checks that **Play**, **Mute** and **Inspect frame** receive clicks above the persistent action bar without scrolling. To save each view by browser, set `PREVIEW_SHOTS_DIR` to an empty local directory.
+
+For each narrated comparison the test writes `preview-over-master.png` and `preview-over-draft.png` beside the corresponding frame metrics. The top row is the live canvas. The bottom row is decoded video. Each pair is compared at 270 × 480. The mean absolute difference must be under 5 levels per RGB channel. Fewer than 2% of pixels may differ by more than 48 levels in any channel. These comparisons supplement File QA. Listen on the intended device and check macOS Safari separately before a Safari release.
+
+### Measure the sound coming out of the browser
+
+On Linux, use the same test setup with `pulseaudio`, `pactl`, `pacat` and `parec` on the command path. Run as a regular user. This separate check starts a private PulseAudio server for each browser. Its only device is a virtual output. It measures that output and uses no microphone. The default browser suite has no PulseAudio dependency.
+
+```sh
+env -u E2E_BASE_URL -u RENDER_ENGINE VERIO_PREVIEW_AUDIO=1 npx playwright test --config=e2e/desktop-preview.config.ts
+```
+
+Read each browser's `monitor.json` in the test results. Both muted sections must have a peak of zero, including startup. Both voice sections must contain speech without a sustained 1,900 Hz tone. A separate player must then reproduce that tone from the original film. This last check catches an inaudible test device or a volume setting that carries over into the next video.

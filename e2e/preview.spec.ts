@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Response } from '@playwright/test';
 import { scanAccessibility } from './support/axe';
 import { expectFocusVisible, pressUntilFocused } from './support/keyboard';
 import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/sampleTopic';
@@ -76,10 +76,11 @@ test('planned preview before narration', async ({ page }) => {
 test('narration preview', async ({ page }) => {
   test.setTimeout(240_000);
   const { violations } = await open(page, 'AI Animator');
-  const audioStatuses: number[] = [];
+  const audioResponses: Response[] = [];
   page.on('response', (response) => {
-    const isMedia = response.request().resourceType() === 'media';
-    if (isMedia && response.url().includes(`/api/media/download/${topicCode}/`)) audioStatuses.push(response.status());
+    if (response.request().method() === 'GET' && response.url().includes(`/api/media/download/${topicCode}/`)) {
+      audioResponses.push(response);
+    }
   });
   await ensureStoryboardApproved(page);
   await openStage(page, 'Video Producer');
@@ -89,11 +90,40 @@ test('narration preview', async ({ page }) => {
   await openStage(page, 'AI Animator');
   await expect(page.getByTestId('preview-length')).toHaveText('Length: 27.0 s (from the voiceover)');
   await expect(panelOf(page)).not.toContainText('No voiceover yet');
-  await playerOf(page).getByRole('button', { name: 'Play' }).click();
+  const control = (name: string) => playerOf(page).getByRole('button', { name, exact: true });
+  const take = playerOf(page).locator('audio');
+  // Restore the actual level, even when it differs from the browser default.
+  const originalLevel = 0.5;
+  await take.evaluate((audio: HTMLAudioElement, level) => { audio.volume = level; }, originalLevel);
+  // Linux WebKit reports the mixer's rounded level (e.g. 0.50000119 for 0.5).
+  // Muted playback still requires exactly zero.
+  const expectOriginalLevel = () =>
+    expect.poll(() => take.evaluate((audio: HTMLAudioElement) => audio.volume)).toBeCloseTo(originalLevel, 4);
+  await control('Mute').click();
+  await control('Play').click();
   // On a busy host the first playback has taken more than 7 s to start.
   await expect(playerOf(page).getByText(/clear plastic cup|Freeze it overnight/).first()).toBeVisible({ timeout: 30_000 });
-  expect(audioStatuses.length).toBeGreaterThan(0);
-  expect(audioStatuses.every((status) => status === 200 || status === 206)).toBe(true);
+  await expect(take).toHaveJSProperty('paused', false);
+  await expect(take).toHaveJSProperty('muted', true);
+  await expect(take).toHaveJSProperty('volume', 0);
+  await control('Unmute').click();
+  await expect(take).toHaveJSProperty('muted', false);
+  await expectOriginalLevel();
+  const source = await take.evaluate((audio: HTMLAudioElement) => audio.currentSrc);
+  const playback: Response[] = [];
+  for (const response of audioResponses) {
+    if (response.url() !== source) continue;
+    const request = response.request();
+    // WebKit labels native audio 'other'. Exclude its placeholder and any waveform fetch.
+    if (request.resourceType() === 'media' || (await request.headerValue('sec-fetch-dest')) === 'audio') {
+      playback.push(response);
+    }
+  }
+  expect(playback.length).toBeGreaterThan(0);
+  for (const response of playback) {
+    expect([200, 206]).toContain(response.status());
+    expect(response.headers()['content-type']).toMatch(/^audio\//i);
+  }
 
   // Sound and captions share one clock: the 24.1 s take is slowed to fill 27 s, so it lags the video by its speed.
   await expect.poll(() => position(page), { timeout: 20_000 }).toBeGreaterThan(6);
@@ -111,17 +141,30 @@ test('narration preview', async ({ page }) => {
   expect(Math.abs(before!.time - soundAt(await position(page)))).toBeLessThan(0.5);
   await playerOf(page).getByRole('button', { name: 'Pause' }).click();
 
-  const take = playerOf(page).locator('audio');
-  await playerOf(page).getByRole('button', { name: 'Mute', exact: true }).click();
+  // Change our mind twice before resuming. An earlier unmute must not win.
+  await control('Mute').click();
   await expect(take).toHaveJSProperty('muted', true);
-  await playerOf(page).getByRole('button', { name: 'Unmute', exact: true }).click();
-  await expect(take).toHaveJSProperty('muted', false);
+  await control('Unmute').click();
+  // A change while paused has to reach the media element when sound actually resumes.
+  for (const muted of [true, false]) {
+    await control(muted ? 'Mute' : 'Unmute').click();
+    await expect(take).toHaveJSProperty('paused', true);
+    await expect(control(muted ? 'Unmute' : 'Mute')).toBeVisible();
+    const start = await position(page);
+    await control('Play').click();
+    await expect.poll(() => position(page)).toBeGreaterThan(start + 0.5);
+    await expect(take).toHaveJSProperty('muted', muted);
+    if (muted) await expect(take).toHaveJSProperty('volume', 0);
+    else await expectOriginalLevel();
+    await control('Pause').click();
+    await expectOriginalLevel();
+  }
 
   // Scrubbing moves the sound too.
   await playerOf(page).getByLabel('Preview position').fill('20');
   await expect(playerOf(page).getByText(/more space\. Same|mass, more space/).first()).toBeVisible();
   await expect.poll(async () => Math.abs(((await narration(page))?.time ?? 0) - soundAt(20))).toBeLessThan(0.1);
-  if (SHOTS) await panelOf(page).screenshot({ path: `${SHOTS}/preview-stage3.png` });
+  if (SHOTS) await panelOf(page).screenshot({ path: `${SHOTS}/${test.info().project.name}/preview-stage3.png` });
   expect(violations).toEqual([]);
 });
 
@@ -194,19 +237,34 @@ test('Stage 4 shows the preview and the narration length', async ({ page }) => {
   await playerOf(page).getByRole('button', { name: 'Play' }).click();
   await expect.poll(() => position(page), { timeout: 20_000 }).toBeGreaterThan(5);
   await playerOf(page).getByRole('button', { name: 'Pause' }).click();
-  for (const [width,height] of [[1440,900],[1024,768]]) {
-    await page.setViewportSize({width,height});
-    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(1);
+  const controls = [
+    ['Play', playerOf(page).getByRole('button', { name: 'Play', exact: true })],
+    ['Mute', playerOf(page).getByRole('button', { name: 'Mute', exact: true })],
+    ['Inspect frame', playerOf(page).locator('summary').filter({ hasText: /^Inspect frame/ })],
+  ] as const;
+  const dock = page.getByTestId('stage4-next-bar');
+  const shots = SHOTS && `${SHOTS}/${test.info().project.name}`;
+  for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768], [1024, 720]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => page.evaluate(() => {
+      const { scrollWidth, clientWidth } = document.documentElement;
+      return scrollWidth - clientWidth;
+    }), { message: `No horizontal scroll at ${width}×${height}` }).toBeLessThanOrEqual(1);
     await expect(playerOf(page).getByTestId('preview-canvas')).toBeVisible();
-    await page.evaluate(()=>window.scrollTo(0,0));
-    const control = playerOf(page).getByRole('button',{name:'Play',exact:true});
-    const dock = page.getByTestId('stage4-next-bar');
-    await expect.poll(async()=>{
-      const box=await control.boundingBox(), bar=await dock.boundingBox();
-      return box && bar && box.y+box.height<=bar.y;
-    },{message:`Transport unobscured above actions at ${width}×${height}`}).toBe(true);
-    if (SHOTS) await page.screenshot({path:SHOTS+'/monitor-'+width+'.png'});
+    await page.evaluate(() => window.scrollTo(0, 0));
+    // A trial click would auto-scroll, masking a button hidden behind the fixed dock.
+    for (const [label, control] of controls) {
+      await expect.poll(async () => {
+        const bar = await dock.boundingBox();
+        if (!bar) return false;
+        return control.evaluate((button, dockTop) => {
+          const { x, y, width, height, bottom } = button.getBoundingClientRect();
+          return bottom <= dockTop && button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+        }, bar.y);
+      }, { message: `${label} receives clicks above actions at ${width}×${height}` }).toBe(true);
+    }
+    if (shots) await page.screenshot({ path: `${shots}/monitor-${width}x${height}.png` });
   }
-  if (SHOTS) await panelOf(page).screenshot({ path: `${SHOTS}/preview-stage4.png` });
+  if (shots) await panelOf(page).screenshot({ path: `${shots}/preview-stage4.png` });
   expect(violations).toEqual([]);
 });

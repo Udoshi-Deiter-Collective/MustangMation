@@ -7,8 +7,9 @@
 @source "../index.html";
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* One desktop workspace across Create, video production, account and admin. */
-#root { min-width: 1024px; }
+/* The 1024px desktop minimum includes any native scrollbar. Otherwise
+   reserving the vertical gutter also forces a horizontal scrollbar. */
+#root { min-width: calc(1024px - max(0px, 100vw - 100%)); }
 
 /* A canvas in the editor inherits typographic settings from its ancestors.
    Keep measured copy independent of interface tracking, as it is on the

@@ -8,7 +8,7 @@ A creator should be able to bring a product shot or a short brief, see an editab
 
 ## What the market offers
 
-Review on 29 December 2026. These are vendor descriptions and help pages. No paid account bake-off or comparison of return on spend has been run. Each row identifies a product decision or a benchmark still open for evaluation.
+Reviewed on 29 December 2026. These sources describe vendor capabilities. We have not compared paid accounts or return on spend on the same briefs. Each row identifies a product decision or a benchmark still open for evaluation.
 
 | Product and primary evidence | Capability observed | Implication for this build |
 | --- | --- | --- |
@@ -33,6 +33,15 @@ Review on 29 December 2026. These are vendor descriptions and help pages. No pai
 | [Pippit](https://www.pippit.ai/tools/one-click-video-solution) | Product links and uploaded media to social videos, product linking in publishing | Carry the destination with the product across sizes, ZIP manifests and post previews. Shopping platform tags require a connector. |
 | [Amazon Ads](https://advertising.amazon.com/generative-ai-ad-solutions) | Product-led visual and video generation | Offer an original asset, a separate generated take and a clean photography export. Preserve labelled product packaging by reusing the uploaded original. |
 | [Buffer](https://support.buffer.com/en-us/articles/managing-and-approving-draft-posts-57li7M8tDA) | Drafts, requests for review and permissions by channel | Make approvals revision-specific. Ask for channel consent against the reviewed version and keep a record of each posting outcome. |
+
+### Desktop editing and delivery benchmarks
+
+| Product and primary evidence | Capability observed | How to test Verio |
+| --- | --- | --- |
+| [Creatomate](https://creatomate.com/docs/api/preview-sdk/rendering-the-final-video) | The interactive preview and the server render share a video definition and engine. | After a late edit, compare the actual browser canvas, downloaded draft and decoded master at the same frame numbers. Include long headlines close to a line break. |
+| [Adobe Express](https://helpx.adobe.com/express/web/publish-and-share/share-to-social-media/optimize-your-design-for-social-media-using-social-safezones.html) | Placement guides help align content during editing and disappear on export. | Enable guides, step to a cut, save a picture and inspect the exported frame. Confirm the overlay is absent and check the offer against the actual placement. |
+| [CapCut](https://www.capcut.com/resource/import-and-edit-an-srt-file-in-capcut-then-export-it-back-as-srt) | Desktop imports timed SRT cues as editable captions. The web editor also exports corrected SRT files. | Change one cue at a cut. Export and reopen the SRT, then compare speech, wording and frame timing. Verify that switching off visible captions keeps the SRT. |
+| [Descript](https://help.descript.com/export-and-share/timeline-exports) | Its timeline export preserves media, edit decisions and source timecode for compatible editors. | Compare time to rebuild and adjust six cuts. Verio supplies numbered clips, separate audio, SRT and a cut list. A native editor timeline with original source timecode remains a gap. |
 
 ## Distribution evidence
 
@@ -115,15 +124,27 @@ The offline editor reopened the same editable still in desktop Chrome 159, Firef
 | WebKit MP4, H.264 and AAC | Complete | Complete | Complete |
 | Server MP4, H.264 and AAC | Complete | Complete | Complete |
 
-All twelve playbacks reached the end with sound enabled. FFmpeg reported an Opus packet header warning at end of input for WebM on this host. Both WebM files yielded all 180 video frames and 301 audio frames. Check downloaded files in the intended player.
+All twelve playbacks reached the end with sound enabled. FFmpeg reported an Opus packet header warning at end of input for WebM on this host. The same warning appeared on a six-second silent WebM made entirely by FFmpeg 8.0.1, which decoded to exactly 288,000 audio samples per channel. Both browser WebM files yielded all 180 video frames and 301 audio frames. Check downloaded files in the intended player.
 
 The initial WebKit export repeated audio timestamps and placed speech about 85 ms late. The [browser exporter](../src/campaign/exportAudio.ts) now supplies one codec frame per input buffer. When an AAC track starts late, it measures the offset with a local test signal and compensates for leading and trailing samples. Five timing markers, including one at 2.99 seconds in a three-second file, landed on their original samples after decoding both mono and stereo AAC. Chrome and Firefox retained identical decoded sound to their respective earlier exports. The [longer timing check](../e2e/check-export-audio.mjs) passed in Chromium 160, Chrome 159, Firefox 162 and WebKit 27.2. In each engine, all ten markers landed at the intended samples in both the 65-second mono and the 90-second stereo file. See the [desktop test procedure](TESTING_GUIDE.md#check-the-downloaded-recording).
 
+### Signed-in desktop preview
+
+The [three-browser check](TESTING_GUIDE.md#check-the-preview-in-three-browser-engines) exercises a two-color film with an embedded voice. It checks the opening picture, seeks in both directions, a saved PNG, a silent draft and the separate clips in an editing kit. The narrated case compares the live preview with a checked 1080 × 1920 master and a 540 × 960 draft at five points each. FFmpeg supplies raw RGBA samples to keep a tagged intermediate PNG from applying another color conversion.
+
+In a separate [Linux playback test](TESTING_GUIDE.md#measure-the-sound-coming-out-of-the-browser), an isolated audio output recorded local narration over a film with a 1,900 Hz test signal. In Chromium, Firefox and WebKit, every sample in both muted intervals was zero. The selected narration returned twice. A second player then reproduced the test signal from the same film. This checks the next video's sound when the system remembers volume across players.
+
 ### Local build and delivery limits
 
-The release checks use an archive of application commit `f0568c6a830b`, isolated PostgreSQL 17 databases, local test accounts and `RENDER_ENGINE` unset. The [default compositor](../server/jobs/config.ts) shares its drawing code with the production preview. The legacy renderer is still packaged for rollback and comparison. Removing it is a separate release decision.
+The [default compositor](../server/jobs/config.ts) shares its drawing code with the production preview. The release merged in PR #50 at `c17d13827160` has the same tree as the tested candidate `879b8ea32be1`. It removed the Remotion runtime and build dependencies. Install from its lockfile and leave `RENDER_ENGINE` unset. An explicit `RENDER_ENGINE=remotion` now stops startup with a configuration error. Previously approved masters keep their recorded engine and [remain eligible for publishing](../server/provenance/chain.test.ts) while their source revisions and checks remain current.
 
-| Verification on 29 December 2026 | Result |
+The renderer handoff recorded a passing build, 1,654 unit and integration checks and 123 Chromium tests in three isolated groups. A separate clean install verified startup, the earlier engine metadata, the Presenter-to-jobs path and both real OpenReel returns. Each returned edit still needed a new File QA report. No live channels were used.
+
+**Release recovery.** Campaigns and creative templates use migrations `0015` and `0016`. The [startup check](../server/db/migrate.ts) refuses databases with unknown migrations. The [deployment script](../scripts/deploy.sh) switches application files back on failure, but the database keeps any applied migrations. For future schema changes, test recovery with a build that recognizes the migrated database before switching production.
+
+The earlier comparison below used an archive of application commit `f0568c6a830b`, isolated PostgreSQL 17 databases, local test accounts and `RENDER_ENGINE` unset. Both renderers were packaged at that point, so the counts include tests that required the retired engine.
+
+| Verification before renderer removal on 29 December 2026 | Result |
 | --- | --- |
 | Type check and production build | Both passed. Compared the local web assets and standalone editor byte for byte with the archive build. |
 | Unit and integration checks in `npm test` | 1,680 passed, zero skipped. |

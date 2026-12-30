@@ -1,4 +1,4 @@
-.verio-production { min-width:1024px; letter-spacing:-.01em; }
+.verio-production { letter-spacing:-.01em; }
 .verio-production h1, .verio-production h2, .ember-modal h2, .studio-heading {
   font-family:var(--v-heading);
   text-wrap:balance;
@@ -55,6 +55,12 @@
 }
 @media (max-width: 1279px) {
   .verio-production .studio-production-monitor .ember-card { padding: 16px; }
+  /* A scrollbar can put a 1024px window below the large-screen breakpoint.
+     Keep the buttons beside the title so the dock never covers Play. */
+  :is(.studio-assembly, .studio-upload-review) > :first-child {
+    flex-direction: row;
+    align-items: center;
+  }
   .studio-picture .ember-segmented { flex-wrap: wrap; }
   .studio-picture .ember-segmented-btn { white-space: normal; }
 }
@@ -119,8 +125,9 @@
   .studio-upload-grid .ember-card { padding: 14px; }
 }
 @media (max-height: 830px) {
-  .studio-upload-review > :first-child p { display: none; }
-  .studio-upload-review > :first-child h1 { font-size: 24px; line-height: 1.2; }
+  .verio-production .studio-assembly { gap: 12px; }
+  :is(.studio-assembly, .studio-upload-review) > :first-child p { display: none; }
+  :is(.studio-assembly, .studio-upload-review) > :first-child h1 { font-size: 24px; line-height: 1.2; }
   .studio-upload-review video { max-height: max(250px, calc(100dvh - 406px)); }
 }
 

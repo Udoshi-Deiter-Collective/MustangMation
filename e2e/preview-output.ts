@@ -1,0 +1,109 @@
+/** Check the sound the desktop emits, including the start of each play. See docs/TESTING_GUIDE.md. */
+import { expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import { RATE, test } from './support/isolatedOutput';
+import { previewFilm } from './support/previewParity';
+import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/sampleTopic';
+import { ensureStoryboardApproved, openStage, signIn } from './support/studio';
+
+const TONE = 1900;
+function measure(track: string, pcm: Buffer) {
+  let energy = 0, peak = 0, cos = 0, sin = 0;
+  const samples = pcm.length / 2;
+  for (let i = 0; i < samples; i++) {
+    const n = pcm.readInt16LE(2 * i);
+    const angle = 2 * Math.PI * TONE * i / RATE;
+    energy += n * n;
+    peak = Math.max(peak, Math.abs(n));
+    cos += n * Math.cos(angle);
+    sin += n * Math.sin(angle);
+  }
+  // Amplitude at the film's known frequency distinguishes it from the selected voice.
+  const marker = Math.round(2 * Math.hypot(cos, sin) / samples);
+  return { track, samples, peak, rms: Math.round(Math.sqrt(energy / samples)), marker };
+}
+
+test('muted starts are silent, only narration returns and the next player still has sound', async ({
+  browser, page, monitor,
+}, info) => {
+  test.setTimeout(150_000);
+  const code = await createSampleCopyTopic(browser, 'Monitor output');
+  try {
+    await signIn(page);
+    await selectTopic(page, code);
+    await openStage(page, 'AI Animator');
+    await ensureStoryboardApproved(page);
+    await openStage(page, 'Video Producer');
+    await page.getByRole('button', { name: /^Generate voiceover$/ }).click();
+    await expect(page.getByTestId('preview-length')).toHaveText('Length: 27.0 s (from the voiceover)', {
+      timeout: 60_000,
+    });
+
+    // Write a seekable file so WebM includes its duration and cue points.
+    const movie = info.outputPath('film-with-marker.webm');
+    execFileSync('ffmpeg', [
+      '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=180x320:r=10:d=27',
+      '-f', 'lavfi', '-i', `sine=frequency=${TONE}:sample_rate=${RATE}:duration=27`,
+      '-map', '0:v', '-map', '1:a', '-c:v', 'libvpx-vp9', '-g', '10', '-threads', '2', '-speed', '7',
+      '-c:a', 'libopus', '-f', 'webm', movie,
+    ]);
+    await previewFilm(page, code, await readFile(movie), 27);
+    await openStage(page, 'AI Animator');
+    const panel = page.getByTestId('video-preview').getByRole('group', { name: 'Video preview' });
+    const button = (name: string) => panel.getByRole('button', { name, exact: true });
+    const position = async () => Number(await panel.getByLabel('Preview position').inputValue());
+    await expect(button('Play')).toBeVisible();
+    await expect(panel.locator('video')).toHaveCount(1);
+    const readings = [];
+    for (const track of ['muted start', 'selected voice', 'muted resume', 'voice again']) {
+      const muted = track.startsWith('muted');
+      await button(muted ? 'Mute' : 'Unmute').click();
+      const time = await position();
+      const start = monitor.size();
+      await button('Play').click();
+      await expect.poll(position, { timeout: 15_000, intervals: [75, 140] }).toBeGreaterThan(time + 1.9);
+      await expect(panel.locator('video')).toHaveJSProperty('muted', true);
+      await expect(panel.locator('audio')).toHaveJSProperty('muted', muted);
+      await button('Pause').click();
+      // Drain the preceding playback queue before the next click. Include startup and the tail.
+      const stopped = monitor.size();
+      await expect.poll(() => monitor.size() - stopped).toBeGreaterThan(0.15 * RATE);
+      await expect.poll(() => monitor.samples(monitor.size() - RATE / 10).every((n) => n === 0)).toBe(true);
+      readings.push(measure(track, monitor.samples(start)));
+    }
+
+    // Positive control. If the virtual output or the source itself is silent, this must fail.
+    await panel.locator('video').evaluate((film: HTMLVideoElement) => {
+      const player = document.createElement('video');
+      player.id = 'reference';
+      player.src = film.currentSrc;
+      player.playsInline = true;
+      const trigger = document.createElement('button');
+      trigger.innerText = 'Check original audio';
+      trigger.onclick = () => { void player.play(); };
+      document.body.append(player, trigger);
+    });
+    const start = monitor.size();
+    await page.getByRole('button', { name: 'Check original audio' }).click();
+    const original = page.locator('#reference');
+    await expect.poll(() => original.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(1.7);
+    readings.push(measure('original film', monitor.samples(start)));
+    await original.evaluate((el: HTMLVideoElement) => el.pause());
+    await writeFile(info.outputPath('monitor.json'), JSON.stringify(readings, null, 2));
+    for (const row of readings) {
+      expect(row.samples, row.track).toBeGreaterThan(RATE);
+      if (row.track === 'original film') {
+        expect(row.marker, row.track).toBeGreaterThan(1500);
+      } else if (row.track.startsWith('muted')) {
+        expect(row.peak, row.track).toBe(0);
+      } else {
+        expect(row.rms, row.track).toBeGreaterThan(40);
+        expect(row.peak, row.track).toBeGreaterThan(900);
+        expect(row.marker, row.track).toBeLessThan(150);
+      }
+    }
+  } finally {
+    await removeSampleCopyTopic(browser, code);
+  }
+});

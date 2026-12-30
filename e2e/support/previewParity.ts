@@ -7,6 +7,33 @@ const w = 270,
   h = 480;
 const cells = w * h;
 
+/** Only this page sees the short test film. Desktop media engines seek with byte ranges. */
+export async function previewFilm(page: Page, code: string, movie: Buffer, filmSec: number) {
+  await page.route(`**/api/media/timeline/${code}`, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        picture: { filename: 'verified-film.webm', versionId: 9, filmSec, sync: { inSync: true, reason: null } },
+      },
+    });
+  });
+  await page.route(`**/api/media/download/${code}/verified-film.webm`, (route) => {
+    const match = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? '');
+    if (!match) return route.fulfill({ contentType: 'video/webm', body: movie });
+    const start = Number(match[1]),
+      end = Math.min(movie.length - 1, Number(match[2] || movie.length - 1));
+    return route.fulfill({
+      status: 206,
+      contentType: 'video/webm',
+      headers: { 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${movie.length}` },
+      body: movie.subarray(start, end + 1),
+    });
+  });
+}
+
 /** Compare decoded file pixels with the real player's pixels. The quarter-size
  * comparison smooths codec noise and differences in font antialiasing. */
 export async function compareMaster(
@@ -49,7 +76,9 @@ export async function compareMaster(
       },
       { w, h },
     );
-    const still = execFileSync('ffmpeg', [
+    // Decode directly to the same RGBA channels as the canvas. Going through PNG
+    // can apply a second transfer curve to decoded BT.709 samples on image load.
+    const pixels = execFileSync('ffmpeg', [
       '-nostdin',
       '-loglevel',
       'error',
@@ -64,19 +93,22 @@ export async function compareMaster(
       '-frames:v',
       '1',
       '-vf',
-      `scale=${w}:${h}:flags=area`,
-      '-c:v',
-      'png',
+      `scale=${w}:${h}:flags=area+accurate_rnd+full_chroma_int`,
+      '-pix_fmt',
+      'rgba',
       '-threads',
       '1',
       '-f',
-      'image2pipe',
+      'rawvideo',
       '-',
     ]);
     ctx.drawImage(await loadImage(Buffer.from(preview, 'base64')), index * w, 0);
-    ctx.drawImage(await loadImage(still), index * w, h);
+    expect(pixels.byteLength).toBe(cells * 4);
+    const still = ctx.createImageData(w, h);
+    still.data.set(pixels);
+    ctx.putImageData(still, index * w, h);
     const a = ctx.getImageData(index * w, 0, w, h).data;
-    const b = ctx.getImageData(index * w, h, w, h).data;
+    const b = pixels;
     let difference = 0,
       changed = 0,
       lightest = 0,
