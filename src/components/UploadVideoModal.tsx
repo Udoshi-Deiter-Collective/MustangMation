@@ -1,5 +1,5 @@
 import type { PublishPlatformId } from '../types/admin';
-import { canFinishEdit, finishEdit } from '../utils/finishEdit';
+import { canFinishEdit, finishEdit, InterruptedOptimization } from '../utils/finishEdit';
 import { editedBrief, type EditReturn } from '../utils/editReturn';
 import { EditReturnFields } from './EditReturnFields';
 import { PublishDestinations } from './PublishDestinations';
@@ -113,14 +113,21 @@ export function UploadVideoModal({
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadPct, setUploadPct] = useState(0);
-  const [error, setError] = useState<ErrorNotice | null>(null);
+  const [error, setError] = useState<(ErrorNotice & { retryOptimization?: boolean }) | null>(null);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(()=>()=>abortRef.current?.abort(),[]);
+
+  useEffect(() => {
+    // A disabled submit button can drop keyboard focus while the file is in flight.
+    if (open && !uploading && error?.retryOptimization && !dialogRef.current?.contains(document.activeElement))
+      submitRef.current?.focus();
+  }, [open, uploading, error]);
 
   const nextTopicId = useMemo(() => getNextTopicId(topics), [topics]);
   const nextTopicCode = formatTopicCode(nextTopicId);
@@ -297,7 +304,12 @@ export function UploadVideoModal({
       });
       onClose();
     } catch (err) {
-      if (!controller.signal.aborted) setError(toErrorNotice(err, 'Video upload failed.'));
+      if (!controller.signal.aborted) {
+        setError({
+          ...toErrorNotice(err, 'Video upload failed.'),
+          retryOptimization: err instanceof InterruptedOptimization,
+        });
+      }
     } finally {
       setFinishing(false);
       abortRef.current = null;
@@ -305,12 +317,13 @@ export function UploadVideoModal({
     }
   };
 
+  const submitLabel = edit ? 'Upload & check edit' : simple ? 'Upload & review' : 'Upload & audit video';
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="upload-video-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center ember-modal-scrim p-4"
+      className="fixed inset-0 z-[70] flex items-center justify-center ember-modal-scrim p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget && !uploading) onClose();
       }}
@@ -444,7 +457,7 @@ export function UploadVideoModal({
 
           {/* Destination Mode */}
           <div hidden={simple}>
-            <p className="field-label text-xs mb-1.5">Catalog destination</p>
+            <p className="field-label text-xs mb-1.5">Catalogue destination</p>
             <div role="group" aria-label="Upload destination" className="ember-segmented w-full">
               <button
                 type="button"
@@ -605,7 +618,7 @@ export function UploadVideoModal({
                 onChange={(e) => setFormatChoice(e.target.value as VideoFormat | 'auto')}
                 className="field-select"
               >
-                <option value="auto">Auto-detect from video duration (&ge;45s = 62–68s Master, &lt;45s = 30s Rapid)</option>
+                <option value="auto">Auto · Rapid under 45 s, Master from 45 s</option>
                 <option value="crosspost-65s">62–68s Cross-Post Master (&gt;60s TikTok CRP)</option>
                 <option value="rapid-30s">30s Four-Beat Rapid (27–32s)</option>
               </select>
@@ -613,7 +626,11 @@ export function UploadVideoModal({
 
             {file && canFinishEdit(file) && <label className="flex items-start gap-2.5 text-xs text-[var(--color-on-surface)] cursor-pointer">
               <input type="checkbox" checked={optimize} disabled={uploading}
-                onChange={e=>{setOptimize(e.target.checked);if(e.target.checked)setNormalize(false);}}
+                onChange={(e) => {
+                  if (error?.retryOptimization) setError(null);
+                  setOptimize(e.target.checked);
+                  if (e.target.checked) setNormalize(false);
+                }}
                 className="size-4 mt-0.5 shrink-0"/>
               <span>
                 <strong className="font-semibold">Optimize volume and bitrate</strong>
@@ -628,7 +645,11 @@ export function UploadVideoModal({
                 type="checkbox"
                 disabled={uploading}
                 checked={normalize}
-                onChange={(e) => {setNormalize(e.target.checked);if(e.target.checked)setOptimize(false);}}
+                onChange={(e) => {
+                  if (error?.retryOptimization) setError(null);
+                  setNormalize(e.target.checked);
+                  if (e.target.checked) setOptimize(false);
+                }}
                 className="size-4 mt-0.5 shrink-0"
               />
               <span>
@@ -684,6 +705,7 @@ export function UploadVideoModal({
               {uploading ? 'Cancel upload' : 'Cancel'}
             </button>
             <button
+              ref={submitRef}
               type="submit"
               disabled={uploading || !file}
               aria-busy={uploading}
@@ -694,7 +716,7 @@ export function UploadVideoModal({
               ) : (
                 <Upload className="size-4" />
               )}
-              {uploading ? 'Processing…' : edit ? 'Upload & check edit' : simple ? 'Upload & review' : 'Upload & audit video'}
+              {uploading ? 'Processing…' : error?.retryOptimization ? 'Retry optimization & upload' : submitLabel}
             </button>
           </div>
         </form>

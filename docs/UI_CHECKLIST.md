@@ -35,7 +35,7 @@ Each check identifies implemented interface states. The test map below identifie
 - [x] Export, later frame and clean photo, stills, GIF size checks, HTML package, video, row and size selection, ZIP manifest, captions, proof PDF, cancellation and errors
 - [x] Preparation for production, chosen script, line-per-panel mapping, local timing read, final card, confirmation and separate draft. Preparation for publishing, portrait version, revision check, channel choice and file measurement
 - [x] Editing kit for one selected creative and placement. Check clean scene clips, transparent titles, manifest, canceled export, recovered focus and the size of the downloaded file.
-- [x] Upload video with optional editing manifest, explicit apply and removal, original file preservation, portrait finishing and separate measurement and visual review results.
+- [x] Upload video with optional editing manifest, explicit apply and removal, original file preservation, portrait finishing, keyboard retry after interrupted optimization and separate measurement and visual review results.
 
 ## Production workspace
 - [x] Sidebar, stage disclosure, project transfer, campaign workspace link, search, breadcrumb, help, theme and user menu

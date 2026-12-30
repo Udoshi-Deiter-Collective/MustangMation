@@ -48,6 +48,8 @@ Do not copy lines from spreadsheets into a sponsored post without checking punct
 6. Review all eleven checks. A flattened upload can pass eight measurements. **First proof figure**, **Safe zones** and **Brand fonts loaded** require your visual review. Watch the full video with sound. Check the first claim and proof, captions, actual brand lettering, key visuals and exact required wording. If a silent stretch exceeds half a second, adjust the mix or cut. Volume optimization cannot fill a gap.
 7. For a rejected edit, choose **Replace video** on that production and recheck. For a passing edit, continue to the Publisher. Verify the post copy, channel accounts and visibility, then explicitly confirm any delivery. An exported ZIP, upload or successful file report does not publish anything.
 
+If the connection drops during optimization, keep the dialog open. It retains your chosen file and settings. Once the connection returns, choose **Retry optimization & upload**. Verio requests a new copy only when you retry. The existing production keeps its previous file and checks until the replacement arrives.
+
 ![Upload dialog with the kit title, public copy and required wording ready for review](screenshots/23-return-edit.png)
 
 ## Inspect a cut on the finished file

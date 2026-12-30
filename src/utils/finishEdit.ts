@@ -1,6 +1,13 @@
 import { finishVideo } from '../campaign/client';
 import { FORMATS } from '../campaign/model';
 
+/** This attempt failed before the optimized copy could reach File QA. */
+export class InterruptedOptimization extends Error {
+  constructor(cause: unknown) {
+    super('The optimized copy didn’t arrive. Your file and settings are still selected. Check your connection and try again.', { cause });
+  }
+}
+
 export function canFinishEdit(file: Pick<File, 'size' | 'name'>) {
   return /\.(mp4|webm)$/i.test(file.name) && file.size > 0 && file.size <= 192 * 1024 * 1024;
 }
@@ -42,7 +49,14 @@ export async function finishEdit(file: File, signal: AbortSignal) {
   signal.throwIfAborted();
   const mime = /\.webm$/i.test(file.name) ? 'video/webm' : 'video/mp4';
   // No campaign binding or approval is inherited by an external edit.
-  const mp4 = await finishVideo(file.slice(0, file.size, mime), signal);
+  const mp4 = await finishVideo(file.slice(0, file.size, mime), signal).catch((error: unknown) => {
+    // Fetch can fail before the response or while reading its body. Preserve
+    // explicit cancellation and the server's own format and size diagnostics.
+    signal.throwIfAborted();
+    if (error instanceof TypeError || (error instanceof DOMException && ['NetworkError', 'AbortError'].includes(error.name)))
+      throw new InterruptedOptimization(error);
+    throw error;
+  });
   signal.throwIfAborted();
   return new File([mp4], file.name.replace(/\.(mp4|webm)$/i, '').slice(0, 120) + '-optimized.mp4', {
     type: 'video/mp4',
