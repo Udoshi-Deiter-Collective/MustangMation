@@ -46,7 +46,7 @@ try {
   const message = process.env.STUDIO_MCP_TOKEN && err instanceof Error && err.message.startsWith('STUDIO_MCP_TOKEN')
     ? 'STUDIO_MCP_TOKEN is not an active personal MCP token.'
     : err instanceof Error ? err.message : String(err);
-  process.stderr.write(`Mustangmation MCP stdio server cannot start: ${message}\n`);
+  process.stderr.write(`Verio MCP stdio server cannot start: ${message}\n`);
   process.exit(1);
 }
 
@@ -68,14 +68,17 @@ if (usesServiceIdentity) {
 }
 getLogger().info(
   { transport: 'stdio', identity: usesServiceIdentity ? 'Service' : 'personal token' },
-  'MustangMation MCP stdio server ready',
+  'Verio MCP stdio server ready',
 );
+
+// Two functions instead of the full catalogue, for clients with a small tool limit or context window.
+const compact = process.argv.includes('--compact');
 
 const inFlight = new Set<Promise<void>>();
 
 rl.on('line', (line) => {
   // handleMcpStdioLine never rejects: parse failures are -32700, everything else -32600/-32603.
-  const task = handleMcpStdioLine(line, { resolveIdentity }).then((response) => {
+  const task = handleMcpStdioLine(line, { resolveIdentity, compact }).then((response) => {
     if (response) process.stdout.write(`${JSON.stringify(response)}\n`);
   });
   inFlight.add(task);

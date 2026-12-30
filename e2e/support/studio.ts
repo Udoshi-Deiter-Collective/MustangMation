@@ -25,7 +25,7 @@ export function studioCredentials(role: E2eRole = 'admin'): { email: string; pas
 export async function signIn(
   page: Page,
   role: E2eRole = 'admin',
-  options?: { keepOnboarding?: boolean },
+  options?: { keepOnboarding?: boolean; campaigns?: boolean },
 ): Promise<void> {
   const { email, password } = studioCredentials(role);
   if (!options?.keepOnboarding) {
@@ -38,10 +38,14 @@ export async function signIn(
       }
     });
   }
-  await page.goto('/studio');
+  await page.goto(options?.campaigns ? '/studio' : '/production');
   await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
+  if (options?.keepOnboarding) {
+    await expect(page.getByRole('dialog', {name: 'Welcome to Verio'})).toBeVisible();
+    return;
+  }
   // The workspace restores the last-open stage, so the landing heading is not always Stage 1.
   await expect(page.getByRole('button', { name: /^Account: / })).toBeVisible();
 }
@@ -94,6 +98,20 @@ export async function openStage(page: Page, name: StageName): Promise<void> {
 export async function selectTopic013(page: Page): Promise<void> {
   await openStage(page, 'The List');
   await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '013', exact: true }) }).first().click();
+}
+
+export async function openStoryboardPanel(page:Page, index:number) {
+  const panel=page.getByTestId('storyboard-panel-'+index);
+  await expect(panel).toBeVisible();
+  if (await panel.getAttribute('aria-pressed') !== 'true') await panel.click();
+  await expect(panel).toHaveAttribute('aria-pressed','true');
+}
+
+export async function reopenStoryboardNote(page:Page) {
+  await openStoryboardPanel(page,2);
+  const notes=page.getByTestId('panel-critic-notes');
+  await notes.getByRole('button',{name:'Re-open note'}).first().click({timeout:10000});
+  await expect(notes.getByRole('button',{name:'Mark resolved'}).first()).toBeVisible();
 }
 
 export async function ensureStoryboardApproved(page: Page): Promise<void> {

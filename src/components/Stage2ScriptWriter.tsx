@@ -1,8 +1,9 @@
+import { advertisingBrief, REQUIRED_LINE, requiredLine } from '../campaign/direction';
 import { useEffect, useRef, useState } from 'react';
 import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
 import { StageMenu } from './StageMenu';
 import type { ReferenceDraft } from '../utils/scriptReferences';
-import { Loader2, RefreshCw, ArrowRight, AlertTriangle, SearchCheck, Trash2, FileText } from 'lucide-react';
+import { Loader2, ArrowRight, AlertTriangle, SearchCheck, Trash2, FileText } from 'lucide-react';
 import { CitationEditor } from './CitationEditor';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { sourcedSummary, type CitationEdit } from '../utils/citations';
@@ -100,6 +101,7 @@ export function Stage2ScriptWriter({
   onBack,
   onDeleteTopic,
 }: Stage2ScriptWriterProps) {
+  const commercial = advertisingBrief(topic);
   const script = run?.stage2;
   const [manifestModalOpen, setManifestModalOpen] = useState(false);
   const videoStyleRef = useRef<HTMLDivElement>(null);
@@ -107,14 +109,14 @@ export function Stage2ScriptWriter({
   const hasRunningClips = jobs.active.some(
     (j) =>
       j.topicId === topic.id &&
-      j.kind === 'scene_clip' &&
+      (j.kind === 'scene_clip' || j.kind === 'video') &&
       (j.state === 'queued' || j.state === 'running'),
   );
   const savedVideoStyle = runVideoStyle(run);
   const effectiveVideoStyle = savedVideoStyle ?? defaultStyleOf(styleLibrary.styles ?? []);
 
   useEffect(() => {
-    if (!scrollToVideoStyle || !script) return;
+    if (!scrollToVideoStyle) return;
     const node = videoStyleRef.current;
     if (node) {
       node.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -167,15 +169,20 @@ export function Stage2ScriptWriter({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
           <p className="ember-overline text-[var(--color-primary-strong)]">
-            Stage 2 · AI Script Writer · Pillar {pillar.code}
+            {commercial ? 'Video studio · Commercial script' : 'Stage 2 · AI Script Writer · Pillar ' + pillar.code}
           </p>
           <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
             <span className="ember-data mr-2">#{topic.topicCode}</span>
             {topic.title}
           </h1>
-          <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
+          {commercial ? <details className="mt-2 text-sm max-w-[72ch]">
+            <summary className="cursor-pointer font-semibold text-[var(--color-primary-strong)]">View campaign brief</summary>
+            <p className="mt-2 whitespace-pre-line break-words text-[var(--color-on-surface-variant)]">{commercial.split('\n').slice(1).map((line,i)=>
+              !i && line.startsWith(REQUIRED_LINE) ? (requiredLine(commercial) ? REQUIRED_LINE + requiredLine(commercial) : '') : line
+            ).filter(Boolean).join('\n')}</p>
+          </details> : <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
             {topic.learningPearl}
-          </p>
+          </p>}
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -189,7 +196,7 @@ export function Stage2ScriptWriter({
                 format === 'crosspost-65s' ? 'ember-segmented-btn-active' : ''
               }`}
             >
-              62–68s Cross-Post Master
+              {commercial ? '65s spot' : '62–68s Cross-Post Master'}
             </button>
             <button
               type="button"
@@ -199,29 +206,13 @@ export function Stage2ScriptWriter({
                 format === 'rapid-30s' ? 'ember-segmented-btn-active' : ''
               }`}
             >
-              30s Four-Beat Rapid
+              {commercial ? '30s spot' : '30s Four-Beat Rapid'}
             </button>
           </div>
 
-          {script && (
-            <button
-              type="button"
-              onClick={onGenerateScript}
-              disabled={isGenerating}
-              aria-busy={isGenerating}
-              className="btn btn-outline"
-            >
-              {isGenerating ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <RefreshCw className="size-4" />
-              )}
-              Regenerate script
-            </button>
-          )}
-
           <StageMenu
             items={[
+              ...(script ? [{label:'Export manifest',icon:FileText,testId:'stage2-export-manifest',onSelect:()=>setManifestModalOpen(true)}] : []),
               ...(onDeleteTopic ? [{ label: 'Delete topic', icon: Trash2, onSelect: () => onDeleteTopic(topic), disabled: isGenerating, destructive: true }] : []),
             ]}
           />
@@ -239,17 +230,38 @@ export function Stage2ScriptWriter({
         </div>
       )}
 
+            <div
+              id="stage2-video-style"
+              ref={videoStyleRef}
+              data-testid="stage2-video-style"
+              className="ember-card p-6 space-y-3"
+            >
+              <div>
+                <h3 className="text-base font-semibold text-[var(--color-on-surface)]">
+                  Video Style Direction
+                </h3>
+                <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)]">
+                  This theme directs the storyboard, illustrations and motion. Changing theme keeps locked illustrations and resets other panels for review.
+                </p>
+              </div>
+              <VisualStylePicker
+                library={styleLibrary}
+                value={savedVideoStyle}
+                onChange={onVideoStyleChange}
+                locked={hasRunningClips}
+              />
+            </div>
       {!script && !isGenerating && (
         <section className="space-y-4">
           <div className="ember-card p-10 text-center">
             <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-              No script compiled for Topic <span className="ember-data">#{topic.topicCode}</span>
+              {commercial ? 'Turn your brief into a video script' : <>No script compiled for Topic <span className="ember-data">#{topic.topicCode}</span></>}
             </h2>
             <p className="mt-2 text-sm text-[var(--color-on-surface-variant)] max-w-[60ch] mx-auto">
-              Run Stage 2 to synthesize a fact-checked research brief, generate the payoff first, build three single-variable hook variants, and time the voiceover beats for{' '}
-              {format === 'crosspost-65s'
-                ? 'a 62–68s monetizable cross-post master (>1:00 TikTok CRP gate).'
-                : 'a tight 30-second four-beat educational animation (~75–85 words).'}
+              {commercial ? <>Review the brief and references, then choose Write script for three opening lines, a product demonstration and a timed call to action.
+                {format === 'crosspost-65s' ? ' The longer version targets 62–68 seconds.' : ' The short version targets 30 seconds.'} Check product details and required wording before approval.</> :
+                <>Build a research brief, compare three opening lines and time the voiceover for {format === 'crosspost-65s' ?
+                  'a 62–68 second video.' : 'a 30-second, four-part animation.'}</>}
             </p>
           </div>
 
@@ -260,6 +272,7 @@ export function Stage2ScriptWriter({
             disabled={isGenerating}
             hasScript={false}
           />
+          <button className="btn btn-primary" type="button" onClick={onGenerateScript}>Write script</button>
 
         </section>
       )}
@@ -269,6 +282,7 @@ export function Stage2ScriptWriter({
           topicCode={topic.topicCode}
           format={format}
           learnedHookCount={learnedHooks.length}
+          commercial={!!commercial}
         />
       )}
 
@@ -278,7 +292,7 @@ export function Stage2ScriptWriter({
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                2A. Research Synthesis
+                {commercial ? '2A. Product facts and claims' : '2A. Research Synthesis'}
               </h2>
               <span className="ember-badge ember-badge-brand">
                 Keyword: {script.topicKeyword}
@@ -304,7 +318,7 @@ export function Stage2ScriptWriter({
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
               {script.researchStats.map((stat, idx) => (
                 <div key={idx} className="ember-card p-6">
                   <p className="ember-data-display text-[var(--color-on-surface)]">
@@ -340,7 +354,7 @@ export function Stage2ScriptWriter({
             <div className="ember-card p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-7 space-y-3">
                 <h3 className="text-base font-semibold text-[var(--color-on-surface)]">
-                  Fact-Checked Brief
+                {commercial ? 'Details to verify' : 'Fact-Checked Brief'}
                 </h3>
                 <ul className="space-y-2 text-sm text-[var(--color-on-surface-variant)] leading-6 list-disc pl-5">
                   {script.researchBullets.map((b, i) => (
@@ -350,7 +364,7 @@ export function Stage2ScriptWriter({
               </div>
               <div className="lg:col-span-5 space-y-4 border-t lg:border-t-0 lg:border-l border-[var(--color-outline-variant)] pt-4 lg:pt-0 lg:pl-6">
                 <h3 className="text-base font-semibold text-[var(--color-on-surface)]">
-                  2B. Key Learning Pearls
+                {commercial ? '2B. Audience benefits' : '2B. Key Learning Pearls'}
                 </h3>
                 {script.learningPearls.map((pearl, idx) => (
                   <div
@@ -379,7 +393,7 @@ export function Stage2ScriptWriter({
           <section className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                2C. Payoff-First Architecture & 3 Hook Variants [TEST]
+                {commercial ? '2C. Three opening lines' : '2C. Payoff-First Architecture & 3 Hook Variants'}
               </h2>
               <span className="text-xs text-[var(--color-on-surface-variant)]">
                 Click any variant to swap Beat 1 voiceover
@@ -389,7 +403,7 @@ export function Stage2ScriptWriter({
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="ember-card p-6">
                 <p className="ember-overline text-[var(--color-on-surface-variant)]">
-                  Payoff Promised & Delivered (Generate payoff first)
+                {commercial ? 'Product promise' : 'Payoff Promised & Delivered (Generate payoff first)'}
                 </p>
                 <p className="mt-2 text-base text-[var(--color-on-surface)] leading-6">
                   {script.payoffStatement}
@@ -397,7 +411,7 @@ export function Stage2ScriptWriter({
               </div>
               <div className="ember-card p-6">
                 <p className="ember-overline text-[var(--color-primary-strong)]">
-                  Spoken Send Trigger (Instagram Sends ÷ Reach lever)
+                {commercial ? 'Spoken call to action' : 'Spoken Send Trigger (Instagram Sends ÷ Reach lever)'}
                 </p>
                 <p className="mt-2 text-base font-semibold text-[var(--color-on-surface)] leading-6">
                   “{script.sendTriggerLine}”
@@ -531,28 +545,6 @@ export function Stage2ScriptWriter({
               ))}
             </div>
 
-            {/* Video Style Selector (bottom of Section 2D — feeds Export Manifest & Stage 3D) */}
-            <div
-              id="stage2-video-style"
-              ref={videoStyleRef}
-              data-testid="stage2-video-style"
-              className="ember-card p-6 space-y-3"
-            >
-              <div>
-                <h3 className="text-base font-semibold text-[var(--color-on-surface)]">
-                  Video Style Direction
-                </h3>
-                <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)]">
-                  Sets the visual look compiled into the Export Manifest and used when Stage 3D generates video clips.
-                </p>
-              </div>
-              <VisualStylePicker
-                library={styleLibrary}
-                value={savedVideoStyle}
-                onChange={onVideoStyleChange}
-                locked={hasRunningClips}
-              />
-            </div>
           </section>
 
           {/* Learned Hook Formulas fed back from Stage 5 */}
@@ -593,7 +585,7 @@ export function Stage2ScriptWriter({
         </>
       )}
 
-      <StageActionBar
+      {(script || isGenerating) && <StageActionBar
         testId="stage2-next-bar"
         back={{ label: 'Topics', onClick: onBack }}
         tone={isGenerating ? 'busy' : script && bannedHits.length === 0 ? 'ready' : 'todo'}
@@ -608,27 +600,16 @@ export function Stage2ScriptWriter({
           <span className="ember-data">{metrics.totalWords} words · about {metrics.spokenDurationSec}s spoken · {metrics.timelineDurationSec}s timeline</span>
         )}
       >
-        {script && (
-          <button
-            type="button"
-            data-testid="stage2-export-manifest"
-            onClick={() => setManifestModalOpen(true)}
-            className="btn btn-outline"
-          >
-            <FileText className="size-4" aria-hidden="true" />
-            Export manifest
-          </button>
-        )}
         <StageActionButton
           onClick={script ? onProceedToStage3 : onGenerateScript}
           disabled={isGenerating}
           aria-busy={isGenerating}
           className="btn btn-primary"
         >
-          {isGenerating ? 'Writing…' : script ? 'Continue to storyboard' : 'Write script'}
+          {isGenerating ? 'Writing…' : script ? (run?.stage3 ? 'Review storyboard' : 'Approve script & create storyboard') : 'Write script'}
           {!isGenerating && <ArrowRight className="size-4" aria-hidden="true" />}
         </StageActionButton>
-      </StageActionBar>
+      </StageActionBar>}
     </div>
   );
 }

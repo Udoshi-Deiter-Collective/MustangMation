@@ -334,7 +334,7 @@ export function WordTimingEditor({ topicId, scenes, topicTitle, masterAudioUrl, 
                     <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-on-surface-variant)]">
                       Caption {group.caption}
                     </p>
-                    {/* Focusable, labelled scroll region: at phone width the controls column scrolls instead of being squeezed. */}
+                    {/* Focusable, labelled scroll region: scroll the controls column when space is limited. */}
                     <div
                       role="region"
                       tabIndex={0}

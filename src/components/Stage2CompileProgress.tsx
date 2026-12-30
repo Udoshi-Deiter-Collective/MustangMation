@@ -7,6 +7,7 @@ interface Stage2CompileProgressProps {
   topicCode: string;
   format: VideoFormat;
   learnedHookCount: number;
+  commercial?: boolean;
 }
 
 const SECTIONS = [
@@ -40,6 +41,7 @@ export function Stage2CompileProgress({
   topicCode,
   format,
   learnedHookCount,
+  commercial,
 }: Stage2CompileProgressProps) {
   const [elapsedMs, setElapsedMs] = useState(0);
 
@@ -48,6 +50,17 @@ export function Stage2CompileProgress({
     const id = window.setInterval(() => setElapsedMs(Date.now() - start), 200);
     return () => window.clearInterval(id);
   }, []);
+
+  if (commercial) return (
+    <section role="status" data-testid="stage2-compile-progress" className="ember-card p-6 flex items-center gap-4">
+      <Loader2 className="size-5 animate-spin text-[var(--color-primary-strong)]" aria-hidden="true" />
+      <div className="flex-1">
+        <h2 className="font-semibold">Writing your {format === 'crosspost-65s' ? '65' : '30'}-second script…</h2>
+        <p className="text-sm text-[var(--color-on-surface-variant)]">The script will include product facts, three alternative openings and timed narration.</p>
+      </div>
+      <span className="ember-data" aria-hidden="true">{Math.floor(elapsedMs/1000)}s</span>
+    </section>
+  );
 
   const activeIdx = Math.min(
     SECTIONS.length - 1,

@@ -44,7 +44,7 @@ test('serializeScheduleIcs produces valid folded RFC 5545 output that round-trip
       pillarName: 'Water & Weather',
       studioUrl: 'https://studio.example.test',
     }],
-    { calendarName: 'MustangMation Editorial', timezone: 'America/New_York', now: new Date('2026-12-22T12:00:00.000Z') },
+    { calendarName: 'Verio Editorial', timezone: 'America/New_York', now: new Date('2026-12-22T12:00:00.000Z') },
   );
 
   assert.ok(ics.startsWith('BEGIN:VCALENDAR\r\n'));

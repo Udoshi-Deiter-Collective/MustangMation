@@ -27,7 +27,13 @@ const PRESENTER_IMAGE = { versionId: 1, filename: 'presenter.png', sha256: 'a'.r
 
 let db: TestDatabase;
 
-const seedRun = (): ProductionRun => structuredClone(createSeedWorkspace().runs[13]) as ProductionRun;
+const seedRun = (): ProductionRun => {
+  const run = structuredClone(createSeedWorkspace().runs[13]) as ProductionRun;
+  // These fixtures predate opt-in watermarks. Keep the historical hashes
+  // pinned to the choice that was actually saved, independent of new defaults.
+  run.stage4!.audioDirection.includeBrandMark = true;
+  return run;
+};
 const withStage4 = (over: Partial<NonNullable<ProductionRun['stage4']>>): ProductionRun => {
   const run = seedRun();
   return { ...run, stage4: { ...run.stage4!, ...over } };
@@ -118,10 +124,10 @@ test('the picture follows the chosen kind, and a film of the other kind is refus
     ['drawn', NO_FILM, 'studio', null],
     ['drawn', ILLUSTRATED_FILM, 'studio', null],
     ['drawn', PRESENTER_FILM, 'studio', null],
-    ['illustrated', NO_FILM, 'studio', null],
+    ['illustrated', NO_FILM, 'studio', 'Generate the selected video before rendering. Choose Slideshow explicitly to use still images.'],
     ['illustrated', ILLUSTRATED_FILM, 'video', null],
     ['illustrated', PRESENTER_FILM, 'video', NOT_ILLUSTRATED],
-    ['presenter', NO_FILM, 'studio', null],
+    ['presenter', NO_FILM, 'studio', 'Generate the selected video before rendering. Choose Slideshow explicitly to use still images.'],
     ['presenter', ILLUSTRATED_FILM, 'video', NOT_PRESENTER],
     ['presenter', PRESENTER_FILM, 'video', null],
     [undefined, NO_FILM, 'studio', null],

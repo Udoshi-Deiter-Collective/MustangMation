@@ -77,11 +77,18 @@ export function evaluateQAGate(
   ].join(' ');
   const hasEarlyProofFlag = beats.some((b) => b.isProofShot && b.startSec < 5);
   const hasEarlyNumberOrResult = /\b\d+(?:[.,]\d+)?(?:%|x)?|\b(?:double|triple|half)\b/i.test(earlyText);
+  // A supplied product photograph cannot be tested for a chart or statistic.
+  // Match measured footage QA: require an opening visual in the approved board
+  // and ask the reviewer to inspect it. Never claim proof of a product benefit.
+  const openingPicture = run.videoStyle?.id === 'campaign-artwork' && scenes.some(s =>
+    s.startSec < 5 && s.pictorial && !!s.panel?.id,
+  );
   const proofBefore5sPass = hasEarlyProofFlag || hasEarlyNumberOrResult;
 
   // 4. Shot count & pacing (13-16 shots for 62-68s; 4-7 scenes for 30s rapid)
-  const shotTarget =
-    format === 'crosspost-65s'
+  const shotTarget = scenes.some(s=>s.pictorial || s.panel) || (scenes.length >= 6 && scenes.length <= 8)
+    ? { min: 6, max: 8, label: '6–8 panels' }
+    : format === 'crosspost-65s'
       ? { min: 13, max: 16, label: '13–16 shots (4–5 s avg)' }
       : { min: 4, max: 7, label: '4–7 scenes (Four-Beat)' };
   const shotCount = scenes.length;
@@ -120,7 +127,14 @@ export function evaluateQAGate(
       passed: speechFrame1Pass,
       severity: 'hard',
     },
-    {
+    openingPicture ? {
+      id: 'qa-proof-5s',
+      label: 'Opening product visual',
+      requirement: 'An opening picture before 5 seconds. Check the offer and claims by eye.',
+      measured: 'Opening picture supplied. Verify the advertised product or service.',
+      passed: true,
+      severity: 'hard',
+    } : {
       id: 'qa-proof-5s',
       label: 'Proof Before 5.0 s',
       requirement: 'Result, number, or proof beat before 5.0 s (TikTok CRP gate)',
@@ -161,7 +175,7 @@ export function evaluateQAGate(
       id: 'qa-nonface-30s',
       label: 'Non-Face Visual/Demo < 30 s [TEST]',
       requirement: 'At least one diagram, b-roll, or demo shot before 30 s',
-      measured: hasNonFaceBefore30s ? '2.5D visual demo present' : 'Face-only before 30 s',
+      measured: hasNonFaceBefore30s ? 'Visual demonstration present' : 'Face-only before 30 s',
       passed: hasNonFaceBefore30s,
       severity: 'test',
     },

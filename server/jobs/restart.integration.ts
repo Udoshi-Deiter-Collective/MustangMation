@@ -116,8 +116,7 @@ test('JOB-03: SIGKILL recovery, interruption rules, and SIGTERM drain', { timeou
     const exitCode = b.exit;
     await b.stop();
     assert.ok(Date.now() - started < 15_000, 'shutdown exceeded the grace period');
-    // tsx relays SIGTERM and reports the signal convention (143) even when the server exited 0 on its own; a SIGKILL would be 137.
-    assert.ok([0, 143].includes((await exitCode) as number), `unexpected exit code ${String(await exitCode)}`);
+    assert.equal(await exitCode, 0, 'the production Node process must exit cleanly after SIGTERM');
     const drained = await jobRow(forced.job.id);
     assert.equal(drained.state, 'queued');
     assert.equal(drained.resumed_after_restart, true);

@@ -1,148 +1,344 @@
-/**
- * The app's free preview: the composition the server renders, measured with the same code, in a Remotion Player.
- * Not part of the render bundle.
- */
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
-import { Player, type PlayerRef } from '@remotion/player';
-import { Html5Audio } from 'remotion';
+/** Desktop monitor for the same measured frames the server encodes. */
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { Download, StepBack, StepForward } from 'lucide-react';
+import { PreviewDownload } from '../components/PreviewDownload';
 import { FPS } from '../utils/narrationTimeline';
-import { BRAND_FONT_FILES } from './brand';
-import { measureLayout } from './layout';
-import { MasterComposition } from './MasterComposition';
-import type { MasterInput, MasterProps } from './props';
+import { frameCount, preparePreview, PreviewPlayback } from '../utils/previewPlayback';
+import { FRAME_SIZE, measureLayout, renderFrame } from './compositor';
+import type { MasterInput, ResolvedLayout } from './props';
 
-type PreviewProps = MasterProps & { narrationSpeed: number; narrationLeadSec: number };
-
-/** The render is given a take already trimmed and at the timeline's tempo; here the stored take is played that way instead. */
-function PreviewComposition({ narrationSpeed, narrationLeadSec, ...props }: PreviewProps) {
-  return (
-    <>
-      <MasterComposition {...props} audio={null} />
-      {props.audio && props.assets.audio
-        ? <Html5Audio src={props.assets.audio} playbackRate={narrationSpeed} trimBefore={Math.round(narrationLeadSec * FPS)} /> : null}
-    </>
-  );
-}
-
-async function loadBrandFonts(): Promise<void> {
-  // A face that fails leaves a false entry in layout.fonts, which is shown; it must not stop the preview.
-  await Promise.allSettled(BRAND_FONT_FILES.map(({ family, weight }) => document.fonts.load(`${weight} 48px "${family}"`)));
-  await document.fonts.ready;
-}
-
-const FRAME: CSSProperties = { width: '100%', aspectRatio: '9 / 16', overflow: 'hidden', borderRadius: 'var(--radius-xl)', backgroundColor: '#0E1117' };
+type Props = { captionTiming?:string; requiredWording?:string; input: MasterInput; narrationSpeed: number; narrationLeadSec: number; label: string };
+type Prepared = Awaited<ReturnType<typeof preparePreview>>;
+const FRAME: CSSProperties = {
+  // Keep the controls full width as the picture shrinks for short desktops.
+  justifySelf: 'center',
+  width: 'min(100%, clamp(154px, calc((100dvh - 496px) * 9 / 16), 300px))',
+  aspectRatio: '9 / 16',
+  overflow: 'hidden',
+  borderRadius: 'var(--radius-xl)',
+  backgroundColor: '#0E1117',
+  display: 'grid',
+  placeItems: 'center',
+  position: 'relative',
+};
 const NOTE: CSSProperties = { margin: 0, fontSize: 13, lineHeight: '20px', color: 'var(--color-on-surface-variant)' };
 const BUTTON: CSSProperties = {
-  minWidth: 72, minHeight: 36, padding: '4px 12px', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-outline)',
-  backgroundColor: 'transparent', color: 'var(--color-on-surface)', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+  minWidth: 64,
+  minHeight: 36,
+  padding: '4px 10px',
+  borderRadius: 'var(--radius-md)',
+  border: '1px solid var(--color-outline)',
+  backgroundColor: 'transparent',
+  color: 'var(--color-on-surface)',
+  fontSize: 13,
+  fontWeight: 600,
+  cursor: 'pointer',
 };
+const icon = { ...BUTTON, minWidth: 36, padding: '4px 8px', display: 'inline-grid', placeItems: 'center' };
 
-/** Native controls outside the picture: the Player's own seek bar cannot be reached by keyboard, and it covers the frame. */
-function Transport({ player, durationInFrames, hasSound }: { player: RefObject<PlayerRef | null>; durationInFrames: number; hasSound: boolean }) {
-  const [frame, setFrame] = useState(0);
-  const [playing, setPlaying] = useState(false);
+function releaseMedia(el: HTMLMediaElement | null) {
+  if (!el) return;
+  el.pause();
+  el.removeAttribute('src');
+  el.load();
+}
+
+/** A guide, text or camera edit keeps the current frame. A new source or timebase
+ * gets a fresh transport, so a pending decode cannot revive the previous take. */
+export function PreviewPlayer(props: Props) {
+  const { input, narrationSpeed, narrationLeadSec } = props;
+  const [attempt, setAttempt] = useState(0);
+  const key = JSON.stringify([
+    attempt,
+    input.assets,
+    input.picture,
+    input.includeBrandMark,
+    input.scenes.map((s) => [s.sceneNumber, s.panelUrl]),
+    input.timeline.durationSec,
+    narrationSpeed,
+    narrationLeadSec,
+  ]);
+  return <CanvasPreview key={key} {...props} retry={() => setAttempt((n) => n + 1)} />;
+}
+
+function CanvasPreview({ input, narrationSpeed, narrationLeadSec, label, retry, captionTiming, requiredWording }: Props & { retry: () => void }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  const film = useRef<HTMLVideoElement>(null);
+  const session = useRef<PreviewPlayback | null>(null);
+  const [initial] = useState(input);
+  const model = useRef<{ input: MasterInput; layout: ResolvedLayout } | null>(null);
+  const [ready, setReady] = useState<Prepared>();
+  const [problem, setProblem] = useState('');
   const [muted, setMuted] = useState(false);
-
-  useEffect(() => {
-    const current = player.current;
-    if (!current) return;
-    const onFrame = (event: { detail: { frame: number } }) => setFrame(event.detail.frame);
-    const onPlay = () => setPlaying(true);
-    const onStop = () => setPlaying(false);
-    const onMute = (event: { detail: { isMuted: boolean } }) => setMuted(event.detail.isMuted);
-    current.addEventListener('frameupdate', onFrame);
-    current.addEventListener('play', onPlay);
-    current.addEventListener('pause', onStop);
-    current.addEventListener('ended', onStop);
-    current.addEventListener('mutechange', onMute);
-    return () => {
-      current.removeEventListener('frameupdate', onFrame);
-      current.removeEventListener('play', onPlay);
-      current.removeEventListener('pause', onStop);
-      current.removeEventListener('ended', onStop);
-      current.removeEventListener('mutechange', onMute);
-    };
-  }, [player]);
-
-  // The slider moves at once: waiting for the Player's event would put it back, and its closing change event would then
-  // seek to the old place.
-  const seek = (toSec: number) => {
-    const target = Math.min(durationInFrames - 1, Math.round(toSec * FPS));
-    setFrame(target);
-    player.current?.seekTo(target);
-  };
+  const [{ frame, playing, seeking }, setPosition] = useState({ frame: 0, playing: false, seeking: false });
+  const total = initial.timeline.durationSec;
+  const frames = frameCount(total);
   const seconds = frame / FPS;
-  const total = durationInFrames / FPS;
-  return (
-    <div style={{ display: 'grid', gap: 8 }}>
-      <input
-        type="range" min={0} max={total} step={0.1} value={seconds} aria-label="Preview position"
-        aria-valuetext={`${seconds.toFixed(1)} of ${total.toFixed(1)} seconds`} style={{ width: '100%', cursor: 'pointer' }}
-        onChange={(event) => seek(Number(event.target.value))}
-      />
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <button type="button" style={BUTTON} onClick={(event) => player.current?.toggle(event)}>{playing ? 'Pause' : 'Play'}</button>
-        {hasSound ? (
-          <button type="button" style={BUTTON} onClick={() => (muted ? player.current?.unmute() : player.current?.mute())}>{muted ? 'Unmute' : 'Mute'}</button>
-        ) : null}
-        <span data-testid="preview-time" style={{ ...NOTE, marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }}>
-          {seconds.toFixed(1)} / {total.toFixed(1)} s
-        </span>
-      </div>
-    </div>
-  );
-}
 
-function ReadyPlayer({ props }: { props: PreviewProps }) {
-  const player = useRef<PlayerRef>(null);
-  const durationInFrames = Math.round(props.timeline.durationSec * FPS);
-  return (
-    <>
-      <div style={FRAME}>
-        <Player
-          ref={player} component={PreviewComposition} inputProps={props} durationInFrames={durationInFrames} fps={FPS}
-          compositionWidth={1080} compositionHeight={1920} clickToPlay acknowledgeRemotionLicense
-          // With this on, the Player moves the page's focus to itself when it appears.
-          spaceKeyToPlayOrPause={false}
-          style={{ width: '100%' }}
-        />
-      </div>
-      <Transport player={player} durationInFrames={durationInFrames} hasSound={props.audio !== null} />
-    </>
-  );
-}
-
-export function PreviewPlayer({ input, narrationSpeed, narrationLeadSec, label }: {
-  input: MasterInput; narrationSpeed: number; narrationLeadSec: number; label: string;
-}) {
-  const [ready, setReady] = useState<PreviewProps | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  // The last measured preview stays up while an edit is measured, so typing does not blank it.
   useEffect(() => {
-    const controller = new AbortController();
-    void loadBrandFonts()
-      .then(() => {
-        if (controller.signal.aborted) return;
-        setReady({ ...input, narrationSpeed, narrationLeadSec, layout: measureLayout(input) });
-        setFailed(false);
+    const control = new AbortController();
+    const sound = audio.current,
+      movie = film.current;
+    void preparePreview(initial, sound, movie, control.signal)
+      .then((loaded) => {
+        if (!control.signal.aborted) setReady(loaded);
       })
-      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
-    return () => controller.abort();
-  }, [input, narrationSpeed, narrationLeadSec]);
+      .catch((error: unknown) => {
+        if (!control.signal.aborted)
+          setProblem(error instanceof Error ? error.message : 'The preview could not be prepared.');
+      });
+    return () => {
+      control.abort();
+      releaseMedia(sound);
+      releaseMedia(movie);
+    };
+  }, [initial]);
 
-  const missingFonts = useMemo(() => Object.values(ready?.layout?.fonts ?? {}).some((loaded) => !loaded), [ready]);
+  const [layout, setLayout] = useState<ResolvedLayout>();
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const context = canvas.current?.getContext('2d');
+    if (!context) {
+      setProblem('This browser could not open the preview canvas.');
+      return;
+    }
+    try {
+      const measured = measureLayout(context, input, ready.fonts);
+      model.current = { input, layout: measured };
+      setLayout(measured);
+      session.current?.repaint();
+    } catch (error) {
+      session.current?.pause();
+      setProblem(error instanceof Error ? error.message : 'The storyboard could not be measured.');
+    }
+  }, [input, ready]);
+
+  useLayoutEffect(() => {
+    if (!ready || !model.current || problem) return;
+    const surface = canvas.current!;
+    const context = surface.getContext('2d')!;
+    const draw = (next: number) => {
+      const current = model.current!;
+      renderFrame(context, { ...current, media: ready.media, frame: next, background: 'scene' });
+      surface.dataset.frame = String(next);
+    };
+    try {
+      const playback = new PreviewPlayback(
+        { durationSec: total, narrationSpeed, narrationLeadSec, filmSpeed: initial.picture?.playbackRate ?? 1 },
+        audio.current,
+        film.current,
+        draw,
+        (p, f, s) =>
+          setPosition((prev) =>
+            prev.frame === f && prev.playing === p && prev.seeking === s ? prev : { frame: f, playing: p, seeking: s },
+          ),
+        setProblem,
+      );
+      session.current = playback;
+      playback.seek(0);
+      return () => {
+        playback.dispose();
+        session.current = null;
+      };
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'The preview player could not start.');
+    }
+  }, [ready, initial, narrationLeadSec, narrationSpeed, total, problem]);
+
+  const caption = layout?.captions
+    .find((c) => seconds >= c.startSec && seconds < c.endSec)
+    ?.lines.map((l) => l.text)
+    .join(' ');
+  const window = input.timeline.scenes.find((s) => seconds >= s.startSec && seconds < s.endSec);
+  const overlays = layout
+    ? [...layout.texts, ...layout.stats].filter((t) => seconds >= t.showFromSec && seconds < t.hideAtSec)
+    : [];
+  const step = (by: number) => {
+    session.current?.pause();
+    session.current?.seek(frame + by);
+  };
+  const downloadFrame = () => {
+    if (!canvas.current || seeking) return;
+    session.current?.pause();
+    canvas.current.toBlob((blob) => {
+      if (!blob) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `verio-preview-frame-${String(frame).padStart(4, '0')}.png`;
+      a.click();
+      globalThis.setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }, 'image/png');
+  };
+  const fontWarning = ready && Object.values(ready.fonts).some((loaded) => !loaded);
   return (
-    <div role="group" aria-label={label} style={{ display: 'grid', gap: 12 }}>
-      {failed ? <p style={NOTE}>The preview could not be prepared. Reload the page and try again.</p> : null}
-      {missingFonts ? <p style={NOTE}>Some brand fonts did not load, so the preview may not match the rendered video. Reload the page.</p> : null}
-      {ready ? (
-        // Another length or take starts from the beginning.
-        <ReadyPlayer key={`${ready.timeline.durationSec}|${ready.assets.audio ?? ''}`} props={ready} />
-      ) : failed ? null : (
-        <div style={{ ...FRAME, display: 'grid', placeItems: 'center' }}>
-          <p style={{ ...NOTE, color: '#CBD5E1' }}>Preparing preview…</p>
+    <div role="group" aria-label={label} style={{ display: 'grid', gap: 10 }}>
+      {input.assets.audio && <audio hidden ref={audio} muted={muted} />}
+      {input.assets.picture && <video hidden ref={film} muted playsInline />}
+      {fontWarning && (
+        <p role="status" style={NOTE}>
+          Some brand fonts did not load, so the preview may not match the rendered video. Reload the page.
+        </p>
+      )}
+      {problem && (
+        <div
+          role="alert"
+          style={{
+            ...NOTE,
+            color: 'var(--color-error)',
+            padding: 12,
+            border: '1px solid currentColor',
+            borderRadius: 'var(--radius-lg)',
+          }}
+        >
+          <div>
+            <p>{problem}</p>
+            <button type="button" style={{ ...BUTTON, marginTop: 8 }} onClick={retry}>
+              Try again
+            </button>
+          </div>
         </div>
+      )}
+      <div style={{ ...FRAME, display: problem ? 'none' : 'grid' }} aria-busy={!ready || seeking}>
+        <canvas
+          ref={canvas}
+          width={FRAME_SIZE.width}
+          height={FRAME_SIZE.height}
+          role="img"
+          aria-label={input.title + ' · video frame'}
+          data-testid="preview-canvas"
+          style={{ display: 'block', width: '100%', height: '100%' }}
+        />
+        {ready ? (
+          <button
+            type="button"
+            aria-label="Toggle video"
+            aria-pressed={playing}
+            style={{ position: 'absolute', inset: 0, width: '100%', cursor: 'pointer', background: 'transparent' }}
+            onClick={() => session.current?.toggle()}
+          />
+        ) : (
+          <span role="status" style={{ ...NOTE, position: 'absolute', color: '#CBD5E1' }}>
+            Preparing preview…
+          </span>
+        )}
+      </div>
+      {ready && !problem && (
+        <>
+          <input
+            type="range"
+            min={0}
+            max={total}
+            step={0.1}
+            value={seconds}
+            aria-label="Preview position"
+            aria-valuetext={`${seconds.toFixed(1)} of ${total.toFixed(1)} seconds`}
+            style={{ width: '100%', cursor: 'pointer' }}
+            onChange={(event) => session.current?.seek(Number(event.target.value) * FPS)}
+          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" style={BUTTON} onClick={() => session.current?.toggle()}>
+              {playing ? 'Pause' : 'Play'}
+            </button>
+            {input.audio && (
+              <button type="button" style={BUTTON} onClick={() => setMuted((v) => !v)}>
+                {muted ? 'Unmute' : 'Mute'}
+              </button>
+            )}
+            <span
+              data-testid="preview-time"
+              style={{ ...NOTE, marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }}
+            >
+              {seconds.toFixed(1)} / {total.toFixed(1)} s
+            </span>
+          </div>
+          {input.guides && (
+            <div style={{ ...NOTE, display: 'flex', justifyContent: 'space-between' }}>
+              <span>Safe zone</span>
+              <span>Caption band</span>
+            </div>
+          )}
+          <p
+            dir="auto"
+            data-testid="preview-caption"
+            style={{
+              position: 'absolute',
+              width: 1,
+              height: 1,
+              overflow: 'hidden',
+              clipPath: 'inset(50%)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {caption}
+          </p>
+          <details>
+            <summary style={{ fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
+              Inspect frame {frame}
+              {window && ' · Scene ' + window.sceneNumber}
+            </summary>
+            <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <button
+                type="button"
+                style={icon}
+                aria-label="Previous frame"
+                disabled={frame === 0}
+                onClick={() => step(-1)}
+              >
+                <StepBack size={16} />
+              </button>
+              <button
+                type="button"
+                style={icon}
+                aria-label="Next frame"
+                disabled={frame === frames - 1}
+                onClick={() => step(1)}
+              >
+                <StepForward size={16} />
+              </button>
+              <button
+                type="button"
+                style={{ ...BUTTON, display: 'inline-flex', gap: 6, alignItems: 'center' }}
+                disabled={seeking}
+                onClick={downloadFrame}
+              >
+                <Download size={15} />
+                Save frame
+              </button>
+            </div>
+            <p style={{ marginTop: 8, fontSize: 12 }}>
+              1080 × 1920 · {FPS} fps ·{' '}
+              {input.picture ? 'Film' : ready.media.panels.size ? 'Illustrations' : 'Graphics'}
+            </p>
+            <ul style={{ marginTop: 8, fontSize: 12, display: 'grid', gap: 4 }}>
+              {caption && (
+                <li>
+                  <b>Caption</b> · <bdi>{caption}</bdi>
+                </li>
+              )}
+              {overlays.map((o, i) => (
+                <li key={i}>
+                  <b>{'kind' in o ? String(o.kind) : 'figure'}</b> · <bdi>{o.text}</bdi>
+                </li>
+              ))}
+              {input.includeBrandMark && <li>Verio emblem enabled</li>}
+              {input.guides && <li>Guides appear in this snapshot only.</li>}
+            </ul>
+          </details>
+          {layout && !fontWarning && (
+            <PreviewDownload
+              source={{
+                input,
+                layout,
+                media: ready.media,
+                captionTiming, requiredWording,
+                narrationSpeed,
+                narrationLeadSec,
+              }}
+              pause={() => session.current?.pause()}
+            />
+          )}
+        </>
       )}
     </div>
   );

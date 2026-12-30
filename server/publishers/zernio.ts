@@ -57,7 +57,7 @@ function planYouTube(input: PlatformPublishInput): PlatformPlan {
         : input.mode === 'unlisted'
           ? 'unlisted'
           : config.youtubeDefaultPrivacy;
-  const title = (input.pkg.youtubeShorts.title || `MustangMation ${input.topicCode}`).trim().slice(0, 100);
+  const title = (input.pkg.youtubeShorts.title || `Verio ${input.topicCode}`).trim().slice(0, 100);
   const parts = [input.pkg.youtubeShorts.description?.trim() || ''];
   if (input.pkg.youtubeShorts.relatedVideoLink?.trim()) parts.push(`Related: ${input.pkg.youtubeShorts.relatedVideoLink.trim()}`);
   const content = parts.filter(Boolean).join('\n\n').slice(0, 5000);
@@ -91,7 +91,7 @@ function planTikTok(input: PlatformPublishInput): PlatformPlan {
     expressConsentGiven: true,
     commercialContentType: 'none',
   };
-  const content = (input.pkg.tiktok.caption || `MustangMation ${input.topicCode}`).trim().slice(0, 2200);
+  const content = (input.pkg.tiktok.caption || `Verio ${input.topicCode}`).trim().slice(0, 2200);
   const crp =
     typeof input.durationSec === 'number' && input.durationSec > 0 && input.durationSec <= 60
       ? ' Note: videos ≤60s are not Creator Rewards Program eligible.'

@@ -1,9 +1,12 @@
+import { Verio } from '../campaign/common';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
+  ArrowLeft,
   ChevronDown,
   ChevronRight,
   Home,
+  Zap,
   ListOrdered,
   FileText,
   Layers,
@@ -14,13 +17,13 @@ import {
   BookOpen,
   Download,
   Upload,
-  X,
 } from 'lucide-react';
 import type { PipelineStage, ProductionRun, TopicItem } from '../types/pipeline';
 import { finishedStages } from '../utils/stageActions';
-import { useFocusTrap } from '../utils/useFocusTrap';
 
 interface SidebarProps {
+  onSimple: () => void;
+  onCampaigns: () => void;
   activeStage: PipelineStage;
   onSelectStage: (stage: PipelineStage) => void;
   activeTopic: TopicItem;
@@ -36,8 +39,6 @@ interface SidebarProps {
   onImportWorkspace: (file: File) => void;
   /** Export/Import are admin-only; editors get no Workspace actions group. Required so a caller cannot forget it. */
   canTransferWorkspace: boolean;
-  mobileOpen: boolean;
-  onCloseMobile: () => void;
 }
 
 const STAGE_ITEMS: {
@@ -55,6 +56,8 @@ const STAGE_ITEMS: {
 ];
 
 export function Sidebar({
+  onSimple,
+  onCampaigns,
   activeStage,
   onSelectStage,
   activeTopic,
@@ -68,12 +71,8 @@ export function Sidebar({
   onExportWorkspace,
   onImportWorkspace,
   canTransferWorkspace,
-  mobileOpen,
-  onCloseMobile,
 }: SidebarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const drawerRef = useRef<HTMLDivElement>(null);
-  const closeDrawerRef = useRef<HTMLButtonElement>(null);
   const [pipelineExpanded, setPipelineExpanded] = useState<boolean>(
     () => typeof activeStage === 'number',
   );
@@ -86,77 +85,44 @@ export function Sidebar({
     }
   }, [activeStage]);
 
-  useFocusTrap({
-    active: mobileOpen,
-    containerRef: drawerRef,
-    onEscape: onCloseMobile,
-    initialFocusRef: closeDrawerRef,
-  });
-
-  // The opener lives in TopBar and the drawer can close by selecting a stage, so hand focus back explicitly.
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (wasOpen.current && !mobileOpen) {
-      requestAnimationFrame(() => {
-        document.querySelector<HTMLButtonElement>('button[aria-label="Open navigation menu"]')?.focus();
-      });
-    }
-    wasOpen.current = mobileOpen;
-  }, [mobileOpen]);
-
   const stageCompletion = finishedStages({
     hasScript: Boolean(activeRun?.stage2),
     storyboardApproved: activeRun?.stage3?.verificationStatus === 'approved',
     videoReady,
     published: activeTopic.status === 'published',
   });
+  const measured = activeRun?.stage4?.masterRender?.report;
+  const format = measured
+    ? measured.durationSec.toFixed(1) + 's' + (measured.campaign ? ' campaign' : ' master')
+    : !activeRun ? 'New brief' : activeRun.format === 'rapid-30s' ? '30s Rapid' : '62–68s Master';
   const completedStagesCount = Object.values(stageCompletion).filter(Boolean).length;
 
   const content = (
-    <div className="flex h-full flex-col bg-[var(--color-nav-sidebar)] border-r border-[var(--color-outline-variant)] w-[256px]">
+    <div className="studio-rail flex h-full flex-col bg-[var(--color-nav-sidebar)] border-r border-[var(--color-outline-variant)] w-[256px]">
       {/* Brand Header */}
       <div className="flex items-center justify-between px-4 h-16 border-b border-[var(--color-outline-variant)] shrink-0">
         <button
           type="button"
           onClick={() => {
             onSelectStage('home');
-            onCloseMobile();
           }}
-          className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+          className="verio-wordmark flex items-center gap-3 min-w-0 text-left cursor-pointer group"
         >
-          <div className="w-8 h-8 rounded-[var(--radius-md)] overflow-hidden bg-[var(--color-surface-container)] border border-[var(--color-outline-variant)] shrink-0 flex items-center justify-center">
-            <img
-              src="/assets/aistudio/mustangmation_0fe0acca.png"
-              alt="MustangMation Studio emblem"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-          </div>
-          <span className="font-semibold text-base leading-6 tracking-[-0.005em] text-[var(--color-on-surface)] group-hover:text-[var(--color-primary-strong)] transition-colors whitespace-nowrap truncate">
-            MustangMation
-          </span>
-        </button>
-        <button
-          ref={mobileOpen ? closeDrawerRef : undefined}
-          type="button"
-          onClick={onCloseMobile}
-          aria-label="Close navigation menu"
-          title="Close navigation menu"
-          className="lg:hidden btn-icon btn-icon-sm"
-        >
-          <X className="size-4" />
+          <Verio/>
         </button>
       </div>
 
       {/* Pipeline Navigation */}
       <nav aria-label="Pipeline stages" className="flex-1 overflow-y-auto p-3 space-y-1">
+        <button type="button" onClick={onCampaigns} className="btn btn-outline w-full justify-start gap-3 mb-3">
+          <ArrowLeft className="size-4" /> Campaign workspace
+        </button>
         {/* Studio Home — pinned to the very top of the side nav */}
         <div className="pb-3 mb-3 border-b border-[var(--color-outline-variant)]">
           <button
             type="button"
             onClick={() => {
               onSelectStage('home');
-              onCloseMobile();
             }}
             aria-current={activeStage === 'home' ? 'page' : undefined}
             className={`w-full flex items-center gap-3 px-3 py-2 rounded-[var(--radius-md)] text-left transition-colors cursor-pointer ${
@@ -172,12 +138,15 @@ export function Sidebar({
               </span>
               <span
                 className={`block text-xs leading-4 truncate ${
-                  activeStage === 'home' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                  activeStage === 'home' ? 'text-current' : 'text-[var(--color-on-surface-variant)]'
                 }`}
               >
                 Overview &amp; to-dos
               </span>
             </div>
+          </button>
+          <button type="button" className="btn btn-outline mt-2 w-full justify-start gap-3" aria-label="Upload &amp; publish · Simple Button" title="Upload a finished video and choose where to publish" onClick={onSimple}>
+            <Zap className="size-4" /> Upload &amp; publish
           </button>
         </div>
 
@@ -193,11 +162,11 @@ export function Sidebar({
           >
             <div className="flex items-center justify-between gap-2">
               <span className="ember-overline text-[var(--color-on-surface-variant)]">
-                Active production
+                {totalTopics ? 'Active production' : 'Video workflow'}
               </span>
               <span className="inline-flex items-center gap-1 text-[var(--color-on-surface-variant)] shrink-0">
                 <span className="ember-data text-[11px] font-semibold">
-                  {completedStagesCount}/5
+                  {totalTopics ? completedStagesCount : 0}/5
                 </span>
                 {pipelineExpanded ? (
                   <ChevronDown className="size-3.5" aria-hidden="true" />
@@ -208,13 +177,20 @@ export function Sidebar({
             </div>
             <p className="mt-1 text-sm font-semibold text-[var(--color-on-surface)] leading-5 line-clamp-2">
               <span className="ember-data text-[var(--color-primary-strong)] mr-1.5">
-                #{activeTopic.topicCode}
+                {totalTopics ? '#' + activeTopic.topicCode : 'Get started'}
               </span>
-              {activeTopic.title}
+              {totalTopics ? activeTopic.title : ''}
             </p>
             <p className="mt-1 text-xs text-[var(--color-on-surface-variant)] ember-data">
-              {publishedCount}/{totalTopics} published · {activeRun?.format === 'rapid-30s' ? '30s Rapid' : '62–68s Master'}
+              {totalTopics ? publishedCount + '/' + totalTopics + ' published · ' + format : 'Add or import a brief'}
             </p>
+            <span className="mt-2.5 flex gap-1" aria-hidden="true">
+              {STAGE_ITEMS.map(({ id }) => (
+                <span key={id} className={`studio-track h-1.5 flex-1 rounded-full ${
+                  totalTopics > 0 && typeof id === 'number' && stageCompletion[id] ? 'bg-[var(--color-success)]' : ''
+                }`} />
+              ))}
+            </span>
           </button>
 
           {pipelineExpanded && (
@@ -233,7 +209,6 @@ export function Sidebar({
                     type="button"
                     onClick={() => {
                       onSelectStage(item.id);
-                      onCloseMobile();
                     }}
                     aria-current={isActive ? 'page' : undefined}
                     className={`w-full flex items-center gap-2 px-2 py-2 rounded-[var(--radius-md)] text-left transition-colors cursor-pointer ${
@@ -259,7 +234,7 @@ export function Sidebar({
                       </div>
                       <p
                         className={`text-xs leading-4 truncate ${
-                          isActive ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                          isActive ? 'text-current' : 'text-[var(--color-on-surface-variant)]'
                         }`}
                       >
                         {item.subtitle}
@@ -280,7 +255,6 @@ export function Sidebar({
             type="button"
             onClick={() => {
               onSelectStage('calendar');
-              onCloseMobile();
             }}
             aria-current={activeStage === 'calendar' ? 'page' : undefined}
             className={`w-full flex items-center gap-3 px-3 py-2 rounded-[var(--radius-md)] text-left transition-colors cursor-pointer ${
@@ -307,7 +281,7 @@ export function Sidebar({
               </div>
               <span
                 className={`block text-xs leading-4 truncate ${
-                  activeStage === 'calendar' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                  activeStage === 'calendar' ? 'text-current' : 'text-[var(--color-on-surface-variant)]'
                 }`}
               >
                 Plan, sync &amp; timeliness
@@ -318,7 +292,6 @@ export function Sidebar({
             type="button"
             onClick={() => {
               onSelectStage('catalogue');
-              onCloseMobile();
             }}
             aria-current={activeStage === 'catalogue' ? 'page' : undefined}
             className={`w-full flex items-center gap-3 px-3 py-2 rounded-[var(--radius-md)] text-left transition-colors cursor-pointer ${
@@ -341,7 +314,7 @@ export function Sidebar({
               </div>
               <span
                 className={`block text-xs leading-4 truncate ${
-                  activeStage === 'catalogue' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                  activeStage === 'catalogue' ? 'text-current' : 'text-[var(--color-on-surface-variant)]'
                 }`}
               >
                 Videos, masters &amp; publishing
@@ -352,7 +325,6 @@ export function Sidebar({
             type="button"
             onClick={() => {
               onSelectStage('analytics');
-              onCloseMobile();
             }}
             aria-current={activeStage === 'analytics' ? 'page' : undefined}
             className={`w-full flex items-center gap-3 px-3 py-2 rounded-[var(--radius-md)] text-left transition-colors cursor-pointer ${
@@ -368,7 +340,7 @@ export function Sidebar({
               </span>
               <span
                 className={`block text-xs leading-4 truncate ${
-                  activeStage === 'analytics' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                  activeStage === 'analytics' ? 'text-current' : 'text-[var(--color-on-surface-variant)]'
                 }`}
               >
                 Retention, charts &amp; monetization
@@ -385,7 +357,6 @@ export function Sidebar({
             type="button"
             onClick={() => {
               onSelectStage('playbook');
-              onCloseMobile();
             }}
             aria-current={activeStage === 'playbook' ? 'page' : undefined}
             className={`w-full flex items-center gap-3 px-3 py-2 rounded-[var(--radius-md)] text-left transition-colors cursor-pointer ${
@@ -401,7 +372,7 @@ export function Sidebar({
               </span>
               <span
                 className={`block text-xs leading-4 truncate ${
-                  activeStage === 'playbook' ? 'opacity-85' : 'text-[var(--color-on-surface-variant)]'
+                  activeStage === 'playbook' ? 'text-current' : 'text-[var(--color-on-surface-variant)]'
                 }`}
               >
                 Prompts, ban list & A/B tests
@@ -449,26 +420,5 @@ export function Sidebar({
     </div>
   );
 
-  return (
-    <>
-      <aside className="hidden lg:block shrink-0 h-screen sticky top-0">{content}</aside>
-      {mobileOpen && (
-        <div
-          ref={drawerRef}
-          className="fixed inset-0 z-50 lg:hidden flex"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Navigation menu"
-        >
-          <div className="relative z-10 h-full shadow-[var(--shadow-3)]">{content}</div>
-          <button
-            type="button"
-            aria-label="Dismiss navigation drawer"
-            onClick={onCloseMobile}
-            className="flex-1 ember-modal-scrim"
-          />
-        </div>
-      )}
-    </>
-  );
+  return <aside className="shrink-0 h-screen sticky top-0">{content}</aside>;
 }

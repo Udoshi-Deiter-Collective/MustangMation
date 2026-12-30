@@ -1,3 +1,5 @@
+import { productionProgress } from '../campaign/productionQueue';
+import { briefSummary } from '../campaign/direction';
 import { useMemo } from 'react';
 import {
   Activity,
@@ -37,6 +39,8 @@ import { useOptionalSessionUser } from './SessionUserContext';
 import { Gauge } from './aicanvas/andromeda/components/Gauge';
 
 interface StudioHomeViewProps {
+  banList: string[];
+  onStartCampaign: () => void;
   topics: TopicItem[];
   pillars: ContentPillar[];
   runs: Record<number, ProductionRun>;
@@ -71,22 +75,6 @@ const STATUS_BADGE: Record<TopicStatus, { label: string; cls: string }> = {
   published: { label: 'Published', cls: 'ember-badge-success' },
 };
 
-function nextIncompleteStage(run?: ProductionRun): 2 | 3 | 4 | 5 {
-  if (!run?.stage2) return 2;
-  if (!run.stage3) return 3;
-  if (!run.stage4) return 4;
-  return 5;
-}
-
-function completedStageCount(run?: ProductionRun): number {
-  let count = 1; // Stage 1 seed always exists
-  if (run?.stage2) count += 1;
-  if (run?.stage3) count += 1;
-  if (run?.stage4) count += 1;
-  if (run?.stage5) count += 1;
-  return count;
-}
-
 function todoAccent(tone: StudioTodoItem['tone']): string {
   if (tone === 'error') return 'border-l-2 border-l-[var(--color-error)] bg-[var(--color-error-container)]/15';
   if (tone === 'warning') return 'border-l-2 border-l-[var(--color-on-warning-container)] bg-[var(--color-warning-container)]/20';
@@ -102,6 +90,8 @@ function todoBadgeClass(tone: StudioTodoItem['tone']): string {
 }
 
 export function StudioHomeView({
+  banList,
+  onStartCampaign,
   topics,
   pillars,
   runs,
@@ -241,7 +231,7 @@ export function StudioHomeView({
         tone: 'warning',
         category: 'Critic gate',
         title: `Resolve ${openCriticCount} critic ${openCriticCount === 1 ? 'flag' : 'flags'} on #${activeTopic.topicCode}`,
-        detail: 'Run AI Critic refinement or review flagged scenes in Stage 3 before rendering.',
+        detail: 'Review the critic notes on the flagged panels in Stage 3 before rendering.',
         actionLabel: 'Open Stage 3',
         onAction: () => onOpenTopicInStage(activeTopic.id, 3),
       });
@@ -285,7 +275,7 @@ export function StudioHomeView({
         id: 'setup-publishing',
         tone: 'neutral',
         category: 'Publishing setup',
-        title: 'Connect publishing accounts (YouTube, TikTok, Reels)',
+        title: 'Connect YouTube, TikTok, Instagram or Facebook',
         detail: 'No social account is ready to publish to yet.',
         actionLabel: 'Configure',
         onAction: onOpenAdminPublishing,
@@ -299,8 +289,8 @@ export function StudioHomeView({
         tone: 'neutral',
         category: 'Up next in queue',
         title: `Start #${nextQueued.topicCode} · ${nextQueued.title}`,
-        detail: nextQueued.learningPearl,
-        actionLabel: 'Pull seed',
+        detail: briefSummary(nextQueued),
+        actionLabel: 'Start brief',
         onAction: onPullNextQueued,
       });
     }
@@ -335,21 +325,22 @@ export function StudioHomeView({
       .slice(0, 5);
   }, [activeTopics, runs, activeTopic.id]);
 
+  const current = productionProgress(activeTopic, activeRun, banList, provenance);
   const activeStageSteps: Array<{
     stage: 1 | 2 | 3 | 4 | 5;
     label: string;
     ready: boolean;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
-    { stage: 1, label: '01 Queue', ready: true, icon: ListOrdered },
-    { stage: 2, label: '02 Script', ready: Boolean(activeRun?.stage2), icon: FileText },
-    { stage: 3, label: '03 Storyboard', ready: Boolean(activeRun?.stage3), icon: Layers },
-    { stage: 4, label: '04 Render & QA', ready: Boolean(activeRun?.stage4), icon: Film },
-    { stage: 5, label: '05 Publish', ready: Boolean(activeRun?.stage5), icon: Send },
+    { stage: 1, label: '01 Queue', ready: current.ready[1], icon: ListOrdered },
+    { stage: 2, label: '02 Script', ready: current.ready[2], icon: FileText },
+    { stage: 3, label: '03 Storyboard', ready: current.ready[3], icon: Layers },
+    { stage: 4, label: '04 Render & QA', ready: current.ready[4], icon: Film },
+    { stage: 5, label: '05 Publish', ready: current.ready[5], icon: Send },
   ];
 
-  const primaryIsNextSeed = activeTopic.status === 'published' && Boolean(nextQueued);
-  const resumeStage = nextIncompleteStage(activeRun);
+  const primaryIsNextBrief = activeTopic.status === 'published' && Boolean(nextQueued);
+  const resumeStage = current.stage;
 
   const pipelineBars: Array<{ label: string; count: number; color: string }> = [
     { label: 'Published', count: counts.published, color: 'bg-[var(--color-success)]' },
@@ -359,21 +350,45 @@ export function StudioHomeView({
     { label: 'Queued (Stage 1)', count: counts.queued, color: 'bg-[var(--color-outline)]' },
   ];
 
+  if (!activeTopics.length && !todos.some(item => item.tone==='error' || item.tone==='warning')) {
+    return (
+      <div className="space-y-6" data-testid="studio-home">
+        <p className="ember-overline text-[var(--color-primary-strong)]">Video studio</p>
+        <h1 className="studio-heading font-bold">Start your first production</h1>
+        <div className="ember-card grid grid-cols-2 gap-8 p-8" data-testid="home-todos">
+          <div className="space-y-4">
+            <Film className="size-7 text-[var(--color-primary-strong)]" aria-hidden="true"/>
+            <h2 className="text-xl font-bold">Make a video ad</h2>
+            <p className="text-sm text-[var(--color-on-surface-variant)]">Describe the offer or attach product photos. Choose Video, then open Script &amp; storyboard to make a narrated spot.</p>
+            <button type="button" className="btn btn-primary" onClick={onStartCampaign}>Create an ad <ArrowRight className="size-4" aria-hidden="true"/></button>
+          </div>
+          <div className="space-y-4">
+            <ListOrdered className="size-7 text-[var(--color-primary-strong)]" aria-hidden="true"/>
+            <h2 className="text-xl font-bold">Start from a brief</h2>
+            <p className="text-sm text-[var(--color-on-surface-variant)]">Add one brief or import a list. Work through the script, storyboard, final checks and publishing for each video.</p>
+            <button type="button" className="btn btn-outline" onClick={() => onSelectStage(1)}>Open topic queue</button>
+          </div>
+        </div>
+        <p className="text-sm">Already have a finished video? Choose <strong>Upload &amp; publish</strong> in the sidebar to check it and choose channels.</p>
+      </div>
+    );
+  }
+
   const greeting = user?.displayName ? `Welcome back, ${user.displayName}` : 'Studio Overview';
 
   return (
     <div className="space-y-8" data-testid="studio-home">
       {/* Header + Single Primary CTA */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-5">
         <div>
           <p className="ember-overline text-[var(--color-primary-strong)]">
-            MustangMation Studio · Command Center
+            Production overview
           </p>
-          <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
+          <h1 className="studio-heading mt-1 font-bold text-[var(--color-on-surface)]">
             {greeting}
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Track pipeline progress across {activeTopics.length} active topics, clear open editorial approvals and job alerts, and jump straight back into production.
+            {activeTopics.length} active {activeTopics.length === 1 ? 'production' : 'productions'} · {counts.queued} queued · {counts.published} published
           </p>
         </div>
 
@@ -386,13 +401,13 @@ export function StudioHomeView({
             <ListOrdered className="size-4" aria-hidden="true" />
             Topic queue
           </button>
-          {primaryIsNextSeed && nextQueued ? (
+          {primaryIsNextBrief && nextQueued ? (
             <button
               type="button"
               onClick={onPullNextQueued}
               className="btn btn-primary"
             >
-              Start next seed (<span className="ember-data">#{nextQueued.topicCode}</span>)
+              Start next brief (<span className="ember-data">#{nextQueued.topicCode}</span>)
               <ArrowRight className="size-4" aria-hidden="true" />
             </button>
           ) : (
@@ -409,15 +424,15 @@ export function StudioHomeView({
       </div>
 
       {/* 4-Up Executive KPI Strip */}
-      <section aria-label="Studio KPI summary" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <section aria-label="Studio KPI summary" className="studio-metrics grid grid-cols-1 min-[360px]:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-5">
         <button
           type="button"
           onClick={() => onSelectStage('catalogue')}
-          className="ember-card-interactive p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
+          className="ember-card-interactive p-3 sm:p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="ember-overline text-[var(--color-on-surface-variant)]">Episodes published</span>
-            <Clapperboard className="size-4 text-[var(--color-success)] shrink-0" aria-hidden="true" />
+            <span className="ember-overline text-[var(--color-on-surface-variant)]">Videos published</span>
+            <Clapperboard className="text-[var(--color-success)] shrink-0" aria-hidden="true" />
           </div>
           <div>
             <p className="text-2xl font-bold ember-data text-[var(--color-on-surface)]">
@@ -435,21 +450,21 @@ export function StudioHomeView({
         <button
           type="button"
           onClick={() => onOpenTopicInStage(activeTopic.id, resumeStage)}
-          className="ember-card-interactive p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
+          className="ember-card-interactive p-3 sm:p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="ember-overline text-[var(--color-on-surface-variant)]">Active episode</span>
-            <Sparkles className="size-4 text-[var(--color-primary-strong)] shrink-0" aria-hidden="true" />
+            <span className="ember-overline text-[var(--color-on-surface-variant)]">Active video</span>
+            <Sparkles className="text-[var(--color-primary-strong)] shrink-0" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <p className="text-base font-bold text-[var(--color-on-surface)] truncate">
+            <p className="text-sm sm:text-base font-bold text-[var(--color-on-surface)] line-clamp-2 break-words">
               <span className="ember-data text-[var(--color-primary-strong)] mr-1.5">
                 #{activeTopic.topicCode}
               </span>
               {activeTopic.title}
             </p>
             <p className="mt-1 text-xs text-[var(--color-on-surface-variant)] ember-data">
-              {completedStageCount(activeRun)}/5 stages ready · {STATUS_BADGE[activeTopic.status].label}
+              {current.count}/5 stages ready · {STATUS_BADGE[activeTopic.status].label}
             </p>
           </div>
         </button>
@@ -457,14 +472,14 @@ export function StudioHomeView({
         <button
           type="button"
           onClick={() => onOpenTopicInStage(activeTopic.id, 4)}
-          className="ember-card-interactive p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
+          className="ember-card-interactive p-3 sm:p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="ember-overline text-[var(--color-on-surface-variant)]">Background jobs</span>
             {attentionJobs.length > 0 ? (
-              <AlertTriangle className="size-4 text-[var(--color-error)] shrink-0" aria-hidden="true" />
+              <AlertTriangle className="text-[var(--color-error)] shrink-0" aria-hidden="true" />
             ) : (
-              <Activity className="size-4 text-[var(--color-tertiary)] shrink-0" aria-hidden="true" />
+              <Activity className="text-[var(--color-tertiary)] shrink-0" aria-hidden="true" />
             )}
           </div>
           <div>
@@ -489,11 +504,11 @@ export function StudioHomeView({
         <button
           type="button"
           onClick={() => onSelectStage(5)}
-          className="ember-card-interactive p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
+          className="ember-card-interactive p-3 sm:p-5 text-left flex flex-col justify-between gap-3 cursor-pointer"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="ember-overline text-[var(--color-on-surface-variant)]">Publishing &amp; gates</span>
-            <TrendingUp className="size-4 text-[var(--color-primary-strong)] shrink-0" aria-hidden="true" />
+            <TrendingUp className="text-[var(--color-primary-strong)] shrink-0" aria-hidden="true" />
           </div>
           <div>
             <p className="text-2xl font-bold ember-data text-[var(--color-on-surface)]">
@@ -509,7 +524,7 @@ export function StudioHomeView({
 
       {/* Main 2-Column Command Layout */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Left: Actionable To-Dos + Active Episode Quick Stepper */}
+        {/* Left: Next actions + Active Episode Quick Stepper */}
         <div className="xl:col-span-7 space-y-6">
           <section
             aria-labelledby="home-todos-heading"
@@ -522,10 +537,10 @@ export function StudioHomeView({
                   id="home-todos-heading"
                   className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]"
                 >
-                  Actionable To-Dos
+                  Next actions
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)]">
-                  Live items pulled from your active episode approvals, failed jobs, critic flags, and feedback loop.
+                  Approvals, failed jobs, scheduled posts and feedback that need attention.
                 </p>
               </div>
               <span className="ember-badge ember-badge-neutral ember-data">
@@ -544,36 +559,38 @@ export function StudioHomeView({
                 </p>
               </div>
             ) : (
-              <ul className="divide-y divide-[var(--color-outline-variant)]">
-                {todos.map((item) => (
-                  <li
-                    key={item.id}
-                    className={`p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${todoAccent(item.tone)}`}
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className={`ember-badge min-h-[20px] px-1.5 text-[10px] ${todoBadgeClass(item.tone)}`}>
-                          {item.category}
-                        </span>
-                        <span className="text-sm font-semibold text-[var(--color-on-surface)] break-words">
-                          {item.title}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[var(--color-on-surface-variant)] leading-5">
-                        {item.detail}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={item.onAction}
-                      className="btn btn-outline btn-sm shrink-0 self-start sm:self-center"
+              <>
+                <ul id="home-task-list" className="divide-y divide-[var(--color-outline-variant)]">
+                  {todos.map((item) => (
+                    <li
+                      key={item.id}
+                      className={`flex p-4 sm:px-6 flex-col sm:flex-row sm:items-center justify-between gap-3 ${todoAccent(item.tone)}`}
                     >
-                      {item.actionLabel}
-                      <ArrowRight className="size-3.5" aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`ember-badge min-h-[20px] px-1.5 text-[10px] ${todoBadgeClass(item.tone)}`}>
+                            {item.category}
+                          </span>
+                          <span className="text-sm font-semibold text-[var(--color-on-surface)] break-words">
+                            {item.title}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[var(--color-on-surface-variant)] leading-5">
+                          {item.detail}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={item.onAction}
+                        className="btn btn-outline btn-sm shrink-0 self-start sm:self-center"
+                      >
+                        {item.actionLabel}
+                        <ArrowRight className="size-3.5" aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                </>
             )}
           </section>
 
@@ -581,7 +598,7 @@ export function StudioHomeView({
           <section aria-labelledby="home-active-episode" className="ember-card p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="ember-overline text-[var(--color-primary-strong)]">Active episode workspace</p>
+                <p className="ember-overline text-[var(--color-primary-strong)]">Production stages</p>
                 <h2
                   id="home-active-episode"
                   className="mt-1 text-lg font-semibold text-[var(--color-on-surface)] break-words"
@@ -592,7 +609,7 @@ export function StudioHomeView({
                   {activeTopic.title}
                 </h2>
                 <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
-                  {activeTopic.learningPearl}
+                  {briefSummary(activeTopic)}
                 </p>
               </div>
               <span className={`ember-badge shrink-0 ${STATUS_BADGE[activeTopic.status].cls}`}>
@@ -731,7 +748,7 @@ export function StudioHomeView({
                         {bar.count} ({pct}%)
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-[var(--color-surface-container)] overflow-hidden">
+                    <div className="studio-track h-1.5 w-full rounded-full bg-[var(--color-surface-container)] overflow-hidden">
                       <div
                         className={`h-full rounded-full transition-all ${bar.color}`}
                         style={{ width: `${Math.max(bar.count > 0 ? 4 : 0, pct)}%` }}
@@ -747,7 +764,7 @@ export function StudioHomeView({
           <section aria-labelledby="home-recent-runs" className="ember-card overflow-hidden">
             <div className="p-5 border-b border-[var(--color-outline-variant)] flex items-center justify-between gap-2">
               <h2 id="home-recent-runs" className="text-base font-semibold text-[var(--color-on-surface)]">
-                In-Progress &amp; Recent Episodes
+                Recent videos
               </h2>
               <button
                 type="button"
@@ -762,7 +779,8 @@ export function StudioHomeView({
                 const run = runs[topic.id];
                 const pillar = pillarMap.get(topic.pillarId);
                 const statusMeta = STATUS_BADGE[topic.status];
-                const targetStage = topic.status === 'published' ? 5 : nextIncompleteStage(run);
+                const recent = productionProgress(topic, run, banList, provenance);
+                const targetStage = recent.stage;
                 return (
                   <li key={topic.id} className="px-5 py-3 flex items-center justify-between gap-3">
                     <div className="min-w-0">
@@ -775,7 +793,7 @@ export function StudioHomeView({
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)] truncate">
-                        {pillar ? `P${pillar.code} · ${pillar.name}` : 'Unassigned'} · {completedStageCount(run)}/5 stages
+                        {pillar ? `P${pillar.code} · ${pillar.name}` : 'Unassigned'} · {recent.count}/5 stages
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">

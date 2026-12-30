@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { openAdminFromMenu, openStage, selectTopic013, signIn } from './support/studio';
 
-test.describe('Emberline UX upgrades (Waves 1–4)', () => {
+test.describe('Production dashboard, pipeline and publishing tools', () => {
   test('Studio Home landing page, collapsible sidebar pipeline, consolidated user menu, and bottom next bars', async ({ page }) => {
     await signIn(page);
 
@@ -13,12 +13,13 @@ test.describe('Emberline UX upgrades (Waves 1–4)', () => {
     await expect(page.locator('header button[aria-label^="Switch to "]')).toBeVisible();
     await expect(page.getByRole('button', { name: /^Account: / })).toBeVisible();
 
-    // Studio Home: top sidebar link + pipeline collapsed under Active production until user picks an action
+    // The return link and the selected production dashboard are both reachable with the pipeline collapsed.
     await openStage(page, 'Studio Home');
     await expect(page.getByTestId('studio-home')).toBeVisible();
     await expect(page.getByTestId('home-todos')).toBeVisible();
     const nav = page.getByRole('navigation', { name: 'Pipeline stages' });
-    await expect(nav.getByRole('button').first()).toContainText('Studio Home');
+    await expect(nav.getByRole('button',{name:'Campaign workspace'})).toBeVisible();
+    await expect(nav.getByRole('button',{name:/Studio Home/})).toHaveAttribute('aria-current','page');
     await expect(nav.getByTestId('sidebar-active-production-toggle')).toHaveAttribute('aria-expanded', 'false');
     await expect(nav.getByTestId('sidebar-pipeline-stages')).toHaveCount(0);
 
@@ -59,7 +60,7 @@ test.describe('Emberline UX upgrades (Waves 1–4)', () => {
 
     // Stage 3: Scene-by-scene AI Critic diff review (Keep/Discard + Apply + Undo) + bottom next bar
     await openStage(page, 'AI Animator');
-    await expect(page.locator('h1', { hasText: 'Storyboard & Critic Gate' })).toBeVisible();
+    await expect(page.locator('h1', { hasText: 'Storyboard' })).toBeVisible();
     await expect(page.getByTestId('stage3-next-bar')).toBeVisible();
     await page.route('**/api/pipeline/critic', async (route) => {
       const body = route.request().postDataJSON() as { scenes: Array<Record<string, unknown>> };
@@ -90,7 +91,8 @@ test.describe('Emberline UX upgrades (Waves 1–4)', () => {
       });
     });
 
-    await page.getByRole('button', { name: /Run AI Critic & refine/i }).click();
+    await page.getByTestId('stage-menu').click();
+    await page.getByRole('menuitem', { name: 'Run critic again' }).click();
     const diffReview = page.getByTestId('critic-diff-review');
     await expect(diffReview).toBeVisible();
 

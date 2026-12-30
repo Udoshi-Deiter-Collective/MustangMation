@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ensureStoryboardApproved, openStage, selectTopic013, signIn } from './support/studio';
+import { reopenStoryboardNote, ensureStoryboardApproved, openStage, selectTopic013, signIn } from './support/studio';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -13,8 +13,8 @@ test.describe('failure paths', () => {
 
   test('an unapproved storyboard cannot be rendered and the UI says why', async ({ page }) => {
     await openStage(page, 'AI Animator');
-    await page.getByRole('button', { name: 'Re-open flag' }).first().click();
-    await expect(page.getByRole('button', { name: 'Approve & continue' })).toBeVisible();
+    await reopenStoryboardNote(page);
+    await expect(page.getByRole('button', { name: 'Approve & review generation' })).toBeVisible();
 
     await openStage(page, 'Video Producer');
     await expect(page.getByTestId('render-master-button')).toHaveCount(0);
@@ -52,7 +52,7 @@ test.describe('failure paths', () => {
 
     // Drop the master so later specs see the same workspace as before: toggling the emblem
     // clears masterRender by design.
-    const emblem = page.getByRole('checkbox', { name: /Include MustangMation corner emblem/ });
+    const emblem = page.getByRole('checkbox', { name: /Include Verio corner emblem/ });
     await emblem.click();
     await emblem.click();
     await expect(blocked).toContainText('Render a master MP4');

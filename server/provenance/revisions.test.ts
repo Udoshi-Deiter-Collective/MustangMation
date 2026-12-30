@@ -210,7 +210,7 @@ test('masterBuild and storedTakeWords agree on which takes have usable words', (
   }
 });
 
-test('the engine is hashed only for Remotion masters, so canvas revisions keep their value', () => {
+test('the engine is not hashed for canvas masters, so their revisions keep their value', () => {
   const h = (c: string) => c.repeat(64);
   const inputs: MasterInputs = {
     storyboard: h('a'), captions: h('b'), visuals: h('c'), narration: h('d'), voiceover: { versionId: 1, fingerprint: h('f') }, captionProvider: 'studio',
@@ -222,15 +222,17 @@ test('the engine is hashed only for Remotion masters, so canvas revisions keep t
   assert.equal(masterInputRevision({ ...inputs, ...canvas(null) }), plain);
   assert.equal(masterInputRevision({ ...inputs, ...canvas(TAKE) }), onClock);
   assert.equal(masterInputRevision({ ...inputs, video: 9, ...canvas(TAKE) }), 'a56e442e56ca16f5fdde02e2de4eaa5b849d8d604abffa6201e87c7f667f35d1');
-  assert.notEqual(masterInputRevision({ ...inputs, ...masterBuild({ voiceoverDetails: TAKE, masterDetails: null, engine: 'remotion' }) }), onClock);
+  assert.notEqual(masterInputRevision({ ...inputs, ...masterBuild({ voiceoverDetails: TAKE, masterDetails: null, engine: 'compositor' }) }), onClock);
 });
 
 test('masterBuild takes a new master\'s engine from the render and an existing one\'s from its details', () => {
-  const both = { clock: 'narration-1', engine: 'remotion' } as const;
-  assert.deepEqual(masterBuild({ voiceoverDetails: TAKE, masterDetails: null, engine: 'remotion' }), both);
-  assert.deepEqual(masterBuild({ voiceoverDetails: null, masterDetails: null, engine: 'remotion' }), { engine: 'remotion' });
-  for (const engine of [undefined, 'canvas', 'remotion'] as const) {
+  const both = { clock: 'narration-1', engine: 'compositor' } as const;
+  const old = { clock: 'narration-1', engine: 'remotion' } as const;
+  assert.deepEqual(masterBuild({ voiceoverDetails: TAKE, masterDetails: null, engine: 'compositor' }), both);
+  assert.deepEqual(masterBuild({ voiceoverDetails: null, masterDetails: null, engine: 'compositor' }), { engine: 'compositor' });
+  for (const engine of [undefined, 'canvas', 'compositor'] as const) {
     assert.deepEqual(masterBuild({ voiceoverDetails: TAKE, masterDetails: { ...both }, engine }), both);
+    assert.deepEqual(masterBuild({ voiceoverDetails: TAKE, masterDetails: { ...old }, engine }), old);
     assert.deepEqual(masterBuild({ voiceoverDetails: TAKE, masterDetails: { clock: 'narration-1' }, engine }), { clock: 'narration-1' });
     assert.deepEqual(masterBuild({ voiceoverDetails: TAKE, masterDetails: { engine: 'other' }, engine }), {});
   }

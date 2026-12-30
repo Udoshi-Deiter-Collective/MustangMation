@@ -14,7 +14,7 @@ const SLOW = 180_000;
 const THEME_KEY = 'mustangmation_studio_theme_v1';
 const ONBOARDING_KEY = 'mustangmation_studio_onboarding_v1';
 const DESKTOP = { width: 1280, height: 900 } as const;
-const PHONE = { width: 390, height: 844 } as const;
+const LAPTOP = { width: 1200, height: 800 } as const;
 
 type Theme = 'light' | 'dark';
 
@@ -164,9 +164,9 @@ for (const theme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Caption word timings' }).click();
       await expect(page.getByTestId('word-row').first()).toBeVisible({ timeout: 60_000 });
       await gate(page, testInfo, theme, 'stage 4 word-timing editor');
-      // The expanded editor at phone width: the timing table scrolls inside a labelled region (B-WR-05).
-      await page.setViewportSize(PHONE);
-      await gate(page, testInfo, theme, 'stage 4 word-timing editor at 390px');
+      // The expanded editor at laptop width: the timing table scrolls inside a labelled region (B-WR-05).
+      await page.setViewportSize(LAPTOP);
+      await gate(page, testInfo, theme, 'stage 4 word-timing editor at 1200px');
       await page.setViewportSize(DESKTOP);
 
       // 10-11. Master render in progress, and the Jobs tray.
@@ -219,25 +219,23 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('Job cancelled.').first()).toBeVisible({ timeout: 30_000 });
       await page.keyboard.press('Escape');
 
-      // Phone width (UI-SPEC): Stage 4 for Topic 013, then the signed-out sign-in in a fresh context.
+      // Laptop width (UI-SPEC): Stage 4 for Topic 013, then the signed-out sign-in in a fresh context.
       await selectTopic013(page);
-      await page.setViewportSize(PHONE);
-      // The stage navigation is a drawer at this width and closes after each pick.
-      await page.getByRole('button', { name: 'Open navigation menu' }).click();
+      await page.setViewportSize(LAPTOP);
       await openStage(page, 'Video Producer');
       await expect(page.locator('h1')).toContainText('#013');
-      await gate(page, testInfo, theme, 'stage 4 at 390px');
+      await gate(page, testInfo, theme, 'stage 4 at 1200px');
       await page.setViewportSize(DESKTOP);
 
-      const phoneContext = await browser.newContext({ viewport: PHONE });
+      const laptopContext = await browser.newContext({ viewport: LAPTOP });
       try {
-        const phone = await phoneContext.newPage();
-        await applyTheme(phone, theme);
-        await phone.goto('/studio');
-        await expect(phone.locator('input[name="email"]')).toBeVisible();
-        await gate(phone, testInfo, theme, 'sign-in at 390px');
+        const laptop = await laptopContext.newPage();
+        await applyTheme(laptop, theme);
+        await laptop.goto('/studio');
+        await expect(laptop.locator('input[name="email"]')).toBeVisible();
+        await gate(laptop, testInfo, theme, 'sign-in at 1200px');
       } finally {
-        await phoneContext.close();
+        await laptopContext.close();
       }
     } finally {
       await removeSampleCopyTopic(browser, topicCode);

@@ -57,7 +57,7 @@ async function open(page: Page, stage: 'AI Animator' | 'Video Producer'): Promis
 
 const position = async (page: Page): Promise<number> => Number(await playerOf(page).getByLabel('Preview position').inputValue());
 
-/** The sounding audio element: the Player keeps silent spare ones on the page. */
+/** The live monitor has one narration element, independent of the voiceover file controls. */
 const narration = (page: Page) => page.evaluate(() => {
   const audio = [...document.querySelectorAll('audio')].find((el) => !el.controls && el.src.includes('/api/media/download/'));
   return audio ? { time: audio.currentTime, paused: audio.paused, rate: audio.playbackRate, pitch: audio.preservesPitch } : null;
@@ -111,6 +111,12 @@ test('narration preview', async ({ page }) => {
   expect(Math.abs(before!.time - soundAt(await position(page)))).toBeLessThan(0.5);
   await playerOf(page).getByRole('button', { name: 'Pause' }).click();
 
+  const take = playerOf(page).locator('audio');
+  await playerOf(page).getByRole('button', { name: 'Mute', exact: true }).click();
+  await expect(take).toHaveJSProperty('muted', true);
+  await playerOf(page).getByRole('button', { name: 'Unmute', exact: true }).click();
+  await expect(take).toHaveJSProperty('muted', false);
+
   // Scrubbing moves the sound too.
   await playerOf(page).getByLabel('Preview position').fill('20');
   await expect(playerOf(page).getByText(/more space\. Same|mass, more space/).first()).toBeVisible();
@@ -123,8 +129,12 @@ test('guides', async ({ page }) => {
   await open(page, 'AI Animator');
   await expect(playerOf(page).getByLabel('Preview position')).toBeVisible();
   const guides = panelOf(page).getByLabel('Show safe zone and caption band');
+  await playerOf(page).getByLabel('Preview position').fill('9.6');
+  const canvas = playerOf(page).getByTestId('preview-canvas');
+  await expect(canvas).toHaveAttribute('data-frame', '288');
   await expect(playerOf(page).getByText('Safe zone')).toHaveCount(0);
   await guides.check();
+  await expect(canvas).toHaveAttribute('data-frame', '288');
   await expect(playerOf(page).getByText('Safe zone')).toBeVisible();
   await expect(playerOf(page).getByText('Caption band')).toBeVisible();
   await guides.uncheck();
@@ -173,10 +183,30 @@ test('axe', async ({ page }) => {
 test('Stage 4 shows the preview and the narration length', async ({ page }) => {
   const { violations } = await open(page, 'Video Producer');
   await expect(page.getByTestId('preview-length')).toHaveText('Length: 27.0 s (from the voiceover)');
+  const source = page.getByRole('group', {name:'Preview monitor source'});
+  await expect(source.getByRole('button',{name:'Preview',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByTestId('video-preview-canvas')).toHaveCount(0);
+  await source.getByRole('button',{name:'Storyboard tools'}).click();
+  await expect(playerOf(page)).toHaveCount(0);
   await expect(page.getByLabel('Scrub video timeline')).toHaveAttribute('max', '27');
+  await expect(page.getByRole('button',{name:'Safe Zone',exact:true})).toBeVisible();
+  await source.getByRole('button',{name:'Preview',exact:true}).click();
   await playerOf(page).getByRole('button', { name: 'Play' }).click();
   await expect.poll(() => position(page), { timeout: 20_000 }).toBeGreaterThan(5);
   await playerOf(page).getByRole('button', { name: 'Pause' }).click();
+  for (const [width,height] of [[1440,900],[1024,768]]) {
+    await page.setViewportSize({width,height});
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(1);
+    await expect(playerOf(page).getByTestId('preview-canvas')).toBeVisible();
+    await page.evaluate(()=>window.scrollTo(0,0));
+    const control = playerOf(page).getByRole('button',{name:'Play',exact:true});
+    const dock = page.getByTestId('stage4-next-bar');
+    await expect.poll(async()=>{
+      const box=await control.boundingBox(), bar=await dock.boundingBox();
+      return box && bar && box.y+box.height<=bar.y;
+    },{message:`Transport unobscured above actions at ${width}×${height}`}).toBe(true);
+    if (SHOTS) await page.screenshot({path:SHOTS+'/monitor-'+width+'.png'});
+  }
   if (SHOTS) await panelOf(page).screenshot({ path: `${SHOTS}/preview-stage4.png` });
   expect(violations).toEqual([]);
 });

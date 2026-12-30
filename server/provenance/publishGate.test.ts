@@ -163,3 +163,35 @@ test('a pre-Phase-4 upload on disk is adopted as a version and then fails closed
   } finally { await cleanup(f); }
 });
 
+
+test('a prepared campaign can publish only while the owner still approves that version and selected copy fits',async()=>{
+  const f=await fixture(run=>{run.origin='external';});
+  try{
+    const {createTestUser}=await import('../testSupport/authHarness');
+    const {workspaceId}=await import('../db/workspaceScope');
+    const {draftPosts,setCaption}=await import('../../src/utils/platformCopy');
+    const {sql}=f.db;
+    const {user}=await createTestUser(sql,{password:null});
+    const [row]=await sql`insert into studio.creative_documents (owner_id,id,kind,content,approved_at,master_digest)
+      values (${user.id},gen_random_uuid(),'campaign','{"brand":{"disclosure":"Available in July."}}',now(),'bound') returning id`;
+    const filename='VID_013_campaign.mp4';
+    await recordImportedMasterVersion(sql,'013',filename,{
+      source:'external-upload',passed:true,createdBy:null,createdByLabel:'Customer',
+      details:{qaSchema:'measured-1',campaign:{id:row.id,revision:1,duration:6}},
+    });
+    const pkg=draftPosts('Summer','Available in July.').package;
+    const gate=(copy=pkg,platforms: ('youtube'|'instagram')[]=['youtube','instagram'])=>
+      assertMasterPublishable(sql,{topicCode:'013',filename,topicId:13,dataDir:f.dataDir,pkg:copy,platforms});
+    await assert.rejects(gate(),isNotCurrent,'the file alone cannot identify a different account');
+    await sql`insert into studio.account_workspaces (user_id,workspace_id,initialized) values (${user.id},${workspaceId()},true)`;
+    await gate();
+    const missing=setCaption(pkg,'instagram','Required line removed');
+    await gate(missing,['youtube']);
+    await assert.rejects(gate(missing),/Restore the required wording/);
+    await assert.rejects(gate(setCaption(pkg,'instagram','x'.repeat(2201))),/Shorten/);
+    await sql`update studio.creative_documents set approved_at=null where owner_id=${user.id}`;
+    await assert.rejects(gate(),isNotCurrent);
+    await sql`update studio.creative_documents set approved_at=now(), revision=2 where owner_id=${user.id}`;
+    await assert.rejects(gate(),isNotCurrent);
+  }finally{await cleanup(f);}
+});

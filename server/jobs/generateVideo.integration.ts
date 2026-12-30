@@ -22,6 +22,7 @@ import { RUNWAY_API } from '../sceneClips';
 import { createSeedWorkspace } from '../storage';
 import { saveVoiceoverTake } from '../testSupport/voiceoverTake';
 import { jobConfig, type JobConfig } from './config';
+import { createTtsHandler } from './handlers/tts';
 import { createVideoHandler } from './handlers/video';
 import { enqueueJob, getJobById, listJobs } from './repository';
 import { createJobRuntime, setCurrentJobRuntime, type JobRuntime } from './runtime';
@@ -106,7 +107,10 @@ const states = (jobs: JobView[]) => jobs.map((j) => `${j.kind}:${j.state}`);
 const illustrated = { topicId: TOPIC, picture: 'illustrated', model: 'muse_video_2' } as const;
 const generate = async (over: Record<string, unknown> = {}) => {
   const plan = await service.planVideo({ ...illustrated, ...over });
-  return (await service.generateVideo({ ...illustrated, maxUsd: plan.maxUsd, ...over }, principal)).jobs;
+  const jobs = (await service.generateVideo({ ...illustrated, maxUsd: plan.maxUsd, ...over }, principal)).jobs;
+  assert.ok(jobs[0]?.chainId);
+  assert.ok(jobs.every(job => job.chainId === jobs[0]!.chainId));
+  return jobs;
 };
 
 before(async () => {
@@ -120,7 +124,7 @@ before(async () => {
   await edit((run) => ({ ...run, stage4: { ...run.stage4!, pictureKind: 'illustrated', visualSource: 'clips' } }));
   const video = createVideoHandler({
     sql: db.sql, dataDir, config, fetchImpl, routing: () => 'one-pass', ready: () => ({ ...NO_VIDEO_PROVIDERS, runway: true }),
-    headers: () => ({}), sleep: async () => {},
+    headers: () => ({}), sleep: () => new Promise((r) => setTimeout(r, 1)),
   });
   const handlers = {
     video,
@@ -231,4 +235,82 @@ test('asking for a new picture buys exactly one more', async () => {
   assert.deepEqual(states(jobs), ['video:succeeded', 'render:succeeded'], JSON.stringify(jobs.map((j) => j.error)));
   assert.equal(runway.bought, bought + 1);
   assert.equal((await getJobById(db.sql, jobs[0].id))!.params.model, 'muse_video_2');
+});
+
+test('text the compositor cannot draw stops every purchase, but a film already paid for is still collected', async () => {
+  const compositor: JobConfig = { ...config, renderEngine: 'compositor' };
+  const video = createVideoHandler({
+    sql: db.sql, dataDir, config: compositor, fetchImpl, routing: () => 'one-pass', ready: () => ({ ...NO_VIDEO_PROVIDERS, runway: true }),
+    headers: () => ({}), sleep: () => new Promise((r) => setTimeout(r, 1)),
+  });
+  let spoken = 0;
+  const tts = createTtsHandler({
+    sql: db.sql, dataDir, config: compositor, synthesize: async () => { spoken += 1; throw new Error('must not be called'); },
+    captionsRoute: () => 'studio',
+    settings: () => ({ provider: 'elevenlabs', voice: 'Kore', style: '', model: null, elevenLabsVoiceId: 'voice123' }),
+  });
+  const handlers = { video, tts, render: standIn('render', async () => undefined) };
+  const mainRuntime = runtime;
+  const mainService = service;
+  await mainRuntime.stop(500);
+  service = createJobService({
+    sql: db.sql, handlers, config: compositor, dataDir,
+    plan: { routing: () => ({ voiceover: 'elevenlabs', sceneClips: 'one-pass' }), ready: () => ({ ...NO_VIDEO_PROVIDERS, runway: true }) },
+  });
+  runtime = createJobRuntime({ sql: db.sql, handlers, config: compositor, dataDir });
+  runtime.start();
+  const retitle = async (title: string) => {
+    const item = (await readItem(db.sql, 'topic', TOPIC))!;
+    const topic = item.value as { title: string };
+    const result = await applyWriteBatch(db.sql, [{ op: 'update', kind: 'topic', id: TOPIC, baseVersion: item.version, changes: [{ field: 'title', base: topic.title, next: title }] }], { atomic: true });
+    assert.equal(result.results[0].status, 'applied');
+    return topic.title;
+  };
+  const refused = { statusCode: 422, message: /title has text in Japanese/ };
+  try {
+    await newStoryboard('Undrawable');
+    await saveVoiceoverTake(db.sql, CODE, (await storedRun()).stage3!.scenes, TAKE);
+    const bought = runway.bought;
+
+    // One film is paid for, its download fails, and only then does the title change.
+    runway.fileStatus = 500;
+    const paid = await settle((await service.submit({ kind: 'video', topicId: TOPIC, model: 'muse_video_2' }, principal)).job);
+    assert.equal(paid.state, 'failed');
+    assert.equal(runway.bought, bought + 1);
+    runway.fileStatus = 200;
+    const title = await retitle('氷はなぜ浮くのか');
+
+    assert.match((await service.planVideo(illustrated)).problem!, refused.message);
+    await assert.rejects(service.generateVideo({ ...illustrated, maxUsd: 1000 }, principal), refused.message);
+    await assert.rejects(service.submit({ kind: 'video', topicId: TOPIC, model: 'muse_video_2', force: true }, principal), refused);
+    await assert.rejects(service.submit({ kind: 'tts', topicId: TOPIC, force: true }, principal), refused);
+
+    const collected = await settle((await service.retry(paid.id, principal, { confirmPaid: false })).job);
+    assert.equal(collected.state, 'succeeded', JSON.stringify(collected.error));
+    assert.equal(runway.bought, bought + 1, 'collected, not bought again');
+
+    // Jobs queued while the text was fine are checked again when they start, so a retry cannot get past the guard.
+    await retitle(title);
+    await runtime.stop(500);
+    await newStoryboard('Queued before the title changed');
+    await saveVoiceoverTake(db.sql, CODE, (await storedRun()).stage3!.scenes, TAKE);
+    const film = await service.submit({ kind: 'video', topicId: TOPIC, model: 'muse_video_2' }, principal);
+    const voice = await service.submit({ kind: 'tts', topicId: TOPIC, force: true }, principal);
+    await retitle('氷はなぜ浮くのか');
+    runtime = createJobRuntime({ sql: db.sql, handlers, config: compositor, dataDir });
+    runtime.start();
+    for (const queued of [film, voice]) {
+      const first = await settle(queued.job);
+      assert.equal(first.state, 'failed');
+      const again = await settle((await service.retry(first.id, principal, { confirmPaid: true })).job);
+      assert.deepEqual([first, again].map((job) => refused.message.test(job.error!.message)), [true, true], JSON.stringify(again.error));
+    }
+    assert.deepEqual([runway.bought, spoken], [bought + 1, 0]);
+    await retitle(title);
+  } finally {
+    runway.fileStatus = 200;
+    await runtime.stop(500);
+    runtime = mainRuntime;
+    service = mainService;
+  }
 });

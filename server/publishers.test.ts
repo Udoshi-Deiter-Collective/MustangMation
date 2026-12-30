@@ -215,7 +215,7 @@ test('checkServiceConnectivity verifies all 10 services and flags zero-credit Ru
       }
       if (url === 'https://api.deepgram.com/v1/projects') {
         assert.equal(headers.get('authorization'), 'Token dg-key-12345678');
-        return Response.json({ projects: [{ name: 'MustangMation Studio' }] });
+        return Response.json({ projects: [{ name: 'Verio' }] });
       }
       if (url === 'https://api.dev.runwayml.com/v1/organization') {
         assert.equal(headers.get('x-runway-version'), '2024-11-06');
@@ -226,7 +226,7 @@ test('checkServiceConnectivity verifies all 10 services and flags zero-credit Ru
       }
       if (url.startsWith('https://www.googleapis.com/youtube/v3/channels')) {
         assert.equal(headers.get('authorization'), 'Bearer yt-fresh-access');
-        return Response.json({ items: [{ snippet: { title: 'MustangMation Science' } }] });
+        return Response.json({ items: [{ snippet: { title: 'Verio Science' } }] });
       }
       if (url === 'https://open.tiktokapis.com/v2/post/publish/creator_info/query/') {
         if (headers.get('authorization') === 'Bearer tt-expired-token') {
@@ -245,7 +245,7 @@ test('checkServiceConnectivity verifies all 10 services and flags zero-credit Ru
         return Response.json({ id: '17841400008460056', username: 'mustangmation_ig', account_type: 'BUSINESS' });
       }
       if (url.startsWith('https://graph.facebook.com/v21.0/104291837462519')) {
-        return Response.json({ id: '104291837462519', name: 'MustangMation Studio Page' });
+        return Response.json({ id: '104291837462519', name: 'Verio Page' });
       }
       throw new Error(`Unexpected URL: ${url}`);
     };
@@ -274,17 +274,17 @@ test('checkServiceConnectivity verifies all 10 services and flags zero-credit Ru
     assert.equal(byId.minimax.ok, true);
     assert.equal(byId.elevenlabs.ok, true);
     assert.match(byId.elevenlabs.message, /90,000 chars remaining/);
-    assert.equal(byId.deepgram.accountLabel, 'MustangMation Studio');
+    assert.equal(byId.deepgram.accountLabel, 'Verio');
     assert.equal(byId.runway.ok, false);
     assert.equal(byId.runway.status, 'no_quota');
     assert.equal(byId.youtube.ok, true);
-    assert.equal(byId.youtube.accountLabel, 'MustangMation Science');
+    assert.equal(byId.youtube.accountLabel, 'Verio Science');
     assert.equal(byId.tiktok.ok, true);
     assert.equal(byId.tiktok.accountLabel, '@mustangmation');
     assert.equal(byId.instagram.ok, true);
     assert.equal(byId.instagram.accountLabel, '@mustangmation_ig');
     assert.equal(byId.facebook.ok, true);
-    assert.equal(byId.facebook.accountLabel, 'MustangMation Studio Page');
+    assert.equal(byId.facebook.accountLabel, 'Verio Page');
     assert.equal(byId.mcp.ok, true);
   });
 });

@@ -10,6 +10,12 @@ export function runVideoStyle(run: ProductionRun | undefined): VisualStyleSnapsh
   return run?.videoStyle ?? run?.stage4?.videoStyle ?? null;
 }
 
+/** Old saved directions without a flag used the emblem. Keep their render fingerprints stable.
+ * A new run has no direction yet and must opt in. */
+export function showStudioEmblem(stage: Stage4ProducerOutput | undefined): boolean {
+  return stage ? stage.audioDirection.includeBrandMark ?? true : false;
+}
+
 export function buildStage4FromStoryboard(
   topicCode: string,
   storyboard: Stage3StoryboardOutput,
@@ -43,6 +49,10 @@ export function buildStage4FromStoryboard(
   if (existing?.useSceneClips !== undefined) voiceover.useSceneClips = existing.useSceneClips;
   if (existing?.videoSyncAccepted !== undefined) voiceover.videoSyncAccepted = existing.videoSyncAccepted;
   if (existing?.pictureKind !== undefined) voiceover.pictureKind = existing.pictureKind;
+  else if (storyboard.scenes.some(scene=>scene.pictorial || scene.panel)) {
+    voiceover.pictureKind = 'illustrated';
+    voiceover.visualSource = 'clips';
+  }
   if (existing?.presenterImage !== undefined) voiceover.presenterImage = existing.presenterImage;
   if (existing?.videoStyle !== undefined) voiceover.videoStyle = existing.videoStyle;
   // Editor caption timings are keyed by their own basis hash and discarded by the server only when that basis moves,
@@ -60,7 +70,7 @@ export function buildStage4FromStoryboard(
       targetLufs: -14.0,
       captionStyle: 'Bold sans-serif word-by-word highlighting power words in Mint Green or Coral.',
       captionYBand: 'y 950–1250 px (central 70% safe zone)',
-      includeBrandMark: true,
+      includeBrandMark: false,
     },
     youtubeUnlistedVerified: false,
     manifest: {
@@ -144,7 +154,7 @@ export function buildStage4ForExternalUpload(
 ): Stage4ProducerOutput {
   const base: Stage4ProducerOutput = existing ?? {
     audioDirection: {
-      voicePersona: 'External video upload (produced outside MustangMation pipeline).',
+      voicePersona: 'External video upload (produced outside Verio pipeline).',
       voiceName: 'Kore',
       musicBedDescription: 'Embedded in uploaded master.',
       musicBpm: 112,

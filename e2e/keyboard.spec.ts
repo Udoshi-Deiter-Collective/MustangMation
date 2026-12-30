@@ -15,15 +15,23 @@ const ONBOARDING_KEY = 'mustangmation_studio_onboarding_v1';
 
 let topicCode = '';
 let sourcesTopicCode = '';
+let hasKeyboardMaster = false;
 
 /** Tab forward, then backward, until `target` has focus. The DOM order of sidebar, header and main differs per step. */
 async function reach(page: Page, target: Locator): Promise<void> {
+  // Move toward the control in DOM order. This keeps a long queue or timing grid out of the
+  // path when returning to the sidebar. Only real Tab presses change focus.
+  await expect(target).toBeVisible();
+  const backwards = await target.evaluate((el) => {
+    const active = document.activeElement;
+    return !!active && active !== document.body && Boolean(active.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING);
+  });
   try {
-    await pressUntilFocused(page, target, { max: 120 });
+    await pressUntilFocused(page, target, { key: backwards ? 'Shift+Tab' : 'Tab', max: 120 });
   } catch (err) {
     // A focused target without a visible ring is a finding, not a reason to keep looking.
     if (!(err instanceof Error && err.message.startsWith('Target not focused'))) throw err;
-    await pressUntilFocused(page, target, { key: 'Shift+Tab', max: 900 });
+    await pressUntilFocused(page, target, { key: backwards ? 'Tab' : 'Shift+Tab', max: 900 });
   }
 }
 
@@ -63,6 +71,14 @@ function topicRow(page: Page, code: string): Locator {
   return page.getByRole('row').filter({ has: page.getByRole('cell', { name: code, exact: true }) }).first();
 }
 
+async function selectBrief(page: Page, code: string) {
+  const search = page.getByRole('searchbox', { name: 'Search topics' });
+  await reach(page, search);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type(code);
+  await activate(page, topicRow(page, code));
+}
+
 async function suppressOnboarding(page: Page): Promise<void> {
   await page.addInitScript((key) => {
     try {
@@ -75,6 +91,7 @@ async function suppressOnboarding(page: Page): Promise<void> {
 
 test.describe('keyboard-only operation', () => {
   test.beforeAll(async ({ browser }) => {
+    hasKeyboardMaster = false;
     topicCode = await createSampleCopyTopic(browser, 'Keyboard e2e');
     sourcesTopicCode = await createSampleCopyTopic(browser, 'Keyboard overlays');
   });
@@ -88,7 +105,7 @@ test.describe('keyboard-only operation', () => {
     test.setTimeout(900_000);
     const { email, password } = studioCredentials('admin');
     await suppressOnboarding(page);
-    await page.goto('/studio');
+    await page.goto('/production');
     await expect(page.locator('input[name="email"]')).toBeVisible();
 
     // Sign-in: Tab to Email, type, Tab to Password, type, Enter.
@@ -102,7 +119,7 @@ test.describe('keyboard-only operation', () => {
 
     // Topic selection from The List.
     await goToStage(page, 'The List');
-    await activate(page, topicRow(page, topicCode));
+    await selectBrief(page, topicCode);
     await expect(page.locator('h1').first()).toBeVisible();
 
     // Stage 2: add a source from the keyboard; focus returns to the opener.
@@ -168,6 +185,7 @@ test.describe('keyboard-only operation', () => {
     await activate(page, markPublished);
     await expect(page.getByText(`Marked Topic #${topicCode} as published.`).first()).toBeVisible();
     await expect(markPublished).toBeHidden({ timeout: 30_000 });
+    hasKeyboardMaster = true;
   });
 
   test('overlay focus restoration', async ({ page }) => {
@@ -200,7 +218,7 @@ test.describe('keyboard-only operation', () => {
     await expectFocusOn(page, importInput, 'import control after the confirm closes');
 
     // Citation form on the second topic (no sources yet).
-    await activate(page, topicRow(page, sourcesTopicCode));
+    await selectBrief(page, sourcesTopicCode);
     await goToStage(page, 'AI Script Writer');
     const addSource = page.getByTestId('citation-add').first();
     await activate(page, addSource);
@@ -209,10 +227,21 @@ test.describe('keyboard-only operation', () => {
     await expect(page.getByLabel('URL', { exact: true })).toHaveCount(0);
     await expectFocusOn(page, page.getByTestId('citation-add').first(), 'Add source after Escape');
 
-    // Jobs tray, job cost dialog and job cancel on the first topic (it has a finished master).
+    // The cost dialog requires a finished job. A focused run or retry has a fresh project.
     await goToStage(page, 'The List');
-    await activate(page, topicRow(page, topicCode));
-    await goToStage(page, 'Video Producer');
+    await selectBrief(page, topicCode);
+    if (!hasKeyboardMaster) {
+      await goToStage(page, 'AI Animator');
+      await activate(page, page.getByTestId('stage3-next-bar').getByRole('button', { name: /^Approve/ }));
+      await expect(page.getByText('Storyboard approved.').first()).toBeVisible();
+      await goToStage(page, 'Video Producer');
+      const render = page.getByTestId('render-master-button');
+      await expect(render).toBeEnabled({ timeout: SLOW });
+      await activate(page, render);
+      await expect(page.getByTestId('export-notice')).toHaveAttribute('data-severity', 'success', { timeout: SLOW });
+    } else {
+      await goToStage(page, 'Video Producer');
+    }
     const tray = page.getByRole('dialog', { name: 'Jobs' });
     const jobsButton = accountButton(page);
     const jobsItem = page.getByTestId('menu-jobs-item');

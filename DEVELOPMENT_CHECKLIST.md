@@ -1,4 +1,4 @@
-# MustangMation Studio development checklist
+# Verio development checklist
 
 Phase-by-phase delivery plan: [.planning/ROADMAP.md](.planning/ROADMAP.md) · Live phase status: [.planning/STATE.md](.planning/STATE.md) · Full screenshot tour: [README.md](README.md#studio-tour).
 

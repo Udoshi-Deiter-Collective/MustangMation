@@ -155,7 +155,7 @@ export function AnalyticsView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `mustangmation-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `verio-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     pushToast(`Exported analytics for ${filteredEntries.length} episode(s) to CSV.`, 'success');

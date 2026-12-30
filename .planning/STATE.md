@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: in-progress
-stopped_at: Phase 06.1 deployed (a487cf0); first human testers next, then Phase 6 checkpoints 06-12..06-17
-last_updated: "2026-12-26T05:15:00.000Z"
-last_activity: 2026-12-26 -- Reconciled planning records with main after Phase 06.1 (PRs #45-#47)
+stopped_at: Studio workflow live at cfc85a0. No social publishing test authorized.
+last_updated: "2026-12-27T11:30:30.000Z"
+last_activity: 2026-12-27 -- Deployed workflow, verified live provider jobs and confirmed Remotion
 progress:
   total_phases: 8
   completed_phases: 5
@@ -27,7 +27,7 @@ See: [.planning/PROJECT.md](./PROJECT.md) (updated 2026-12-25)
 
 Phase: 6
 Plan: 06-12 (checkpoint)
-Status: Production runs release `a487cf0` from `/srv/mustangmation/current` (checked 2026-12-26), with `RENDER_ENGINE=remotion` in `/etc/mustangmation/app.env`. Data lives in `/var/lib/mustangmation` and secrets in `/etc/mustangmation/*.env`. Deploy with `scripts/deploy.sh [--migrate]`. Phase 06.1 (one-button Generate video, Remotion preview and render) merged in PRs #45–#47: 15 of 22 plans are complete; 12, 13, 14, 18, 20, 21 and 22 shipped in reduced or different form or are partial (notes in ROADMAP.md). Phase 6 checkpoints `06-12` to `06-17` need the operator.
+Status: Production runs `cfc85a0` from the local release/studio-workflow branch as of 2026-12-27 11:30 UTC. Migration 0014 applied. The running service confirmed Remotion. The provider trials and release checks are recorded in [the live run](./phases/06.1-one-action-video-narration-first-timing-remotion-preview-and/06.1-LIVE-RUN.md). See [the workflow checklist](../docs/STUDIO_WORKFLOW.md). Data lives in `/var/lib/mustangmation` and secrets in `/etc/mustangmation/*.env`. Deploy with `scripts/deploy.sh [--migrate]`. Phase 06.1 (one-button Generate video, Remotion preview and render) merged in PRs #45–#47: 15 of 22 plans are complete; 12, 13, 14, 18, 20, 21 and 22 shipped in reduced or different form or are partial (notes in ROADMAP.md). Phase 6 checkpoints `06-12` to `06-17` need the operator.
 Last activity: 2026-12-26 — Reconciled STATE.md and ROADMAP.md with `main`
 
 Progress: Phases 1–5 complete and deployed; Phase 6 is `11/17`; inserted Phase 06.1 is deployed with the gaps above. Live publishing verification, direct-adapter analytics and the compiled runtime image remain open.
@@ -69,7 +69,7 @@ Captured from an isolated, credential-free build (`1440×900`, Emberline light t
 - Whole-video one-pass generation supported across Runway, Higgsfield, fal.ai, Google Omni, and OpenArt (Stage 3 generates picture; Stage 4 adds voiceover, captions, and brand mark); per-scene clips and local 2.5D templates remain available
 - Publishing transport: per-user Zernio credentials (`Account → Zernio`, migration `0010`, no shared-key fallback) alongside direct YouTube/TikTok/Meta adapters
 - UI: Emberline is the only design system. AI Canvas Andromeda (MIT) widgets are vendored under `src/components/aicanvas/` and styled through the `--andromeda-*` → Emberline token bridge
-- Production runs from immutable release dirs behind `/srv/mustangmation/current`, with `/etc/mustangmation/*.env` for secrets and `/var/lib/mustangmation` for data; deploy only with `scripts/deploy.sh` (cut over 2026-12-20; latest deploy `a487cf0`)
+- Production runs from immutable release dirs behind `/srv/mustangmation/current`, with `/etc/mustangmation/*.env` for secrets and `/var/lib/mustangmation` for data; deploy only with `scripts/deploy.sh` (cut over 2026-12-20; observed release `cfc85a0`)
 - Work folders: create git worktrees inside `work_folder/` at project root (PR #41)
 
 ### Pending Todos

@@ -308,7 +308,7 @@ export function VideoCatalogue({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `mustangmation-catalogue-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `verio-catalogue-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     pushToast(`Exported ${filteredEntries.length} video(s) to CSV.`, 'success');
@@ -942,7 +942,7 @@ export function VideoCatalogue({
                               className="btn btn-secondary btn-sm px-2 sm:px-2.5"
                             >
                               <Play className="size-3.5 fill-current" />
-                              <span className="hidden sm:inline">Watch</span>
+                              <span className="inline">Watch</span>
                             </button>
                           )}
                           <button
@@ -950,13 +950,12 @@ export function VideoCatalogue({
                             onClick={() => onOpenTopicInStage(entry.topic.id, 4)}
                             className="btn btn-outline btn-sm px-2 sm:px-2.5"
                           >
-                            <span className="sm:hidden">Open</span>
-                            <span className="hidden sm:inline">Producer</span>
+                            <span className="inline">Producer</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => onOpenTopicInStage(entry.topic.id, 5)}
-                            className="btn btn-outline btn-sm px-2 sm:px-2.5 hidden sm:inline-flex"
+                            className="btn btn-outline btn-sm px-2 sm:px-2.5 inline-flex"
                           >
                             Publish
                           </button>

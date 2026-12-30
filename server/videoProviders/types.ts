@@ -2,7 +2,7 @@ import type { PresenterModelId, VideoContent, VideoModelId } from '../../src/uti
 import type { JobContext } from '../jobs/types';
 import type { JobRecord } from '../jobs/repository';
 
-export interface VideoRequest { model: VideoModelId; seconds: number; prompt: string; content: VideoContent }
+export interface VideoRequest { image?: Buffer; model: VideoModelId; seconds: number; prompt: string; content: VideoContent }
 
 /** One talking take: the narration exactly as the master plays it, and the picture of who says it. */
 export interface PresenterRequest {

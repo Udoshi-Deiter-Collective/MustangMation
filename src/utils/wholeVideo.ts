@@ -127,7 +127,7 @@ export function videoModelName(model: VideoModelId): string {
 }
 
 export interface VideoShot { sceneNumber: number; fromSec: number; toSec: number; action: string }
-export interface VideoContent { style: string; characters: string; shots: VideoShot[]; totalSec: number }
+export interface VideoContent { panelRevision?:string; style: string; characters: string; shots: VideoShot[]; totalSec: number }
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 

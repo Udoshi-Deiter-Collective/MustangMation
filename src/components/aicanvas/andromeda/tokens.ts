@@ -1,4 +1,4 @@
-// Fonts are self-hosted under /public/fonts (OFL) per MustangMation CSP (font-src 'self').
+// Fonts are self-hosted under /public/fonts (OFL) per Verio CSP (font-src 'self').
 //
 // Andromeda: free and open source (MIT). These components and tokens are
 // free to use, forever. Andromeda Pro, the expanded premium system, lives
@@ -137,9 +137,9 @@ export const tokens = {
     shadowY:     '10px',
     shadowBlur:  '24px',
     // The tier fallbacks repeat the four primitives above; change them together.
-    shadowSm: 'var(--andromeda-shadow-x, 0px) calc(var(--andromeda-shadow-y, 10px) * 0.4) calc(var(--andromeda-shadow-blur, 24px) * 0.4) var(--andromeda-shadow-color, var(--andromeda-theme-shadow-color, rgba(0, 0, 0, 0.45)))',
-    shadowMd: 'var(--andromeda-shadow-x, 0px) calc(var(--andromeda-shadow-y, 10px) * 0.8) calc(var(--andromeda-shadow-blur, 24px) * 0.9) var(--andromeda-shadow-color, var(--andromeda-theme-shadow-color, rgba(0, 0, 0, 0.45)))',
-    shadowLg: 'var(--andromeda-shadow-x, 0px) var(--andromeda-shadow-y, 10px) var(--andromeda-shadow-blur, 24px) var(--andromeda-shadow-color, var(--andromeda-theme-shadow-color, rgba(0, 0, 0, 0.45)))',
+    shadowSm: 'var(--raised)',
+    shadowMd: 'var(--shadow-1)',
+    shadowLg: 'var(--shadow-3)',
   },
   chart: {
     fillOpacity:      0.12,

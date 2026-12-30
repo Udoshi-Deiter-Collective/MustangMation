@@ -12,7 +12,7 @@ import { createCanvas } from '@napi-rs/canvas';
 import type { ProductionRun } from '../src/types/pipeline';
 import { initAdminSettings, resetAdminSettingsCacheForTests } from './adminSettingsStore';
 import { withAccountWorkspace } from './db/accountWorkspaces';
-import { bootstrapStorage } from './db/firstStart';
+import { bootstrapFixture, withExistingStoryboard } from './testSupport/fixtureStart';
 import { setSqlForTests } from './db/pool';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { applyWriteBatch, readItem } from './db/workspaceRepository';
@@ -112,7 +112,7 @@ before(async () => {
   process.env.STUDIO_SETTINGS_KEY = 'b'.repeat(64);
   db = await createTestDatabase();
   setSqlForTests(db.sql);
-  await bootstrapStorage(db.sql, { dataDir });
+  await bootstrapFixture(db.sql, { dataDir });
   await initAdminSettings(db.sql, { refreshMs: 0 });
   setLogDestination({ write: () => undefined }, 'error');
   const app = createStudioApp();
@@ -123,6 +123,7 @@ before(async () => {
   port = (server.address() as AddressInfo).port;
   const { user, password } = await createTestUser(db.sql, { role: 'editor' });
   const principal = principalFor(user);
+  await withExistingStoryboard(db.sql,principal);
   asEditor = async (fn) => withAccountWorkspace(db.sql, principal as Extract<typeof principal, { kind: 'user' }>, fn);
   const login = await fetch(`http://127.0.0.1:${port}/api/auth/login`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Studio-Request': '1' }, body: JSON.stringify({ email: user.email, password }),

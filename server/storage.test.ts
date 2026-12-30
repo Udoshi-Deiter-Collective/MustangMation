@@ -16,16 +16,17 @@ import {
   resolveConfinedPath,
 } from './storage';
 
-test('new account starter contains only the worked sample and independent default settings', () => {
+test('new accounts have an empty production brief with independent defaults and no generated work', () => {
   const starter = createStarterWorkspace();
   assert.equal(starter.pillars.length, 1);
   assert.equal(starter.topics.length, 1);
-  assert.ok(starter.topics[0].isSampleRun);
+  assert.ok(!starter.topics[0].isSampleRun);
+  assert.equal(starter.topics[0].learningPearl, '');
   assert.equal(starter.topics[0].pillarId, starter.pillars[0].id);
-  assert.deepEqual(Object.keys(starter.runs), [String(starter.topics[0].id)]);
+  assert.deepEqual(Object.keys(starter.runs), []);
   assert.equal(starter.monetization.tiktokFollowers, 0);
   assert.equal(starter.learnedHooks.length, 0);
-  assert.deepEqual(starter.runs[13].stage5?.feedbackActions, []);
+  assert.deepEqual(starter.abHypotheses, []);
   assert.ok(normalizeWorkspaceDocument(starter).ok);
   starter.topics[0].title = 'Changed';
   assert.notEqual(createStarterWorkspace().topics[0].title, 'Changed');

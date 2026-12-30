@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { JobView } from '../../src/types/jobs';
-import { bootstrapStorage } from '../db/firstStart';
+import { bootstrapFixture } from './fixtureStart';
 import { createTestDatabase, databaseExists, type TestDatabase } from '../db/testDb';
 import { applyWriteBatch, readItem } from '../db/workspaceRepository';
 import { createTestUser } from './authHarness';
@@ -31,7 +31,7 @@ export async function createJobProcessFixture(prefix: string): Promise<JobProces
   const db = await createTestDatabase();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const settingsKey = randomBytes(32).toString('hex');
-  await bootstrapStorage(db.sql, { dataDir });
+  await bootstrapFixture(db.sql, { dataDir });
   const { user, password } = await createTestUser(db.sql, { role: 'admin' });
   return {
     db,
@@ -40,7 +40,7 @@ export async function createJobProcessFixture(prefix: string): Promise<JobProces
     email: user.email,
     password: password as string,
     userId: user.id,
-    start: (env = {}) => startStudioProcess({ dbUrl: db.url, dataDir, env: { STUDIO_SETTINGS_KEY: settingsKey, JOB_POLL_INTERVAL_MS: '250', RETENTION_INTERVAL_HOURS: '0', ...env } }),
+    start: (env = {}) => startStudioProcess({ dbUrl: db.url, dataDir, env: { RENDER_ENGINE: 'canvas', STUDIO_SETTINGS_KEY: settingsKey, JOB_POLL_INTERVAL_MS: '250', RETENTION_INTERVAL_HOURS: '0', ...env } }),
     async cleanup(procs) {
       for (const proc of procs) if (proc) await proc.stop().catch(() => undefined);
       fs.rmSync(dataDir, { recursive: true, force: true });

@@ -1,3 +1,15 @@
+import type { EditReturn } from './utils/editReturn';
+import { qaEvidence } from './utils/fileQaView';
+import { draftPosts } from './utils/platformCopy';
+import { briefSearchTarget, productionQueue } from './campaign/productionQueue';
+import { advertisingBrief } from './campaign/direction';
+import CampaignStudio from './campaign/CampaignStudio';
+import { productionBrief, linkedMasters, prepareMaster } from './campaign/bridge';
+import type { Production } from './campaign/studio';
+import {impactFor} from './utils/artDirection';
+import {runVideoStyle} from './utils/productionRun';
+import {defaultStyleOf} from './data/visualStyles';
+import type { PublishPlatformId } from './types/admin';
 import { prepareReferences, type ReferenceDraft } from './utils/scriptReferences';
 import { videoRouteProvider } from './utils/wholeVideo';
 import { useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
@@ -135,6 +147,19 @@ function describeSyncNotice(syncState: SyncState): string | null {
 }
 
 function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, onSignOut, focusHeadingOnMount = false }: StudioWorkspaceProps) {
+  const [advanced,setAdvanced] = useState(() => window.location.pathname === '/production' || new URLSearchParams(window.location.search).has('calendar_oauth'));
+  const creativeReturn = useRef(window.location.hash || '#create');
+  const switchWorkspace = (production: boolean) => {
+    if (production && !advanced) creativeReturn.current = window.location.hash || '#create';
+    window.history.pushState(null,'',production ? '/production' : '/studio' + creativeReturn.current);
+    setAdvanced(production);
+    window.scrollTo(0,0);
+  };
+  useEffect(() => {
+    const pop = () => setAdvanced(window.location.pathname === '/production');
+    window.addEventListener('popstate',pop);
+    return () => window.removeEventListener('popstate',pop);
+  },[]);
   const mainRef = useRef<HTMLElement | null>(null);
   const stageFirstRun = useRef(true);
   const [headingId, setHeadingId] = useState('stage-heading');
@@ -145,6 +170,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     stageFocusRequestedAt.current = performance.now();
   };
   useEffect(() => {
+    if (!advanced) return;
     document.title = stageDocumentTitle(workspace.activeStage);
     const requestedAt = stageFocusRequestedAt.current;
     stageFocusRequestedAt.current = null;
@@ -158,7 +184,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     if (stageFirstRun.current) {
       stageFirstRun.current = false;
       // A reload moves no focus unless the user just signed in.
-      if (focusHeadingOnMount) cancelFocus = focusStageHeadingWhenReady(() => mainRef.current, frames);
+      if (focusHeadingOnMount || userInitiated) cancelFocus = focusStageHeadingWhenReady(() => mainRef.current, frames);
     } else if (userInitiated) {
       // The new stage's h1 may mount after async data, so retry for a bounded number of frames.
       cancelFocus = focusStageHeadingWhenReady(
@@ -175,7 +201,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       cancelFocus?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace.activeStage]);
+  }, [workspace.activeStage, workspace.activeTopicId, advanced]);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminSection, setAdminSection] = useState<AdminSectionId>('overview');
   const user = useSessionUser();
@@ -219,7 +245,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     window.history.replaceState(null, '', window.location.pathname);
   }, [isAdmin]);
   const schedule = useSchedule(true);
-  const [quickScheduleTarget, setQuickScheduleTarget] = useState<{ topicId: number; slot?: PublicationScheduleSlot } | null>(null);
+  const [quickScheduleTarget, setQuickScheduleTarget] = useState<{ topicId: number; slot?: PublicationScheduleSlot; platform?: PublishPlatformId } | null>(null);
 
   // Calendar OAuth return handler (?calendar_oauth=ok|denied|failed|expired|not_configured&provider=google|outlook)
   useEffect(() => {
@@ -293,10 +319,17 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const openPublishingSetup = settings?.publishTransport === 'zernio'
     ? () => openAccount('zernio')
     : isAdmin ? () => openAdmin('publishing') : undefined;
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [destinations,setDestinations] = useState<PublishPlatformId[]>([]);
+  const [simpleUpload, setSimpleUpload] = useState(false);
+  const [returnEdit, setReturnEdit] = useState<EditReturn>();
+  const [registeringUpload, setRegisteringUpload] = useState<number>();
+  useEffect(()=>{
+    if(registeringUpload !== undefined && syncState.status==='ready') setRegisteringUpload(undefined);
+  }, [registeringUpload, syncState.status]);
+  const [simpleTopic, setSimpleTopic] = useState<number | null>(null);
   const [stage4UploadOpen, setStage4UploadOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<TopicItem | null>(null);
-  const [onboardingOpen, setOnboardingOpen] = useState(() => !hasSeenOnboarding());
+  const [onboardingOpen, setOnboardingOpen] = useState(() => window.location.pathname === '/production' && !hasSeenOnboarding());
   const closeOnboarding = () => {
     markOnboardingSeen();
     setOnboardingOpen(false);
@@ -332,9 +365,13 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState<ErrorNotice | null>(null);
 
+  const queue = useMemo(
+    () => productionQueue(workspace.topics, workspace.runs, references, schedule.slots),
+    [workspace.topics, workspace.runs, references, schedule.slots],
+  );
   const activeTopics = useMemo(
-    () => workspace.topics.filter((t) => !t.archived),
-    [workspace.topics],
+    () => queue.filter((t) => !t.archived),
+    [queue],
   );
 
   const activeTopic = useMemo(
@@ -361,7 +398,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     (job) => job.topicId === activeTopic.id && job.state !== 'queued' && job.state !== 'running',
   ).length;
   const topicProvenance = useTopicProvenance(
-    activeRun ? activeTopic.id : null,
+    activeRun && activeTopic.id !== registeringUpload ? activeTopic.id : null,
     `${activeRun?.updatedAt ?? ''}|${syncState.lastSyncedAt ?? ''}|${finishedJobCount}`,
   );
   const [storyboardApproving, setStoryboardApproving] = useState(false);
@@ -442,6 +479,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   }, [workspace.activeStage]);
 
   const handleSelectStage = (stage: PipelineStage) => {
+    setSimpleTopic(null);
     setStageError(null);
     requestStageFocus();
     setWorkspace((prev) => ({ ...prev, activeStage: stage }));
@@ -469,22 +507,16 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   };
 
   const handleAddTopic = async (input: { pillarId: number; title: string; learningPearl: string }) => {
-    try {
-      const { id } = await reserveWorkspaceId('topic');
-      setWorkspace((prev) => {
-        const result = addTaxonomyTopic(prev, {
-          pillarId: input.pillarId,
-          title: input.title,
-          learningPearl: input.learningPearl,
-          id,
-          placement: 'top',
-          makeActive: true,
-        });
-        return result.ok ? result.workspace : prev;
-      });
-    } catch (err) {
-      pushToast(toErrorNotice(err, 'Could not add the topic.').message, 'error');
-    }
+    const { id } = await reserveWorkspaceId('topic');
+    const next = { ...input, id, placement: 'top' as const, makeActive: true };
+    // The sync engine applies the edit synchronously against its current workspace.
+    let error: string | null = 'The workspace is still loading. Try again.';
+    setWorkspace((prev) => {
+      const updated = addTaxonomyTopic(prev, next);
+      error = updated.ok ? null : updated.error;
+      return updated.ok ? updated.workspace : prev;
+    });
+    return error;
   };
 
   const handleTopicsImported = async (result: CommitTopicImportResponse) => {
@@ -591,7 +623,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   };
 
   const handlePullNextQueued = () => {
-    const next = getNextQueuedTopic(workspace.topics);
+    const next = getNextQueuedTopic(queue);
     if (!next) return;
     requestStageFocus();
     setSelectedFormat('crosspost-65s');
@@ -645,17 +677,29 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     }
   };
 
+  const choosePicture = (pictureKind:import('./types/pipeline').PictureKind) => upsertRun(activeTopic.id, (prev) => {
+                if (!prev?.stage3) return prev as ProductionRun;
+                const stage4 = prev.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, prev.stage3);
+                const visualSource = pictureKind === 'drawn' ? 'studio' as const : 'clips' as const;
+                if (stage4.pictureKind === pictureKind && stage4.visualSource === visualSource) return prev;
+                return { ...prev, stage4: { ...stage4, pictureKind, visualSource }, updatedAt: new Date().toISOString() };
+              });
+
   // STAGE 3A: Generate Storyboard
   const runStage3Storyboard = async (
     targetTopic = activeTopic,
     scriptOverride?: Stage2ScriptOutput,
+    panelCount?: number,
   ) => {
     const script = scriptOverride ?? workspace.runs[targetTopic.id]?.stage2;
     if (!script) return null;
     setStageError(null);
     setIsGeneratingStoryboard(true);
     try {
+      const style = runVideoStyle(workspace.runs[targetTopic.id]) ?? defaultStyleOf(styleLibrary.styles ?? []);
       const storyboard = await generateStage3Storyboard({
+        style,
+        panelCount,
         topic: targetTopic,
         script,
         learnedTemplates: workspace.learnedTemplates,
@@ -666,6 +710,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           format: script.format,
           updatedAt: new Date().toISOString(),
         }),
+        videoStyle: style,
         stage3: storyboard,
         stage4: buildStage4FromStoryboard(targetTopic.topicCode, storyboard, prev?.stage4),
         updatedAt: new Date().toISOString(),
@@ -684,7 +729,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   const runStage3Critic = async (
     targetTopic = activeTopic,
     storyboardOverride?: Stage3StoryboardOutput,
-    opts: { autoApply?: boolean } = {},
+    opts: { autoApply?: boolean; quietFailure?: boolean } = {},
   ) => {
     const currentRun = workspace.runs[targetTopic.id];
     const sb = storyboardOverride ?? currentRun?.stage3;
@@ -735,7 +780,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       }
       return updatedStoryboard;
     } catch (err) {
-      setStageError(toErrorNotice(err, 'Critic Gate failed.'));
+      if (opts.quietFailure) pushToast('The critic could not review this board. Run it again from the stage menu.', 'error');
+      else setStageError(toErrorNotice(err, 'Critic Gate failed.'));
       throw err;
     } finally {
       setIsRunningCritic(false);
@@ -895,7 +941,13 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     targetTopic = activeTopic,
     scriptOverride?: Stage2ScriptOutput,
   ) => {
-    const script = scriptOverride ?? workspace.runs[targetTopic.id]?.stage2;
+    const stored = workspace.runs[targetTopic.id];
+    const copy = stored?.stage5?.package.youtubeShorts;
+    const script = scriptOverride ?? stored?.stage2 ?? (stored?.origin === 'external' && copy ? {
+      format: stored.format, generatedAt: new Date().toISOString(), topicKeyword: copy.title,
+      payoffStatement: copy.description || copy.title, sendTriggerLine: '', selectedHookId: 'a' as const,
+      hookVariants: [], researchStats: [], researchBullets: [], learningPearls: [], beats: [], targetWpm: 0,
+    } : undefined);
     if (!script) return null;
 
     setStageError(null);
@@ -1033,10 +1085,10 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
   // FULL PIPELINE AUTOPILOT (Stages 2 -> 3A -> 3B -> 4 -> 5A)
   const handleRunFullPipeline = async () => {
     if (isAutopilotRunning) return;
-    // If currently on the already-published sample Topic 13 from Stage 1, pull the next queued topic automatically
+    // Continue with the first real brief if the selected production is already published.
     const targetTopic =
       workspace.activeStage === 1 && activeTopic.status === 'published'
-        ? getNextQueuedTopic(workspace.topics) ?? activeTopic
+        ? getNextQueuedTopic(queue) ?? activeTopic
         : activeTopic;
 
     const targetFormat: VideoFormat = workspace.runs[targetTopic.id]?.format ?? selectedFormat;
@@ -1109,6 +1161,13 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       const refined = await runStage3Critic(targetTopic, storyboard, { autoApply: true });
       updateStep('critic', 'done', `${(refined?.criticFlags ?? []).length} flags reviewed`, Date.now() - stepStartedAt);
 
+      if (storyboard.scenes.some(s=>s.pictorial)) {
+        setAutopilotRun(prev => prev ? {...prev,status:'done',steps:prev.steps.slice(0,3)} : prev);
+        setAutopilotLabel('');
+        pushToast('Illustrate and approve the storyboard to start video production.', 'success');
+        return;
+      }
+
       currentStep = 'voiceover';
       stepStartedAt = Date.now();
       updateStep('voiceover', 'running');
@@ -1144,7 +1203,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `mustangmation-pipeline-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `verio-pipeline-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
       pushToast('Exported studio workspace JSON.', 'success');
@@ -1159,7 +1218,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<PipelineWorkspaceState>;
         if (!parsed || !Array.isArray(parsed.topics) || !parsed.topics.length) {
-          setImportNotice({ message: 'Imported file is not a valid MustangMation Studio project bundle.' });
+          setImportNotice({ message: 'Imported file is not a valid Verio project bundle.' });
           return;
         }
         setImportNotice(null);
@@ -1199,30 +1258,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     }
   };
 
-  const buildManualStage5 = (title: string, pearl: string) => ({
-    generatedAt: new Date().toISOString(),
-    package: {
-      tiktok: {
-        caption: `${title} — ${pearl}`,
-        pinnedComment: 'Which part surprised you most? Drop your take below.',
-      },
-      youtubeShorts: {
-        title,
-        description: pearl,
-        relatedVideoLink: 'Playlist: MustangMation Shorts',
-      },
-      instagramReels: {
-        caption: `${title}. ${pearl} Send this to a friend who needs to see it.`,
-        coverFrameSpec: 'Centered 1:1 crop from opening hook frame.',
-      },
-      facebookReels: {
-        caption: `${title} — ${pearl}`,
-        fastTrackSlotDay: Math.min(30, (workspace.monetization.fbReelsPosted30d || 0) + 1),
-      },
-    },
-    telemetry: emptyTelemetry(),
-    feedbackActions: [],
-  });
+  const buildManualStage5 = (title: string, publicText: string, brief = '') =>
+    draftPosts(title, publicText, brief, (workspace.monetization.fbReelsPosted30d || 0) + 1);
 
   const handleExternalUploadComplete = (result: ExternalUploadCompletion) => {
     setWorkspace((prev) => {
@@ -1252,12 +1289,14 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         result.masterRender,
         existingRun?.stage4,
       );
+      const brief = advertisingBrief(targetTopic);
       const stage5 =
         existingRun?.stage5 ??
         (result.initTelemetry
           ? buildManualStage5(
-              targetTopic?.title ?? `Video #${result.topicCode}`,
-              targetTopic?.learningPearl ?? 'Externally produced video.',
+              targetTopic?.title ?? 'Uploaded video',
+              result.editedCopy ?? (brief ? existingRun?.stage2?.payoffStatement ?? '' : targetTopic?.learningPearl ?? ''),
+              brief,
             )
           : undefined);
 
@@ -1283,14 +1322,16 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       };
     });
 
+    if(result.newTopic){
+      // A reserved ID has no provenance until the workspace saves its topic.
+      setRegisteringUpload(result.topicId);
+      void sync.flush();
+    }
     const passed = result.masterRender.report.passedAllHardChecks;
-    const passedCount = result.masterRender.report.qaChecks.filter((c) => c.passed).length;
-    const totalCount = result.masterRender.report.qaChecks.length;
+    const {label} = qaEvidence(result.masterRender.report.qaChecks);
     pushToast(
-      passed
-        ? `Uploaded #${result.topicCode} — passed ${passedCount}/${totalCount} FFprobe QA checks.`
-        : `Uploaded #${result.topicCode} — ${passedCount}/${totalCount} FFprobe checks passed. Open Stage 4 to review.`,
-      'success',
+      'Uploaded #' + result.topicCode + ' · ' + label + (passed ? '' : '. Open File QA to review.'),
+      passed ? 'success' : 'default',
     );
   };
 
@@ -1380,13 +1421,88 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
     );
   }
 
+  const production: Production = {
+    user,settings,syncNotice,masters:linkedMasters(workspace),
+    listBriefs: () => activeTopics.map(topic =>
+      briefSearchTarget(topic, workspace.runs[topic.id], workspace.banList, topicProvenance.provenance),
+    ),
+    channels:openPublishingSetup,
+    admin:isAdmin ? () => openAdmin('overview') : undefined,
+    account:() => openAccount(),
+    signOut:onSignOut,
+    upload:() => setSimpleUpload(true),
+    uploadEdit:info => {setReturnEdit(info); setSimpleUpload(true);},
+    open:(stage,topic) => {
+      if (topic && !workspace.topics.some(item => item.id === topic && !item.archived)) {
+        // A new topic may have just been created in this same event.
+        const latest = sync.getState().data;
+        if (!latest?.topics.some(item => item.id === topic && !item.archived)) {
+          pushToast('That production is no longer available. Open the video catalogue to choose another.', 'error');
+          return;
+        }
+      }
+      if (topic) handleOpenTopicInStage(topic,stage);
+      else handleSelectStage(stage);
+      if (!advanced) switchWorkspace(true);
+    },
+    installBoard:async (topicId, {script,board,postCopy})=>{
+      setWorkspace(prev=>{
+        if (prev.runs[topicId]) throw new Error('This production already has a draft. Open it from the topic list.');
+        const topic=prev.topics.find(t=>t.id===topicId);
+        if (!topic) throw new Error('The production brief is no longer available.');
+        return {
+          ...prev,
+          topics:prev.topics.map(t=>t.id===topicId?{...t,status:'storyboard' as const}:t),
+          runs:{...prev.runs,[topicId]:{
+            topicId,format:script.format,stage2:script,stage3:board,
+            stage5:buildManualStage5(topic.title,postCopy,advertisingBrief(topic)),
+            videoStyle:{id:'campaign-artwork',name:'Campaign artwork',prompt:'Use the supplied campaign visuals. Keep the product, packaging and advertiser colors consistent'},
+            stage4:{...buildStage4FromStoryboard(topic.topicCode,board),visualSource:'studio',pictureKind:'drawn'},
+            updatedAt:new Date().toISOString(),
+          }},
+        };
+      });
+      setSelectedFormat(script.format);
+      await sync.flush();
+    },
+    produce:async (campaign, files, publicTitle) => {
+      const { id } = await reserveWorkspaceId('topic');
+      const { learningPearl,notes } = productionBrief(campaign);
+      const input = {
+        pillarId:activePillar.id, title:publicTitle || campaign.title.trim() || 'Untitled campaign', learningPearl,
+        id, placement:'top' as const, makeActive:true,
+      };
+      setWorkspace(prev => {
+        const result = addTaxonomyTopic(prev,input);
+        if (!result.ok) throw new Error(result.error);
+        return result.workspace;
+      });
+      setReferences(prev => ({ ...prev,[id]:{notes,files} }));
+      setSelectedFormat(campaign.duration >= 45 ? 'crosspost-65s' : 'rapid-30s');
+      await sync.flush();
+      return id;
+    },
+    publish:async (doc,file,platforms,signal) => {
+      const result = await prepareMaster(doc,file,platforms,signal,activePillar.id);
+      handleExternalUploadComplete(result);
+      const passed = result.masterRender.report.passedAllHardChecks;
+      handleSelectStage(passed ? 5 : 4);
+      setDestinations(platforms);
+      setSimpleTopic(passed ? result.topicId : null);
+      switchWorkspace(true);
+      await sync.flush();
+    },
+  };
   return (
-    <div className="min-h-screen bg-[var(--color-background)] text-[var(--color-on-surface)] flex">
+    <div className={advanced ? "verio-production min-h-screen bg-[var(--color-background)] text-[var(--color-on-surface)] flex" : "verio-workspace"}>
+      {!advanced ? <CampaignStudio production={production}/> : <>
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
 
       <Sidebar
+        onCampaigns={() => switchWorkspace(false)}
+        onSimple={() => setSimpleUpload(true)}
         activeStage={workspace.activeStage}
         onSelectStage={handleSelectStage}
         activeTopic={activeTopic}
@@ -1402,18 +1518,18 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         onExportWorkspace={handleExportWorkspace}
         onImportWorkspace={handleImportWorkspace}
         canTransferWorkspace={isAdmin}
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
         <TopBar
+          production={production}
+          goToCampaignPage={(page) => { creativeReturn.current = '#' + page; switchWorkspace(false); }}
+          showActiveBrief={activeTopics.some(t => t.id === activeTopic.id)}
           activeStage={workspace.activeStage}
           activeTopic={activeTopic}
           isAutopilotRunning={isAutopilotRunning}
           hasActiveWork={hasActiveWork}
           autopilotLabel={autopilotLabel}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onOpenAdmin={() => openAdmin('overview')}
           onOpenAccount={() => openAccount()}
           onOpenTopic={(topicId) => handleOpenTopicInStage(topicId, 4)}
@@ -1485,7 +1601,9 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           )}
           {workspace.activeStage === 'home' && (
             <StudioHomeView
-              topics={workspace.topics}
+              banList={workspace.banList}
+              onStartCampaign={() => { creativeReturn.current = '#create'; switchWorkspace(false); }}
+              topics={queue}
               pillars={workspace.pillars}
               runs={workspace.runs}
               activeTopic={activeTopic}
@@ -1504,7 +1622,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 1 && (
             <Stage1TopicList
-              topics={workspace.topics}
+              topics={queue}
               pillars={workspace.pillars}
               runs={workspace.runs}
               activeTopicId={activeTopic.id}
@@ -1512,7 +1630,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onPromoteTopic={handlePromoteTopic}
               onAddTopic={handleAddTopic}
               onPullNextQueued={handlePullNextQueued}
-              onOpenTaxonomyAdmin={() => openAdmin('pillars-topics')}
+              onOpenTaxonomyAdmin={isAdmin ? () => openAdmin('pillars-topics') : undefined}
               parserProvider={settings?.routing.parser}
               onTopicsImported={handleTopicsImported}
               onOpenAdminRouting={isAdmin ? () => openAdmin('overview') : undefined}
@@ -1568,57 +1686,48 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                 return null;
               }}
               styleLibrary={styleLibrary}
-              onVideoStyleChange={(videoStyle: VisualStyleSnapshot) => upsertRun(activeTopic.id, (prev) => {
-                const base = prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() };
-                const nextStage4 = base.stage4 ? { ...base.stage4, videoStyle } : undefined;
-                return {
-                  ...base,
-                  videoStyle,
-                  ...(nextStage4 ? { stage4: nextStage4 } : {}),
-                  updatedAt: new Date().toISOString(),
-                };
-              })}
+              onVideoStyleChange={(videoStyle: VisualStyleSnapshot) => {
+                const oldStyle = runVideoStyle(activeRun);
+                if (oldStyle?.id===videoStyle.id && oldStyle.prompt===videoStyle.prompt) return;
+                if (activeRun?.stage3?.scenes.some(s=>s.panel) && !window.confirm(
+                  'Change theme and return this board to draft? Unlocked illustrations will need to be generated again. Locked images and previous exports stay available.'
+                )) return;
+                upsertRun(activeTopic.id, (prev) => {
+                  const base = prev ?? {topicId:activeTopic.id,format:effectiveFormat,updatedAt:new Date().toISOString()};
+                  const board=prev?.stage3;
+                  const stage3=board?.scenes.some(s=>s.pictorial || s.panel) ? {
+                    ...board,verificationStatus:'draft' as const,
+                    scenes:board.scenes.map((scene,i)=>({...scene,pictorial:true,
+                      panel:scene.locked ? scene.panel : undefined, comicEffect:impactFor(videoStyle,i)}))
+                  } : board;
+                  return {...base,videoStyle,stage3,
+                    ...(base.stage4 ? {stage4:{...base.stage4,videoStyle}} : {}),
+                    updatedAt:new Date().toISOString()};
+                });
+              }}
               scrollToVideoStyle={scrollToStage2Style}
               onScrolledToVideoStyle={() => setScrollToStage2Style(false)}
-              onProceedToStage3={() => handleSelectStage(3)}
+              onProceedToStage3={() => {
+                handleSelectStage(3);
+                if (!activeRun?.stage3 && !isGeneratingStoryboard) void runStage3Storyboard(activeTopic)
+                  .then(board => board && runStage3Critic(activeTopic,board,{quietFailure:true})).catch(()=>{});
+              }}
               onBack={() => handleSelectStage(1)}
               onDeleteTopic={setDeleteTarget}
             />
           )}
 
           {workspace.activeStage === 3 && (
-            <Stage3Animator
-              videoProviders={settings?.videoProviders}
-              preferredVideoProvider={videoRouteProvider(settings?.routing.sceneClips)}
+            <Stage3Animator key={activeTopic.id}
               topic={activeTopic}
               run={activeRun}
-              learnedTemplates={workspace.learnedTemplates}
               isGeneratingStoryboard={isGeneratingStoryboard}
               isRunningCritic={isRunningCritic}
               error={stageError}
-              styleLibrary={styleLibrary}
-              onVideoStyleChange={(videoStyle) => upsertRun(activeTopic.id, (prev) => {
-                const base = prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() };
-                const nextStage4 = base.stage4
-                  ? { ...base.stage4, videoStyle }
-                  : base.stage3
-                    ? { ...buildStage4FromStoryboard(activeTopic.topicCode, base.stage3), videoStyle }
-                    : undefined;
-                return {
-                  ...base,
-                  videoStyle,
-                  ...(nextStage4 ? { stage4: nextStage4 } : {}),
-                  updatedAt: new Date().toISOString(),
-                };
-              })}
-              onOpenStage2Style={() => {
-                setScrollToStage2Style(true);
-                handleSelectStage(2);
-              }}
-              onFlushWorkspace={() => saveBeforePaying(sync, activeTopic.id)}
-              onRefreshWorkspace={() => void sync.refresh()}
-              onRefreshProvenance={topicProvenance.refresh}
-              onGenerateStoryboard={() => void runStage3Storyboard().catch(() => {})}
+              onGenerateStoryboard={(count) => void runStage3Storyboard(activeTopic, undefined, count)
+                // The critic reviews every new board. The board is kept when the review cannot run.
+                .then((storyboard) => (storyboard ? runStage3Critic(activeTopic, storyboard, { quietFailure: true }) : null))
+                .catch(() => {})}
               onRunCriticGate={() => void runStage3Critic().catch(() => {})}
               pendingCriticProposal={
                 pendingCriticProposal?.topicId === activeTopic.id ? pendingCriticProposal : null
@@ -1633,6 +1742,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onDismissCriticReceipt={() => setCriticReceipt(null)}
               provenance={topicProvenance.provenance}
               approving={storyboardApproving}
+              onPictureChoice={choosePicture}
               onApproveStoryboard={approveStoryboard}
               onDecideClaims={decideClaims}
               onUpdateStoryboard={(storyboard) => {
@@ -1649,6 +1759,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               }}
               onProceedToStage4={() => handleSelectStage(4)}
               onBack={() => handleSelectStage(2)}
+              onEditTheme={() => {setScrollToStage2Style(true); handleSelectStage(2);}}
               onDeleteTopic={setDeleteTarget}
             />
           )}
@@ -1668,14 +1779,28 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
               onFlushWorkspace={() => sync.flush()}
               onRefreshWorkspace={() => void sync.refresh()}
               videoProviders={settings?.videoProviders}
-              onFlushBeforePaying={() => saveBeforePaying(sync, activeTopic.id)}
-              onPictureChoice={(pictureKind) => upsertRun(activeTopic.id, (prev) => {
-                if (!prev?.stage3) return prev as ProductionRun;
-                const stage4 = prev.stage4 ?? buildStage4FromStoryboard(activeTopic.topicCode, prev.stage3);
-                const visualSource = pictureKind === 'drawn' ? 'studio' as const : 'clips' as const;
-                if (stage4.pictureKind === pictureKind && stage4.visualSource === visualSource) return prev;
-                return { ...prev, stage4: { ...stage4, pictureKind, visualSource }, updatedAt: new Date().toISOString() };
+              preferredVideoProvider={videoRouteProvider(settings?.routing.sceneClips)}
+              styleLibrary={styleLibrary}
+              onVideoStyleChange={(videoStyle) => upsertRun(activeTopic.id, (prev) => {
+                const base = prev ?? { topicId: activeTopic.id, format: effectiveFormat, updatedAt: new Date().toISOString() };
+                const nextStage4 = base.stage4
+                  ? { ...base.stage4, videoStyle }
+                  : base.stage3
+                    ? { ...buildStage4FromStoryboard(activeTopic.topicCode, base.stage3), videoStyle }
+                    : undefined;
+                return {
+                  ...base,
+                  videoStyle,
+                  ...(nextStage4 ? { stage4: nextStage4 } : {}),
+                  updatedAt: new Date().toISOString(),
+                };
               })}
+              onOpenStage2Style={() => {
+                setScrollToStage2Style(true);
+                handleSelectStage(2);
+              }}
+              onFlushBeforePaying={() => saveBeforePaying(sync, activeTopic.id)}
+              onPictureChoice={choosePicture}
               onUpdateStage4={(stage4, expectedStoryboard) =>
                 upsertRun(activeTopic.id, (prev) => expectedStoryboard && prev && prev.stage3 !== expectedStoryboard ? prev : ({
                   ...(prev ?? {
@@ -1701,6 +1826,13 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 5 && (
             <Stage5PublisherMonitor
+              key={activeTopic.id}
+              simple={simpleTopic === activeTopic.id}
+              initialDestinations={simpleTopic === activeTopic.id ? destinations : undefined}
+              onSchedulePlatform={platform => setQuickScheduleTarget({topicId:activeTopic.id,platform})}
+              onEditPackage={(pkg) => upsertRun(activeTopic.id, prev => ({
+                ...activeRun!, ...prev, stage5: { ...prev!.stage5!, package: pkg }, updatedAt: new Date().toISOString(),
+              }))}
               publishDefaults={settings?.publishDefaults}
               viaZernio={settings?.publishTransport === 'zernio'}
               provenance={topicProvenance.provenance}
@@ -1719,10 +1851,13 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
                     format: effectiveFormat,
                     origin: 'external',
                   }),
-                  stage5: prev?.stage5 ?? buildManualStage5(activeTopic.title, activeTopic.learningPearl),
+                  stage5: prev?.stage5 ?? buildManualStage5(
+                    activeTopic.title, advertisingBrief(activeTopic) ? prev?.stage2?.payoffStatement ?? '' : activeTopic.learningPearl,
+                    advertisingBrief(activeTopic),
+                  ),
                   updatedAt: new Date().toISOString(),
                 }));
-                pushToast(`Initialized 48h analytics for #${activeTopic.topicCode}.`, 'success');
+                pushToast(`Prepared editable captions for #${activeTopic.topicCode}.`, 'success');
               }}
               onUpdateTelemetry={(telemetry) => handleUpdateTopicTelemetry(activeTopic.id, telemetry)}
               onAnalyzeTelemetry={() => void handleAnalyzeTelemetry()}
@@ -1786,7 +1921,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
           {workspace.activeStage === 'calendar' && (
             <ScheduleCalendarView
               schedule={schedule}
-              topics={workspace.topics}
+              topics={queue}
               pillars={workspace.pillars}
               runs={workspace.runs}
               platformReadiness={settings?.platformReadiness}
@@ -1798,7 +1933,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 'catalogue' && (
             <VideoCatalogue
-              topics={workspace.topics}
+              topics={queue}
               pillars={workspace.pillars}
               runs={workspace.runs}
               monetization={workspace.monetization}
@@ -1819,7 +1954,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
 
           {workspace.activeStage === 'analytics' && (
             <AnalyticsView
-              topics={workspace.topics}
+              topics={queue}
               pillars={workspace.pillars}
               runs={workspace.runs}
               monetization={workspace.monetization}
@@ -1855,6 +1990,8 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         </main>
       </div>
 
+      </>}
+
       <ScheduleSlotDialog
         open={quickScheduleTarget !== null}
         onClose={() => setQuickScheduleTarget(null)}
@@ -1865,6 +2002,7 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
         platformReadiness={settings?.platformReadiness}
         editingSlot={quickScheduleTarget?.slot ?? null}
         initialTopicId={quickScheduleTarget?.topicId}
+        initialPlatformId={quickScheduleTarget?.platform}
         onCreateSlot={schedule.createSlot}
         onUpdateSlot={schedule.updateSlot}
         onDeleteSlot={schedule.removeSlot}
@@ -1872,13 +2010,26 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       />
 
       <UploadVideoModal
-        open={stage4UploadOpen}
+        simple={simpleUpload}
+        returnEdit={returnEdit}
+        readiness={settings?.platformReadiness}
+        open={simpleUpload || stage4UploadOpen}
         topics={workspace.topics}
         pillars={workspace.pillars}
-        defaultMode="existing"
+        defaultMode={simpleUpload ? "new" : "existing"}
         defaultTopicId={activeTopic.id}
-        onComplete={handleExternalUploadComplete}
-        onClose={() => setStage4UploadOpen(false)}
+        onComplete={(result) => {
+          handleExternalUploadComplete(result);
+          if (simpleUpload) {
+            if (!advanced) switchWorkspace(true);
+            // A returned edit gets the full file report before any channels are selected.
+            const reviewFile = result.editedCopy !== undefined;
+            handleSelectStage(reviewFile ? 4 : 5);
+            setDestinations(reviewFile ? [] : result.destinations ?? []);
+            setSimpleTopic(reviewFile ? null : result.topicId);
+          }
+        }}
+        onClose={() => { setStage4UploadOpen(false); setSimpleUpload(false); setReturnEdit(undefined); }}
       />
 
       <DeleteTopicDialog
@@ -1909,22 +2060,19 @@ function StudioWorkspace({ workspace, setWorkspace, syncState, sync, setView, on
       />
 
       <OnboardingModal
-        open={onboardingOpen}
+        open={advanced && onboardingOpen}
         onClose={closeOnboarding}
+        onOpenCampaigns={() => {
+          closeOnboarding();
+          switchWorkspace(false);
+        }}
         onOpenPillarsAdmin={() => {
           closeOnboarding();
           openAdmin('pillars-topics');
         }}
-        onOpenStarterSample={() => {
+        onOpenTopics={() => {
           closeOnboarding();
-          const starter =
-            workspace.topics.find((t) => t.id === 13 || t.topicCode === '013') ??
-            activeTopics[0];
-          if (starter) {
-            handleOpenTopicInStage(starter.id, 4);
-          } else {
-            handleSelectStage(1);
-          }
+          handleSelectStage(1);
         }}
         onOpenPlaybook={() => {
           closeOnboarding();

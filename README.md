@@ -1,87 +1,65 @@
-# MustangMation Studio
+# Verio
 
-A studio for producing short educational videos for TikTok, YouTube Shorts, Instagram Reels and Facebook Reels. It moves a topic through five stages: topic queue, researched script, storyboard with a critic review and video generation, rendered 1080×1920 MP4 with 11 measured file QA checks, and a multi-platform publishing package with scheduling and a 48-hour telemetry feedback loop.
+Verio is a desktop web studio for advertising stills, animation and short video. Start with a brief, product page or your own media. Adapt a design across twelve placements, review the finished files and choose where to publish. The video studio supports YouTube Shorts, TikTok, Instagram Reels and Facebook Reels.
 
-## Current state (2026-12-25)
+[Creator guide](docs/CAMPAIGN_GUIDE.md) · [Illustrated PDF](docs/Verio_New_User_Onboarding_Guide.pdf) · [OpenReel workflow](docs/OPENREEL.md) · [Local setup](#quick-start) · [Tests](docs/TESTING_GUIDE.md)
 
-MustangMation Studio has completed its core multi-editor platform milestones (**Phases 1–5 merged and deployed**) and is in **Phase 6 — Shared Beta Exit** (`11/17` plans complete; the remaining 6 are operator-led live checkpoints for live-provider episodes, Orca screen-reader review, and a 3–5 editor usability run).
+![Verio Create with a brief, placement selector and example designs](docs/screenshots/12-create.png)
 
-| Area | Status | Highlights |
+## Choose a starting point
+
+| You have | Start in | What you can do |
 | --- | --- | --- |
-| **Core 5-stage pipeline & headless master** | Complete | 144 seeded topics across 12 pillars (plus `.doc`/`.docx`/`.xls`/`.xlsx`/`.md`/`.pdf`/`.csv` topic import), grounded Stage 2 scripts with optional **Find sources**, Stage 3 critic + Visual Style Registry, Stage 4 `@napi-rs/canvas` + FFmpeg headless 1080×1920 rendering with 11 measured file checks and word-level caption timing, Stage 5 multi-platform packaging and feedback loop. The seeded Topic 013 episode renders end to end without any API keys. |
-| **PostgreSQL storage & multi-editor sync** | Complete | Schema `studio` (12 forward-only migrations, `0001`–`0012`), field-level three-way merge with conflict drafts, 12 s change feed, per-account workspaces, idempotency keys, and scheduled exports. |
-| **Identity, roles & secrets** | Complete | Invite-only named accounts (`admin`/`editor`), PostgreSQL sessions, optional Authentik OIDC SSO, per-user MCP tokens, AES-256-GCM credential encryption with external `STUDIO_SETTINGS_KEY`, key rotation, append-only audit trail, and `backup:create`/`backup:restore`. |
-| **Durable jobs & provenance** | Complete | PostgreSQL-backed durable jobs for renders, voiceovers, scene clips and whole videos with cancellation, restart recovery, spend-safe retries, numbered artifact versions, and two publish gates (approved storyboard + current master passing all 11 measured file checks). |
-| **Video generation providers** | Built (fal.ai & Omni checked) | One-pass full-video mode and per-scene clips across **Runway**, **Higgsfield**, **fal.ai** (local connectivity verified 2026-12-25), **Google Omni** (live clip verified 2026-12-23), and **OpenArt**. |
-| **Publishing, calendar & telemetry** | Built (live publish pending) | Direct adapters (YouTube Data API v3, TikTok Content Posting API v2, Meta Graph Reels) plus per-user **Zernio** transport, **Schedule & Calendar** with auto-publish confirmation, automatic 48 h Zernio telemetry sweep, and split **Video Catalogue** and **Analytics** views. |
-| **Accessibility & deployment** | Phase 6 in progress | Emberline design system, axe-core CI gate, keyboard-only critical-path E2E spec, fresh-clone & UID bind-mount proofs, and immutable release-directory production deploys (`/srv/mustangmation/releases`, deployed at `d2a3711`). |
+| A product, brief, photo or clip | **Create** at `/` | Make a still, animation or video. Pick a template, change the offer and try a second shape. Export without a paid generation step. |
+| A brand kit or catalog | **Campaigns** at `/studio` | Apply a logo, type, palette and disclosure. Map catalog columns, review translated variants and select rows and sizes for delivery. |
+| A script or a narrated story | **Script & storyboard** or **Video studio** at `/production` | Plan scenes, supply or generate visuals, adjust narration and captions, approve the board and review the master. |
+| A cut to finish elsewhere | **Export → Editing kit** | Download clips, audio, subtitles, a cut list and optional titles. Reassemble in OpenReel or another editor. |
+| A finished short video | **Publish → Upload video** | Check the file, restore the kit’s public copy if desired and prepare separate channel drafts. |
 
-## Studio Tour
+A new account starts with an empty campaign library and one blank production brief. Existing account libraries stay in place. The historical topic collection and example are fixtures for tests and import rehearsals.
 
-Screenshots show an isolated studio workspace with the sample episode *Why Ice Floats*.
+## Make a first ad
 
-### Sign-In & Studio Home
-Named account sign-in with Light/Dark theme support, leading into the Studio Home command center with pipeline progress, actionable to-dos, upcoming schedule, and quick-launch controls.
+1. On **Create**, try *A square still for Cedar coffee. “Ready for dawn?” Take 15% off through June 7. Shop now.* Add your own photo or choose a starting design. Select **Create ad**.
+2. Check **Copy** and **Design**. Add a destination and any required wording. In **Product**, position a separate packshot over the background. Review each crop at the intended size.
+3. Open **Export** for a PNG, JPEG, WebP, video, GIF, HTML5 package, review PDF or batch of placements. Options depend on the creative. Use **Download editable file** to keep the sources and draft. A guest’s unsaved work lives in that browser tab.
+4. Sign in for saved campaigns, reviews, production jobs and publishing. Press Control or Command with K to find a project or switch workspaces. Check provider quotes before starting paid work.
 
-![Sign-in screen](docs/screenshots/01-login.png)
+![Campaign editor with the ad and controls side by side](docs/screenshots/14-editor.png)
 
-![Studio Home command center](docs/screenshots/02-studio-home.png)
+For a moving ad, set each shot’s length, adjust keyframes, trim footage and mix narration with the soundtrack. Import an SRT or [align the captions to the recording](docs/screenshots/21-caption-timing.png). The editor supports 28 named industries and a general option. Check claims, rights, wording, language and destinations before release.
 
-### Stage 1 — The List (Topic Queue)
-144 topics across 12 pillars with the pillar coverage strip, search/status filtering, multi-format file import, queue promotion, scheduling, and the unified bottom action bar.
+## Review and publish
 
-![Stage 1 Topic Production Queue](docs/screenshots/03-stage1-the-list.png)
+A campaign can go directly to a vertical master or become a separate storyboard. The video studio retains the topic list and import, source and claim checks, script editor, storyboard critic, optional video and speech providers, durable jobs and version history. Its preview and server master share the same frame drawing code. New productions leave the Verio corner mark off.
 
-### Stage 2 — AI Script Writer
-Research synthesis with optional **Find sources** web grounding and per-stat citations, learning pearls, three single-variable hook variants (A/B/C), timed narration beats, and manifest export.
+![Video production with the monitor and file review](docs/screenshots/06-stage4-video-producer.png)
 
-![Stage 2 AI Script Writer](docs/screenshots/04-stage2-script-writer.png)
+Review the measured file and selected revision before publishing. External edits start a fresh production. Of the eleven file checks, eight can be measured on a flattened upload. Review the first proof figure, safe zones and fonts visually. See the [editor return guide](docs/OPENREEL.md) for accepted sizes, duration windows, audio requirements and a measured example.
 
-### Stage 3 — AI Animator & Critic Gate
-2.5D Brand Visual Bible storyboard editor, automated Critic Gate audit & refinement, character consistency notes, Visual Style picker, and whole-video / scene-clip generation controls.
+Choose the destination accounts, copy, visibility and schedule. Delivery requires separate confirmation. Check each receipt before retrying a failed destination. The library, schedule and analytics views keep finished videos, pending deliveries and reported results accessible.
 
-![Stage 3 AI Animator and Critic Gate](docs/screenshots/05-stage3-animator.png)
-
-### Stage 4 — Video Producer & Measured File QA
-Durable render job tracking, 9:16 master playback preview with safe-zone overlays, skippable voiceover controls, word-level caption timing editor, external video upload, and 11 measured FFmpeg/FFprobe file checks.
-
-![Stage 4 Video Producer and Master Assembly](docs/screenshots/06-stage4-video-producer.png)
-
-### Stage 5 — Publisher & Monitor
-Publish-first four-platform cards (TikTok, YouTube Shorts, Instagram Reels, Facebook Reels) for direct adapters or per-user Zernio, scheduling, 48-hour telemetry tracking, and closed-loop feedback actions.
-
-![Stage 5 Publisher and Monitor](docs/screenshots/07-stage5-publisher-monitor.png)
-
-### Video Catalogue, Schedule & Calendar, and Analytics
-Dedicated library and performance workspaces for browsing/downloading rendered or uploaded masters, planning publication cadence with external calendar sync, and tracking cross-platform retention and monetization gates.
-
-![Video Catalogue](docs/screenshots/08-video-catalogue.png)
-
-![Schedule and Calendar](docs/screenshots/09-schedule-calendar.png)
-
-![Analytics and Monetization](docs/screenshots/10-analytics.png)
-
-### Studio Administration
-Role-gated Admin panel for provider routing, pillar/topic taxonomy management, AES-256-GCM encrypted AI & publishing credentials with live connectivity probes, calendar OAuth, MCP/Zernio configuration, user invites, and the append-only audit trail.
-
-![Studio Administration panel](docs/screenshots/11-admin.png)
+![Platform selection and post review](docs/screenshots/07-stage5-publisher-monitor.png)
 
 ## Quick start
 
-Requires Node 22.12+ and FFmpeg/FFprobe built with libx264, AAC and flite.
+Use Node 22.12 or later, PostgreSQL 16 or later, FFmpeg and FFprobe with libx264, AAC and the flite filter, and a current desktop browser. Local video encoding requires WebCodecs. Use a window at least 1024 pixels wide. Portrait and mobile ad sizes remain available as outputs.
+
+Create an empty local database. Set `DATABASE_URL` in an untracked `.env` using [the example](.env.example) as a reference. To choose the first local admin login, set `STUDIO_ADMIN_USERNAME` to an email address and set `STUDIO_ADMIN_PASSWORD` before the initial development start.
 
 ```bash
 npm ci
-# PostgreSQL 16+ is required. Create a database, then set DATABASE_URL in .env (see .env.example).
 npm run db:migrate
 npm run dev
 ```
 
-Open `http://localhost:3000` for the public tour. Choose **Open studio** or go directly to `http://localhost:3000/studio` and sign in with the development seed account `admin@localhost` / `admin`. It exists only when `NODE_ENV` is not `production` and no admin exists yet; production refuses to start while it is active. In production (and for anyone else), create the first admin with `npm run user:create -- --admin you@example.com --name "Your Name"` and open the printed one-time link; `STUDIO_SETTINGS_KEY` (`openssl rand -hex 32`) is required in production. See HANDOFF.md, Accounts and roles. Open Topic 013, then select **Video Producer → Render master**.
+Open [Create](http://localhost:3000/) for the guest editor, [Campaigns](http://localhost:3000/studio) to sign in, or [Video studio](http://localhost:3000/production) for the production workflow. Try the [desktop exercises](docs/TESTING_GUIDE.md) with disconnected accounts.
+
+Development creates a local admin only if there is no active admin. Keep the development instance on loopback. For a new production installation, set `STUDIO_SETTINGS_KEY`, run `npm run user:create -- --admin you@example.com --name "Your Name"` and open the one-time link privately. Use a separate database for production. See the [administrator guide](docs/Verio_Admin_Credentials_HOWTO_Guide.pdf).
 
 To run in Docker instead, set `POSTGRES_PASSWORD` in `.env` (URL-safe characters; copy `.env.example` first), also set `STUDIO_SETTINGS_KEY` (`openssl rand -hex 32`), create the first admin as described in the comment above `command` in `docker-compose.yml`, then `docker compose up --build -d`. To keep data in a host folder, set `MUSTANGMATION_DATA_MOUNT=./data` and, if the folder is not owned by UID 1000, `MUSTANGMATION_UID`/`MUSTANGMATION_GID` to its owner (HANDOFF.md, Custom data directory). Compose starts a `postgres:16` service, applies migrations and then starts the studio. The studio connects as the image's `POSTGRES_USER`, which is a database superuser: this is meant for self-hosting and development. Host PostgreSQL deployments use `deploy/postgres/provision.sql` for a least-privilege runtime role (see HANDOFF.md, Storage operations).
 
-Stage 3 makes the whole video in one pass (Admin, Video generation: "Full video in one pass"), with the provider and model the editor picks there. The model supplies the picture; Stage 4 adds the voiceover, captions and brand mark. Clips per scene remain available as other choices there.
+The video studio supports an illustrated slideshow, animated panels, individual clips and whole films. Available options depend on the storyboard and configured providers. Check narration, captions, required wording and the optional corner mark during assembly.
 
 ### Video providers
 
@@ -99,25 +77,11 @@ OpenArt has no API keys. Install its [command-line tool](https://github.com/Open
 
 Renders, voiceovers, videos and scene clips run as durable jobs: a Jobs tray shows progress, a job can be cancelled by the person who started it or an admin, interrupted paid work is retried only after a cost confirmation, every render and voiceover is a numbered version, and approvals are tracked so a changed narration forces a new voiceover. See HANDOFF.md, Jobs operations. `npm run test:render` also covers the render job handler and the job load and restart tests (needs FFmpeg).
 
-## Video rendering (Remotion)
+## Video rendering
 
-The studio renders video locally with [Remotion](https://www.remotion.dev), through `@remotion/renderer`. It does not use Remotion Studio, Remotion Lambda or Cloud Run.
+By default (`RENDER_ENGINE=compositor`) the studio draws every frame itself with the shared code in `src/video/compositor` and encodes it with FFmpeg. No browser is involved, and the app's preview uses the same drawing code. See `docs/RENDER_CONTRACT.md`.
 
-**Licence.** Remotion is source-available, not open source, and its terms are separate from the studio's own (see License). It is free for individuals and for organisations of up to three people. An adopter with four or more people needs their own Remotion company licence: see the [Remotion licence FAQ](https://www.remotion.dev/docs/license/faq).
-
-**Usage event.** With `licenseKey: 'free-license'`, Remotion sends one usage event to `https://www.remotion.pro` after each successful render. It carries render metadata only (that a video render succeeded), no script, audio or picture. A failed send does not fail the render. An adopter with a paid licence sets their own key.
-
-**Build.** `npm run build` also builds the video bundle in `build/video-bundle` and downloads Chrome Headless Shell (about 100 MB, unpacked to about 250 MB in `node_modules/.remotion`). `npm run build:video` rebuilds only those two.
-
-**Source installs on a bare Debian server** need the libraries Chrome uses, plus the packages the Docker image installs:
-
-```bash
-apt-get install ffmpeg fontconfig fonts-dejavu-core flite \
-  libnss3 libdbus-1-3 libatk1.0-0 libgbm1 libasound2 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 \
-  libatk-bridge2.0-0 libpango-1.0-0 libcairo2 libcups2
-```
-
-Debian 13 and Ubuntu 24.04 name some of these with a `t64` suffix (for example `libasound2t64`).
+`RENDER_ENGINE=canvas` selects the older renderer, for legacy projects. Remotion was removed in December 2026: videos it made can still be opened, checked and published, but `RENDER_ENGINE=remotion` stops the studio from starting. Remove that setting before upgrading.
 
 ## Checks
 
@@ -126,10 +90,10 @@ npm run lint         # TypeScript, strict mode
 npm test             # unit tests
 npm run build        # production bundle
 npm run test:render  # narration fitting, plus 30 s and 65 s masters through the file QA checks (needs FFmpeg)
-npm run test:e2e     # Playwright acceptance: sign in, render Topic 013, reload, 11 passing checks, a11y, keyboard, failure paths (needs FFmpeg; run npx playwright install chromium once)
+npm run test:e2e     # desktop authoring, file checks, publishing gates, accessibility and recovery
 ```
 
-Tests create and drop their own scratch databases (`mustangmation_test_*`) through `TEST_DATABASE_ADMIN_URL` (default `postgres://claude_dev@localhost:5432/postgres`; the role needs CREATEDB). `npx tsx scripts/db-provision-rehearsal.ts` proves the runtime role has no DDL rights, using throwaway roles and a throwaway database.
+Install Chromium once with `npx playwright install chromium`. Set `TEST_DATABASE_ADMIN_URL` to an isolated PostgreSQL instance whose test role has `CREATEDB`. The suites create and drop scratch databases. Keep `RENDER_ENGINE` unset for the default pipeline. Use `VERIO_RENDER_BOARD=1 npm run test:e2e` to exercise the full storyboard assembly as well. See [the test guide](docs/TESTING_GUIDE.md) for external editor trials.
 
 CI runs all five, plus a Docker image build, on every pull request.
 
@@ -139,14 +103,16 @@ Server logs are JSON lines on stdout (`LOG_LEVEL`, default `info` in production)
 
 | Document | Contents |
 | --- | --- |
-| [DESIGN.md](DESIGN.md) | Emberline design system tokens, Light/Dark themes, Studio UI components, and isolated 9:16 video canvas boundary |
-| [DEVELOPMENT_CHECKLIST.md](DEVELOPMENT_CHECKLIST.md) | Runbook, verification status, readiness review and the milestone checklist to completion |
-| [BETA_READINESS.md](BETA_READINESS.md) | Usability findings, provider coverage and shared-beta gates |
-| [APPLICATION_ARCHITECTURE.md](APPLICATION_ARCHITECTURE.md) | Data model, storage layout and backend request flow |
-| [HANDOFF.md](HANDOFF.md) | Original engineering handoff, domain rules, security invariants and Phase 2 designs |
-| [.planning/STATE.md](.planning/STATE.md) | Live phase progress, deployment status, quick-task log, and open checkpoints |
+| [Campaign guide](docs/CAMPAIGN_GUIDE.md) | First ad, catalog mapping, brand kits, audio, captions, approvals, delivery and recovery |
+| [Editing kits](docs/OPENREEL.md) | Clips, WAV stems, SRT, titles, optional manifest, file checks and measured round trips |
+| [Product plan](docs/CAMPAIGN_PLAN.md) | Competitor and distribution research, implementation checklist and limits of local evidence |
+| [Desktop checklist](docs/UI_CHECKLIST.md) and [test guide](docs/TESTING_GUIDE.md) | Screens, dialogs, keyboard paths, exercises and browser coverage |
+| [Identity](docs/BRAND.md) and [design system](DESIGN.md) | Tangerine mark, typography, themes and customer artwork |
+| [Local authoring and MCP](docs/Verio_Zero_API_MCP_Authoring_Guide.pdf) | Authoring without provider spend and inspecting media |
+| [Architecture](APPLICATION_ARCHITECTURE.md) and [engineering handoff](HANDOFF.md) | Earlier storage, account, operations and integration design |
+| [Development checklist](DEVELOPMENT_CHECKLIST.md), [beta report](BETA_READINESS.md) and [phase history](.planning/STATE.md) | Earlier milestones and operator checks |
 
-Editorial source material (topic list, retention playbook, prompt checklist, reference stills) is in [`background/`](background/).
+The [editorial references](background/) are separate from customer projects. See the [OpenReel MIT notice](public/licenses/openreel-video.txt) for the adapted animation and audio work.
 
 ## License
 

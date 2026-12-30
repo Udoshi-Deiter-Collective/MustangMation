@@ -6,8 +6,8 @@ import {
   ListChecks,
   Loader2,
   LogOut,
-  Menu,
   Moon,
+  Search,
   Settings2,
   Sun,
   UserRound,
@@ -25,13 +25,18 @@ import { useFocusTrap } from '../utils/useFocusTrap';
 import { useOptionalSessionUser } from './SessionUserContext';
 import { JobsTray } from './JobsTray';
 
+import { ProductionSearch, useSearchShortcut } from '../campaign/Search';
+import type { Production, Page } from '../campaign/studio';
+
 interface TopBarProps {
+  production: Production;
+  goToCampaignPage: (page: Page) => void;
+  showActiveBrief: boolean;
   activeStage: PipelineStage;
   activeTopic: TopicItem;
   isAutopilotRunning: boolean;
   hasActiveWork?: boolean;
   autopilotLabel: string;
-  onOpenMobileMenu: () => void;
   onOpenAdmin: () => void;
   onOpenAccount?: () => void;
   onOpenTopic: (topicId: number) => void;
@@ -60,12 +65,14 @@ function initialsOf(name: string): string {
 }
 
 export function TopBar({
+  production,
+  goToCampaignPage,
+  showActiveBrief,
   activeStage,
   activeTopic,
   isAutopilotRunning,
   hasActiveWork = false,
   autopilotLabel,
-  onOpenMobileMenu,
   onOpenAdmin,
   onOpenAccount,
   onOpenTopic,
@@ -73,6 +80,7 @@ export function TopBar({
   onSignOut,
 }: TopBarProps) {
   const user = useOptionalSessionUser();
+  const [search, setSearch] = useSearchShortcut();
   const [menuOpen, setMenuOpen] = useState(false);
   const [jobsOpen, setJobsOpen] = useState(false);
   // null until the store has loaded its first snapshot, so jobs already running at load are not announced as new.
@@ -203,16 +211,6 @@ export function TopBar({
     >
       {/* Breadcrumb trail */}
       <div className="flex items-center gap-3 min-w-0">
-        <button
-          type="button"
-          onClick={onOpenMobileMenu}
-          aria-label="Open navigation menu"
-          title="Open navigation menu"
-          className="lg:hidden btn-icon -ml-2"
-        >
-          <Menu className="size-5" />
-        </button>
-
         <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0">
           <span className="text-[var(--color-on-surface-variant)] whitespace-nowrap hidden sm:inline">
             Pipeline
@@ -223,7 +221,7 @@ export function TopBar({
           <span aria-current="page" className="truncate font-semibold text-[var(--color-on-surface)]">
             {STAGE_TITLES[activeStage]}
           </span>
-          {typeof activeStage === 'number' && (
+          {showActiveBrief && typeof activeStage === 'number' && (
             <>
               <span className="text-[var(--color-outline)] hidden md:inline" aria-hidden="true">
                 ·
@@ -247,6 +245,18 @@ export function TopBar({
             {autopilotLabel}
           </span>
         )}
+
+        <button
+          type="button"
+          aria-label="Search Verio"
+          aria-keyshortcuts="Control+k Meta+k"
+          title="Search Verio (Ctrl or ⌘ + K)"
+          onClick={() => setSearch(true)}
+          className="btn-icon border border-[var(--color-outline-variant)]"
+        >
+          <Search className="size-4" />
+        </button>
+        {search && <ProductionSearch production={production} close={() => setSearch(false)} go={goToCampaignPage} />}
 
         {onOpenOnboarding && (
           <button

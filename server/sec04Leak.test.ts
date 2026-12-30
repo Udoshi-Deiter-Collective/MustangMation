@@ -17,7 +17,7 @@ import { resetLoginLimits } from './adminAuth';
 import { ROUTE_POLICY } from './auth/routePolicy';
 import { createBackup } from './backup/backupArchive';
 import { resolvePgTool } from './backup/pgTools';
-import { bootstrapStorage } from './db/firstStart';
+import { bootstrapFixture } from './testSupport/fixtureStart';
 import { setSqlForTests, type Sql } from './db/pool';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { setLogDestination } from './logger';
@@ -87,7 +87,7 @@ before(async () => {
   db = await createTestDatabase();
   sql = db.sql;
   setSqlForTests(sql);
-  await bootstrapStorage(sql, { dataDir });
+  await bootstrapFixture(sql, { dataDir });
   await initAdminSettings(sql, { refreshMs: 0 });
   setLogDestination({ write: (m) => { logLines.push(String(m)); } }, 'debug');
   resetLoginLimits();

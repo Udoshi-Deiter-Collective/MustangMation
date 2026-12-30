@@ -4,7 +4,7 @@ import type { ClaimFlag } from '../src/types/pipeline';
 import { claimFlagKey } from '../src/utils/claimLint';
 import { expectNoSeriousViolations } from './support/axe';
 import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/sampleTopic';
-import { ensureStoryboardApproved, openStage, signIn } from './support/studio';
+import { openStoryboardPanel, ensureStoryboardApproved, openStage, signIn } from './support/studio';
 
 // The claims check is optional: it is recorded, and no publish step waits for it.
 test.describe.configure({ mode: 'serial' });
@@ -44,7 +44,8 @@ test('claim warnings can be skipped or reviewed, and never block publishing', as
   // Changing the flagged line brings the warning back; the review is then recorded.
   await openStage(page, 'AI Animator');
   await expect(panel).toContainText('Skipped by');
-  const narration = page.locator(`#scene-vo-${scene.sceneNumber}`);
+  await openStoryboardPanel(page,scene.sceneNumber);
+  const narration=page.getByRole('textbox',{name:'Narration',exact:true});
   await narration.fill(`${await narration.inputValue()} Really.`);
   await expect(panel.getByTestId('skip-claims')).toBeVisible({ timeout: 20_000 });
   await panel.getByRole('button', { name: 'Review' }).click();

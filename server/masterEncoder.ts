@@ -1,9 +1,9 @@
+import { BRAND_LOGO_FILE } from '../src/video/brand';
 /**
  * The draw-and-encode step of a master, behind one interface (D-06).
  *
- * Audio, caption words, file QA and storage are the same for every engine and stay in server/headlessRenderer.ts. This
- * file must never import the Remotion renderer package statically: its encoder is reached through a lazy loader, so a
- * canvas render does not load it.
+ * Audio, caption words, file QA and storage are the same for every engine and stay in server/headlessRenderer.ts. The
+ * compositor's encoder is loaded on first use, because it imports this file.
  */
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -26,7 +26,15 @@ const WIDTH = 1080;
 const HEIGHT = 1920;
 export const FPS = 30;
 
-export type RenderEngine = 'canvas' | 'remotion';
+export const RENDER_ENGINES = ['canvas', 'compositor'] as const;
+export type RenderEngine = (typeof RENDER_ENGINES)[number];
+
+/**
+ * Engines that draw on the voiceover's word timings and record where they put the text. Remotion was removed in December
+ * 2026; masters it made still name it, and must stay readable, current and publishable.
+ */
+export type NarrationEngine = 'compositor' | 'remotion';
+export const isNarrationEngine = (engine: unknown): engine is NarrationEngine => engine === 'remotion' || engine === 'compositor';
 
 export interface PictureEncodeInput {
   /** Carry the timeline's times when there is one. */
@@ -55,7 +63,7 @@ export interface PictureEncodeResult {
   masterPath: string;
   layout: LayoutSample[];
   fonts: FontStatus;
-  /** Resolved caption pages and figure boxes; set by the Remotion encoder only. */
+  /** Resolved caption pages and figure boxes; absent for the canvas encoder. */
   captionLayout?: unknown;
   /** What had to be done to the film to make it fit, in words for the editor. */
   pictureNote?: string;
@@ -77,9 +85,11 @@ interface EncodeOptions {
   onProgress?: (pct: number) => void;
   /** A finished picture track; the frames are then transparent overlays drawn on top of it. */
   baseVideo?: string;
+  /** Slower presets look better at the same bitrate. */
+  preset?: 'ultrafast' | 'veryfast';
 }
 
-async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputPath: string, frameCount: number, opts: EncodeOptions) {
+export async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputPath: string, frameCount: number, opts: EncodeOptions) {
   const { signal, onProgress, timeoutMs } = opts;
   if (signal?.aborted) throw abortError();
   const { baseVideo } = opts;
@@ -91,7 +101,7 @@ async function encodeFrames(frames: Iterable<Buffer>, audioPath: string, outputP
     '-hide_banner', '-loglevel', 'error',
     '-f', 'rawvideo', '-pixel_format', 'rgba', '-video_size', `${WIDTH}x${HEIGHT}`,
     '-framerate', String(FPS), '-i', 'pipe:0', '-i', audioPath,
-    ...picture, '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '4',
+    ...picture, '-c:v', 'libx264', '-preset', opts.preset ?? 'ultrafast', '-threads', '4',
     '-pix_fmt', 'yuv420p', '-b:v', '6000k', '-minrate', '6000k', '-maxrate', '6000k',
     '-bufsize', '6000k', '-x264-params', 'nal-hrd=cbr:filler=1',
     '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', outputPath,
@@ -170,7 +180,7 @@ export const canvasEncoder: MasterEncoder = async (input) => {
   const recorder = recordTextBoxes(context);
   const layout: LayoutSample[] = [];
   const logo = input.includeBrandMark
-    ? await loadImage(fileURLToPath(new URL('../public/assets/aistudio/mustangmation_0fe0acca.png', import.meta.url)))
+    ? await loadImage(fileURLToPath(new URL('../public/' + BRAND_LOGO_FILE, import.meta.url)))
     : undefined;
   function* frames() {
     for (let frame = 0; frame < frameCount; frame++) {
@@ -194,30 +204,12 @@ export const canvasEncoder: MasterEncoder = async (input) => {
   return { masterPath, layout, fonts, ...(film?.note ? { pictureNote: film.note } : {}) };
 };
 
-let loadRemotionEncoder: (() => Promise<MasterEncoder>) | null = null;
+const loadCompositor = async (): Promise<MasterEncoder> => (await import('./compositorEncoder')).compositorEncoder;
+let compositorLoader = loadCompositor;
 
-/** Sets how the Remotion encoder is loaded; null removes it. */
-export function setRemotionEncoderLoader(loader: (() => Promise<MasterEncoder>) | null): void {
-  loadRemotionEncoder = loader;
-}
-
-// Registered here, so every process that submits or runs renders has it. A missing bundle is refused at submit too.
-setRemotionEncoderLoader(async () => {
-  const [{ bundlePath }, { remotionEncoder: encode }] = await Promise.all([import('./remotion/bundlePath'), import('./remotion/renderer')]);
-  try {
-    bundlePath();
-  } catch (err) {
-    throw renderError(503, err instanceof Error ? err.message : 'The video bundle is missing.');
-  }
-  return encode;
-});
-
-async function remotionEncoder(timeline: NarrationTimeline | null | 'pending'): Promise<MasterEncoder> {
-  if (!loadRemotionEncoder) throw renderError(503, 'The Remotion renderer is not available in this build. Set RENDER_ENGINE=canvas.');
-  if (!timeline) {
-    throw renderError(400, 'The Remotion renderer needs a voiceover take with word timings. Generate the voiceover, or set RENDER_ENGINE=canvas.');
-  }
-  return loadRemotionEncoder();
+/** Tests only: stands in for the compositor's encoder; null restores it. */
+export function setCompositorEncoderForTests(encoder: MasterEncoder | null): void {
+  compositorLoader = encoder ? async () => encoder : loadCompositor;
 }
 
 /**
@@ -225,11 +217,13 @@ async function remotionEncoder(timeline: NarrationTimeline | null | 'pending'): 
  * `pending` is a take that is still being made, so its timeline cannot be judged yet.
  */
 export async function assertEncoderReady(engine: RenderEngine, timeline: NarrationTimeline | null | 'pending'): Promise<void> {
-  if (engine === 'remotion') await remotionEncoder(timeline);
+  if (engine === 'compositor' && !timeline) {
+    throw renderError(400, 'This video needs a voiceover with word timings. Generate the voiceover, then render again.');
+  }
 }
 
 /** The chosen engine's encoder. An engine that cannot run throws; it is never replaced by the other one. */
 export function encoderFor(engine: RenderEngine): MasterEncoder {
   if (engine === 'canvas') return canvasEncoder;
-  return async (input) => (await remotionEncoder(input.timeline))(input);
+  return async (input) => (await compositorLoader())(input);
 }

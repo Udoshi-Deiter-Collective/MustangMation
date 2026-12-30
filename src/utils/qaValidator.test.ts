@@ -71,3 +71,28 @@ test('evaluateMonetizationReadiness checks TikTok CRP, YouTube Feb 2027 10M clif
   assert.equal(res.ytGap, 4000000);
   assert.equal(res.fbFastTrackEligible, true);
 });
+
+test('only an actual early campaign panel can satisfy the visual check without a number or proof flag',()=>{
+  const run:ProductionRun=structuredClone(SAMPLE_RUN_TOPIC_13);
+  for (const beat of run.stage2!.beats) {
+    beat.voiceover='A weekend away.';
+    beat.isProofShot=false;
+    beat.onScreenHeadline='';
+  }
+  for (const s of run.stage3!.scenes) {
+    s.voiceover='A weekend away.';
+    s.kineticText='Maré';
+    delete s.panel;
+    s.pictorial=true;
+  }
+  const check=()=>evaluateQAGate(run,[]).checks.find(c=>c.id==='qa-proof-5s')!;
+  run.videoStyle={id:'campaign-artwork',name:'Art',prompt:'Campaign'};
+  assert.equal(check().passed,false);
+  run.stage3!.scenes.at(-1)!.panel={id:'late',model:'upload',elapsedMs:0};
+  assert.equal(check().passed,false);
+  run.stage3!.scenes[0].panel={id:'coast',model:'upload',elapsedMs:0};
+  assert.equal(check().passed,true);
+  assert.match(check().requirement,/Check the offer/);
+  delete run.videoStyle;
+  assert.equal(check().passed,false);
+});

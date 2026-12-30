@@ -416,7 +416,7 @@ export function ScheduleCalendarView({
 
       {/* View Switcher & Toolbar */}
       <div className="ember-card p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-1 text-xs font-semibold">
+        <div className="ember-segmented w-full sm:w-auto text-xs font-semibold">
           {([
             ['month', 'Month', CalendarIcon],
             ['week', 'Week', CalendarDays],
@@ -427,9 +427,10 @@ export function ScheduleCalendarView({
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`px-3 py-1.5 rounded-[var(--radius-sm)] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              aria-pressed={tab === id}
+              className={`flex-auto justify-center px-3 py-2 rounded-[var(--radius-sm)] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                 tab === id
-                  ? 'bg-[var(--color-surface)] text-[var(--color-on-surface)] shadow-[var(--shadow-1)]'
+                  ? 'bg-[var(--color-surface)] text-[var(--color-on-surface)]'
                   : 'text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]'
               }`}
             >

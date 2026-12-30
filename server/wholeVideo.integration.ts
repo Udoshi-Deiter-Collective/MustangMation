@@ -14,7 +14,8 @@ import type { ProductionRun } from '../src/types/pipeline';
 import { diffItem } from '../src/utils/itemFields';
 import { SERVICE_PRINCIPAL } from './auth/context';
 import { filmPictureTrack, fitFilm } from './clipMedia';
-import { bootstrapStorage } from './db/firstStart';
+import { synthesizeLocalSpeech } from './headlessAudio';
+import { bootstrapFixture } from './testSupport/fixtureStart';
 import { setSqlForTests } from './db/pool';
 import { createTestDatabase, type TestDatabase } from './db/testDb';
 import { applyWriteBatch, readItem } from './db/workspaceRepository';
@@ -27,6 +28,7 @@ import { registerMediaQaRoutes } from './mediaQaRoutes';
 import { adoptLegacyArtifacts } from './provenance/adoption';
 import { computeProvenance } from './provenance/chain';
 import { activeVersion } from './provenance/artifacts';
+import { assertMasterPublishable } from './provenance/publishGate';
 import { selectVideoTake } from './provenance/wholeVideo';
 import { resolveArtifactFilePath } from './storage';
 import { withPrincipal } from './testSupport/authHarness';
@@ -84,7 +86,7 @@ before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'mustangmation-whole-'));
   db = await createTestDatabase();
   setSqlForTests(db.sql);
-  await bootstrapStorage(db.sql, { dataDir });
+  await bootstrapFixture(db.sql, { dataDir });
   await adoptLegacyArtifacts(db.sql, { dataDir });
   const bytes = await readFile(await film(FILM_SEC));
   const fetchImpl = (async (input: string | URL | Request) => {
@@ -93,7 +95,7 @@ before(async () => {
     if (url.includes('/tasks/')) return Response.json({ status: 'SUCCEEDED', output: ['https://cdn.cloudfront.net/film.mp4'] });
     return new Response(new Uint8Array(bytes));
   }) as typeof fetch;
-  const config = { ...jobConfig({}), pollIntervalMs: 50, clipPollIntervalMs: 1 };
+  const config = { ...jobConfig({RENDER_ENGINE:'canvas'}), pollIntervalMs: 50, clipPollIntervalMs: 1 };
   const common = { sql: db.sql, dataDir, config };
   const handlers = { ...createJobHandlers(common), video: createVideoHandler({ ...common, fetchImpl, routing: () => 'one-pass', ready: () => ({ ...NO_VIDEO_PROVIDERS, runway: true }), headers: () => ({}) }) };
   runtime = createJobRuntime({ sql: db.sql, handlers, config, dataDir });
@@ -217,4 +219,43 @@ test('a film timed to the voiceover stays usable for a close take, and a distant
   await edit((r) => ({ ...r, stage4: { ...r.stage4!, videoSyncAccepted: { videoVersionId: film.id, voiceoverVersionId: distant } } }));
   assert.equal(await blocked(), null);
   assert.equal(submits, before + 1, 'nothing more was bought');
+});
+
+test('the default renderer puts captions over a generated film, timed to the voiceover, and the master is publishable', { timeout: 300_000 }, async () => {
+  await runtime.stop(2000);
+  const config = { ...jobConfig({}), pollIntervalMs: 50 };
+  assert.equal(config.renderEngine, 'compositor');
+  const mainRuntime = runtime;
+  const mainService = service;
+  const handlers = createJobHandlers({ sql: db.sql, dataDir, config });
+  runtime = createJobRuntime({ sql: db.sql, handlers, config, dataDir });
+  service = createJobService({ sql: db.sql, handlers, config });
+  setCurrentJobRuntime(runtime);
+  try {
+    const { scenes } = ((await readItem(db.sql, 'run', TOPIC))!.value as ProductionRun).stage3!;
+    const film = (await activeVersion(db.sql, CODE, 'video'))!.id;
+    const take = await saveVoiceoverTake(db.sql, CODE, scenes, { starts: scenes.map((s) => s.startSec), totalSec: 30 });
+    const voice = (await activeVersion(db.sql, CODE, 'voiceover'))!;
+    await writeFile(resolveArtifactFilePath(CODE, voice.filename, dataDir), await synthesizeLocalSpeech(scenes.map((s) => s.voiceover).join(' ')));
+    await edit((r) => ({ ...r, stage4: { ...r.stage4!, videoSyncAccepted: { videoVersionId: film, voiceoverVersionId: take } } }));
+    runtime.start();
+
+    const rendered = await job({ kind: 'render', topicId: TOPIC, force: true });
+    assert.equal(rendered.state, 'succeeded', JSON.stringify(rendered.error));
+    const { master } = rendered.result as { kind: 'render'; master: MasterRenderResult };
+    assert.equal(master.report.qaChecks.length, 11);
+    assert.deepEqual(master.report.qaChecks.filter((c) => !c.passed), []);
+    const { details } = (await activeVersion(db.sql, CODE, 'master'))!;
+    assert.deepEqual([details.engine, details.clock], ['compositor', 'narration-1']);
+    assert.equal((await provenance()).masterCurrent, true);
+    await assertMasterPublishable(db.sql, { topicCode: CODE, topicId: TOPIC, filename: master.filename, dataDir });
+    const file = resolveArtifactFilePath(CODE, master.filename, dataDir);
+    near(pixels(file, 2)(540, 1700), BLUE, '2 s');
+    near(pixels(file, 28)(540, 1700), GREEN, '28 s');
+  } finally {
+    await runtime.stop(2000);
+    runtime = mainRuntime;
+    service = mainService;
+    setCurrentJobRuntime(runtime);
+  }
 });

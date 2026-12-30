@@ -709,11 +709,11 @@ function drawSafeZoneOverlay(ctx: CanvasRenderingContext2D, overlay: OverlayTemp
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.font = '700 32px "DM Sans", "DejaVu Sans", sans-serif';
-    ctx.fillText(`@mustangmation  ·  ${label}`, 90, 1580);
+    ctx.fillText(`@yourbrand  ·  ${label}`, 90, 1580);
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
     ctx.font = '400 28px "DM Sans", "DejaVu Sans", sans-serif';
     ctx.fillText('Caption & platform controls occupy bottom 670 px...', 90, 1630);
-    ctx.fillText('♫ Original Audio — MustangMation Studio', 90, 1685);
+    ctx.fillText('♫ Original Audio — Verio', 90, 1685);
   }
   ctx.restore();
 }

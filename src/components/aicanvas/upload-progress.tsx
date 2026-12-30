@@ -1,6 +1,6 @@
 'use client';
 
-// Adapted from AI Canvas @aicanvas/upload-progress (MIT) for MustangMation Emberline tokens.
+// Adapted from AI Canvas @aicanvas/upload-progress (MIT) for Verio Emberline tokens.
 
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -56,7 +56,7 @@ export function StudioUploadProgress({
       transition={SPRING}
       role="status"
       aria-live="polite"
-      className={`rounded-[var(--radius-lg)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] overflow-hidden ${className}`}
+      className={`studio-well rounded-[var(--radius-lg)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] overflow-hidden ${className}`}
     >
       <div className="flex items-start justify-between gap-3 px-4 pt-3.5 pb-3">
         <div className="min-w-0 flex-1">

@@ -19,6 +19,7 @@ import {
   recordVoiceoverTake,
   renderBlocker,
   setBrandMark,
+  showStudioEmblem,
   STORYBOARD_NEEDS_REAPPROVAL,
   STORYBOARD_NOT_APPROVED,
 } from './productionRun';
@@ -358,6 +359,20 @@ test('a storyboard edit keeps every optional stage 4 field but the finished file
 
   const bare = invalidateDownstreamApproval(run, '013').stage4!;
   for (const field of ['pictureKind', 'presenterImage', 'videoSyncAccepted']) assert.equal(field in bare, false, field);
+});
+
+test('advertiser videos opt into the Verio mark and existing choices survive a new storyboard', () => {
+  const board = readyRun().stage3!;
+  const draft = buildStage4FromStoryboard('001', board);
+  assert.equal(showStudioEmblem(undefined), false);
+  assert.equal(draft.audioDirection.includeBrandMark, false);
+  for (const checked of [true, false]) {
+    const saved = setBrandMark(draft, checked);
+    assert.equal(showStudioEmblem(buildStage4FromStoryboard('001', board, saved)), checked);
+  }
+  const old = structuredClone(draft);
+  Reflect.deleteProperty(old.audioDirection, 'includeBrandMark');
+  assert.equal(showStudioEmblem(old), true);
 });
 
 test('the corner emblem invalidates a studio render but never an uploaded master', () => {

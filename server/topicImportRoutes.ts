@@ -36,15 +36,15 @@ const TEMPLATE_FILES: Record<
   { filename: string; contentType: string }
 > = {
   doc: {
-    filename: 'mustangmation-topics-template.doc',
+    filename: 'verio-topics-template.doc',
     contentType: 'application/msword',
   },
   xls: {
-    filename: 'mustangmation-topics-template.xls',
+    filename: 'verio-topics-template.xls',
     contentType: 'application/vnd.ms-excel',
   },
   md: {
-    filename: 'mustangmation-topics-template.md',
+    filename: 'verio-topics-template.md',
     contentType: 'text/markdown; charset=utf-8',
   },
 };

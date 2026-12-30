@@ -1,3 +1,5 @@
+import { findUndrawableText } from '../video/compositor';
+import { BRAND_LOGO_FILE } from '../video/brand';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Play,
@@ -47,6 +49,7 @@ import {
   recordMasterRender,
   renderBlocker,
   setBrandMark,
+  showStudioEmblem,
 } from '../utils/productionRun';
 import { StudioApiError, toErrorNotice, type ErrorNotice } from '../utils/apiError';
 import { isPresenterModelId } from '../utils/wholeVideo';
@@ -66,15 +69,20 @@ import { newIdempotencyKey } from '../utils/studioRequest';
 import type { JobSubmitResponse } from '../types/jobs';
 import { evaluateQAGate } from '../utils/qaValidator';
 import { ensureBrandFonts } from '../utils/fonts';
+import { MasterFrameReview } from './MasterFrameReview';
 import { FileQaReport } from './FileQaReport';
 import { STAGE_PAGE, StageActionBar, StageActionButton } from './StageActionBar';
 import { StageMenu } from './StageMenu';
 import { stage4Action } from '../utils/stageActions';
 import { GenerateVideoPanel } from './GenerateVideoPanel';
-import type { VideoProviderReadiness } from '../utils/wholeVideo';
+import { FilmTakes } from './FilmTakes';
+import type { VideoProviderId, VideoProviderReadiness } from '../utils/wholeVideo';
+import type { VisualStyleSnapshot } from '../types/visualStyle';
+import type { VisualStyles } from '../hooks/useVisualStyles';
 import type { PictureKind } from '../types/pipeline';
 import { requalifyMaster } from '../utils/mediaQaApi';
 import { RestoreUploadAlert } from './RestoreUploadAlert';
+import { advertisingBrief, requiredLine } from '../campaign/direction';
 import { VideoPreviewPanel } from './VideoPreviewPanel';
 import { WordTimingEditor } from './WordTimingEditor';
 import { timedScenes, type TimingSource } from '../utils/narrationTimeline';
@@ -110,6 +118,13 @@ interface Stage4VideoProducerProps {
   /** Pulls server-side run changes (e.g. the report Re-run QA stored) into the local workspace. */
   onRefreshWorkspace?: () => void;
   videoProviders?: VideoProviderReadiness;
+  /** The Admin's provider, which the film model list starts on. */
+  preferredVideoProvider?: VideoProviderId | null;
+  styleLibrary: VisualStyles;
+  /** Sets the style the video is generated in; the storyboard itself is not affected. */
+  onVideoStyleChange: (style: VisualStyleSnapshot) => void;
+  /** Opens Stage 2D scrolled to the Video Style selector. */
+  onOpenStage2Style: () => void;
   onPictureChoice: (picture: PictureKind) => void;
   /** Saves pending edits before anything is bought; rejects when the server does not have them. */
   onFlushBeforePaying: () => Promise<void>;
@@ -177,6 +192,10 @@ export function Stage4VideoProducer({
   onFlushWorkspace,
   onRefreshWorkspace,
   videoProviders,
+  preferredVideoProvider = null,
+  styleLibrary,
+  onVideoStyleChange,
+  onOpenStage2Style,
   onPictureChoice,
   onFlushBeforePaying,
   onUpdateStage4,
@@ -197,9 +216,19 @@ export function Stage4VideoProducer({
     () => (plannedScenes && narration ? timedScenes(plannedScenes, narration) : plannedScenes ?? []),
     [plannedScenes, narration],
   );
+  const isExternalMaster = isExternalRun(run);
+  const lettering = useMemo(() => !isExternalMaster && plannedScenes?.length
+    ? findUndrawableText({ title:topic.title, scenes:plannedScenes }) : null,
+    [isExternalMaster, plannedScenes, topic.title]);
+  const flushBeforeGeneration = async () => {
+    if (lettering) throw new Error(lettering.message);
+    await onFlushBeforePaying();
+  };
+  const illustratedBoard = scenes.some(scene=>scene.panel);
   const plannedDuration = Math.max((plannedScenes ?? []).reduce((max, s) => Math.max(max, s.endSec), 0), 1);
   const totalDuration = narration?.durationSec ?? plannedDuration;
 
+  const includeBrandMark = showStudioEmblem(run?.stage4);
   const stage4: Stage4ProducerOutput = run?.stage4 ?? {
     audioDirection: {
       voicePersona: 'Conversational, curious narrator with clear pacing.',
@@ -210,7 +239,7 @@ export function Stage4VideoProducer({
       targetLufs: -14.0,
       captionStyle: 'Bold sans-serif word-by-word highlighting power words in Mint Green or Coral.',
       captionYBand: 'y 950–1250 px (central 70% safe zone)',
-      includeBrandMark: true,
+      includeBrandMark: false,
     },
     youtubeUnlistedVerified: false,
     manifest: {
@@ -262,7 +291,7 @@ export function Stage4VideoProducer({
     { mode: 'studio' as const, label: 'Use drawn graphics instead', choice: { visualSource: 'studio' as const, pictureKind: 'drawn' as const } },
   ].filter((picture) => picture.mode !== visuals?.mode);
   const renderBlockedReason =
-    renderBlocker(run, { storyboardState }) ?? visuals?.blockedReason ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
+    lettering?.message ?? renderBlocker(run, { storyboardState }) ?? visuals?.blockedReason ?? (narrationStale ? 'Narration is out of date. Regenerate the voiceover first.' : null);
   const lostUpload = lostUploadedMaster(run, provenance);
   // `captionProvider` is the Admin route, not what timed the captions: a master made from a saved voiceover is captioned
   // from that take's own words. A master from before `timingSource` was recorded names none.
@@ -343,8 +372,18 @@ export function Stage4VideoProducer({
     return null;
   }, [stage4.masterRender, masterVersions, savedArtifacts]);
 
-  const [monitorPreference, setMonitorPreference] = useState<'master' | 'canvas' | null>(null);
-  const monitorMode: 'master' | 'canvas' = activeMasterVideo ? (monitorPreference ?? 'master') : 'canvas';
+  type MonitorMode = 'master' | 'preview' | 'canvas';
+  const [monitorPreference, setMonitorPreference] = useState<{ key: string; mode: MonitorMode }>();
+  const masterPlayer = useRef<HTMLVideoElement>(null);
+  const monitorKey = topic.topicCode + '/' + (activeMasterVideo?.downloadUrl ?? 'draft');
+  const hasPreview = Boolean(run && !isExternalMaster && !lostUpload);
+  const sources: { mode: MonitorMode; label: string }[] = [];
+  if (activeMasterVideo) sources.push({ mode:'master', label:activeMasterVideo.isExternal ? 'Uploaded master' : 'Master' });
+  if (hasPreview) sources.push({ mode:'preview', label:'Preview' });
+  if (!illustratedBoard && hasPreview) sources.push({ mode:'canvas', label:'Storyboard tools' });
+  // Each new master opens on its actual file, even if another view was open before it finished.
+  const monitorMode = monitorPreference?.key === monitorKey && sources.some(s => s.mode === monitorPreference.mode)
+    ? monitorPreference.mode : sources[0]?.mode ?? 'canvas';
   // The server already stored the new report on the run (only if the run still records this same file), so pull it
   // rather than writing back a stage4 captured before the await: that copy would revert a render, caption timings or
   // settings that landed while QA re-ran.
@@ -435,10 +474,10 @@ export function Stage4VideoProducer({
   const rafRef = useRef<number | null>(null);
   const lastFrameTsRef = useRef<number | null>(null);
 
-  // Load MustangMation logo for optional own-brand mark on canvas
+  // Load Verio logo for optional own-brand mark on canvas
   useEffect(() => {
     const img = new Image();
-    img.src = '/assets/aistudio/mustangmation_0fe0acca.png';
+    img.src = '/' + BRAND_LOGO_FILE;
     brandLogoRef.current = img;
     return () => {
       audioEngineRef.current?.stop();
@@ -466,10 +505,10 @@ export function Stage4VideoProducer({
       timeSec: currentTime,
       topicTitle: topic.title,
       overlay,
-      includeBrandMark: stage4.audioDirection.includeBrandMark,
+      includeBrandMark,
       brandLogoImg: brandLogoRef.current,
     });
-  }, [monitorMode, scenes, currentTime, topic.title, overlay, stage4.audioDirection.includeBrandMark, fontsReady]);
+  }, [monitorMode, scenes, currentTime, topic.title, overlay, includeBrandMark, fontsReady]);
 
   // Playback animation loop
   useEffect(() => {
@@ -523,6 +562,7 @@ export function Stage4VideoProducer({
   // the server returns the job"). Errors reach the caller: New take shows them in its dialog; the others in the stage
   // error alert that submitVoiceoverJob sets.
   const requestVoiceover = async (opts?: { force?: boolean; then?: 'render' }): Promise<void> => {
+    if (lettering) throw new Error(lettering.message);
     setSubmittingTts(true);
     try {
       await onGenerateVoiceover(stage4.audioDirection.voiceName, opts);
@@ -629,7 +669,7 @@ export function Stage4VideoProducer({
         timeSec,
         topicTitle: topic.title,
         overlay: 'none',
-        includeBrandMark: stage4.audioDirection.includeBrandMark,
+        includeBrandMark,
         brandLogoImg: brandLogoRef.current,
       });
       draw(0);
@@ -664,6 +704,7 @@ export function Stage4VideoProducer({
   };
 
   const submitRender = async (force: boolean): Promise<JobSubmitResponse> => {
+    if (lettering) throw new Error(lettering.message);
     await onFlushWorkspace();
     const response = await submitJobApi({ kind: 'render', topicId: topic.id, force: force || undefined }, newIdempotencyKey());
     jobsStore.track(response.job);
@@ -671,7 +712,7 @@ export function Stage4VideoProducer({
   };
 
   const handleExportMasterVideo = async (serverMaster: boolean) => {
-    if (!scenes.length || isExportingVideo || submittingRender) return;
+    if (!scenes.length || isExportingVideo || submittingRender || lettering) return;
     setExportReference(undefined);
     if (!serverMaster && typeof MediaRecorder === 'undefined') {
       setExportSeverity('error');
@@ -731,7 +772,6 @@ export function Stage4VideoProducer({
     }
   };
 
-  const isExternalMaster = isExternalRun(run);
   const usesUploadedAudio = isExternalMaster || lostUpload !== null;
   const voiceoverSkipped = stage4.voiceoverSkipped === true;
   const setVoiceoverSkipped = (skipped: boolean) => onUpdateStage4({ ...stage4, voiceoverSkipped: skipped });
@@ -757,10 +797,29 @@ export function Stage4VideoProducer({
     },
     failedChecks: qaResult?.hardFailedCount ?? 0,
   });
-  const renderMaster = () => void handleExportMasterVideo(true);
   const isApproved = run?.stage3?.verificationStatus === 'approved' && (!storyboardNode || storyboardNode.state === 'approved');
   const showGenerate = videoProviders !== undefined && scenes.length > 0 && !isExternalMaster;
+  // Rendering the approved picture with local or already recorded narration is
+  // independent of buying new footage. Route paid work through the cost review.
+  const needsTake = !provenance?.narration.activeVoiceoverVersionId || provenance.narration.legacy;
+  const useCostReview = voiceProvider !== 'studio';
+  const reviewGeneration = showGenerate && (
+    ((next.kind === 'regenerate-narration' || (next.kind === 'render' && needsTake)) && useCostReview)
+    || (next.kind === 'open-stage3' && isApproved && Boolean(visuals?.blockedReason)));
+  const renderMaster = () => {
+    if (needsTake) {
+      if (useCostReview) return;
+      return void requestVoiceover({ then:'render' }).catch(() => {});
+    }
+    return void handleExportMasterVideo(true);
+  };
   const runNext = () => {
+    if (reviewGeneration) {
+      const generate = document.querySelector<HTMLElement>('[data-testid="generate-video"]');
+      generate?.scrollIntoView({block:'center'});
+      generate?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+      return;
+    }
     switch (next.kind) {
       case 'restore': return void recheckFile('Uploaded video restored.');
       case 'recheck': return void recheckFile('File checks finished.');
@@ -775,14 +834,16 @@ export function Stage4VideoProducer({
     }
   };
   const nextBusy = next.kind === 'busy' || rechecking || (next.kind === 'approve' && approving)
-    || (next.kind === 'regenerate-narration' && voiceoverBusy);
-  const canRenderAgain = (next.kind === 'continue' || next.kind === 'review-checks') && !isExternalMaster && scenes.length > 0;
+    || (next.kind === 'regenerate-narration' && voiceoverBusy)
+    || (next.kind === 'render' && (voiceoverBusy || !provenance || (needsTake && useCostReview && !showGenerate)));
+  const canRenderAgain = (next.kind === 'continue' || next.kind === 'review-checks') && !isExternalMaster && scenes.length > 0 && !(needsTake && useCostReview);
+  const cannotStart = Boolean(lettering && (reviewGeneration || next.kind === 'render' || next.kind === 'regenerate-narration' || next.kind === 'approve'));
   const actionBar = (
     <StageActionBar
       testId="stage4-next-bar"
       back={{ label: 'Storyboard', onClick: onBack }}
       tone={next.tone}
-      status={next.status}
+      status={cannotStart ? lettering!.message : next.status}
       statusId="stage4-status"
     >
       {canRenderAgain && (
@@ -790,7 +851,7 @@ export function Stage4VideoProducer({
           type="button"
           data-testid="render-master-button"
           onClick={renderMaster}
-          disabled={renderBlockedReason !== null}
+          disabled={renderBlockedReason !== null || voiceoverBusy || !provenance}
           title={renderBlockedReason ?? undefined}
           className="btn btn-outline"
         >
@@ -801,13 +862,13 @@ export function Stage4VideoProducer({
       <StageActionButton
         data-testid={next.kind === 'render' ? 'render-master-button' : next.kind === 'continue' ? 'proceed-to-publish-button' : 'stage4-next-action'}
         onClick={runNext}
-        disabled={next.disabled || nextBusy}
+        disabled={next.disabled || nextBusy || cannotStart}
         aria-busy={nextBusy}
         aria-describedby="stage4-status"
         className="btn btn-primary"
       >
         {nextBusy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-        {next.label}
+        {reviewGeneration ? 'Review generation options' : next.kind === 'render' && needsTake ? 'Make voiceover and render' : next.label}
         {next.kind === 'continue' && <ArrowRight className="size-4" aria-hidden="true" />}
       </StageActionButton>
     </StageActionBar>
@@ -816,7 +877,7 @@ export function Stage4VideoProducer({
     <StageMenu
       items={[
         { label: 'Download manifest', icon: Download, onSelect: handleDownloadManifest },
-        ...(scenes.length > 0 ? [{ label: 'Export WebM', icon: Film, onSelect: () => void handleExportMasterVideo(false), disabled: isExportingVideo }] : []),
+        ...(scenes.length > 0 && !illustratedBoard ? [{ label: 'Export WebM', icon: Film, onSelect: () => void handleExportMasterVideo(false), disabled: isExportingVideo || Boolean(lettering) }] : []),
         ...(onDeleteTopic ? [{ label: 'Delete topic', icon: Trash2, onSelect: () => onDeleteTopic(topic), disabled: isExportingVideo || rendering, destructive: true }] : []),
       ]}
     />
@@ -826,19 +887,19 @@ export function Stage4VideoProducer({
     if (isExternalMaster && stage4.masterRender) {
       const extMaster = stage4.masterRender;
       return (
-        <div className={STAGE_PAGE}>
+        <div className={`${STAGE_PAGE} studio-upload-review`}>
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
             <div>
               <p className="ember-overline text-[var(--color-primary-strong)]">
-                Stage 4 · External Master &amp; Binary QA Gate
+                Stage 4 · Review uploaded video
               </p>
               <h1 className="mt-1 text-[32px] leading-[40px] font-bold tracking-[-0.015em] text-[var(--color-on-surface)]">
                 <span className="ember-data mr-2">#{topic.topicCode}</span>
                 {topic.title}
               </h1>
               <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-                Uploaded outside the studio pipeline
-                {extMaster.externalSourceTool ? ` (${extMaster.externalSourceTool})` : ''}. It can be published once the file checks below pass.
+                Finished edit
+                {extMaster.externalSourceTool ? ` (${extMaster.externalSourceTool})` : ''}. Review the file checks and watch the edit before choosing destinations.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -850,7 +911,7 @@ export function Stage4VideoProducer({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          <div className="studio-upload-grid grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
             <section
               aria-label="Uploaded 9:16 master player"
               className="xl:col-span-5 ember-card p-6 flex flex-col items-center gap-4"
@@ -865,16 +926,19 @@ export function Stage4VideoProducer({
               </div>
               <div className="relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)] w-full flex justify-center">
                 <video
+                  ref={masterPlayer}
                   controls
                   playsInline
+                  aria-label="Uploaded master video"
                   src={extMaster.downloadUrl}
                   className="max-h-[540px] max-w-full block"
                 />
               </div>
-              <div className="w-full flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-outline-variant)] text-xs">
+              <div className="studio-file-tools w-full flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-outline-variant)] text-xs">
                 <code className="font-mono text-[var(--color-on-surface-variant)] truncate">
                   {extMaster.originalFilename ?? extMaster.filename}
                 </code>
+                <MasterFrameReview key={extMaster.downloadUrl} player={masterPlayer} url={extMaster.downloadUrl} />
                 <a href={extMaster.downloadUrl} download={extMaster.filename} className="btn btn-outline btn-sm shrink-0">
                   <Download className="size-3.5" />
                   Download
@@ -932,7 +996,7 @@ export function Stage4VideoProducer({
   }
 
   return (
-    <div className={STAGE_PAGE}>
+    <div className={`${STAGE_PAGE} studio-assembly`} data-stored={activeMasterVideo ? true : undefined}>
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[var(--color-outline-variant)]">
         <div>
@@ -944,7 +1008,7 @@ export function Stage4VideoProducer({
             9:16 Master Assembly
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-on-surface-variant)] max-w-[72ch]">
-            Preview the master against TikTok, Reels, and Shorts safe zones, generate narration, check file QA, and export a master.
+            Check the picture, voice and captions before rendering.
           </p>
         </div>
 
@@ -957,158 +1021,34 @@ export function Stage4VideoProducer({
         </div>
       </div>
 
-      {showGenerate && (
-        <GenerateVideoPanel key={`generate-${topic.id}`} topicId={topic.id} topicCode={topic.topicCode} run={run} providers={videoProviders} approved={isApproved}
-          onPictureChoice={onPictureChoice} onFlush={onFlushBeforePaying} onRefreshWorkspace={() => onRefreshWorkspace?.()} />
-      )}
-
-      {!provenance && provenanceError !== null && !(provenanceError instanceof StudioApiError && provenanceError.status === 404) && (
-        <div role="alert" data-testid="provenance-error" className="ember-alert ember-alert-error">
-          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-          <div className="min-w-0 space-y-2">
-            <p>Could not load the approval for this topic. {toErrorNotice(provenanceError, 'Please try again.').message}</p>
-            <ErrorReference correlationId={toErrorNotice(provenanceError, '').correlationId} />
-            {onRefreshProvenance && (
-              <button type="button" className="btn btn-outline btn-sm" onClick={onRefreshProvenance}>
-                Retry loading
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {restoreAlert}
-
-      {provenance && onApproveStoryboard && (
-        <StoryboardApproval provenance={provenance} />
-      )}
-
-      {narrationStale && provenance && (
-        <StaleNarrationAlert changedScenes={provenance.narration.changedScenes} />
-      )}
-
-      {!isExternalMaster && visuals && hasWholeVideo && (
-        <div data-testid="visual-source" className="ember-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <p className="text-sm text-[var(--color-on-surface)]">
-            {visuals.mode === 'video'
-              ? 'The finished video uses your generated video as its picture, and adds the voiceover, captions and brand mark.'
-              : 'The finished video uses the drawn storyboard graphics. Your generated video is kept.'}
-          </p>
-          <div className="flex flex-wrap gap-2 shrink-0">
-            {otherPictures.map(({ mode, label, choice }) => (
-              <button key={mode} type="button" className="btn btn-outline btn-sm" onClick={() => onUpdateStage4({ ...stage4, ...choice })}>{label}</button>
-            ))}
-          </div>
-        </div>
-      )}
-      {!isExternalMaster && visuals && !hasWholeVideo && (
-        <div data-testid="no-video-note" role="status" className="ember-alert ember-alert-info flex-wrap items-center justify-between gap-3">
-          <p>No video has been generated for this storyboard. Rendering now makes a video from the drawn graphics.</p>
-        </div>
-      )}
-      {stage4.masterRender?.clipNotes?.length ? (
-        <div data-testid="clip-notes" role="status" className="ember-alert ember-alert-warning">
-          <Info className="size-4 shrink-0 mt-0.5" />
-          <ul className="space-y-1">{stage4.masterRender.clipNotes.map((note) => <li key={note}>{note}</li>)}</ul>
-        </div>
-      ) : null}
-
-      {renderJob && (
-        <JobControlPanel
-          job={renderJob}
-          testId="render-job-panel"
-          dedupNotice={renderDedup}
-          focusOnMount={focusRenderPanel}
-          onNewTake={async () => {
-            await submitRender(true);
-            setRenderDedup(null);
-            setFocusRenderPanel(true);
-            pushToast('New take queued.', 'success');
-          }}
-        />
-      )}
-
-      {error && (
-        <div role="alert" data-testid="stage-error" className="ember-alert ember-alert-error">
-          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold">Voiceover synthesis failed</p>
-            <p className="text-xs mt-0.5">{error.message}</p>
-            <ErrorReference correlationId={error.correlationId} className="mt-1" />
-          </div>
-        </div>
-      )}
-
-      {exportNote && (
-        <div
-          role={exportSeverity === 'error' ? 'alert' : 'status'}
-          data-testid="export-notice"
-          data-severity={exportSeverity}
-          className={`ember-alert ${
-            exportSeverity === 'success'
-              ? 'ember-alert-success'
-              : exportSeverity === 'error'
-                ? 'ember-alert-error'
-                : 'ember-alert-info'
-          }`}
-        >
-          {exportSeverity === 'success' ? (
-            <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
-          ) : exportSeverity === 'error' ? (
-            <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-          ) : (
-            <Info className="size-4 shrink-0 mt-0.5" />
-          )}
-          <div className="min-w-0">
-            <p className="ember-data text-sm">
-              {exportNote}
-              {exportProgressPct > 0 && isExportingVideo && <span> {exportProgressPct}%</span>}
-            </p>
-            {exportSeverity === 'error' && <ErrorReference correlationId={exportReference} className="mt-1" />}
-          </div>
-        </div>
-      )}
-
       {/* Main Two-Column Workstation */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Left: 9:16 Video Monitor (actual master video when present, with toggle to Storyboard canvas) */}
+      <div className="studio-production-monitor">
         <section
           aria-label="9:16 vertical video preview monitor"
-          className="xl:col-span-5 ember-card p-6 flex flex-col items-center gap-4"
+          className="studio-picture ember-card p-4 flex flex-col items-center gap-3 max-h-[calc(100dvh-166px)] overflow-y-auto"
         >
-          {activeMasterVideo && (
-            <div
-              role="group"
-              aria-label="Preview monitor source"
-              className="ember-segmented w-full justify-center"
-            >
-              <button
-                type="button"
-                aria-pressed={monitorMode === 'master'}
-                onClick={() => {
-                  setIsPlaying(false);
-                  audioEngineRef.current?.stop();
-                  setMonitorPreference('master');
-                }}
-                className={`ember-segmented-btn flex-1 ${
-                  monitorMode === 'master' ? 'ember-segmented-btn-active' : ''
-                }`}
-              >
-                {activeMasterVideo.isExternal ? 'Uploaded master' : 'Rendered master'}
-              </button>
-              <button
-                type="button"
-                aria-pressed={monitorMode === 'canvas'}
-                onClick={() => setMonitorPreference('canvas')}
-                className={`ember-segmented-btn flex-1 ${
-                  monitorMode === 'canvas' ? 'ember-segmented-btn-active' : ''
-                }`}
-              >
-                Storyboard canvas
-              </button>
+          {sources.length > 1 && (
+            <div role="group" aria-label="Preview monitor source" className="ember-segmented w-full justify-center flex-wrap">
+              {sources.map(({mode,label}) => (
+                <button
+                  type="button"
+                  key={mode}
+                  aria-pressed={monitorMode === mode}
+                  onClick={() => {
+                    if (mode === monitorMode) return;
+                    setIsPlaying(false);
+                    audioEngineRef.current?.stop();
+                    setMonitorPreference({key:monitorKey, mode});
+                  }}
+                  className={`ember-segmented-btn flex-1 ${monitorMode === mode ? 'ember-segmented-btn-active' : ''}`}
+                >{label}</button>
+              ))}
             </div>
           )}
-
+          {run && hasPreview && (
+            <VideoPreviewPanel key={topic.id} requiredWording={requiredLine(advertisingBrief(topic))} topicCode={topic.topicCode} run={run} title={topic.title}
+              refreshKey={provenance} onTimeline={setTiming} embedded active={monitorMode === 'preview'} />
+          )}
           {monitorMode === 'master' && activeMasterVideo ? (
             <>
               <div className="w-full flex items-center justify-between gap-2 text-xs">
@@ -1122,22 +1062,26 @@ export function Stage4VideoProducer({
                 </span>
               </div>
 
-              <div className="relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
-                <video
-                  key={activeMasterVideo.downloadUrl}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  src={activeMasterVideo.downloadUrl}
-                  aria-label={`Master video preview for ${topic.title}`}
-                  className="w-[270px] h-[480px] sm:w-[300px] sm:h-[533px] object-cover block"
-                />
+              <div className="studio-master-fit">
+                <div className="studio-frame relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
+                  <video
+                    key={activeMasterVideo.downloadUrl}
+                    ref={masterPlayer}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    src={activeMasterVideo.downloadUrl}
+                    aria-label={`Master video preview for ${topic.title}`}
+                    className="w-[270px] h-[480px] sm:w-[300px] sm:h-[533px] object-contain block"
+                  />
+                </div>
               </div>
 
-              <div className="w-full flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-outline-variant)] text-xs">
+              <div className="studio-file-tools w-full flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-outline-variant)] text-xs">
                 <code className="font-mono text-[var(--color-on-surface-variant)] truncate">
                   {activeMasterVideo.displayName}
                 </code>
+                <MasterFrameReview key={activeMasterVideo.downloadUrl} player={masterPlayer} url={activeMasterVideo.downloadUrl} />
                 <a
                   href={activeMasterVideo.downloadUrl}
                   download={activeMasterVideo.filename}
@@ -1148,8 +1092,9 @@ export function Stage4VideoProducer({
                 </a>
               </div>
             </>
-          ) : (
+          ) : monitorMode === 'canvas' ? (
             <>
+              <p className="text-xs text-[var(--color-on-surface-variant)]">Check platform overlays and the audio bed on the storyboard. Preview shows the artwork and captions used for the master.</p>
               {/* Platform Overlay Template Switcher */}
               <ExpandingTabs
                 items={OVERLAY_OPTIONS}
@@ -1166,7 +1111,7 @@ export function Stage4VideoProducer({
               )}
 
               {/* 9:16 Canvas Viewport (isolated Brand Visual Bible canvas) */}
-              <div className="relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
+              <div className="studio-frame relative rounded-[var(--radius-xl)] overflow-hidden border border-[var(--color-outline-variant)] bg-[#0E1117] shadow-[var(--shadow-3)]">
                 <canvas
                   ref={previewCanvasRef}
                   data-testid="video-preview-canvas"
@@ -1229,17 +1174,139 @@ export function Stage4VideoProducer({
                 </div>
               </div>
             </>
-          )}
+          ) : null}
         </section>
 
         {/* Right: 4A Audio/Voice + Automated QA Gate + 4C Manifest */}
-        <div className="xl:col-span-7 space-y-6">
+        <div className="studio-production-settings space-y-5">
+          {lettering && <div role="alert" className="ember-alert ember-alert-warning" data-testid="generation-text-warning">
+            <AlertTriangle className="size-4 shrink-0 mt-0.5" aria-hidden="true"/>
+            <div><p>{lettering.message}</p><button className="btn btn-outline btn-sm mt-2" type="button" onClick={onBack}>Edit storyboard</button></div>
+          </div>}
+          {showGenerate && !lettering && (
+            <GenerateVideoPanel key={`generate-${topic.id}`} topicId={topic.id} topicCode={topic.topicCode} run={run} providers={videoProviders} approved={isApproved}
+              onPictureChoice={onPictureChoice} onFlush={flushBeforeGeneration} onRefreshWorkspace={() => onRefreshWorkspace?.()} />
+          )}
+
+          {run && !isExternalMaster && (
+            <FilmTakes topic={topic} run={run} providers={videoProviders} preferredProvider={preferredVideoProvider} provenance={provenance ?? null}
+              approved={isApproved && !lettering} styles={styleLibrary} onVideoStyleChange={onVideoStyleChange} onOpenStage2Style={onOpenStage2Style}
+              onFlush={flushBeforeGeneration} onChanged={() => onRefreshProvenance?.()} />
+          )}
+
+          {!provenance && provenanceError !== null && !(provenanceError instanceof StudioApiError && provenanceError.status === 404) && (
+            <div role="alert" data-testid="provenance-error" className="ember-alert ember-alert-error">
+              <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+              <div className="min-w-0 space-y-2">
+                <p>Could not load the approval for this topic. {toErrorNotice(provenanceError, 'Please try again.').message}</p>
+                <ErrorReference correlationId={toErrorNotice(provenanceError, '').correlationId} />
+                {onRefreshProvenance && (
+                  <button type="button" className="btn btn-outline btn-sm" onClick={onRefreshProvenance}>
+                    Retry loading
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {restoreAlert}
+
+          {provenance && onApproveStoryboard && (
+            <StoryboardApproval provenance={provenance} />
+          )}
+
+          {narrationStale && provenance && (
+            <StaleNarrationAlert changedScenes={provenance.narration.changedScenes} />
+          )}
+
+          {!isExternalMaster && visuals && hasWholeVideo && (
+            <div data-testid="visual-source" className="ember-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-sm text-[var(--color-on-surface)]">
+                {visuals.mode === 'video'
+                  ? 'The master uses the generated video, with your voice and caption settings.'
+                  : 'The master uses the storyboard. Your generated video is saved separately.'}
+              </p>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                {otherPictures.map(({ mode, label, choice }) => (
+                  <button key={mode} type="button" className="btn btn-outline btn-sm" onClick={() => onUpdateStage4({ ...stage4, ...choice })}>{label}</button>
+                ))}
+              </div>
+            </div>
+          )}
+          {!isExternalMaster && visuals && !hasWholeVideo && (
+            <div data-testid="no-video-note" role="status" className="ember-alert ember-alert-info flex-wrap items-center justify-between gap-3">
+              <p>The master will use your storyboard pictures. Choose Animated Video above to generate motion.</p>
+            </div>
+          )}
+          {stage4.masterRender?.clipNotes?.length ? (
+            <div data-testid="clip-notes" role="status" className="ember-alert ember-alert-warning">
+              <Info className="size-4 shrink-0 mt-0.5" />
+              <ul className="space-y-1">{stage4.masterRender.clipNotes.map((note) => <li key={note}>{note}</li>)}</ul>
+            </div>
+          ) : null}
+
+          {renderJob && (
+            <JobControlPanel
+              job={renderJob}
+              testId="render-job-panel"
+              dedupNotice={renderDedup}
+              focusOnMount={focusRenderPanel}
+              onNewTake={async () => {
+                await submitRender(true);
+                setRenderDedup(null);
+                setFocusRenderPanel(true);
+                pushToast('New take queued.', 'success');
+              }}
+            />
+          )}
+
+          {error && (
+            <div role="alert" data-testid="stage-error" className="ember-alert ember-alert-error">
+              <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">Voiceover synthesis failed</p>
+                <p className="text-xs mt-0.5">{error.message}</p>
+                <ErrorReference correlationId={error.correlationId} className="mt-1" />
+              </div>
+            </div>
+          )}
+
+          {exportNote && (
+            <div
+              role={exportSeverity === 'error' ? 'alert' : 'status'}
+              data-testid="export-notice"
+              data-severity={exportSeverity}
+              className={`ember-alert ${
+                exportSeverity === 'success'
+                  ? 'ember-alert-success'
+                  : exportSeverity === 'error'
+                    ? 'ember-alert-error'
+                    : 'ember-alert-info'
+              }`}
+            >
+              {exportSeverity === 'success' ? (
+                <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
+              ) : exportSeverity === 'error' ? (
+                <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+              ) : (
+                <Info className="size-4 shrink-0 mt-0.5" />
+              )}
+              <div className="min-w-0">
+                <p className="ember-data text-sm">
+                  {exportNote}
+                  {exportProgressPct > 0 && isExportingVideo && <span> {exportProgressPct}%</span>}
+                </p>
+                {exportSeverity === 'error' && <ErrorReference correlationId={exportReference} className="mt-1" />}
+              </div>
+            </div>
+          )}
+
           {/* 4A. Audio & Voice Direction */}
-          <section className="ember-card p-6 space-y-4">
+          <section className="studio-voice ember-card p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]">
-                  4A. Voiceover & Claim-Free Audio
+                  4A. Voice and soundtrack
                 </h2>
                 <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
                   {voiceProvider ? PROVIDERS[voiceProvider].label : 'Configured voice provider'} · Target{' '}
@@ -1292,7 +1359,7 @@ export function Stage4VideoProducer({
                     type="button"
                     data-testid="voiceover-skip"
                     onClick={() => setVoiceoverSkipped(true)}
-                    disabled={voiceoverBusy}
+                    disabled={voiceoverBusy || Boolean(lettering)}
                     className="btn btn-outline"
                   >
                     <SkipForward className="size-4" />
@@ -1302,7 +1369,7 @@ export function Stage4VideoProducer({
                 {!voiceoverSkipped && <button
                   type="button"
                   onClick={() => void requestVoiceover().catch(() => {})}
-                  disabled={voiceoverBusy}
+                  disabled={voiceoverBusy || Boolean(lettering)}
                   aria-busy={voiceoverBusy}
                   className="btn btn-outline"
                 >
@@ -1381,13 +1448,13 @@ export function Stage4VideoProducer({
               <label className="inline-flex items-center gap-2 text-[var(--color-on-surface)] cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={stage4.audioDirection.includeBrandMark}
+                  checked={includeBrandMark}
                   onChange={(e) =>
                     onUpdateStage4(setBrandMark(stage4, e.target.checked))
                   }
                   className="size-[18px]"
                 />
-                Include MustangMation corner emblem (own brand logo permitted)
+                Include Verio corner emblem
               </label>
             </div>
 
@@ -1402,11 +1469,10 @@ export function Stage4VideoProducer({
             )}
           </section>
 
-          {run && !usesUploadedAudio && (
-            <VideoPreviewPanel topicCode={topic.topicCode} run={run} title={topic.title} refreshKey={provenance} onTimeline={setTiming} />
-          )}
-
           {/* Automated QA Gate */}
+          {run?.videoStyle?.id === 'campaign-artwork' && (
+            <p className="ember-alert ember-alert-info">Review the opening shot, offer and required wording in the finished video. File checks cannot verify a product claim.</p>
+          )}
           {qaResult && (
             <section ref={qaSectionRef} className="ember-card p-6 space-y-4 scroll-mt-20">
               <div className="space-y-1.5">

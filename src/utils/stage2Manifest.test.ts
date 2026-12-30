@@ -164,8 +164,8 @@ test('buildStage2VideoManifest notes format mismatch and ban-list hits when pres
   assert.doesNotMatch(manifest, /CUSTOM STYLE DIRECTION & REFERENCES/);
 });
 
-test('BUILTIN_STYLES removes 2.5D and provides 10 valid built-in styles with Cut-Paper Shadowbox as fallback', () => {
-  assert.equal(BUILTIN_STYLES.length, 10);
+test('BUILTIN_STYLES removes 2.5D and provides 11 valid built-in styles with Cut-Paper Shadowbox as fallback', () => {
+  assert.equal(BUILTIN_STYLES.length, 11);
   assert.equal(FALLBACK_STYLE_ID, 'cut-paper-shadowbox');
   assert.equal(BUILTIN_STYLES.some((s) => s.id === 'flat-2-5d' || /2\.5D/i.test(s.name) || /2\.5D/i.test(s.prompt)), false);
   const ids = new Set(BUILTIN_STYLES.map((s) => s.id));

@@ -1,4 +1,4 @@
-# MustangMation Studio beta readiness
+# Verio beta readiness
 
 **Last updated:** 2026-12-25 (deployed release `d2a3711`; local `main` includes fal.ai API setup `4242275`/`fed78c7`).
 

@@ -1,3 +1,4 @@
+import { withExistingStoryboard } from '../testSupport/fixtureStart';
 /**
  * Two accounts, each with its own starter Topic 013, against real PostgreSQL: durable jobs, artifact versions,
  * approvals, provenance and retention never cross from one account workspace into another, and the original library
@@ -121,6 +122,8 @@ test('two accounts with Topic 013: jobs, versions, approvals, provenance and ret
     const wsA = await accountWorkspaceId(sql, { userId: ana.id, displayName: ana.displayName });
     const wsB = await accountWorkspaceId(sql, { userId: bea.id, displayName: bea.displayName });
     assert.notEqual(wsA, wsB);
+    await withExistingStoryboard(sql,principalFor(ana));
+    await withExistingStoryboard(sql,principalFor(bea));
     assert.ok(wsA !== LEGACY_WORKSPACE_ID && wsB !== LEGACY_WORKSPACE_ID);
 
     const synthesized: Array<{ ws: string; text: string }> = [];

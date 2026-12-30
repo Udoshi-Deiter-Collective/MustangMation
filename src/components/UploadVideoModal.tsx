@@ -1,3 +1,8 @@
+import type { PublishPlatformId } from '../types/admin';
+import { canFinishEdit, finishEdit } from '../utils/finishEdit';
+import { editedBrief, type EditReturn } from '../utils/editReturn';
+import { EditReturnFields } from './EditReturnFields';
+import { PublishDestinations } from './PublishDestinations';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { AlertTriangle, CheckCircle2, Film, Loader2, Upload, X } from 'lucide-react';
 import type { MasterRenderResult } from '../types/media';
@@ -24,9 +29,14 @@ export interface ExternalUploadCompletion {
   masterRender: MasterRenderResult;
   sourceTool?: string;
   initTelemetry: boolean;
+  destinations?: PublishPlatformId[];
+  editedCopy?: string;
 }
 
 interface UploadVideoModalProps {
+  simple?: boolean;
+  returnEdit?: EditReturn;
+  readiness?: Record<PublishPlatformId,boolean>;
   open: boolean;
   topics: TopicItem[];
   pillars: ContentPillar[];
@@ -38,6 +48,7 @@ interface UploadVideoModalProps {
 
 const ACCEPTED_EXTS = ['.mp4', '.mov', '.webm', '.mkv', '.m4v'];
 const SOURCE_TOOL_SUGGESTIONS = [
+  'OpenReel',
   'CapCut',
   'Premiere Pro',
   'After Effects',
@@ -61,6 +72,7 @@ function formatBytes(bytes: number): string {
 }
 
 export function UploadVideoModal({
+  simple = false, readiness, returnEdit,
   open,
   topics,
   pillars,
@@ -80,6 +92,8 @@ export function UploadVideoModal({
     return [...basis].sort((a, b) => a.id - b.id);
   }, [topics]);
 
+  const [edit, setEdit] = useState<EditReturn>();
+  const beforeEdit = useRef<{title:string;description:string}|undefined>(undefined);
   const [mode, setMode] = useState<'new' | 'existing'>(defaultMode);
   const [selectedTopicId, setSelectedTopicId] = useState<number>(
     defaultTopicId ?? sortedTopics[0]?.id ?? topics[0]?.id ?? 1,
@@ -89,8 +103,12 @@ export function UploadVideoModal({
   const [learningPearl, setLearningPearl] = useState('');
   const [sourceTool, setSourceTool] = useState('');
   const [formatChoice, setFormatChoice] = useState<VideoFormat | 'auto'>('auto');
+  const [optimize,setOptimize]=useState(false);
+  const [finishing,setFinishing]=useState(false);
+  const [optimizedFile,setOptimizedFile]=useState<File>();
   const [normalize, setNormalize] = useState(false);
   const [initTelemetry, setInitTelemetry] = useState(true);
+  const [destinations,setDestinations] = useState<PublishPlatformId[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -102,12 +120,25 @@ export function UploadVideoModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  useEffect(()=>()=>abortRef.current?.abort(),[]);
+
   const nextTopicId = useMemo(() => getNextTopicId(topics), [topics]);
   const nextTopicCode = formatTopicCode(nextTopicId);
 
+  // Workspace polling and changes to the pillar must not erase a chosen file.
+  const initialized = useRef(false);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      initialized.current=false;
+      setOptimizedFile(undefined);
+      setFile(null);
+      beforeEdit.current=undefined;
+      return;
+    }
+    if (initialized.current) return;
+    initialized.current=true;
     setMode(defaultMode);
+    setDestinations([]);
     if (defaultTopicId && sortedTopics.some((t) => t.id === defaultTopicId)) {
       setSelectedTopicId(defaultTopicId);
     } else if (sortedTopics[0]) {
@@ -116,16 +147,19 @@ export function UploadVideoModal({
     if (selectablePillars[0] && !selectablePillars.some((p) => p.id === pillarId)) {
       setPillarId(selectablePillars[0].id);
     }
-    setTitle('');
-    setLearningPearl('');
+    setEdit(returnEdit);
+    setTitle(returnEdit?.title ?? '');
+    setLearningPearl(returnEdit?.publicCopy ?? '');
     setSourceTool('');
     setFormatChoice('auto');
     setNormalize(false);
+    setOptimize(false);
+    setOptimizedFile(undefined);
     setInitTelemetry(true);
     setFile(null);
     setUploadPct(0);
     setError(null);
-  }, [open, defaultMode, defaultTopicId, sortedTopics, selectablePillars, pillarId]);
+  }, [open, defaultMode, defaultTopicId, sortedTopics, selectablePillars, pillarId, returnEdit]);
 
   const handleClose = () => {
     if (uploading) {
@@ -147,10 +181,24 @@ export function UploadVideoModal({
   const acceptFile = (picked: File | null) => {
     setError(null);
     if (!picked) return;
+    setOptimize(false);
+    setOptimizedFile(undefined);
+    setNormalize(false);
     const lower = picked.name.toLowerCase();
     const okExt = ACCEPTED_EXTS.some((ext) => lower.endsWith(ext));
+    if (lower.endsWith('.zip') || lower.endsWith('.json') || lower.endsWith('.srt')) {
+      setFile(null);
+      setError({message:'Choose the finished video from your editor. Load manifest.json separately to restore public copy.'});
+      return;
+    }
     if (!okExt) {
+      setFile(null);
       setError({ message: 'Unsupported file format. Please choose an MP4, MOV, WebM, MKV, or M4V video.' });
+      return;
+    }
+    if (!picked.size) {
+      setFile(null);
+      setError({message:'This file is empty. Choose the finished video from your editor.'});
       return;
     }
     setFile(picked);
@@ -173,6 +221,7 @@ export function UploadVideoModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (abortRef.current) return;
     setError(null);
 
     if (!file) {
@@ -197,6 +246,14 @@ export function UploadVideoModal({
     setUploadPct(0);
 
     try {
+      let incoming=file;
+      if(optimize){
+        if(!optimizedFile)setFinishing(true);
+        incoming=optimizedFile??await finishEdit(file,controller.signal);
+        controller.signal.throwIfAborted();
+        setOptimizedFile(incoming);
+        setFinishing(false);
+      }
       let targetTopicId = existingTopic?.id ?? nextTopicId;
       let targetTopicCode = existingTopic?.topicCode ?? nextTopicCode;
       if (mode === 'new') {
@@ -206,7 +263,7 @@ export function UploadVideoModal({
         targetTopicCode = reservation.topicCode ?? formatTopicCode(reservation.id);
       }
       const response = await uploadExternalVideo({
-        file,
+        file:incoming,
         topicCode: targetTopicCode,
         format: formatChoice,
         normalize,
@@ -228,7 +285,7 @@ export function UploadVideoModal({
                 pillarId,
                 title: title.trim(),
                 learningPearl:
-                  learningPearl.trim() ||
+                  edit ? editedBrief(title,edit.requiredWording) : simple ? learningPearl.trim() : learningPearl.trim() ||
                   `External video uploaded${sourceTool.trim() ? ` from ${sourceTool.trim()}` : ''}.`,
               }
             : undefined,
@@ -236,11 +293,13 @@ export function UploadVideoModal({
         masterRender: response.masterRender,
         sourceTool: sourceTool.trim() || undefined,
         initTelemetry,
+        ...(edit ? {editedCopy:learningPearl.trim()} : simple ? {destinations} : {}),
       });
       onClose();
     } catch (err) {
-      setError(toErrorNotice(err, 'Video upload failed.'));
+      if (!controller.signal.aborted) setError(toErrorNotice(err, 'Video upload failed.'));
     } finally {
+      setFinishing(false);
       abortRef.current = null;
       setUploading(false);
     }
@@ -258,21 +317,21 @@ export function UploadVideoModal({
     >
       <div
         ref={dialogRef}
-        className="ember-modal w-full max-w-[560px] max-h-[calc(100vh-32px)] overflow-y-auto space-y-5"
+        className={`ember-modal flex flex-col gap-4 w-full ${simple ? 'max-w-[740px]' : 'max-w-[560px]'} max-h-[calc(100vh-32px)]`}
       >
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="ember-overline text-[var(--color-primary-strong)]">
-              External media ingestion
+              {edit ? 'Editing kit' : simple ? 'Simple Button' : 'Video catalogue'}
             </p>
             <h2
               id="upload-video-modal-title"
               className="mt-1 text-[20px] leading-[28px] font-semibold tracking-[-0.005em] text-[var(--color-on-surface)]"
             >
-              Upload external video
+              {simple ? 'Upload a finished video' : 'Upload external video'}
             </h2>
             <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
-              Bring in finished videos produced outside the pipeline for FFprobe QA auditing, catalogue playback, and cross-platform analytics.
+              {edit ? 'Verio saves this edit as a new video. Your original project stays unchanged.' : simple ? 'We’ll check your video and save it to your catalogue. Choose destinations and confirm before posting.' : 'Bring in finished videos for QA, catalogue playback and publishing.'}
             </p>
           </div>
           <button
@@ -287,7 +346,9 @@ export function UploadVideoModal({
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col min-h-0 gap-3">
+          <div className="min-h-0 overflow-y-auto overscroll-contain space-y-3 px-2 py-1 -mx-2"
+            role="region" aria-label="Video and publishing details" tabIndex={0}>
           {/* File Dropzone */}
           <div
             onDragOver={(e) => {
@@ -296,7 +357,7 @@ export function UploadVideoModal({
             }}
             onDragLeave={() => setIsDragging(false)}
             onDrop={handleDrop}
-            className={`rounded-[var(--radius-lg)] border-2 border-dashed p-5 text-center transition-colors ${
+            className={`rounded-[var(--radius-lg)] border-2 border-dashed ${file?'p-3':'p-5'} text-center transition-colors ${
               isDragging
                 ? 'border-[var(--color-primary)] bg-[var(--color-primary-container)]'
                 : 'border-[var(--color-outline)] bg-[var(--color-surface-container-low)]'
@@ -326,7 +387,7 @@ export function UploadVideoModal({
                       {file.name}
                     </p>
                     <p className="text-xs ember-data text-[var(--color-on-surface-variant)]">
-                      {formatBytes(file.size)} · Ready to upload &amp; probe
+                      {formatBytes(file.size)} · Ready for File QA
                     </p>
                   </div>
                 </div>
@@ -361,8 +422,28 @@ export function UploadVideoModal({
             )}
           </div>
 
+          {simple && <EditReturnFields selected={edit} tool={sourceTool} changeTool={setSourceTool} disabled={uploading}
+            clear={()=>{
+              setEdit(undefined);
+              setTitle(beforeEdit.current?.title || (file ? filenameToTitle(file.name) : ''));
+              setLearningPearl(beforeEdit.current?.description ?? '');
+              beforeEdit.current=undefined;
+            }}
+            apply={info=>{
+              beforeEdit.current={title,description:learningPearl};
+              setEdit(info);
+              setTitle(info.title);
+              setLearningPearl(info.publicCopy);
+              setDestinations([]);
+            }}/>}
+
+          {simple && !edit && <fieldset className="space-y-2" disabled={uploading}>
+            <legend className="field-label">Where do you want to post?</legend>
+            <PublishDestinations readiness={readiness} selected={destinations} onChange={setDestinations} />
+          </fieldset>}
+
           {/* Destination Mode */}
-          <div>
+          <div hidden={simple}>
             <p className="field-label text-xs mb-1.5">Catalog destination</p>
             <div role="group" aria-label="Upload destination" className="ember-segmented w-full">
               <button
@@ -403,12 +484,13 @@ export function UploadVideoModal({
                   disabled={uploading}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. How Birds Navigate at Night"
+                  placeholder="e.g. Weekend collection launch"
+                  maxLength={200}
                   className="field-input"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className={simple ? "hidden" : "grid grid-cols-1 sm:grid-cols-2 gap-3"}>
                 <div>
                   <label htmlFor="ext-video-pillar" className="field-label text-xs mb-1">
                     Content pillar
@@ -439,7 +521,7 @@ export function UploadVideoModal({
                     disabled={uploading}
                     value={sourceTool}
                     onChange={(e) => setSourceTool(e.target.value)}
-                    placeholder="e.g. CapCut, Premiere, Veo"
+                    placeholder="e.g. OpenReel, Premiere, Veo"
                     className="field-input"
                   />
                   <datalist id="ext-tool-suggestions">
@@ -452,15 +534,16 @@ export function UploadVideoModal({
 
               <div>
                 <label htmlFor="ext-video-pearl" className="field-label text-xs mb-1">
-                  Summary / learning pearl (optional)
+                  {simple ? 'Description (optional)' : 'Summary / learning pearl (optional)'}
                 </label>
                 <textarea
                   id="ext-video-pearl"
-                  rows={2}
+                  rows={edit ? 4 : 2}
+                  maxLength={4000}
                   disabled={uploading}
                   value={learningPearl}
                   onChange={(e) => setLearningPearl(e.target.value)}
-                  placeholder="Core takeaway or campaign notes for this upload."
+                  placeholder="Write a short description for the post."
                   className="field-textarea min-h-[64px]"
                 />
               </div>
@@ -497,7 +580,7 @@ export function UploadVideoModal({
                   disabled={uploading}
                   value={sourceTool}
                   onChange={(e) => setSourceTool(e.target.value)}
-                  placeholder="e.g. CapCut, Premiere, Runway"
+                  placeholder="e.g. OpenReel, Premiere, Runway"
                   className="field-input"
                 />
                 <datalist id="ext-tool-suggestions-existing">
@@ -510,8 +593,8 @@ export function UploadVideoModal({
           )}
 
           {/* Processing & QA Options */}
-          <div className="rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-4 space-y-3">
-            <div>
+          <div className={`rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-3 ${simple && file && canFinishEdit(file) ? 'grid grid-cols-2 gap-4':'space-y-3'}`}>
+            <div hidden={simple}>
               <label htmlFor="ext-video-format" className="field-label text-xs mb-1">
                 QA duration target
               </label>
@@ -528,23 +611,35 @@ export function UploadVideoModal({
               </select>
             </div>
 
+            {file && canFinishEdit(file) && <label className="flex items-start gap-2.5 text-xs text-[var(--color-on-surface)] cursor-pointer">
+              <input type="checkbox" checked={optimize} disabled={uploading}
+                onChange={e=>{setOptimize(e.target.checked);if(e.target.checked)setNormalize(false);}}
+                className="size-4 mt-0.5 shrink-0"/>
+              <span>
+                <strong className="font-semibold">Optimize volume and bitrate</strong>
+                <span className="block text-[var(--color-on-surface-variant)] mt-0.5">
+                  For 1080 × 1920 edits with audio. Creates an MP4 copy at 30 fps targeting 7 Mbps and −14 LUFS.
+                </span>
+              </span>
+            </label>}
+
             <label className="flex items-start gap-2.5 text-xs text-[var(--color-on-surface)] cursor-pointer">
               <input
                 type="checkbox"
                 disabled={uploading}
                 checked={normalize}
-                onChange={(e) => setNormalize(e.target.checked)}
+                onChange={(e) => {setNormalize(e.target.checked);if(e.target.checked)setOptimize(false);}}
                 className="size-4 mt-0.5 shrink-0"
               />
               <span>
                 <strong className="font-semibold">Normalize to 1080×1920 H.264/AAC master (30fps, 6 Mbps)</strong>
                 <span className="block text-[var(--color-on-surface-variant)] mt-0.5">
-                  Re-encodes via FFmpeg to match platform specs and guarantee browser playback (recommended for MOV/MKV or non-9:16 exports).
+                  Fits other sizes and MOV or MKV files to the portrait frame. Keeps the original duration.
                 </span>
               </span>
             </label>
 
-            <label className="flex items-start gap-2.5 text-xs text-[var(--color-on-surface)] cursor-pointer">
+            {!simple && <label className="flex items-start gap-2.5 text-xs text-[var(--color-on-surface)] cursor-pointer">
               <input
                 type="checkbox"
                 disabled={uploading}
@@ -558,13 +653,16 @@ export function UploadVideoModal({
                   Adds TikTok, IG Reels, YT Shorts, and FB Reels rows so you can log views, retention, and monetization immediately.
                 </span>
               </span>
-            </label>
+            </label>}
           </div>
 
-          {uploading && file && (
+          </div>
+
+          {finishing && <p role="status" className="text-sm flex gap-2"><Loader2 className="size-4 animate-spin" aria-hidden="true"/>Optimizing a copy before File QA…</p>}
+          {uploading && !finishing && file && (
             <StudioUploadProgress
-              filename={file.name}
-              fileSizeLabel={formatBytes(file.size)}
+              filename={optimize && optimizedFile ? optimizedFile.name : file.name}
+              fileSizeLabel={formatBytes(optimize && optimizedFile ? optimizedFile.size : file.size)}
               percent={uploadPct}
               normalize={normalize}
               onCancel={handleClose}
@@ -572,7 +670,7 @@ export function UploadVideoModal({
           )}
 
           {error && (
-            <div role="alert" className="ember-alert ember-alert-error py-3 text-xs">
+            <div role="alert" className="ember-alert ember-alert-error py-3 text-xs max-h-28 overflow-y-auto">
               <AlertTriangle className="size-4 shrink-0 mt-0.5" />
               <div>
                 <p>{error.message}</p>
@@ -581,7 +679,7 @@ export function UploadVideoModal({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--color-outline-variant)]">
+          <div className="flex shrink-0 items-center justify-end gap-2 pt-3 border-t border-[var(--color-outline-variant)]">
             <button type="button" onClick={handleClose} className="btn btn-outline">
               {uploading ? 'Cancel upload' : 'Cancel'}
             </button>
@@ -596,7 +694,7 @@ export function UploadVideoModal({
               ) : (
                 <Upload className="size-4" />
               )}
-              {uploading ? 'Processing…' : 'Upload & audit video'}
+              {uploading ? 'Processing…' : edit ? 'Upload & check edit' : simple ? 'Upload & review' : 'Upload & audit video'}
             </button>
           </div>
         </form>

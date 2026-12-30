@@ -1,3 +1,4 @@
+import { BRAND_LOGO_FILE } from '../src/video/brand';
 /**
  * Caption word-timing editor and no-cost Re-run QA routes (QA-04, D-14, D-15, D-18).
  *
@@ -13,10 +14,11 @@ import type { RequalifyResult } from '../src/types/media';
 import type { CaptionTimings, CaptionTimingsView, ProductionRun, StoryboardScene } from '../src/types/pipeline';
 import { diffItem, fieldsOf } from '../src/utils/itemFields';
 import { timedScenes, type NarrationTimeline } from '../src/utils/narrationTimeline';
-import { buildStage4ForExternalUpload, buildStage4FromStoryboard, recordMasterRender } from '../src/utils/productionRun';
+import { buildStage4ForExternalUpload, buildStage4FromStoryboard, recordMasterRender, showStudioEmblem } from '../src/utils/productionRun';
 import { renderVideoFrame } from '../src/utils/canvasRenderer';
 import type { ResolvedLayout } from '../src/video/props';
-import { layoutSamplesFrom } from './remotion/layoutSamples';
+import { isNarrationEngine } from './masterEncoder';
+import { layoutSamplesFrom } from './layoutSamples';
 import { getProductionSettings } from './adminSettings';
 import { principalToActor, recordAudit } from './auth/audit';
 import { getPrincipal } from './auth/context';
@@ -34,6 +36,7 @@ import { recordTextBoxes, type LayoutSample } from './frameLayout';
 import { validateStoryboard } from './headlessRenderer';
 import { idempotent } from './idempotency';
 import { getLogger } from './logger';
+import { masterTarget } from './campaign/master';
 import { probeMediaFile } from './mediaEngine';
 import { timelineForTake } from './narrationClock';
 import { activeVersion, completeVersion, type ArtifactVersionRecord } from './provenance/artifacts';
@@ -183,7 +186,7 @@ export function sourceOf(version: Pick<ArtifactVersionRecord, 'details' | 'provi
 }
 
 /** Made from generated video, as recorded by the render. */
-const isFootage = ({ details }: Pick<ArtifactVersionRecord, 'details'>): boolean => details.narration === 'generated-clips' || typeof details.videoVersionId === 'number';
+const isFootage = ({ details }: Pick<ArtifactVersionRecord, 'details'>): boolean => details.narration === 'generated-clips' || typeof details.videoVersionId === 'number' || Array.isArray(details.panelIds);
 
 const isNameList = (value: unknown): value is string[] => Array.isArray(value) && value.every((name) => typeof name === 'string');
 
@@ -433,6 +436,9 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
       const report = await probe({
         filePath: resolveArtifactFilePath(topicCode, version.filename, dataDir),
         filename: version.filename, format: run.format,
+        // Use only the server-recorded artifact details, never editable run metadata.
+        ...(source === 'external-upload' && version.details.campaign ?
+          { campaign:masterTarget.parse(version.details.campaign) } : {}),
         measure: { source, layout, fonts, footage: isFootage(version) },
       });
 
@@ -473,9 +479,9 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
     const { clock } = masterBuild({ voiceoverDetails: null, masterDetails: master.details });
     const timeline = clock ? takeTimeline(run, usableVoiceover(run, await activeVersion(sql, topicCode, 'voiceover'))) : null;
     const { scenes, frameCount } = validateStoryboard(run.stage3, run.format, timeline ?? undefined);
-    // Remotion lays out in a browser, so a canvas redraw would judge a different picture: use what the render recorded.
+    // These engines record their layout, and a canvas-engine redraw would judge a different picture: use what the render recorded.
     // Without that record the layout is not measured, which fails the check rather than guessing.
-    if (master.details.engine === 'remotion') {
+    if (isNarrationEngine(master.details.engine)) {
       const stored = master.details.captionLayout as ResolvedLayout | undefined;
       return stored ? layoutSamplesFrom(stored, frameCount) : null;
     }
@@ -494,9 +500,9 @@ export function registerMediaQaRoutes(app: Express, deps: MediaQaDeps): void {
         getLogger().warn({ err, topicCode }, 'caption words unavailable for the QA layout redraw');
       }
     }
-    const includeBrandMark = run.stage4?.audioDirection.includeBrandMark ?? true;
+    const includeBrandMark = showStudioEmblem(run.stage4);
     const logo = includeBrandMark
-      ? await loadImage(fileURLToPath(new URL('../public/assets/aistudio/mustangmation_0fe0acca.png', import.meta.url)))
+      ? await loadImage(fileURLToPath(new URL('../public/' + BRAND_LOGO_FILE, import.meta.url)))
       : undefined;
     const canvas = createCanvas(FRAME_W, FRAME_H);
     const recorder = recordTextBoxes(canvas.getContext('2d') as unknown as CanvasRenderingContext2D);

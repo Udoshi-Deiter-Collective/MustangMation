@@ -31,7 +31,7 @@ import { createJobHandlers } from './server/jobs/handlers';
 import { recoverJobs } from './server/jobs/recovery';
 import { createJobRuntime, setCurrentJobRuntime } from './server/jobs/runtime';
 import { assertDataDirWritable } from './server/dataDirCheck';
-import { ensureRenderTempDir } from './server/remotion/tempDir';
+import { ensureRenderTempDir } from './server/tempDir';
 import { adoptLegacyArtifacts } from './server/provenance/adoption';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -123,7 +123,7 @@ async function createApp() {
 
   const port = Number(process.env.PORT) || 3000;
   httpServer.listen(port, bindHost, () => {
-    getLogger().info({ port, bindHost }, 'MustangMation Studio server listening');
+    getLogger().info({ port, bindHost }, 'Verio server listening');
   });
   runtime?.start();
   getLogger().info({ workerEnabled: jobs.workerEnabled, concurrency: jobs.concurrency, instanceId: runtime?.instanceId ?? null }, 'job runtime started');
@@ -143,7 +143,7 @@ async function createApp() {
   const shutdown = (signal: string): void => {
     if (shuttingDown) return;
     shuttingDown = true;
-    getLogger().info({ signal }, 'MustangMation Studio shutting down');
+    getLogger().info({ signal }, 'Verio shutting down');
     stopBackups();
     stopRetention();
     stopAutoPublish();
@@ -175,9 +175,9 @@ createApp().catch((err) => {
   if (err instanceof StartupRefusal) {
     const correlationId = typeof err.details.correlationId === 'string' ? err.details.correlationId : newCorrelationId();
     getLogger().fatal({ refusal: err.message, details: err.details, correlationId }, 'studio refused to start');
-    process.stderr.write(`MustangMation Studio refused to start: ${err.message} (reference ${correlationId})\n`);
+    process.stderr.write(`Verio refused to start: ${err.message} (reference ${correlationId})\n`);
   } else {
-    getLogger().fatal({ err }, 'Failed to start MustangMation Studio server');
+    getLogger().fatal({ err }, 'Failed to start Verio server');
   }
   process.exit(1);
 });

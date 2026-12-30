@@ -159,11 +159,11 @@ export function falVideo(client: { fetchImpl?: typeof fetch; sleep?: Sleep }, li
       let receipt: QueueReceipt = {};
       let id = ctx.job.providerTaskId;
       if (!id) {
-        const { model, prompt, seconds }: VideoRequest = await buy();
+        const { model, prompt, seconds, image }: VideoRequest = await buy();
         const { path, input } = MODELS[model as IllustratedModelId];
         id = await submitPaidTask(ctx, 'fal', LABEL, ID_RE, async () => {
-          receipt = await trackProviderCall({ provider: 'fal', operation: 'text_to_video', model },
-            () => submit(ctx, path, { prompt, aspect_ratio: '9:16', ...input(seconds) }));
+          receipt = await trackProviderCall({ provider: 'fal', operation: image ? 'image_to_video' : 'text_to_video', model },
+            () => submit(ctx, image ? 'meta/muse-video-2/image-to-video' : path, { prompt, aspect_ratio: '9:16', ...input(seconds), ...(image ? {image_url:'data:image/jpeg;base64,'+image.toString('base64')} : {}) }));
           return receipt.request_id;
         });
       }

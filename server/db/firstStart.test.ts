@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { stripView } from '../../src/utils/workspaceDiff';
-import { createSeedWorkspace } from '../storage';
+import { createSeedWorkspace, createStarterWorkspace } from '../storage';
 import { StartupRefusal } from './errors';
 import { bootstrapStorage, listValidBackups } from './firstStart';
 import { createTestDatabase, databaseExists, type TestDatabase } from './testDb';
@@ -71,7 +71,9 @@ test('empty database and no workspace.json seeds once', async () => {
     const [meta] = await env.db.sql<{ value: { source: string } }[]>`select value from studio.studio_meta where key = 'workspace_initialized'`;
     assert.equal(meta.value.source, 'seed');
     const first = await readSnapshot(env.db.sql);
-    assert.equal(first.workspace.topics.length, 144);
+    assert.equal(first.workspace.topics.length, 1);
+    assert.deepEqual(first.workspace.runs, {});
+    assert.deepEqual(first.workspace.learnedHooks, []);
     assert.equal((await bootstrapStorage(env.db.sql, { dataDir: env.dataDir })).outcome, 'already-initialized');
     assert.equal((await readSnapshot(env.db.sql)).cursor, first.cursor);
   } finally {
@@ -105,7 +107,7 @@ test('an older-format file migrates with defaults, backfilled labels and unknown
     writeWorkspace(env, olderFormat());
     assert.equal((await bootstrapStorage(env.db.sql, { dataDir: env.dataDir })).outcome, 'migrated');
     const snap = await readSnapshot(env.db.sql);
-    const seed = createSeedWorkspace();
+    const seed = createStarterWorkspace();
     assert.deepEqual(snap.workspace.learnedHooks, JSON.parse(JSON.stringify(seed.learnedHooks)));
     assert.deepEqual(snap.workspace.monetization, JSON.parse(JSON.stringify(seed.monetization)));
     const scenes = snap.workspace.runs[13].stage3!.scenes;
@@ -130,7 +132,7 @@ test('a backups/ copy placed as workspace.json migrates', async () => {
       await source.drop();
     }
     assert.equal((await bootstrapStorage(env.db.sql, { dataDir: env.dataDir })).outcome, 'migrated');
-    assert.equal((await counts(env)).topics, 144);
+    assert.equal((await counts(env)).topics, 1);
   } finally {
     await teardown(env);
   }

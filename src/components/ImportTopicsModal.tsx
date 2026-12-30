@@ -615,7 +615,7 @@ export function ImportTopicsModal({
               <div className="flex flex-wrap items-center gap-2">
                 <a
                   href={topicImportTemplateUrl('doc')}
-                  download="mustangmation-topics-template.doc"
+                  download="verio-topics-template.doc"
                   className="btn btn-outline btn-sm"
                 >
                   <FileText className="size-3.5 text-[var(--color-tertiary)]" aria-hidden="true" />
@@ -623,7 +623,7 @@ export function ImportTopicsModal({
                 </a>
                 <a
                   href={topicImportTemplateUrl('xls')}
-                  download="mustangmation-topics-template.xls"
+                  download="verio-topics-template.xls"
                   className="btn btn-outline btn-sm"
                 >
                   <FileSpreadsheet className="size-3.5 text-[var(--color-success)]" aria-hidden="true" />
@@ -631,7 +631,7 @@ export function ImportTopicsModal({
                 </a>
                 <a
                   href={topicImportTemplateUrl('md')}
-                  download="mustangmation-topics-template.md"
+                  download="verio-topics-template.md"
                   className="btn btn-outline btn-sm"
                 >
                   <FileCode2 className="size-3.5 text-[var(--color-on-surface-variant)]" aria-hidden="true" />

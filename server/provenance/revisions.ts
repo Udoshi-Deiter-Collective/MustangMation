@@ -17,7 +17,7 @@ import type { JobKind } from '../../src/types/jobs';
 import type { CaptionWord } from '../../src/types/media';
 import { canonicalJson } from '../../src/utils/itemFields';
 import { LEGACY_WORKSPACE_ID, workspaceId } from '../db/workspaceScope';
-import type { RenderEngine } from '../masterEncoder';
+import { isNarrationEngine, type NarrationEngine, type RenderEngine } from '../masterEncoder';
 
 export const REVISION_RE = /^[a-f0-9]{64}$/;
 
@@ -101,7 +101,7 @@ export function visualRevision(input: { format: VideoFormat; title: string; audi
     format: input.format,
     title: input.title,
     audioDirection: direction,
-    scenes: byNumber(input.scenes).map((s) => [s.sceneNumber, s.startSec, s.endSec, s.visualTemplate, s.visualAction, s.hasFace, s.assetPrompt, s.audioSfx]),
+    scenes: byNumber(input.scenes).map((s) => [s.sceneNumber, s.startSec, s.endSec, s.visualTemplate, s.visualAction, s.hasFace, s.assetPrompt, s.audioSfx, ...(s.panel || s.camera ? [s.panel?.id ?? null, s.camera ?? null, ...(s.motionDirection || s.comicEffect || s.motionVersion ? [s.motionDirection??null,s.comicEffect??null,s.motionVersion??0]:[])] : [])]),
   });
 }
 
@@ -114,6 +114,7 @@ export function storyboardRevision(format: VideoFormat, scenes: readonly Storybo
 }
 
 export function storyboardApprovalRevision(format: VideoFormat, scenes: readonly StoryboardScene[]): string {
+  if (scenes.some(s => s.panel || s.camera)) return storyboardRevision(format, scenes);
   return sha256Canonical({ v: 'storyboard-approval-1', format, scenes: byNumber(scenes).map((s) => [s.sceneNumber, s.startSec, s.endSec]) });
 }
 
@@ -136,8 +137,8 @@ export interface MasterInputs {
   video?: number;
   /** Set when the voiceover take's word timings set the master's length and cuts; absent otherwise, for the same reason. */
   clock?: 'narration-1';
-  /** Set when the Remotion renderer makes the master; absent for the canvas renderer, for the same reason. */
-  engine?: 'remotion';
+  /** Set when the compositor makes the master, or Remotion made it; absent for the canvas renderer, for the same reason. */
+  engine?: NarrationEngine;
 }
 
 const MAX_TAKE_WORDS = 2000;
@@ -172,7 +173,7 @@ export function masterBuild(input: {
     ? input.masterDetails.clock === 'narration-1'
     : input.voiceoverDetails !== null && hasTakeWords(input.voiceoverDetails);
   const engine = input.masterDetails ? input.masterDetails.engine : input.engine;
-  return { ...(onNarration ? { clock: 'narration-1' } : {}), ...(engine === 'remotion' ? { engine } : {}) };
+  return { ...(onNarration ? { clock: 'narration-1' } : {}), ...(isNarrationEngine(engine) ? { engine } : {}) };
 }
 
 /** A new take of the voiceover (different versionId) invalidates the master even when its fingerprint is unchanged. */

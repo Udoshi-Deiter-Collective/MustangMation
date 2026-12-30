@@ -1,3 +1,4 @@
+import { guideFile } from '../src/data/guides';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +26,7 @@ import { registerJobRoutes } from './jobs/routes';
 import { registerMediaQaRoutes } from './mediaQaRoutes';
 import { registerCitationRoutes } from './citationRoutes';
 import { registerProvenanceRoutes } from './provenance/routes';
+import { registerCampaignRoutes } from './campaign/routes';
 import { registerCalendarRoutes } from './calendar/routes';
 import { installBodyParsers } from './requestLimits';
 import { registerTopicImportRoutes } from './topicImportRoutes';
@@ -171,16 +173,12 @@ export function installApi(app: Express, opts: { dataDir: string; sql: Sql }): v
   registerMediaQaRoutes(app, { sql, dataDir });
   registerJobRoutes(app, { sql, dataDir });
   registerCalendarRoutes(app, sql);
+  registerCampaignRoutes(app, sql);
 
   const docsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');
-  const allowedDocs = new Set([
-    'Mustangmation_New_User_Onboarding_Guide.pdf',
-    'Mustangmation_Admin_Credentials_HOWTO_Guide.pdf',
-    'Mustangmation_Zero_API_MCP_Authoring_Guide.pdf',
-  ]);
   app.get('/api/docs/:filename', (req, res) => {
-    const { filename } = req.params;
-    if (!allowedDocs.has(filename)) {
+    const filename = guideFile(req.params.filename);
+    if (!filename) {
       res.status(404).json({ error: 'Document not found.' });
       return;
     }

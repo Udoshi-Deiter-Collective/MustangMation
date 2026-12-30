@@ -167,6 +167,7 @@ export async function runAutoPublishSweep(
               topicCode: safeCode,
               filename: safeFilename,
               topicId: slot.topic_id,
+              pkg, platforms: slot.platform_id ? [slot.platform_id] : undefined,
               dataDir,
             });
           } catch (gateErr) {

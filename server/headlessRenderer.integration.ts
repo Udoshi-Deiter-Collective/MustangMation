@@ -18,7 +18,7 @@ import { SERVICE_PRINCIPAL } from './auth/context';
 import { resolveArtifactFilePath } from './storage';
 import { createTestDatabase } from './db/testDb';
 import { setSqlForTests } from './db/pool';
-import { bootstrapStorage } from './db/firstStart';
+import { bootstrapFixture } from './testSupport/fixtureStart';
 import { applyWriteBatch, readSnapshot } from './db/workspaceRepository';
 import { adoptLegacyArtifacts } from './provenance/adoption';
 import { grantApproval } from './provenance/approvals';
@@ -30,14 +30,14 @@ test('renders the rapid sample and a 65-second MCP fixture with all eleven file 
   const db = await createTestDatabase();
   setSqlForTests(db.sql);
   try {
-    await bootstrapStorage(db.sql, { dataDir });
+    await bootstrapFixture(db.sql, { dataDir });
     // As at studio boot: the one-time legacy adoption records the seed's pre-tracking storyboard approvals (P2 CR-01).
     await adoptLegacyArtifacts(db.sql, { dataDir });
     const workspace = (await readSnapshot(db.sql)).workspace;
     const seed = workspace.runs[13];
     const topic = workspace.topics.find((entry) => entry.id === 13)!;
     // The rapid sample renders through the durable job service, the only render path.
-    const config = { ...jobConfig(), pollIntervalMs: 100 };
+    const config = { ...jobConfig({RENDER_ENGINE:'canvas'}), pollIntervalMs: 100 };
     const handlers = createJobHandlers({ sql: db.sql, dataDir, config });
     const rapidRuntime = createJobRuntime({ sql: db.sql, handlers, config, dataDir });
     const jobPrincipal = { userId: null, label: 'Test', role: 'service', via: 'api' } as const;
@@ -100,7 +100,7 @@ test('renders the rapid sample and a 65-second MCP fixture with all eleven file 
         id: 1,
         method: 'tools/call',
         params: { name: 'render_master_mp4', arguments: { topicId: 145, waitSeconds: 300 } },
-      }, { dataDir, identity: SERVICE_PRINCIPAL });
+      }, { dataDir, identity: SERVICE_PRINCIPAL, jobService: service });
       const body = response?.result as { isError?: boolean; content: { text: string }[] } | undefined;
       assert.ok(body, JSON.stringify(response));
       assert.ok(!body.isError, body.content[0].text);
@@ -136,7 +136,7 @@ test('a storyboard whose first proof figure appears after 5 seconds fails the pr
   const db = await createTestDatabase();
   setSqlForTests(db.sql);
   try {
-    await bootstrapStorage(db.sql, { dataDir });
+    await bootstrapFixture(db.sql, { dataDir });
     const seed = (await readSnapshot(db.sql)).workspace.runs[13];
     const stripDigits = (value: unknown): unknown => {
       if (typeof value === 'string') return value.replace(/[0-9]/g, '');
@@ -155,7 +155,7 @@ test('a storyboard whose first proof figure appears after 5 seconds fails the pr
     const { renderHeadlessMaster } = await import('./headlessRenderer');
     const result = await renderHeadlessMaster({
       topicCode: '013', title: 'Late proof fixture', format: 'rapid-30s', storyboard: { ...storyboard, scenes },
-      includeBrandMark: false, dataDir, voiceoverPath: null, routing: { voiceover: 'studio', captions: 'studio' },
+      engine: 'canvas', includeBrandMark: false, dataDir, voiceoverPath: null, routing: { voiceover: 'studio', captions: 'studio' },
     });
     const proof = result.report.qaChecks.find((check) => check.id === 'bin-proof');
     assert.equal(proof?.status, 'fail', JSON.stringify(proof));
@@ -173,7 +173,7 @@ test('a metric-callout storyboard with no stat fails the proof check: SCENE 01 a
   const db = await createTestDatabase();
   setSqlForTests(db.sql);
   try {
-    await bootstrapStorage(db.sql, { dataDir });
+    await bootstrapFixture(db.sql, { dataDir });
     const storyboard = (await readSnapshot(db.sql)).workspace.runs[13].stage3!;
     // Every scene falls back to the default metric-callout card, which draws "SCENE 0n"; the narration keeps a year
     // and a count so captions carry digits too. Nothing on screen is a figure value.
@@ -188,7 +188,7 @@ test('a metric-callout storyboard with no stat fails the proof check: SCENE 01 a
     const { renderHeadlessMaster } = await import('./headlessRenderer');
     const result = await renderHeadlessMaster({
       topicCode: '013', title: 'No proof fixture', format: 'rapid-30s', storyboard: { ...storyboard, scenes },
-      includeBrandMark: false, dataDir, voiceoverPath: null, routing: { voiceover: 'studio', captions: 'studio' },
+      engine: 'canvas', includeBrandMark: false, dataDir, voiceoverPath: null, routing: { voiceover: 'studio', captions: 'studio' },
     });
     const proof = result.report.qaChecks.find((check) => check.id === 'bin-proof');
     assert.equal(proof?.status, 'fail', JSON.stringify(proof));

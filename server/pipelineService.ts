@@ -1,3 +1,5 @@
+import { advertisingBrief, adScriptDirection, commercialContext, commercialGuardrails, preserveDisclosure, type CreativeTopic } from '../src/campaign/direction';
+import {artDirection,impactFor} from '../src/utils/artDirection';
 import { CHARACTERS_MAX } from '../src/types/visualStyle';
 import { measuredRow } from '../src/utils/telemetryRows';
 import { getLogger } from './logger';
@@ -158,7 +160,8 @@ export async function runStage2ScriptGeneration(params: {
   const banList = params.banList ?? [];
   const isLongMaster = format === 'crosspost-65s';
 
-  const systemInstruction = `You are Stage 2 (AI Script Writer) for MustangMation Studio, producing educational vertical motion-graphics animations for the audience of the selected topic.
+  const advertising = advertisingBrief(params.topic);
+  const systemInstruction = advertising ? adScriptDirection(isLongMaster,banList) : `You are Stage 2 (AI Script Writer) for Verio, producing educational vertical motion-graphics animations for the audience of the selected topic.
 
 Follow the Short-Form Retention Playbook strictly:
 1. Generate the PAYOFF first, then write hooks promising exactly that payoff and nothing bigger.
@@ -198,12 +201,12 @@ ${learnedHooks.length ? `Winning hook formulas from prior telemetry (adapt where
     system_instruction: systemInstruction,
     input: `Topic #${params.topic.topicCode}: "${params.topic.title}"
 Pillar: ${params.pillarName}
-Core Learning Pearl: ${params.topic.learningPearl}
-Target Format: ${isLongMaster ? '62-68s Cross-Post Master (TikTok CRP + Shorts + Reels + FB)' : '30s Rapid Four-Beat Animation'}
+${advertising ? 'Advertising brief' : 'Core Learning Pearl'}: ${params.topic.learningPearl}
+Target Format: ${advertising ? (isLongMaster ? '65s vertical commercial' : '30s vertical commercial') : isLongMaster ? '62-68s Cross-Post Master (TikTok CRP + Shorts + Reels + FB)' : '30s Rapid Four-Beat Animation'}
 
 ${params.references ? 'Style references: use these examples for pacing, voice and visual direction. Verify factual claims independently.\n' + params.references.notes : ''}
 
-Produce the complete Stage 2 JSON output with 4 fact-checked research stats, 4 research bullets, 2 key learning pearls, 3 hook variants (a, b, c), payoff statement, send trigger line, and timed voiceover beats.`,
+Produce the complete Stage 2 JSON output with ${advertising ? 'supported facts, verification reminders, 2 audience benefits' : '4 fact-checked research stats, 4 research bullets, 2 key learning pearls'}, 3 hook variants (a, b, c), payoff statement, send trigger line, and timed voiceover beats.`,
     store: false,
     generation_config: { thinking_level: 'low' },
     response_format: {
@@ -322,32 +325,34 @@ export function sanitizeScenes(scenes: StoryboardScene[], previous: StoryboardSc
 }
 
 export async function runStage3StoryboardGeneration(params: {
-  topic: Pick<TopicItem, 'topicCode' | 'title'>;
+  panelCount?: number;
+  style?: import('../src/types/visualStyle').VisualStyleSnapshot;
+  topic: CreativeTopic;
   script: Stage2ScriptOutput;
   learnedTemplates?: { name: string; description: string }[];
 }): Promise<Stage3StoryboardOutput> {
   const learnedTemplates = params.learnedTemplates ?? [];
   const isLongMaster = params.script.format === 'crosspost-65s';
-  const targetShotCount = isLongMaster
-    ? '14 shots (4–5 seconds each, strictly between 13 and 16 shots covering 0 to 65 seconds)'
-    : '5 scenes (covering 0 to 30 seconds)';
+  const count = params.panelCount ?? (isLongMaster ? 8 : 6);
+  const brief = commercialContext(params.topic);
+  const targetShotCount = `Exactly ${count} illustrated panels covering 0 to ${isLongMaster ? 65 : 30} seconds. Preserve every word of narration in order. Show the first evidence before 5 seconds.`;
 
   const interaction = await createTextInteraction('storyboard', {
     model: geminiTextModel(),
-    system_instruction: `You are Stage 3 (AI Animator) for MustangMation Studio.
-Brand Visual Bible:
-- Style: Crisp flat 2.5D motion graphics (layered shapes with clear editorial illustrations). This is how the storyboard itself is drawn. The video made from it may be in any style, so visualAction describes a filmable scene (who, where, what happens and moves), never an art style, colour codes, panels, cards or other interface elements.
-- Palette for on-screen text and graphics: Deep Charcoal #0E1117 background, Mint Green #00F5A0 for key ideas and positive changes, Electric Coral #FF4D6D for warnings and contrasts, Pure White #FFFFFF for kinetic typography.
+    system_instruction: `You are Stage 3 (AI Animator) for Verio.
+Selected art and motion direction:
+${artDirection(params.style)}
+- Each visualAction describes one filmable continuous action with an opening pose, physical movement and a clear end pose leading into the next panel. Keep text and sound effects out of the illustration. Template IDs are metadata for the renderer.
 - Safe Zone: All key text & icons locked strictly inside x 90–990 px, y 270–1250 px (captions at y 950–1250 px, <= 2 lines, <= 6 words per line).
 - Visual Template options (pick the best semantic fit for each scene; use exactly one of these IDs):
 ${describeVisualTemplatesForPrompt()}
 - graphicLabels: fill every required slot of the chosen template with this topic's own figures and terms (each <= ${GRAPHIC_LABEL_MAX_LENGTH} characters, uppercase preferred). Never reuse figures from other topics. If no template's slots fit the scene, use "metric-callout".
 - Ensure at least one non-face diagram/demo shot before 30s (hasFace: false).
 - characters: describe everyone who appears in more than one scene (2 people at most; new, original people invented for this video) with fixed age, build, hair, clothing and colours, so they look the same in every shot. In visualAction refer to them by the same name. Use an empty string when nobody recurs.
-- Never use real trademarked brand logos (use generic UI like "PLAY" or "SETTINGS").
+- ${brief ? commercialGuardrails + ' Match the product in every scene. End with the supplied action. Use the advertiser’s visual reference for the product and leave logo placement to the original brand artwork.' : 'Never use real trademarked brand logos (use generic UI like "PLAY" or "SETTINGS").'}
 ${learnedTemplates.length ? `High-performing visual templates from prior telemetry: ${learnedTemplates.map((t) => `${t.name}: ${t.description}`).join(' | ')}` : ''}`,
-    input: `Compile a complete scene-by-scene storyboard for Topic #${params.topic.topicCode}: "${params.topic.title}".
-Target shot count: ${targetShotCount}.
+    input: `Compile one continuous pictorial storyboard with consistent art direction and recurring characters for Topic #${params.topic.topicCode}: "${params.topic.title}".
+Target shot count: ${targetShotCount}.${brief}
 Script beats:
 ${JSON.stringify(params.script.beats, null, 2)}
 
@@ -404,33 +409,39 @@ Return a JSON object with a "characters" string and a "scenes" array. Keep kinet
     interaction.output_text,
     'Stage 3 Storyboard',
   );
+  if (!Array.isArray(parsed.scenes) || parsed.scenes.length !== count || count < 6 || count > 8) {
+    throw Object.assign(new Error('Expected six to eight storyboard panels. Generate the board again.'), {statusCode:422,safeMessage:true});
+  }
   return {
     generatedAt: new Date().toISOString(),
     verificationStatus: 'draft',
-    scenes: sanitizeScenes(parsed.scenes),
+    scenes: sanitizeScenes(parsed.scenes).map((scene,i)=>({
+      ...scene,comicEffect:impactFor(params.style,i),sceneNumber:i+1,pictorial:true,panel:undefined,locked:false,camera:i%2?'pull':'push',
+    })),
     criticFlags: [],
     ...(typeof parsed.characters === 'string' && parsed.characters.trim() ? { characters: parsed.characters.trim().slice(0, CHARACTERS_MAX) } : {}),
   };
 }
 
 export async function runStage3CriticAudit(params: {
-  topic: Pick<TopicItem, 'topicCode' | 'title'>;
+  topic: CreativeTopic;
   scenes: StoryboardScene[];
   format: VideoFormat;
   banList?: string[];
   characters?: string;
 }): Promise<{ criticFlags: CriticFlag[]; refinedScenes: StoryboardScene[]; claimFlags: ClaimFlag[] }> {
   const banList = params.banList ?? [];
+  const brief = commercialContext(params.topic);
 
   const interaction = await createTextInteraction('storyboard', {
     model: geminiTextModel(),
-    system_instruction: `You are the Verification & Refinement Gate Critic Agent for MustangMation Studio.
+    system_instruction: `You are the Verification & Refinement Gate Critic Agent for Verio.
 Audit a 9:16 vertical storyboard for:
 1. Pacing & Clutter: side-by-side layouts that shrink mobile labels (prefer top-and-bottom stacked comparisons), overcrowded kinetic text (> 10 words).
-2. Global Neutrality: any specific trademarked consumer brand names that should be replaced with generic evergreen UI labels.
+2. ${brief ? commercialGuardrails + ' Flag any omission or change to required wording, product identity or action.' : 'Global Neutrality: any specific trademarked consumer brand names that should be replaced with generic evergreen UI labels.'}
 3. Safe Zone: ensure captions and icons stay within x90–990, y270–1250.
-4. Negative Prompt compliance: zero banned intros/outros/trademarks (${banList.join(', ')}).
-5. Retention Rules: proof before 5s, a clear ending (the last scene must not loop or wrap back to the opening; rewrite it if it does), ${params.format === 'crosspost-65s' ? '62–68s total duration and 13–16 shots' : '29–30s total duration'}.
+4. Negative Prompt compliance: zero banned ${brief ? 'terms' : 'intros/outros/trademarks'} (${banList.join(', ')}).
+5. Retention Rules: proof before 5s, a clear ending (the last scene must not loop or wrap back to the opening; rewrite it if it does), ${params.format === 'crosspost-65s' ? '62–68s total duration' : '29–30s total duration'}.
 6. On-screen figures: each scene's graphicLabels must state this topic's own figures, agree with its voiceover, and fill the chosen template's required slots. Keep correct labels unchanged in refinedScenes; fix wrong ones. Templates:
 ${describeVisualTemplatesForPrompt()}
 7. Claim integrity: quote verbatim any absolute or over-precise wording (always, never, guaranteed, exactly/precisely on an estimate, false precision) in narration, on-screen text or labels. Do not rewrite it in refinedScenes; report it. Report it in claimFlags with the scene number, the field (voiceover, kineticText or labels) and the exact quote.
@@ -438,7 +449,7 @@ ${describeVisualTemplatesForPrompt()}
 8. visualAction describes only what happens in the shot, never the art style. ${params.characters ? `Recurring characters keep these names and looks: ${params.characters}` : ''}
 
 Return 1–3 crisp, actionable critic flags (even minor polish refinements if already clean) AND return the refined "scenes" array with those fixes applied cleanly.`,
-    input: `Audit Topic #${params.topic.topicCode ?? '000'}: "${params.topic.title ?? ''}" (${params.format}).
+    input: `Audit Topic #${params.topic.topicCode ?? '000'}: "${params.topic.title ?? ''}" (${params.format}).${brief}
 Current scenes:
 ${JSON.stringify(params.scenes, null, 2)}`,
     store: false,
@@ -509,7 +520,11 @@ ${JSON.stringify(params.scenes, null, 2)}`,
     interaction.output_text,
     'Stage 3 Critic Gate',
   );
-  const refinedScenes = sanitizeScenes(audit.refinedScenes, params.scenes);
+  const refinedScenes = params.scenes.map(original => {
+    const proposed = audit.refinedScenes.find(s => s.sceneNumber === original.sceneNumber);
+    if (original.locked || !proposed) return original;
+    return {...sanitizeScenes([proposed], params.scenes)[0]!, pictorial:original.pictorial, panel:original.panel, camera:original.camera, locked:original.locked, motionVersion:original.motionVersion, motionDirection:original.motionDirection, comicEffect:original.comicEffect};
+  });
   return {
     criticFlags: audit.criticFlags,
     refinedScenes,
@@ -624,24 +639,25 @@ export function normalizeTtsAudio(base64: string, mimeType: string | undefined):
 }
 
 export async function runStage5PackageGeneration(params: {
-  topic: Pick<TopicItem, 'topicCode' | 'title'>;
+  topic: CreativeTopic;
   pillarName: string;
   script: Pick<Stage2ScriptOutput, 'topicKeyword' | 'payoffStatement' | 'sendTriggerLine'>;
 }): Promise<{ generatedAt: string; package: PublishingPackage; claimFlags: ClaimFlag[] }> {
+  const brief = advertisingBrief(params.topic);
   const interaction = await createTextInteraction('publishing', {
     model: geminiTextModel(),
-    system_instruction: `You are Stage 5 (AI Publisher) for MustangMation Studio.
+    system_instruction: `You are Stage 5 (AI Publisher) for Verio.
 Tailor metadata cleanly for all 4 short-form monetization platforms:
 - TikTok: Put the topic keyword in the caption + 4–5 crisp niche hashtags. Write a curiosity-driven pinned comment (comment ask goes in pinned comment, NOT the 45–60s video slot).
 - YouTube Shorts: SEO-optimized searchable title, concise description reinforcing the keyword & payoff, and related video/playlist link idea.
 - Instagram Reels: High-forwardability caption triggering sends per reach, plus a 1:1 profile-grid cover frame spec.
 - Facebook Reels: Direct punchy cross-post caption suitable for Meta Creator Fast Track.
 Do not use absolute or over-precise wording (always, never, guaranteed, exactly on an estimate). If you must, report each instance in claimFlags with the exact quote and field (tiktok.caption, tiktok.pinnedComment, youtubeShorts.title, youtubeShorts.description, youtubeShorts.relatedVideoLink, instagramReels.caption or facebookReels.caption).
-Keep tone authentic, educational, zero hard-sell hype.`,
+${brief ? commercialGuardrails + ' Follow the brand tone and action. Use the exact required wording in all captions and the YouTube description. Include only complete supplied links. Leave the related video link empty when none was supplied.' : 'Keep tone authentic, educational, zero hard-sell hype.'}`,
     input: `Topic #${params.topic.topicCode}: "${params.topic.title}" (${params.pillarName})
 Keyword: ${params.script.topicKeyword}
 Payoff: ${params.script.payoffStatement}
-Send Trigger: ${params.script.sendTriggerLine}`,
+Send Trigger: ${params.script.sendTriggerLine}${commercialContext(params.topic)}`,
     store: false,
     generation_config: { thinking_level: 'low' },
     response_format: {
@@ -696,13 +712,13 @@ Send Trigger: ${params.script.sendTriggerLine}`,
   );
   return {
     generatedAt: new Date().toISOString(),
-    package: pkg,
+    package: preserveDisclosure(pkg,brief),
     claimFlags: parsePackageClaimFlags(rawClaimFlags, pkg),
   };
 }
 
 export async function runStage5FeedbackGeneration(params: {
-  topic: Pick<TopicItem, 'topicCode' | 'title'>;
+  topic: CreativeTopic;
   telemetry: PlatformTelemetryRow[];
   candidateTopics?: { id: number; title: string; learningPearl: string }[];
 }): Promise<{ feedbackActions: FeedbackLoopAction[] }> {

@@ -1,6 +1,6 @@
 'use client';
 
-// Adapted from AI Canvas @aicanvas/expanding-tabs (MIT) for MustangMation Emberline tokens.
+// Adapted from AI Canvas @aicanvas/expanding-tabs (MIT) for Verio Emberline tokens.
 
 import type { ComponentType } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -34,7 +34,7 @@ export function ExpandingTabs<T extends string = string>({
       transition={SPRING}
       role="group"
       aria-label={ariaLabel}
-      className={`inline-flex flex-wrap items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container)] p-1 ${className}`}
+      className={`studio-well inline-flex flex-wrap items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--color-outline-variant)] bg-[var(--color-surface-container)] p-1 ${className}`}
     >
       {items.map((tab) => {
         const Icon = tab.icon;
@@ -54,7 +54,7 @@ export function ExpandingTabs<T extends string = string>({
             transition={SPRING}
             className={`relative flex h-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-[var(--radius-sm)] transition-colors ${
               isActive
-                ? 'gap-1.5 bg-[var(--color-segmented-active-bg)] px-2.5 text-[var(--color-on-surface)] shadow-[var(--shadow-1)] border border-[var(--color-outline-variant)]'
+                ? 'gap-1.5 bg-[var(--color-segmented-active-bg)] px-2.5 text-[var(--color-on-surface)] shadow-[var(--raised)] border border-[var(--color-outline-variant)]'
                 : 'w-8 bg-transparent text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] hover:text-[var(--color-on-surface)]'
             }`}
           >

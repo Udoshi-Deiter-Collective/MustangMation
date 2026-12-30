@@ -1,3 +1,4 @@
+import { createPanel } from './storyboard';
 import { z } from 'zod';
 import express, { type Express, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
@@ -58,11 +59,12 @@ import type { JobPrincipal } from './jobs/types';
 import { jobServiceFor, type JobService } from './jobs/service';
 import { activeVersion, cancelVersion, reserveVersion, versionFilename } from './provenance/artifacts';
 import { publishClaimedMaster } from './provenance/publishClaim';
-import { assertMasterPublishable } from './provenance/publishGate';
+import { assertMasterPublishable, type MasterPublishInput } from './provenance/publishGate';
 import { takeClock, wholeVideo } from './provenance/wholeVideo';
 import { markTopicArtifactsDeleted } from './retention';
 import { CHARACTERS_MAX } from '../src/types/visualStyle';
 import { readClipMetadata } from './sceneClips';
+import { assertDrawableText } from './jobs/textGuard';
 import { SCENE_CLIPS_RETIRED } from './jobs/handlers/sceneClip';
 import {
   assertSafeFilename,
@@ -78,6 +80,7 @@ import {
  * tests inject stubs to prove each idempotency key reaches its provider at most once.
  */
 export const defaultPipelineProviders = {
+  createPanel,
   runStage2ScriptGeneration,
   runStage3StoryboardGeneration,
   runStage3CriticAudit,
@@ -91,7 +94,7 @@ export const defaultPipelineProviders = {
   publishEpisodeToAll,
   publishEpisodeToPlatform,
   // The publish gate (P3 CR-02). Route-level idempotency tests that are not about the gate may open it.
-  assertMasterPublishable: (input: { topicCode: string; filename: string; topicId?: number }) => assertMasterPublishable(getSql(), input),
+  assertMasterPublishable: (input: MasterPublishInput) => assertMasterPublishable(getSql(), input),
   fetchReferenceLinkPreview,
 };
 
@@ -292,6 +295,26 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
     }
   });
 
+  app.post('/api/pipeline/panel', idempotent('pipeline.panel'), async (req, res) => {
+    try {
+      const code = assertSafeTopicCode(req.body?.topicCode);
+      const topicId = await topicIdForCode(code);
+      if (topicId === null) {
+        res.status(404).json({error:NO_RUN});
+        return;
+      }
+      // Uploads are free, and campaigns use them for pictures that never reach the topic renderer.
+      if (req.body?.source?.kind === 'generate') {
+        const run = (await readItem(getSql(), 'run', topicId))?.value as ProductionRun | null | undefined;
+        if (run) await assertDrawableText(getSql(), jobConfig().renderEngine, topicId, run);
+      }
+      res.json(await d.createPanel(req.body));
+    } catch (err) {
+      const { status, ...body } = formatApiError(err);
+      res.status(status).json(body);
+    }
+  });
+
   // STAGE 3A: AI Animator Storyboard Generator
   app.post('/api/pipeline/storyboard', idempotent('pipeline.storyboard'), async (req, res) => {
     try {
@@ -300,7 +323,19 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
         res.status(400).json({ error: 'Missing topic or Stage 2 script beats.' });
         return;
       }
+      const style = z.object({id:z.string().max(128),name:z.string().max(80),prompt:z.string().max(600)}).optional().safeParse(req.body.style);
+      if (!style.success) {
+        res.status(400).json({error:'Invalid storyboard style.'});
+        return;
+      }
+      const panelCount = req.body.panelCount;
+      if (panelCount !== undefined && ![6,7,8].includes(panelCount)) {
+        res.status(400).json({error:'Choose six, seven or eight storyboard panels.'});
+        return;
+      }
       const result = await d.runStage3StoryboardGeneration({
+        panelCount,
+        style: style.data,
         topic,
         script,
         learnedTemplates,
@@ -764,6 +799,11 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       ? raw.platforms.filter((p): p is PublishPlatformId => typeof p === 'string' && isPublishPlatformId(p))
       : undefined;
 
+    // An explicit selection must never fall back to posting to every connected service.
+    if (raw.platforms !== undefined && (!platforms?.length || platforms.length !== (raw.platforms as unknown[]).length)) {
+      throw Object.assign(new Error('Select at least one valid publishing destination.'),{statusCode:400,safeMessage:true});
+    }
+
     let topicId: number | undefined;
     if (raw.topicId !== undefined && raw.topicId !== null) {
       if (typeof raw.topicId !== 'number' || !Number.isInteger(raw.topicId) || raw.topicId < 0 || raw.topicId > 2147483647) {
@@ -780,7 +820,10 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       const input = parsePublishBody(req.body);
       const { topicId, ...publishInput } = input;
       // Never post a master that is not the topic's current one (P3 CR-02); refused before any platform is called.
-      await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId });
+      await d.assertMasterPublishable({
+        topicCode: publishInput.topicCode, filename: publishInput.filename, topicId,
+        pkg: publishInput.pkg, platforms: publishInput.platforms,
+      });
       const receiptsOf = (outcomes: Awaited<ReturnType<typeof d.publishEpisodeToAll>>) =>
         outcomes.flatMap((outcome) => (outcome.ok && outcome.receipt ? [outcome.receipt] : []));
       const results = await publishClaimedMaster(getSql(), publishInput.topicCode, publishInput.filename, async () => {
@@ -815,7 +858,10 @@ export function registerPipelineRoutes(app: Express, providers: Partial<Pipeline
       }
       const input = parsePublishBody(req.body);
       const { topicId, ...publishInput } = input;
-      await d.assertMasterPublishable({ topicCode: publishInput.topicCode, filename: publishInput.filename, topicId });
+      await d.assertMasterPublishable({
+        topicCode: publishInput.topicCode, filename: publishInput.filename, topicId,
+        pkg: publishInput.pkg, platforms: [platform],
+      });
       const receipt = await publishClaimedMaster(getSql(), publishInput.topicCode, publishInput.filename, async () => {
         const posted = await d.publishEpisodeToPlatform(platform, publishInput);
         markIdempotencySpent();

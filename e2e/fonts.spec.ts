@@ -40,7 +40,8 @@ test('brand fonts load from the app origin with Google font hosts blocked', asyn
   });
   expect(loaded).toBe(true);
 
-  const font = await page.request.get('/fonts/dm-sans-latin-700-normal.woff2');
+  await expect(page.locator('main h1')).toHaveCSS('font-family', /Bricolage Grotesque/);
+  const font = await page.request.get('/fonts/bricolage-grotesque-latin-600-normal.woff2');
   expect(font.status()).toBe(200);
   expect(font.headers()['content-type']).toMatch(/font|woff|octet-stream/);
 

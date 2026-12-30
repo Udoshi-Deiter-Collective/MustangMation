@@ -6,13 +6,15 @@
  * Registered in server/jobs/handlers/index.ts by 04-15.
  */
 import fs from 'node:fs';
+import { draftPosts } from '../../../src/utils/platformCopy';
+import { advertisingBrief } from '../../../src/campaign/direction';
 import type { ProductionRouting } from '../../../src/types/admin';
 import { JOB_STEPS } from '../../../src/types/jobs';
 import type { MasterRenderResult } from '../../../src/types/media';
 import type { ProductionRun } from '../../../src/types/pipeline';
 import type { NarrationTimeline } from '../../../src/utils/narrationTimeline';
 import { diffItem, fieldsOf } from '../../../src/utils/itemFields';
-import { buildStage4FromStoryboard, recordMasterRender } from '../../../src/utils/productionRun';
+import { buildStage4FromStoryboard, recordMasterRender, showStudioEmblem } from '../../../src/utils/productionRun';
 import { narrationStaleMessage } from '../../../src/utils/provenanceCopy';
 import { getProductionSettings } from '../../adminSettings';
 import { toStorageError } from '../../db/errors';
@@ -24,7 +26,7 @@ import {
 import {
   approvedScenes, RENDER_INPUT_FIELDS, RUN_CHANGED_MESSAGE, renderHeadlessMaster, validateStoryboard, type HeadlessRenderResult,
 } from '../../headlessRenderer';
-import { assertEncoderReady, type RenderEngine } from '../../masterEncoder';
+import { assertEncoderReady, isNarrationEngine, type RenderEngine } from '../../masterEncoder';
 import { timelineForTake } from '../../narrationClock';
 import { adoptTopicIfNeeded } from '../../provenance/adoption';
 import {
@@ -38,6 +40,7 @@ import { jobFingerprint, masterBuild, masterInputRevision, runRevisions } from '
 import { assertSafeTopicCode, getTopicRenderDir, resolveArtifactFilePath, resolveConfinedPath } from '../../storage';
 import type { JobConfig } from '../config';
 import { jobError } from '../errors';
+import { assertDrawableText } from '../textGuard';
 import type { JobRecord } from '../repository';
 import type { JobContext, JobHandler, JobHandlerResult, JobPrincipal, JobSubmitInput, PreparedJob, RecoveryDecision } from '../types';
 import { ttsJobFingerprint } from '../ttsFingerprint';
@@ -61,7 +64,7 @@ export type RenderHandler = Omit<JobHandler, 'prepare'> & {
   prepare(input: JobSubmitInput, principal: JobPrincipal, opts?: RenderPrepareOptions): Promise<PreparedJob>;
 };
 
-interface Loaded { topicCode: string; title: string; run: ProductionRun; version: number }
+interface Loaded { topicCode: string; title: string; brief: string; run: ProductionRun; version: number }
 
 async function loadRun(sql: Sql, topicId: number): Promise<Loaded> {
   const [topic, run] = await Promise.all([readItem(sql, 'topic', topicId), readItem(sql, 'run', topicId)]).catch((err: unknown) => {
@@ -70,8 +73,8 @@ async function loadRun(sql: Sql, topicId: number): Promise<Loaded> {
   if (!topic?.value || topic.deleted || !run?.value || run.deleted) {
     throw jobError(404, 'VALIDATION', 'No production run found for this topic.');
   }
-  const t = topic.value as { topicCode: string; title: string };
-  return { topicCode: t.topicCode, title: t.title, run: run.value as ProductionRun, version: run.version };
+  const t = topic.value as { topicCode: string; title: string; learningPearl?:string };
+  return { topicCode: t.topicCode, title: t.title, brief: advertisingBrief(t), run: run.value as ProductionRun, version: run.version };
 }
 
 /** Removes `.render-*` directories a crashed render left behind. The serial key allows one render per topic, so none can be live. */
@@ -102,7 +105,7 @@ function fingerprintInputsFor(loaded: Loaded, voiceover: ArtifactVersionRecord |
       ? { versionId: voiceover.id, fingerprint: voiceover.fingerprint ?? '' }
       : { local: { provider: routing.voiceover } };
   const inputRevision = masterInputRevision(currentMasterInputs(loaded.run, loaded.title, pending ? null : voiceover, routing.captions, routing.voiceover, picture, null, engine));
-  const includeBrandMark = loaded.run.stage4?.audioDirection.includeBrandMark ?? true;
+  const includeBrandMark = showStudioEmblem(loaded.run.stage4);
   return { inputRevision, voiceover: voiceoverInput, format: loaded.run.format, includeBrandMark };
 }
 
@@ -164,7 +167,11 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       const picture = await pictureForRender(sql, code, loaded.run);
       const usesClips = picture.mode === 'clips';
       const voiceover = usesClips ? null : usableVoiceover(loaded.run, await activeVersion(sql, code, 'voiceover'));
+      if (config.renderEngine === 'canvas' && picture.mode === 'studio' && loaded.run.stage3?.scenes.some(s=>s.panel)) {
+        throw jobError(400, 'VALIDATION', 'The canvas renderer cannot show storyboard illustrations. Ask an administrator to remove RENDER_ENGINE=canvas.');
+      }
       const timeline = await validateAndCheck(sql, input.topicId, loaded, voiceover, !opts.afterVoiceover);
+      await assertDrawableText(sql, config.renderEngine, input.topicId, loaded.run);
       // Also for a render behind a voiceover job: that voiceover may be paid, so find out now.
       await assertEncoderReady(config.renderEngine, opts.afterVoiceover ? 'pending' : timeline);
 
@@ -267,7 +274,7 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
       try {
         const { captionTimings: renderedTimings, captionWordsUsed, fontStatus, captionLayout, ...result }: MasterRenderResult & HeadlessRenderResult = await renderHeadlessMaster({
           topicCode: code, title, format: run.format, storyboard: run.stage3,
-          includeBrandMark: run.stage4?.audioDirection.includeBrandMark ?? true,
+          includeBrandMark: showStudioEmblem(run.stage4),
           voiceoverProvider: voiceover ? (voiceover.provider as MasterRenderResult['voiceoverProvider']) : undefined,
           voiceoverPath: voiceover ? resolveArtifactFilePath(code, voiceover.filename, dataDir) : null,
           routing,
@@ -296,6 +303,8 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
             voiceoverProvider: result.voiceoverProvider ?? null, durationSec: result.report.durationSec, sizeBytes: result.report.sizeBytes,
             ...(fontStatus ? { fontStatus } : {}),
             ...(film ? { videoVersionId: film.id } : {}),
+            ...(!film && isNarrationEngine(config.renderEngine) && run.stage3?.scenes.every(s=>s.panel)
+              ? { panelIds: run.stage3.scenes.map(s=>s.panel!.id) } : {}),
             ...masterBuild({ voiceoverDetails: voiceover?.details ?? null, masterDetails: null, engine: config.renderEngine }),
             ...captionLayoutDetails(captionLayout),
             ...(timeline ? { timingSource: timeline.source, narrationFirst: true } : {}),
@@ -326,6 +335,11 @@ export function createRenderHandler(deps: { sql: Sql; dataDir?: string; config: 
           ? { ...recorded, captionTimings: carriedCaptionTimings(renderedTimings, stage4.captionTimings, reproducible) }
           : recorded;
         const next: ProductionRun = { ...latestRun, stage4: withTimings, updatedAt: new Date().toISOString() };
+        // A local draft costs nothing and preserves any copy the editor already wrote.
+        if (passed && ctx.job.chainId && !latestRun.stage5) {
+          const caption = latestRun.stage2?.payoffStatement || title;
+          next.stage5 = draftPosts(title, caption, loaded.brief);
+        }
         const base = fieldsOf('run', run.topicId, run);
         const response = await applyWriteBatch(sql, [{
           op: 'update', kind: 'run', id: run.topicId, baseVersion: latest.version,

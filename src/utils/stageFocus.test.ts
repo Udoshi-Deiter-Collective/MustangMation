@@ -19,9 +19,9 @@ function fakeH1(attrs: Record<string, string> = {}) {
 }
 
 test('stageDocumentTitle uses the fixed stage name', () => {
-  assert.equal(stageDocumentTitle(2), 'AI Script Writer - MustangMation Studio');
-  assert.equal(stageDocumentTitle('catalogue'), 'Video Catalogue - MustangMation Studio');
-  assert.equal(SIGN_IN_TITLE, 'Sign in - MustangMation Studio');
+  assert.equal(stageDocumentTitle(2), 'AI Script Writer - Verio');
+  assert.equal(stageDocumentTitle('catalogue'), 'Video Catalogue - Verio');
+  assert.equal(SIGN_IN_TITLE, 'Sign in - Verio');
 });
 
 test('STAGE_NAMES covers every screen', () => {

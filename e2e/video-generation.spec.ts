@@ -20,6 +20,14 @@ import {
 import { expectNoSeriousViolations } from './support/axe';
 import { openAdminFromMenu, openStage, signIn } from './support/studio';
 
+async function openFilmSettings(page:Page) {
+  await openStage(page,'Video Producer');
+  const film = page.getByTestId('film-takes');
+  await expect(film).toBeVisible();
+  if (!await film.evaluate((el:HTMLDetailsElement) => el.open)) await film.locator('summary').first().click();
+  await expect(film.getByTestId('whole-video')).toBeVisible();
+}
+
 let topicCode = '';
 test.beforeEach(async ({ browser }) => { topicCode = await createSampleCopyTopic(browser, 'Video generation e2e'); });
 test.afterEach(async ({ browser }) => { await removeSampleCopyTopic(browser, topicCode); });
@@ -82,6 +90,7 @@ test('a style can be chosen in Stage 2D, exported in the manifest, shown in Stag
   await expect(picker.locator('option:checked')).toHaveText('Ink wash');
 
   // Export Manifest reflects the chosen style from Section 2D.
+  await page.getByTestId('stage-menu').click();
   await page.getByTestId('stage2-export-manifest').click();
   await expect(page.getByTestId('stage2-manifest-style-badge')).toContainText('Style: Ink wash');
   await expect(page.getByTestId('stage2-manifest-textarea')).toHaveValue(/Video Style: Ink wash/);
@@ -93,7 +102,7 @@ test('a style can be chosen in Stage 2D, exported in the manifest, shown in Stag
   const summary3d = page.getByTestId('stage3-video-style');
   await expect(summary3d).toContainText('Ink wash');
   await expect(summary3d).toContainText('Loose ink wash on rice paper');
-  await summary3d.getByRole('button', { name: 'Change in Stage 2D' }).click();
+  await summary3d.getByRole('button', { name: 'Change theme in Script' }).click();
   await expect(page.getByTestId('stage2-video-style')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('styles.png'), fullPage: true });
 
@@ -142,12 +151,12 @@ test('the whole video is one purchase, made only after the cost is accepted', as
 
   await signIn(page);
   await selectTopic(page, topicCode);
-  await openStage(page, 'AI Animator');
+  await openFilmSettings(page);
   const panel = page.getByTestId('whole-video');
   await expect(panel).toContainText('Approve the storyboard to generate its video.');
   await expect(panel.getByRole('button', { name: 'Generate picture only' })).toBeDisabled();
   await expect(page.getByRole('button', { name: /scene clip|this scene/i })).toHaveCount(0);
-  await page.getByRole('button', { name: /Approve storyboard/i }).first().click();
+  await page.getByTestId('stage4-next-bar').getByRole('button', {name:'Approve storyboard'}).click();
   await expect(panel.getByRole('button', { name: 'Generate picture only' })).toBeEnabled();
   await expect(panel.getByLabel('Video model')).toHaveValue('muse_video_2');
   await panel.getByRole('button', { name: 'Generate picture only' }).click();
@@ -170,15 +179,15 @@ test('the whole video is one purchase, made only after the cost is accepted', as
   takes = [take(3, { selected: true, state: 'stale', model: 'pixverse_v7' }), take(2, {}), take(1, { state: 'stale' })];
   blockedReason = 'The scenes, style or characters changed after the video was made.';
   await page.reload();
-  await openStage(page, 'AI Animator');
+  await openFilmSettings(page);
   await expect(panel.getByTestId('whole-video-player')).toHaveCount(1);
   await expect(page.locator('main video')).toHaveCount(1);
   await expect(panel).toContainText('Take 3 · PixVerse V7 on Runway');
   await expect(panel).toContainText('Generate again to match them.');
   await page.screenshot({ path: test.info().outputPath('takes.png'), fullPage: true });
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1200, height: 800 });
   expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-  await panel.screenshot({ path: test.info().outputPath('phone.png') });
+  await panel.screenshot({ path: test.info().outputPath('laptop.png') });
   await page.setViewportSize({ width: 1440, height: 900 });
   await panel.getByTestId('take-2').getByRole('button', { name: 'Use this take' }).click();
   await expect(panel).toContainText('Stage 4 uses this video.');
@@ -191,7 +200,7 @@ test('the whole video is one purchase, made only after the cost is accepted', as
   await page.reload();
   await openStage(page, 'Video Producer');
   const source = page.getByTestId('visual-source');
-  await expect(source).toContainText('uses your generated video as its picture, and adds the voiceover');
+  await expect(source).toContainText('uses the generated video, with your voice and caption settings');
   await expect(source.getByRole('button')).toHaveText(['Use drawn graphics instead']);
   await source.screenshot({ path: test.info().outputPath('stage4-source.png') });
   await expect(page.getByText(blockedReason).first()).toBeVisible();
@@ -205,9 +214,9 @@ test('the model list follows the connected providers, and says how each one char
   await selectTopic(page, topicCode);
   await openStage(page, 'AI Animator');
   // With nothing to generate a video with, approving goes straight on to Stage 4.
-  await page.getByRole('button', { name: 'Approve & continue' }).click();
+  await page.getByRole('button', { name: 'Approve & review generation' }).click();
   await expect(page.locator('h1', { hasText: '9:16 Master Assembly' })).toBeVisible();
-  await openStage(page, 'AI Animator');
+  await openFilmSettings(page);
   const panel = page.getByTestId('whole-video');
   const model = panel.getByLabel('Video model');
   await expect(panel.getByTestId('video-blocked')).toContainText('No video provider is connected yet.');
@@ -216,7 +225,7 @@ test('the model list follows the connected providers, and says how each one char
   // Omni is the default only when nothing else is connected.
   connected = { omni: true };
   await page.reload();
-  await openStage(page, 'AI Animator');
+  await openFilmSettings(page);
   await expect(model).toHaveValue('google_omni');
   await panel.getByRole('button', { name: 'Generate picture only' }).click();
   await expect(page.getByTestId('video-confirm')).toContainText(costSentence('google_omni'));
@@ -225,7 +234,7 @@ test('the model list follows the connected providers, and says how each one char
   const preferred = defaultVideoModel(SAMPLE_CONTENT, { ...NO_VIDEO_PROVIDERS, ...connected });
   expect(VIDEO_MODELS[preferred].provider).toBe('openart');
   await page.reload();
-  await openStage(page, 'AI Animator');
+  await openFilmSettings(page);
   await expect(model.locator('optgroup')).toHaveCount(2);
   await expect(model).toHaveValue(preferred);
   await expect(panel.getByTestId('video-providers-missing')).toContainText('Not connected: Runway, Higgsfield and fal.ai.');
@@ -236,9 +245,9 @@ test('the model list follows the connected providers, and says how each one char
   await expect(page.getByTestId('video-confirm')).toContainText('It uses credits from the OpenArt account signed in on the studio server');
   await expect(panel.getByRole('button', { name: 'Generate with plan credits' })).toBeEnabled();
   await panel.screenshot({ path: test.info().outputPath('providers.png') });
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1200, height: 800 });
   expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-  await panel.screenshot({ path: test.info().outputPath('providers-phone.png') });
+  await panel.screenshot({ path: test.info().outputPath('providers-laptop.png') });
 });
 
 test('Admin offers every video provider, and OpenArt explains its sign-in instead of asking for a key', async ({ page }) => {
@@ -287,9 +296,9 @@ test('a saved Omni setting shows one-pass', async ({ page }) => {
     await page.getByTestId('route-meta-sceneClips').scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath('admin-one-pass.png') });
 
-    await page.goto('/studio');
+    await page.goto('/production');
     await selectTopic(page, topicCode);
-    await openStage(page, 'AI Animator');
+    await openFilmSettings(page);
     await expect(page.getByTestId('whole-video')).toBeVisible();
     await expect(page.getByRole('button', { name: /scene clip|this scene/i })).toHaveCount(0);
     await expect(page.getByTestId('earlier-scene-clips')).toHaveCount(0);
@@ -321,7 +330,7 @@ test('earlier scene clips stay downloadable', async ({ page }) => {
 
   await signIn(page);
   await selectTopic(page, topicCode);
-  await openStage(page, 'AI Animator');
+  await openStage(page, 'Video Producer');
   const list = page.getByTestId('earlier-scene-clips');
   await list.getByText('Earlier scene clips (3)').click();
   await expect(list).toContainText('Scene clips are no longer generated or used in new videos.');
@@ -336,7 +345,7 @@ test('earlier scene clips stay downloadable', async ({ page }) => {
   await expectNoSeriousViolations(page, test.info(), { label: 'earlier scene clips', mode: 'gate', include: '[data-testid="earlier-scene-clips"]' });
   await list.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('earlier-clips.png') });
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1200, height: 800 });
   expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-  await list.screenshot({ path: test.info().outputPath('earlier-clips-phone.png') });
+  await list.screenshot({ path: test.info().outputPath('earlier-clips-laptop.png') });
 });

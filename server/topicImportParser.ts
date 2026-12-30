@@ -96,7 +96,7 @@ interface RawParsedChunk {
   topics: Array<{ pillarName: string; title: string; learningPearl: string }>;
 }
 
-const PARSER_SYSTEM_INSTRUCTION = `You are a structured content parser for MustangMation Studio, a short-form educational video production studio.
+const PARSER_SYSTEM_INSTRUCTION = `You are a structured content parser for Verio, a short-form educational video production studio.
 Your job is to extract a clean, complete list of Content Pillars, Topic Titles, and Learning Pearls from the user's uploaded document (a template spreadsheet, Word doc, Markdown outline, or PDF reference guide).
 
 Rules:

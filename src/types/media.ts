@@ -14,7 +14,16 @@ export interface QaCheck {
   secondary?: string;
 }
 
+export interface CreativeMaster {
+  disclosure?: string;
+  id: string;
+  revision: number;
+  duration: number;
+}
+
 export interface MediaProbeReport {
+  /** Measured against the approved ad length on the server. */
+  campaign?: CreativeMaster;
   filename: string;
   sizeBytes: number;
   durationSec: number;

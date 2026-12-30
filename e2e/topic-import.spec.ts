@@ -138,7 +138,7 @@ test.describe('Topic Template Upload & AI Parser', () => {
     // 6. Open the other topic in Stage 5 Publisher & Monitor and delete it instead of publishing
     await page.getByRole('button', { name: 'Moon Landing Retroreflectors' }).first().click();
     await openStage(page, 'Publisher & Monitor');
-    await expect(page.getByRole('heading', { name: /Distribution & Telemetry/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Publish & track results/i })).toBeVisible();
     await pickFromStageMenu(page, 'Delete topic');
     const deleteDialog2 = page.getByRole('alertdialog');
     await expect(deleteDialog2).toBeVisible();

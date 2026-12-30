@@ -54,6 +54,21 @@ test('publishing says what is live and how to finish the rest', async ({ page })
   await selectTopic(page, topicCode);
   await openStage(page, 'Publisher & Monitor');
 
+  const batch = page.getByTestId('stage5-next-action');
+  await expect(batch).toHaveText('Publish to 4 platforms');
+  await page.getByRole('button', { name: 'Clear selection' }).click();
+  await expect(batch).toBeDisabled();
+  await expect(page.getByTestId('stage5-next-bar')).toContainText('Select a destination');
+  await page.getByRole('checkbox', { name: /Instagram Reels/ }).check();
+  await page.getByRole('checkbox', { name: /Facebook Reels/ }).check();
+  await expect(batch).toHaveText('Publish to 2 platforms');
+  await batch.click();
+  const review = page.getByTestId('publish-checkpoint-dialog');
+  await expect(review.getByRole('listitem')).toHaveCount(2);
+  await expect(review).not.toContainText('YouTube Shorts');
+  await expect(review).not.toContainText('TikTok');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Select all available' }).click();
   await page.getByRole('button', { name: 'Publish to 4 platforms' }).click();
   const dialog = page.getByTestId('publish-checkpoint-dialog');
   await expect(dialog.getByRole('listitem').filter({ hasText: 'YouTube Shorts' })).toContainText('Uploads as Unlisted');

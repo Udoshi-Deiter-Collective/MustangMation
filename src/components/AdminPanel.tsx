@@ -911,7 +911,7 @@ export function AdminPanel({
             </p>
           </div>
 
-          <nav className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
+          <nav className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-visible p-2 -m-2">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
@@ -923,7 +923,7 @@ export function AdminPanel({
                   onClick={() => setSection(item.id)}
                   className={`shrink-0 lg:shrink lg:w-full text-left rounded-[var(--radius-xl)] px-3.5 py-3 transition-colors cursor-pointer flex items-start gap-3 border ${
                     active
-                      ? 'bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)] border-[var(--color-primary-strong)]/35 shadow-[var(--shadow-1)]'
+                      ? 'bg-[var(--color-primary-container)] text-[var(--color-on-primary-container)] border-[var(--color-primary-strong)]/35'
                       : 'bg-transparent border-transparent text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-low)] hover:border-[var(--color-outline-variant)]'
                   }`}
                 >
@@ -943,7 +943,7 @@ export function AdminPanel({
                     </div>
                     <p
                       className={`text-xs leading-5 mt-1 hidden lg:block ${
-                        active ? 'text-[var(--color-on-primary-container)]/85' : 'text-[var(--color-on-surface-variant)]'
+                        active ? 'text-[var(--color-on-primary-container)]' : 'text-[var(--color-on-surface-variant)]'
                       }`}
                     >
                       {item.subtitle}

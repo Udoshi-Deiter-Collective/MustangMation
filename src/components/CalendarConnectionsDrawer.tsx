@@ -86,7 +86,7 @@ export function CalendarConnectionsDrawer({
   const [feeds, setFeeds] = useState<CalendarFeedTokenSummary[]>([]);
   const [icalFeedEnabled, setIcalFeedEnabled] = useState(true);
   const [loadingFeeds, setLoadingFeeds] = useState(false);
-  const [newFeedName, setNewFeedName] = useState('MustangMation Editorial Feed');
+  const [newFeedName, setNewFeedName] = useState('Verio Editorial Feed');
   const [newFeedIncludeCompleted, setNewFeedIncludeCompleted] = useState(true);
   const [newFeedPlatforms, setNewFeedPlatforms] = useState<PublishPlatformId[]>([]);
   const [creatingFeed, setCreatingFeed] = useState(false);
@@ -293,7 +293,7 @@ export function CalendarConnectionsDrawer({
                     </span>
                   </div>
                   <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
-                    Push MustangMation slots to Google Calendar and overlay your Google events with two-way sync.
+                    Push Verio slots to Google Calendar and overlay your Google events with two-way sync.
                   </p>
                 </div>
                 {providerReadiness.google ? (
@@ -483,7 +483,7 @@ export function CalendarConnectionsDrawer({
                   Overlay an inbound iCal / Apple Calendar URL (`.ics`)
                 </h3>
                 <p className="text-xs text-[var(--color-on-surface-variant)]">
-                  Paste any public <code>https://</code> or <code>webcal://</code> iCal URL (e.g. Apple iCloud Calendar, team holidays, or editorial calendar) to overlay its events on your MustangMation calendar.
+                  Paste any public <code>https://</code> or <code>webcal://</code> iCal URL (e.g. Apple iCloud Calendar, team holidays, or editorial calendar) to overlay its events on your Verio calendar.
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr_auto] gap-2.5 items-end">
@@ -544,7 +544,7 @@ export function CalendarConnectionsDrawer({
                   Download a static snapshot of your scheduled publications to import directly into Apple Calendar, Outlook, or Google Calendar.
                 </p>
               </div>
-              <a href={scheduleExportIcsUrl()} download="mustangmation-schedule.ics" className="btn btn-outline btn-sm shrink-0">
+              <a href={scheduleExportIcsUrl()} download="verio-schedule.ics" className="btn btn-outline btn-sm shrink-0">
                 <Download className="size-3.5" />
                 Download .ics
               </a>

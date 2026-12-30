@@ -158,7 +158,6 @@ export function AdminAuditSection() {
   const [error, setError] = useState<ErrorNotice | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'table' | 'rail'>('table');
-  const [filtersOpen, setFiltersOpen] = useState(false);
   // Offset of the first visible row, so "Showing a-b" works with cursor paging and no total.
   const [offset, setOffset] = useState(0);
   const seq = useRef(0);
@@ -341,18 +340,7 @@ export function AdminAuditSection() {
       )}
 
       <div className="ember-card">
-        <div className="md:hidden p-4 border-b border-[var(--color-outline-variant)]">
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            aria-expanded={filtersOpen}
-            aria-controls="audit-filters"
-            onClick={() => setFiltersOpen((v) => !v)}
-          >
-            Filters
-          </button>
-        </div>
-        <div id="audit-filters" className={filtersOpen ? 'block' : 'hidden md:block'}>{filterBar}</div>
+        <div id="audit-filters">{filterBar}</div>
 
         {viewMode === 'rail' ? (
           <div className="overflow-y-auto max-h-[640px] p-4 sm:p-5" aria-busy={loading} data-testid="audit-timeline-rail">
