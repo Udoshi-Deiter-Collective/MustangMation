@@ -105,10 +105,10 @@ export class CampaignClient {
     if (!file.size || file.size > 64 * 1024 * 1024) throw new Error('Choose a non-empty file up to 64 MiB.');
     if (![...visualAccept.split(','), ...audioAccept.split(',')].includes(file.type)) throw new Error('Choose a supported photo, video or audio file.');
     const type = canonicalMediaType(file.type);
-    if (type !== file.type) {
+    if (type === 'audio/wav') {
       const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
       if (detectMediaType(header, file.type) !== type) throw new Error('Choose a valid WAV recording.');
-      file = new File([file], file.name, { type, lastModified: file.lastModified });
+      if (type !== file.type) file = new File([file], file.name, { type, lastModified: file.lastModified });
     }
     if (this.signedIn) {
       const url = prefix + '/assets?name=' + encodeURIComponent(file.name);

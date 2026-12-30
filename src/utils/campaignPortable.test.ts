@@ -11,6 +11,7 @@ test('desktop WAV labels round-trip as audio/wav without changing the recording'
   const guest = new CampaignClient(false);
   try {
     for (const type of ['audio/wav', 'audio/x-wav', 'audio/vnd.wave', 'audio/wave']) {
+      await assert.rejects(guest.upload(new File(['RIFF1234WEBP'], 'fake.wav', { type })), /valid WAV/);
       const original = new File(['RIFF1234WAVE recording'], 'Voice take.wav', { type, lastModified: 1234 });
       const asset = await guest.upload(original);
       assert.equal(asset.mime, 'audio/wav');
@@ -26,7 +27,6 @@ test('desktop WAV labels round-trip as audio/wav without changing the recording'
       assert.equal(restored.type, 'audio/wav');
       assert.deepEqual(await restored.arrayBuffer(), await original.arrayBuffer());
     }
-    await assert.rejects(guest.upload(new File(['RIFF1234WEBP'], 'fake.wav', { type: 'audio/vnd.wave' })), /valid WAV/);
   } finally {
     guest.dispose();
   }
