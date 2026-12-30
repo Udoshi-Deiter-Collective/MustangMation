@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page, type Response } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { scanAccessibility } from './support/axe';
 import { expectFocusVisible, pressUntilFocused } from './support/keyboard';
 import { createSampleCopyTopic, removeSampleCopyTopic, selectTopic } from './support/sampleTopic';
@@ -45,15 +47,18 @@ async function open(page: Page, stage: 'AI Animator' | 'Video Producer'): Promis
     expect(policy).toContain("script-src 'self'");
     expect(policy).not.toContain('worker-src');
   }
-  // Zod tests once, at sign-in, whether it may compile code; the policy refuses and Zod carries on without. That is the
-  // whole app's, not the preview's, so only that exact report is dropped: anything else at sign-in still fails.
-  await expect(page.getByRole('navigation', { name: 'Pipeline stages' })).toBeVisible();
-  expect(violations.filter((text) => !/eval/.test(text))).toEqual([]);
-  violations.length = 0;
+  await checkStartup(page, violations);
   await selectTopic(page, topicCode);
   await openStage(page, stage);
   await expect(page.locator('h1').first()).toContainText(`#${topicCode}`);
   return { violations };
+}
+
+async function checkStartup(page: Page, violations: string[]) {
+  // Zod probes eval at startup on each full navigation. All other policy violations must fail the test.
+  await expect(page.getByRole('navigation', { name: 'Pipeline stages' })).toBeVisible();
+  expect(violations.filter((text) => !/eval/.test(text))).toEqual([]);
+  violations.length = 0;
 }
 
 const position = async (page: Page): Promise<number> => Number(await playerOf(page).getByLabel('Preview position').inputValue());
@@ -90,6 +95,31 @@ test('planned preview before narration', async ({ page }) => {
   expect(violations).toEqual([]);
 });
 
+// A working monitor alone can hide a broken recording player. Exercise both audio elements independently.
+async function checkRecording(page: Page, source: RegExp) {
+  const recording = page.getByLabel('Voiceover recording', { exact: true });
+  await expect(recording).toBeVisible();
+  await expect(recording).toHaveAttribute('src', source);
+  await expect.poll(() => recording.evaluate((el: HTMLAudioElement) =>
+    el.error ? 'media error ' + el.error.code : el.readyState >= 1 ? 'ready' : 'loading',
+  ), { timeout: 30_000 }).toBe('ready');
+  await recording.evaluate((el: HTMLAudioElement) => el.play());
+  await expect.poll(() => recording.evaluate((el: HTMLAudioElement) => el.currentTime)).toBeGreaterThan(0.25);
+  await recording.evaluate((el: HTMLAudioElement) => el.pause());
+  await expect(recording).toHaveJSProperty('error', null);
+  await expect(playerOf(page).locator('audio')).toHaveJSProperty('paused', true);
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'WAV', exact: true }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/\.wav$/);
+  const bytes = await readFile(await file.path());
+  expect(bytes.toString('ascii', 0, 4)).toBe('RIFF');
+  expect(bytes.toString('ascii', 8, 12)).toBe('WAVE');
+  expect(bytes.readUInt32LE(4) + 8).toBe(bytes.length);
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
 test('narration preview', async ({ page }) => {
   test.setTimeout(240_000);
   const { violations } = await open(page, 'AI Animator');
@@ -103,6 +133,8 @@ test('narration preview', async ({ page }) => {
   await openStage(page, 'Video Producer');
   await page.getByRole('button', { name: /^Generate voiceover$/ }).click();
   await expect(page.getByTestId('preview-length')).toHaveText('Length: 27.0 s (from the voiceover)', { timeout: 180_000 });
+
+  const wav = await checkRecording(page, /^blob:/);
 
   await openStage(page, 'AI Animator');
   await expect(page.getByTestId('preview-length')).toHaveText('Length: 27.0 s (from the voiceover)');
@@ -183,6 +215,22 @@ test('narration preview', async ({ page }) => {
   await expect(playerOf(page).getByText(/more space\. Same|mass, more space/).first()).toBeVisible();
   await expect.poll(async () => Math.abs(((await narration(page))?.time ?? 0) - soundAt(20))).toBeLessThan(0.1);
   if (SHOTS) await panelOf(page).screenshot({ path: `${SHOTS}/${test.info().project.name}/preview-stage3.png` });
+
+  expect(violations).toEqual([]);
+
+  // After a reload, a failed cache read must leave the authenticated file usable.
+  let blocked = 0;
+  await page.route('**/api/media/download/' + topicCode + '/*.wav?*', (route) => {
+    if (route.request().resourceType() !== 'fetch') return route.continue();
+    blocked++;
+    return route.fulfill({ status: 503, json: { error: 'Local copy unavailable' } });
+  });
+  await page.reload();
+  await checkStartup(page, violations);
+  await selectTopic(page, topicCode);
+  await openStage(page, 'Video Producer');
+  expect(await checkRecording(page, /^\/api\/media\/download\//)).toBe(wav);
+  expect(blocked).toBeGreaterThan(0);
   expect(violations).toEqual([]);
 });
 
