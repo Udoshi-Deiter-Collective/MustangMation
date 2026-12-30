@@ -522,6 +522,12 @@ function CanvasPreview({
                         Show safe zone and caption band
                       </label>
                       {frameText}
+                      {requiredWording && (
+                        <p className="vm-preview-wording">
+                          <strong>Required wording from the brief</strong>
+                          <bdi>{requiredWording}</bdi>
+                        </p>
+                      )}
                       {fontWarning && <p role="status">Some fonts did not load. Reload before checking the final layout.</p>}
                     </div>
                     <div className="vm-row vm-snapshots">{saveButtons('vc-btn')}</div>

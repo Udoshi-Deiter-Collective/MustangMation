@@ -50,7 +50,7 @@ Each check identifies implemented interface states. The test map below identifie
 - [x] Producer, illustrated, presenter and drawn picture choices, model, image upload, price confirmation, blocked state and job controls
 - [x] Stored file inspection for uploaded and rendered masters, presentation timestamps, first and last frame, opening proof, arrow keys, adjacent frames, safe area, caption band, unmarked PNG, return focus and unchanged QA
 - [x] One monitor for Master, Preview and Storyboard tools where available. Frame stepping, PNG snapshot, overlays, guides, voice, stale narration, corrected word timing, caption editing, opt-in emblem, assembly, external upload, versions, restore alert and file QA
-- [x] Expand a paused or playing preview, jump to a scene, check the copy and return to the same playhead. Keyboard focus, mute and guide settings carry across both views.
+- [x] Expand a paused or playing preview, jump to a scene, compare disclosures with the brief and return to the same playhead. Keyboard focus, mute and guide settings carry across both views.
 - [x] Actual video, download, destination cards, captions, visibility, claims, checkpoint, unlisted verification, per-channel schedule, consent, receipts, failures, partial retries and feedback
 
 ## Library and planning

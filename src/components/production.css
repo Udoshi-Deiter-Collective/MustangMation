@@ -239,3 +239,5 @@
 .vm-preview-notes { overflow-y: auto; scrollbar-width: thin; }
 .vm-preview-notes .vm-preview-copy { margin-top: 12px; font-size: 13.5px; }
 .vm-preview-notes .vm-preview-copy li:has(b) { display: flex; }
+.vm-preview-wording { border-top: 1px solid var(--v-line); padding-top: 10px; }
+.vm-preview-wording bdi { display: block; margin-top: 4px; white-space: pre-wrap; }

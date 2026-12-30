@@ -118,6 +118,17 @@ test('a local advertising storyboard keeps all six uploaded visuals, the script 
     .toBe(true);
   if (camera.capture) await expect(page.getByTestId('preview-time')).toBeVisible({ timeout: 20000 });
   await camera.take('05-stage3-animator');
+  const expand = button('Expand preview');
+  await expand.click();
+  const review = page.getByRole('dialog', { name: 'Expanded preview' });
+  const wording = review.getByText('Dates subject to availability.', { exact: true });
+  await expect(review.getByText('Required wording from the brief')).toBeVisible();
+  await expect(wording).toBeVisible();
+  await review.getByLabel('Jump to scene').selectOption('6');
+  await expect(review.getByLabel('Jump to scene')).toHaveValue('6');
+  await expect(wording).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(expand).toBeFocused();
   await panel.click();
   await expect(page.getByRole('textbox', { name: 'Narration', exact: true })).toHaveValue(script[0]);
   await button('Close').first().click();

@@ -78,6 +78,7 @@ test('planned preview before narration', async ({ page }) => {
   await expect.poll(async () => Number(await dialog.getByLabel('Preview frame').inputValue()))
     .toBeGreaterThan((elapsed + 0.5) * 30);
   await expect(dialog.getByRole('button', { name: 'Mute' })).toHaveCount(0);
+  await expect(dialog.getByText('Required wording from the brief')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Pause', exact: true }).click();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${test.info().project.name}/expanded-planned.png` });
   expect(await scanAccessibility(page, { label: 'Expanded storyboard', include: 'dialog[open]' })).toEqual([]);
